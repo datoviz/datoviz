@@ -380,12 +380,13 @@ class Recorder:
             return {'type': 'datoviz.cancel', 'reason': 'host-cancel'}
         raise TraceError('unsupported host observation')
 
-    def stop(self):
+    def stop(self, *, cancel=False):
         """
         Detach and validate before the caller reaps or destroys the captured host.
 
         The ordinary run loop preserves the closing host until this point. A failed or non-neutral
-        capture never produces a complete artifact.
+        capture never produces a complete artifact. With ``cancel=True``, explicitly cancel
+        the host after detaching and record that boundary instead of fabricating releases.
         """
         if self._subscription is None:
             raise TraceError('Recorder is not active')
@@ -396,6 +397,10 @@ class Recorder:
         if self.error is not None:
             raise TraceError(f'incomplete recording: {self.error}') from self.error
         stamp = max(self.host.now() - self.zero, self.records[-1].time_ns if self.records else 0)
+        if cancel:
+            event = {'type': 'datoviz.cancel', 'reason': 'capture-stop'}
+            self.host.emit(event, self.zero + stamp, replay=False)
+            self.records.append(Observation(len(self.records), stamp, 'host-0', event))
         return build_trace(
             self.records,
             {'host-0': self.initial},

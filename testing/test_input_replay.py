@@ -768,3 +768,38 @@ def test_capture_keeps_full_utf8_commit_within_declared_text_limit():
     assert recorder.error is None
     saved = recorder.stop()
     assert saved.observations[0].event['text'].encode('utf-8') == payload
+
+
+@pytest.mark.parametrize('kind,fields', [(2, {'button': 0}), (4, {'key': 256})])
+def test_explicit_capture_stop_cancels_held_input_without_release(kind, fields):
+    clock = Clock()
+    host = Host(clock)
+    recorder = r.Recorder(None, None, host=host).start()
+    original_emit = host.emit
+
+    def emit(event, stamp, *, replay=True):
+        assert replay is False
+        assert host.callback is None
+        original_emit(event, stamp)
+
+    host.emit = emit
+    host.callback(native(kind, action=1, **fields), 0)
+    clock.value = 20_000_000
+    saved = recorder.stop(cancel=True)
+    assert host.callback is None
+    assert host.unsubscribed == [7]
+    assert saved.observations[-1].event == {'type': 'datoviz.cancel', 'reason': 'capture-stop'}
+    assert saved.observations[-1].time_ns == 20_000_000
+    assert host.emitted == [(saved.observations[-1].event, 1_020_000_000)]
+    assert not any(o.event['type'] in ('pointerup', 'keyup') for o in saved.observations)
+    assert t.validate_trace(saved) is saved
+
+
+def test_capture_stop_failure_detaches_and_never_returns_complete_trace():
+    host = Host(Clock())
+    recorder = r.Recorder(None, None, host=host).start()
+    host.fail_emit = True
+    with pytest.raises(t.TraceError, match='dispatch failure'):
+        recorder.stop(cancel=True)
+    assert host.callback is None
+    assert host.unsubscribed == [7]
