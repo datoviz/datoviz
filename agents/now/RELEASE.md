@@ -4,6 +4,20 @@ Status: active roadmap from closed RC2 through RC3 and RC4 to final `v0.4.0`, wi
 
 Use [STATUS.md](STATUS.md) for current blockers, [DOCUMENTATION.md](DOCUMENTATION.md) for documentation gates, [DISTRIBUTION_RELEASE_CHECKLIST.md](DISTRIBUTION_RELEASE_CHECKLIST.md) for packaging proof, and [../../spec/release/](../../spec/release/) for durable release policy.
 
+## Tentative RC3 Schedule, 2026-11-28
+
+The maintainer is tentatively targeting a source freeze on Tuesday, December 1, with publication later that week if validation passes. T-Dynamos has requested a release tag for the [python-for-android recipe](https://github.com/kivy/python-for-android/pull/3419); coordinate testing in [issue #166](https://github.com/datoviz/datoviz/issues/166). Contributor availability is awaiting confirmation.
+
+| Target date | Owner | Action |
+| --- | --- | --- |
+| November 28–30 | Maintainer | Finish the RC3 readiness review, proofreading, and blocker decisions; confirm the Android testing window with T-Dynamos. |
+| Tuesday, December 1 | Maintainer | Accept and freeze an exact candidate commit, start required release validation, and send T-Dynamos the commit and reproducible Git/submodule build instructions. |
+| Wednesday–Thursday, December 2–3 | T-Dynamos, subject to availability | Test the Android recipe and editor on available devices/ABIs; report configuration, results, and failures. |
+| Thursday–Friday, December 3–4 | Maintainer | Publish `v0.4.0rc3` from the accepted candidate if required validation passes. |
+| After publication | T-Dynamos | Switch the recipe to the release tag and verify the tagged build. |
+
+These dates remain tentative. Freeze and publication require maintainer acceptance and the existing release checks. If a fix changes the candidate, send the new commit and repeat affected validation before tagging. Android evidence should name the configurations actually tested and retain experimental status.
+
 ## Scope Boundary
 
 Datoviz v0.4 owns the C engine, native scene/app runtime, generated low-level Python binding with NumPy adaptation, raster capture, an experimental WebGPU/WASM subset, a narrow experimental compute-to-render path, reproducible packaging, and the release-pinned Modern GPU Graphics in Vulkan course.
