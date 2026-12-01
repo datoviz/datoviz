@@ -18,6 +18,8 @@ The maintainer is tentatively targeting a source freeze on Tuesday, December 1, 
 
 These dates remain tentative. Freeze and publication require maintainer acceptance and the existing release checks. If a fix changes the candidate, send the new commit and repeat affected validation before tagging. Android evidence should name the configurations actually tested and retain experimental status.
 
+The 2026-12-01 readiness campaign closes maintainer course and current-documentation acceptance. The maintainer has explicitly reserved the freeze decision until reviewing the private cross-platform package; the tentative dates above do not select a candidate or authorize publication.
+
 ## Scope Boundary
 
 Datoviz v0.4 owns the C engine, native scene/app runtime, generated low-level Python binding with NumPy adaptation, raster capture, an experimental WebGPU/WASM subset, a narrow experimental compute-to-render path, reproducible packaging, and the release-pinned Modern GPU Graphics in Vulkan course.
@@ -64,7 +66,7 @@ RC4 remains the default allocation for the official Qt/PyQt provider. Upstream p
 
 The [2026-10-11 provider scope draft](QT_MACOS_VULKAN_HANDOFF.md#proposed-rc3-provider-scope-2026-10-11) recommends conditional RC3 inclusion of the managed conda provider, with RC4 as the fallback. Promotion requires Windows trust/runtime resolution, proof for each claimed platform, teardown disposition, and exact frozen-candidate validation. Public development installation guidance and the local release-notes draft now reflect the published upstream runtime without claiming released Datoviz provider packages. Candidate freeze and publication remain separate maintainer decisions.
 
-The maintainer is not ready to freeze RC3 before proofreading the course and resolving any resulting minor code fixes. Temporary source bundles, wheels, and conda packages validate the mutable development tree only; keep the existing version metadata and do not select a final candidate.
+The maintainer completed course proofreading and accepted the current local documentation on 2026-12-01. RC3 remains unfrozen until the maintainer reviews the cross-platform readiness package and chooses the source commit. Temporary source bundles, wheels, and conda packages validate the mutable development tree only; keep the existing version metadata and do not select a final candidate.
 
 ## 3. RC4 Course And Installed Developer Experience
 

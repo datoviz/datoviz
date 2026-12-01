@@ -1,8 +1,12 @@
 # Datoviz v0.4 Documentation Status
 
-Status: complete 16-chapter course implementation, the 2026-11-17 explanatory pass and approved homepage media publication reconciled on 2026-11-18; the Linux isolated-reader continuation passes; maintainer course acceptance, exact release artifacts, other-platform proof and website publication decisions remain. Earlier automated reviews retain their recorded scope. Scientific technique scope updated: 2026-10-13; earlier prose, PR, and gallery evidence retains its recorded identities.
+Status: course proofreading and current local documentation are accepted as of 2026-12-01. The cross-platform RC3 readiness package is complete and awaits maintainer review; frozen-artifact proof and website publication remain separate. Earlier implementation and media evidence retains its recorded source identity.
 
 Use [RELEASE.md](RELEASE.md) for sequencing, [STATUS.md](STATUS.md) for repo-wide blockers, and `spec/docs/` plus `spec/release/` for durable policy. This file is the sole active RC3 documentation inventory.
+
+## Maintainer Acceptance, 2026-12-01
+
+The maintainer has completed course proofreading and accepts the documentation website as it currently renders locally, including the four-page visual pilot. Those review gates are closed. Preserve the current presentation for RC3; further visual rollout is outside the readiness campaign. Older pending-review reminders below retain historical context only. Exact-artifact/platform proof and public website deployment remain separate.
 
 ## Private Review Entry Points
 
@@ -58,10 +62,10 @@ Authored Python AST/public-symbol and C identifier/arity checks pass. Native che
 
 ## Remaining RC3 Documentation Work
 
-The [immediate RC3 checklist](STATUS.md#immediate-checklist-2026-11-22) gives the order and ownership of the remaining gates. All eight added course figures are accepted; the four-page public-documentation pilot below is a separate scope decision.
+The [immediate RC3 checklist](STATUS.md#immediate-checklist-2026-11-22) gives the order and ownership of the remaining gates. All eight added course figures, course proofreading and the current four-page public-documentation pilot are accepted.
 
-1. Confirm the four-page visual pilot scope before any broad rollout; this is distinct from the accepted homepage videos and completed gallery comparison. Do not repeat accepted reviews merely because their historical handoff still says pending.
-2. The maintainer accepted the 2026-11-21 readability pilot in chapters 1-4. The full readability rollout and explicit humanizer/consistency review of chapters 1-17 and the overview are complete and validated (see [the course queue](VKLITE_GRAPHICS_TUTORIAL.md)); the complete course ships in RC3. Maintainer acceptance of voice, pacing, API profile, ownership explanations, package-first instructions and previews remains separate.
+1. Preserve the accepted current documentation and four-page visual pilot for RC3. Broader rollout is outside the readiness campaign; do not reopen accepted reviews because historical handoffs still say pending.
+2. The maintainer accepted the 2026-11-21 readability pilot in chapters 1-4. The full readability rollout and explicit humanizer/consistency review of chapters 1-17 and the overview are complete and validated (see [the course queue](VKLITE_GRAPHICS_TUTORIAL.md)); the complete course ships in RC3. Maintainer proofreading and the current local presentation are accepted. Tutorial API freeze and exact-package/platform proof remain separate.
 3. Preserve the accepted polygon rendering direction and completed comparison; canonical polygon/choropleth images have not been promoted. Prepare the exact destination/hash and publication action for any remaining canonical replacements. For the three small raster residuals, tie any existing maintainer acceptance to the exact candidate provenance or obtain a scoped disposition; do not reopen the accepted benign general review. Keep RC3 unsupported paint queries and browser validation scope explicit; composed picking and device lifecycle are RC4 work.
 4. Review the local RC3 release-notes draft; finalize its exact identity, validation evidence, and release-specific known issues only when artifact scope is fixed.
 5. Review exact outreach drafts before any dataset-author or public GitHub communication.
