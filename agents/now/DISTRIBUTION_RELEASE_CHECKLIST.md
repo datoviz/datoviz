@@ -1,8 +1,42 @@
 # Distribution Release Checklist
 
-Status: active RC3/final release gate; exact candidate proof remains pending. Provider allocation reconciled: 2026-11-20; earlier validation evidence retains its recorded identities.
+Status: required checklist for every release candidate and final release. The platform and provider tables below describe the current v0.4 release scope; revise them explicitly when supported targets change. Exact RC3 candidate proof remains pending.
 
 Use this checklist against the exact candidate commit before live workflows or publication. Current blocker state belongs in [STATUS.md](STATUS.md); distribution decisions belong in [C_DISTRIBUTION.md](C_DISTRIBUTION.md).
+
+## Required Candidate Checks
+
+Run these checks for each candidate, subject only to the evidence-reuse rule below. The release owner records the command, source commit, environment, artifact hashes, result and log location for each row. A successful command with zero selected tests, an unexpected skip or a different installed package is not a pass.
+
+| Check | Existing entry point | Acceptance |
+| --- | --- | --- |
+| Source and artifact identity | `just release-source-bundle <version>`; `just release-gates <version> --strict-matrix` | All builders consume the same explicit archive with verified SHA512; record source commit and generated-binding identity. Published artifacts must match the validated bytes. Missing platform evidence keeps the gate open. |
+| Native, API and semantics | `just build`; `just test`; `just ctypes`; `just ctypes-check`; `just spec-check` | Expected tests and ABI checks pass; classify every skip. Regenerate bindings before Python-facing checks after API changes. |
+| Installed consumers and portability | `just c-integration-smoke`; `just distribution-validate-local all`; `just distribution-validate-local audit`; `just wheel-ci-local <host-platform-tag>` | Clean source/package installs, CMake/pkg-config consumers, runtime shaderc and supported Python/platform matrices pass. Test Linux wheels near their declared manylinux baseline without a development SDK or source-tree import. Audit skipped default prefixes do not validate conda or vcpkg. |
+| Focused memory safety | `just atest <filter>` with ASan/UBSan and leak detection; select allocation, buffer growth, readback and ownership cases from `build/testing/dvztest --list` | Selected cases run and pass without sanitizer findings. Record compiler, sanitizer options, Vulkan provider and any existing suppressions. Use a software Vulkan provider when needed to distinguish driver findings; retain unresolved hardware findings separately. |
+| Lifecycle and resize | `build/testing/dvztest --case-list <regular-file> --repeat 25 --json <report>` | At least 100 successful case executions covering offscreen and window destruction/recreation, offscreen resize and window resize. Inspect reported case identities and totals. No unexpected skip, hang, crash or Vulkan validation error. |
+| Sustained rendering | `build/testing/dvz_live_canvas --backend offscreen --draw scene-drp2 --frames 120000 --duration 60 --benchmark` | Complete at least 600 consecutive frames and 30 seconds at fixed workload with Vulkan validation enabled; increase the frame limit on faster hosts. Offscreen rendering is uncapped despite the `--fps` option. Sample process RSS after warmup; investigate continuing growth or a rise above 32 MiB between early and late steady-state windows. This threshold triggers diagnosis, not automatic leak acceptance below it. Record actual completed frames, duration and memory measurements. |
+| Documentation and examples | `just check-example-manifests`; `just docs-build-check`; `just docs-status-check`; release documentation validation | Current documentation, snippets and required examples pass. Repeat affected captures/browser routes when rendering, shaders, media or browser code changes. Preserve accepted media and prose reviews unless affected. |
+| Notices and release materials | Distribution audit; `just release-gates <version> --write-artifacts --strict-matrix` | Licenses, notices, archive contents, checksums and signing disposition are reviewed. Release notes describe tested behavior and unresolved limitations. |
+
+Use regular case-list files retained with the evidence; process-isolated children must be able to reopen the same list. Keep automated window tests separate from human checks of visible rendering and interaction. Missing hardware is pending evidence until the maintainer accepts a specific exclusion.
+
+## Change-Triggered Checks
+
+| Trigger | Required additional coverage |
+| --- | --- |
+| Video is included in the release | Test each claimed encoder/capture route with explicit backend selection, including CPU readback and NVENC where available. Probe codec, dimensions and frame count, and decode the entire output with `ffmpeg -v error -i <file> -f null -`. Include supported dimensions that require encoder padding. Automatic fallback is tested only when claimed; its RC4 redesign is not an RC3 prerequisite. |
+| Allocation, ownership, synchronization or frame-lifecycle changes | Expand sanitizers and Vulkan validation to affected success/failure paths and repeated teardown. Add a focused regression for a confirmed defect. |
+| Performance-sensitive changes or a major release | Compare fixed-workload timings with a recorded baseline and hardware identity; investigate regressions. Use longer stress runs when churn, memory or pacing changes warrant them. |
+| Packaging, toolchain or dependency changes | Rebuild affected artifacts and repeat baseline/dependency inspection and clean installed consumers. Never carry old artifact hashes forward after a rebuild. |
+
+Broader fuzzing, prolonged stress campaigns and architecture changes require separate scope. A release validation failure warrants diagnosis and a contained correction; it does not authorize an open-ended hardening campaign.
+
+## Evidence Reuse And Stopping Point
+
+Successive RCs may reuse unaffected checks only through a recorded contract identifying both source commits, the exact intervening diff, relevant generated-input hashes, unchanged environment/toolchain identity and why the check cannot observe the changed inputs. Rerun affected checks after every correction. A final version or packaging change affects artifact identity even when native rendering code is unchanged.
+
+After freeze, verify the exact artifacts selected for publication. Earlier development-source results alone do not satisfy installed-artifact or platform acceptance. Record each result as pass, fail, pending/unavailable or not applicable, with a reason; the maintainer must explicitly accept required exclusions. Stop when required checks pass or have an approved disposition and the exact publication materials are ready for review. Freeze, workflow execution and publication retain their separate approval boundaries.
 
 ## Artifact Policy
 
@@ -43,7 +77,7 @@ The exact candidate campaign must prove:
 6. The rewritten Vulkan course passes against the exact package version newer than RC2.
 7. Native dependency inspection shows no missing or unintended libraries.
 
-## RC3 conda matrix
+## Base conda matrix
 
 The exact RC3 candidate must prove:
 

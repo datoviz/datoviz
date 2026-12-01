@@ -25,14 +25,19 @@ jobs:
           python tools/release_wheels/wheel_matrix.py --json > matrix.json
           echo "json=$(python -c 'import json; print(json.dumps(json.load(open("matrix.json"))))')" >> "$GITHUB_OUTPUT"
 
-  python-bindings:
-    name: "Generate Python bindings"
+  source-bundle:
+    name: "Prepare shared release source"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
+      - name: Initialize release source dependencies
+        run: >-
+          git submodule update --init --recursive
+          external/cglm external/cimgui external/glfw external/kvazaar
+          external/msdf-atlas-gen
       - name: Generate Python bindings
         run: |
           python -m pip install -U pip libclang pyyaml
@@ -42,17 +47,20 @@ jobs:
           python tools/bindings/generate_array_facade.py
           test -f datoviz/_ctypes.py
           test -f datoviz/_array_facade.py
+      - name: Bundle source once for all builders
+        run: |
+          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          python tools/release_source_bundle.py "$version" --output-dir release-input
+          python tools/release_wheels/stage_source.py --archive "release-input/datoviz-$version-source.tar.gz" --manifest release-input/source.json --version "$version" --commit "${{ github.sha }}"
       - uses: actions/upload-artifact@v7
         with:
-          name: python-bindings
-          path: |
-            build/bindings/datoviz_api.json
-            datoviz/_ctypes.py
-            datoviz/_array_facade.py
+          name: release-source
+          path: release-input/*
+          if-no-files-found: error
 
   linux:
     name: "Build / Linux ${{ matrix.arch }}"
-    needs: [matrix, python-bindings]
+    needs: [matrix, source-bundle]
     runs-on: ${{ matrix.runner }}
     container:
       image: quay.io/pypa/manylinux_2_34_${{ matrix.arch }}:latest
@@ -66,33 +74,41 @@ jobs:
           - runner: ubuntu-24.04-arm
             arch: aarch64
             platform_tag: manylinux_2_34_aarch64
+    defaults:
+      run:
+        working-directory: release-source
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: false
-      - name: Initialize source dependencies
-        shell: bash
-        run: >-
-          git submodule update --init --recursive
-          external/cglm external/cimgui external/glfw external/kvazaar
-          external/msdf-atlas-gen
       - uses: actions/download-artifact@v8
         with:
-          name: python-bindings
-          path: .
+          name: release-source
+          path: release-input
+      - name: Verify and stage shared release source
+        shell: bash
+        working-directory: .
+        run: /opt/python/cp313-cp313/bin/python tools/release_wheels/stage_source.py --manifest release-input/source.json --destination release-source --commit "${{ github.sha }}"
       - name: Build, inspect, and smoke-test manylinux wheel
         env:
+          DATOVIZ_MANYLINUX_GENERATE_CTYPES: "0"
           DVZ_CMAKE_ARGS: "-DDVZ_ENABLE_SHADERC=ON -DDVZ_BUILD_TESTING=OFF -DDVZ_BUILD_EXAMPLES=OFF -DDVZ_VALIDATE_SPIRV=ON -DDVZ_REQUIRE_PRECOMPILED_SHADERS=ON"
         run: |
           bash tools/release_wheels/manylinux_build_inside.sh ${{ matrix.arch }}
       - uses: actions/upload-artifact@v7
         with:
           name: wheel-linux-${{ matrix.arch }}
-          path: wheelhouse/*.whl
+          path: release-source/wheelhouse/*.whl
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: source-provenance-linux-${{ matrix.arch }}
+          path: release-source/build/release-source.json
+          if-no-files-found: error
 
   macos:
     name: "Build / macOS ${{ matrix.arch }}"
-    needs: python-bindings
+    needs: source-bundle
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -109,29 +125,30 @@ jobs:
     env:
       MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deployment_target }}
       DVZ_CMAKE_ARGS: "-DDVZ_ENABLE_SHADERC=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=${{ matrix.deployment_target }} -DDVZ_VALIDATE_SPIRV=ON -DDVZ_REQUIRE_PRECOMPILED_SHADERS=ON"
+    defaults:
+      run:
+        working-directory: release-source
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: false
-      - name: Initialize source dependencies
-        shell: bash
-        run: >-
-          git submodule update --init --recursive
-          external/cglm external/cimgui external/glfw external/kvazaar
-          external/msdf-atlas-gen
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-source
+          path: release-input
+      - name: Verify and stage shared release source
+        shell: bash
+        working-directory: .
+        run: python tools/release_wheels/stage_source.py --manifest release-input/source.json --destination release-source --commit "${{ github.sha }}"
       - name: Dependencies
         run: |
           brew install just ccache ninja jq shaderc spirv-tools vulkan-headers vulkan-loader molten-vk freetype tinyxml2
-          python -m pip install -U pip build delocate
+          python -m pip install -U pip build delocate pyyaml
           command -v spirv-val
           command -v delocate-listdeps
-      - uses: actions/download-artifact@v8
-        with:
-          name: python-bindings
-          path: .
       - name: Check generated Python bindings
         run: |
           test -f datoviz/_ctypes.py
@@ -179,11 +196,17 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: wheel-macos-${{ matrix.arch }}
-          path: wheelhouse/*.whl
+          path: release-source/wheelhouse/*.whl
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: source-provenance-macos-${{ matrix.arch }}
+          path: release-source/build/release-source.json
+          if-no-files-found: error
 
   windows:
     name: "Build / Windows ${{ matrix.arch }}"
-    needs: python-bindings
+    needs: source-bundle
     permissions:
       contents: read
       packages: write
@@ -208,28 +231,33 @@ jobs:
       VCPKG_ROOT: C:/vcpkg
       VCPKG_NUGET_FEED: https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json
       VCPKG_BINARY_SOURCES: clear;files,C:/vcpkg-binary-cache,readwrite;nuget,https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json,readwrite
+    defaults:
+      run:
+        working-directory: release-source
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: false
-      - name: Initialize source dependencies
-        shell: bash
-        run: >-
-          git submodule update --init --recursive
-          external/cglm external/cimgui external/glfw external/kvazaar
-          external/msdf-atlas-gen
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.msvc_arch }}
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-source
+          path: release-input
+      - name: Verify and stage shared release source
+        shell: bash
+        working-directory: .
+        run: python tools/release_wheels/stage_source.py --manifest release-input/source.json --destination release-source --commit "${{ github.sha }}"
       - name: Restore vcpkg binary archives
         id: vcpkg-binary-cache
         uses: actions/cache/restore@v6
         with:
           path: C:/vcpkg-binary-cache
-          key: ${{ matrix.runner }}-${{ matrix.vcpkg_triplet }}-wheel-vcpkg-binary-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          key: ${{ matrix.runner }}-${{ matrix.vcpkg_triplet }}-wheel-vcpkg-binary-${{ hashFiles('release-source/vcpkg.json', 'release-source/vcpkg-configuration.json') }}
           restore-keys: |
             ${{ matrix.runner }}-${{ matrix.vcpkg_triplet }}-wheel-vcpkg-binary-
             ${{ runner.os }}-${{ matrix.vcpkg_triplet }}-wheel-vcpkg-binary-
@@ -238,8 +266,8 @@ jobs:
         id: vcpkg-installed-cache
         uses: actions/cache/restore@v6
         with:
-          path: build/vcpkg_installed
-          key: ${{ matrix.runner }}-${{ matrix.vcpkg_triplet }}-wheel-vcpkg-installed-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          path: release-source/build/vcpkg_installed
+          key: ${{ matrix.runner }}-${{ matrix.vcpkg_triplet }}-wheel-vcpkg-installed-${{ hashFiles('release-source/vcpkg.json', 'release-source/vcpkg-configuration.json') }}
           restore-keys: |
             ${{ matrix.runner }}-${{ matrix.vcpkg_triplet }}-wheel-vcpkg-installed-
       - name: Bootstrap vcpkg
@@ -274,14 +302,10 @@ jobs:
         shell: pwsh
         run: |
           choco install just cmake ninja jq ccache -y
-          python -m pip install -U pip build delvewheel libclang
+          python -m pip install -U pip build delvewheel libclang pyyaml
           Get-Command ccache
           python -c "import delvewheel"
           python -c "from clang import cindex; print(cindex.Config.library_path)"
-      - uses: actions/download-artifact@v8
-        with:
-          name: python-bindings
-          path: .
       - name: Check generated Python bindings
         shell: pwsh
         run: |
@@ -299,13 +323,13 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: C:/vcpkg-binary-cache
-          key: ${{ matrix.runner }}-${{ matrix.vcpkg_triplet }}-wheel-vcpkg-binary-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          key: ${{ matrix.runner }}-${{ matrix.vcpkg_triplet }}-wheel-vcpkg-binary-${{ hashFiles('release-source/vcpkg.json', 'release-source/vcpkg-configuration.json') }}
       - name: Save vcpkg installed tree
         if: steps.vcpkg-installed-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: build/vcpkg_installed
-          key: ${{ matrix.runner }}-${{ matrix.vcpkg_triplet }}-wheel-vcpkg-installed-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          path: release-source/build/vcpkg_installed
+          key: ${{ matrix.runner }}-${{ matrix.vcpkg_triplet }}-wheel-vcpkg-installed-${{ hashFiles('release-source/vcpkg.json', 'release-source/vcpkg-configuration.json') }}
       - name: Resolve shader tools
         shell: pwsh
         run: |
@@ -407,7 +431,13 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: wheel-windows-${{ matrix.arch }}
-          path: wheelhouse/*.whl
+          path: release-source/wheelhouse/*.whl
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: source-provenance-windows-${{ matrix.arch }}
+          path: release-source/build/release-source.json
+          if-no-files-found: error
 
   linux-python-smoke:
     name: "Smoke / Linux x86_64 / Python ${{ matrix.python }}"
