@@ -4,6 +4,14 @@ Shared instructions for coding agents. Claude Code loads this file through [CLAU
 
 Datoviz v0.4 is a deep rewrite of v0.3. The active development and release-candidate branch is `main`.
 
+## Datoviz Publication Identity
+
+Always publish Datoviz-related work as GitHub user `rossant`. This includes this repository, the `data` submodule, other Datoviz-related repositories, comments, reviews, issues, pull requests, releases and artifact publication. This project-specific identity overrides generic account-routing rules and applies to both HTTPS and SSH remotes. Do not ask the maintainer to choose the account again.
+
+For authenticated GitHub CLI writes, capture `gh auth token --hostname github.com --user rossant` without printing it and set `GH_TOKEN` for both identity verification and the write. Immediately before each write, verify `gh api --hostname github.com user --jq .login` returns `rossant` using that same credential. For HTTPS Git and Git LFS publication, use the same verified credential through `gh auth git-credential`; do not change the shared active account or store tokens in repository files. A connector or browser must verify its own authenticated user before writing.
+
+This identity rule does not authorize publication by itself; the publication approvals below still apply.
+
 ## Required Boundaries
 
 1. Do not preserve v0.3 compatibility at the expense of v0.4 architecture, correctness, or maintainability.
