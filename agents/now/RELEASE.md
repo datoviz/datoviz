@@ -66,7 +66,7 @@ RC4 remains the default allocation for the official Qt/PyQt provider. Upstream p
 
 The [2026-10-11 provider scope draft](QT_MACOS_VULKAN_HANDOFF.md#proposed-rc3-provider-scope-2026-10-11) recommends conditional RC3 inclusion of the managed conda provider, with RC4 as the fallback. Promotion requires Windows trust/runtime resolution, proof for each claimed platform, teardown disposition, and exact frozen-candidate validation. Public development installation guidance and the local release-notes draft now reflect the published upstream runtime without claiming released Datoviz provider packages. Candidate freeze and publication remain separate maintainer decisions.
 
-The maintainer completed course proofreading and accepted the current local documentation on 2026-12-01. RC3 remains unfrozen until the maintainer reviews the cross-platform readiness package and chooses the source commit. Temporary source bundles, wheels, and conda packages validate the mutable development tree only; keep the existing version metadata and do not select a final candidate.
+The maintainer completed course proofreading and accepted the current local documentation on 2026-12-01, then authorized Linux-only preparation of version `0.4.0rc3` before the freeze decision. [Current preparation](STATUS.md#linux-rc3-preparation-2026-12-01) records source `0b5768785`, passing local artifacts and the remaining provenance/platform gates. RC3 remains unfrozen until the maintainer chooses the exact source commit. Local preparation does not authorize hosted execution, release publication or website deployment.
 
 ## 3. RC4 Course And Installed Developer Experience
 

@@ -4,6 +4,24 @@ Status: active post-RC2 work toward RC3, then RC4 and final v0.4.0, with RC5 con
 
 Keep this file current and short. Durable behavior belongs in `spec/`; completed campaign detail belongs in Git history, release assets, and tagged documentation.
 
+## Linux RC3 Preparation, 2026-12-01
+
+The maintainer authorized Linux-only preparation of version `0.4.0rc3`, including local artifacts and validation, stopping before freeze or publication. Prepared source commit: `0b57687856ec58d05853931d5096ea74081aea72`. It includes the version update, isolated-build PyYAML dependencies and split-conda `datoviz-config` path correction. RC3 remains unfrozen; Windows and macOS physical machines are unavailable. This authorization supersedes the earlier instruction to leave RC2 metadata unchanged during readiness review.
+
+Linux checks pass: 1,249 native tests; 396 Python/tooling tests with one skip and 570 subtests; bindings and ABI checks; specification checks; 107 native captures; all 92 live WebGPU routes; and strict documentation checks with a real-media audit of 420 HTML pages. The saved unchanged-input contract carries the unaffected rendering, binding and media evidence across the final CLI-only correction. A fresh explicit source bundle, repaired `manylinux_2_34_x86_64` wheel and base `libdatoviz`/`datoviz` conda packages are built. Installed source CMake/pkg-config consumers, wheel rendering/window/shaderc/CMake checks, Python 3.10–3.14 installs, all 16 installed course programs and fresh Qt-free conda rendering/shaderc/CMake checks pass. These are preparation results for the recorded source and artifacts, not final release acceptance.
+
+Ignored evidence and drafts are under `build/rc3-preparation/2026-12-01/`; release state, notes, checksums and a Linux-wheel validation pack are under `build/release/0.4.0rc3/`. The source-bundle SHA512 is `f160b4b7055b8aae17775bcf1de281dcac5a6166178671029249d6ad94d558d9f257a84577bd4d58b6abd50c6cc8c8ac631c4577e620e9901a1ddc8fbc9f15b5`. The validation pack contains only the prepared Linux wheel; it cannot validate Windows or macOS.
+
+| Remaining gate | Next action |
+| --- | --- |
+| Candidate freeze | Maintainer reviews the prepared source, scope and evidence, then selects the exact commit. Documentation-only follow-up commits must be distinguished from the tested code commit. |
+| Hosted artifact provenance | The current Wheels workflow builds from a recursive checkout and generated bindings. Make it consume the shared explicit source bundle, or obtain approval for an exact source-equivalence contract, before accepting official artifacts. |
+| Hosted matrix | Obtain approval for the exact push/workflow actions; build and validate all six wheels and supported base conda packages. No workflows were dispatched by this preparation. |
+| Physical platforms and vcpkg | Test the exact artifacts when Windows/macOS return; complete the clean Windows vcpkg consumer and final source-asset identity. Unavailable proof remains pending without an approved exclusion. |
+| Publication | Review final notes, artifacts, checksums and signing status, then obtain exact publication approval. Android #166 has an unsent handoff draft; website deployment remains separate. |
+
+The local `preparation-report.md` separates initial environment failures from successful isolated reruns, including the complete C integration smoke. Strict release gates remain nonzero while required platform evidence is missing. Humanizer review covers this section, the updated dispatch and release-preparation paragraph, and the local preparation, release-note and handoff drafts; it does not certify untouched documentation.
+
 ## RC3 Coverage Reconciliation, 2026-12-01
 
 The maintainer’s readiness review exposed gaps that the earlier freeze recommendation did not account for. A subsequent audit reconciled 84 requirement/evidence rows across 22 agent files and 38 spec files containing RC3 commitments. The earlier recommendation is withdrawn pending closure or explicit disposition of the findings below; RC3 remains unfrozen. Detailed audit records and the updated private review remain under ignored `build/rc3-readiness/commitment-audit/`.
