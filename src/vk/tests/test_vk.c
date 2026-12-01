@@ -171,6 +171,7 @@ int test_vk(TstSuite* suite)
         desc.tags = tags;
         desc.resources = TST_RES_GPU | TST_RES_VULKAN | TST_RES_GLOBAL_STATE | TST_RES_LOG_CAPTURE;
         desc.isolation = TST_ISOLATION_EXCLUSIVE;
+        desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
         desc.skip = _vk_skip_unless_runtime;
         tst_suite_add_case(suite, desc);
     }

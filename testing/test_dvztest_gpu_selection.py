@@ -237,6 +237,45 @@ def test_dvztest_gpu_migrated_vk_case_joins_campaign() -> None:
     assert "1/1 tests passed" in completed.stdout
 
 
+def test_dvztest_gpu_full_inventory_is_classified() -> None:
+    # Adapter filtering validates every case before sharding; this shard executes no cases.
+    completed = _run(
+        ["--gpu", "0", "--shard-index", "2147483646", "--shard-count", "2147483647"]
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert "0/0 tests passed" in completed.stdout
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "test_drp2_runtime_vklite_bind_group_replacement_allocation_failure",
+        "test_memory_import_provider_failure",
+        "test_vklite_buffer_resize_allocation_failure",
+        "test_vklite_buffer_resize_provider_failure",
+        "test_vklite_descriptors_allocation_failure",
+        "test_vklite_images_allocation_failure",
+    ],
+)
+def test_dvztest_gpu_allocation_failure_joins_campaign(case: str, tmp_path: Path) -> None:
+    json_path = tmp_path / "allocation-failure.json"
+    completed = _run(
+        [
+            "--gpu", "0",
+            "--case", case,
+            "--json", str(json_path),
+        ]
+    )
+    data = _load_json(json_path)
+
+    assert completed.returncode == 0, completed.stderr
+    assert data["summary"]["selected"] == 1
+    assert data["summary"]["failed"] == 0
+    assert data["summary"]["passed"] + data["summary"]["skipped"] == 1
+    assert data["run"]["gpu"]["resolved_index"] == 0
+
+
 def test_dvztest_nonzero_gpu_identity_when_available(tmp_path: Path) -> None:
     discovery = _run(["--list-gpus"])
     if discovery.returncode != 0:

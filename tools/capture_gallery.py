@@ -428,7 +428,8 @@ def executable_path(example: CaptureExample, build_dir: Path) -> Path:
         rel = source.relative_to("examples")
     except ValueError as exc:
         raise ValueError(f"unsupported example source path: {example.source}") from exc
-    return build_dir / "examples" / rel.with_suffix("")
+    suffix = ".exe" if os.name == "nt" else ""
+    return build_dir / "examples" / rel.with_suffix(suffix)
 
 
 def png_is_nonblank(path: Path, expected_size: tuple[int, int]) -> tuple[bool, str]:

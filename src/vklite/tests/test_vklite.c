@@ -102,6 +102,7 @@ int test_vklite(TstSuite* suite)
         desc.tags = tags;
         desc.resources = TST_RES_GPU | TST_RES_VULKAN | TST_RES_GLOBAL_STATE;
         desc.isolation = TST_ISOLATION_EXCLUSIVE;
+        desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
         desc.skip = _vklite_skip_unless_runtime;
         tst_suite_add_case(suite, desc);
     }
@@ -112,6 +113,7 @@ int test_vklite(TstSuite* suite)
         desc.tags = tags;
         desc.resources = TST_RES_GPU | TST_RES_VULKAN | TST_RES_GLOBAL_STATE;
         desc.isolation = TST_ISOLATION_EXCLUSIVE;
+        desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
         desc.skip = _vklite_skip_unless_runtime;
         tst_suite_add_case(suite, desc);
     }
@@ -128,6 +130,7 @@ int test_vklite(TstSuite* suite)
         desc.tags = tags;
         desc.resources = TST_RES_GPU | TST_RES_VULKAN | TST_RES_GLOBAL_STATE;
         desc.isolation = TST_ISOLATION_EXCLUSIVE;
+        desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
         desc.skip = _vklite_skip_unless_runtime;
         tst_suite_add_case(suite, desc);
     }
@@ -138,6 +141,7 @@ int test_vklite(TstSuite* suite)
         desc.tags = tags;
         desc.resources = TST_RES_GPU | TST_RES_VULKAN | TST_RES_GLOBAL_STATE;
         desc.isolation = TST_ISOLATION_EXCLUSIVE;
+        desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
         desc.skip = _vklite_skip_unless_runtime;
         tst_suite_add_case(suite, desc);
     }

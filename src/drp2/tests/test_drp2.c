@@ -240,6 +240,7 @@ int test_drp2(TstSuite* suite)
         desc.tags = tags;
         desc.resources = TST_RES_CPU | TST_RES_GPU | TST_RES_VULKAN | TST_RES_GLOBAL_STATE;
         desc.isolation = TST_ISOLATION_EXCLUSIVE;
+        desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
         desc.fixture = TST_DRP2_VKLITE_FIXTURE;
         desc.fixture_scope = TST_FIXTURE_SCOPE_PROCESS;
         desc.setup = drp2_test_vklite_validation_setup;

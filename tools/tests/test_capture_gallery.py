@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -117,6 +118,17 @@ class VerifyExistingCaptureTest(unittest.TestCase):
             verify_existing=True,
             skip_nonblank_check=False,
         )
+
+    def test_executable_path_uses_platform_suffix(self) -> None:
+        example = self._example()
+        for os_name, suffix in (("nt", ".exe"), ("posix", "")):
+            with self.subTest(os_name=os_name):
+                with patch.object(capture_gallery, "os", SimpleNamespace(name=os_name)):
+                    executable = capture_gallery.executable_path(example, Path("build"))
+                self.assertEqual(
+                    executable, Path("build/examples/c/features/example" + suffix)
+                )
+                self.assertEqual(example.rel_executable, "c/features/example")
 
     def test_input_hash_tracks_prepared_dataset_content(self) -> None:
         example = self._example()
