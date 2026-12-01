@@ -47,6 +47,36 @@ def item(name: str, header: str, **values) -> dict:
 
 
 class TypeCatalogTests(unittest.TestCase):
+    def test_doc_prose_unwraps_without_flattening_markdown_structure(self) -> None:
+        doc, params, result = api_docs.doc_parts("""/**
+ * A paragraph wrapped
+ * in a C comment.
+ *
+ * | Field | Description |
+ * | --- | --- |
+ * | x | coordinate |
+ *
+ * - First item wrapped
+ * across source lines.
+ * - Second item.
+ *
+ * ```c
+ * first();
+ * second();
+ * ```
+ *
+ * @param value wrapped parameter
+ * description
+ * @return wrapped return
+ * description
+ */""")
+        self.assertIn("A paragraph wrapped in a C comment.", doc)
+        self.assertIn("| Field | Description |\n| --- | --- |\n| x | coordinate |", doc)
+        self.assertIn("- First item wrapped across source lines.\n- Second item.", doc)
+        self.assertIn("```c\nfirst();\nsecond();\n```", doc)
+        self.assertEqual(params, {"value": "wrapped parameter description"})
+        self.assertEqual(result, "wrapped return description")
+
     def test_symbol_kind_label_is_accessible_but_not_a_markdown_heading(self) -> None:
         rendered = api_docs.symbol_kind_label("Functions")
         self.assertEqual(

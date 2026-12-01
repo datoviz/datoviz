@@ -6,9 +6,7 @@ Common runtime, file I/O, font, render-type, and miscellaneous utility functions
 
 !!! info "Status: mixed tiers; see spec/api/status.yml"
 
-    This generated page lists exported C functions and their canonical public types
-    classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are
-    documented separately.
+    This generated page lists exported C functions and their canonical public types classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are documented separately.
 
 Use these functions for allocation, diagnostics, resources, file access, and shared runtime support.
 
@@ -192,8 +190,7 @@ Types: 9
 
 Register or clear the process-wide error callback.
 
-The callback and borrowed user data must remain valid until replaced or cleared. Passing NULL
-for @p cb clears the callback.
+The callback and borrowed user data must remain valid until replaced or cleared. Passing NULL for @p cb clears the callback.
 
 ```c
 DvzResult dvz_error_set_callback(
@@ -230,9 +227,7 @@ _Declared in `include/datoviz/common/functions.h`:60._
 
 Close an owned platform external handle.
 
-On Unix the value is treated as a file descriptor. On Windows it is treated as a native
-`HANDLE` without exposing `windows.h` in the public API. Passing
-`DVZ_EXTERNAL_HANDLE_INVALID` is allowed.
+On Unix the value is treated as a file descriptor. On Windows it is treated as a native `HANDLE` without exposing `windows.h` in the public API. Passing `DVZ_EXTERNAL_HANDLE_INVALID` is allowed.
 
 ```c
 void dvz_external_handle_close(
@@ -287,8 +282,7 @@ _Declared in `include/datoviz/fileio/fileio.h`:42._
 
 Return Datoviz's shared default font policy.
 
-The returned descriptors use borrowed static strings. Runtime consumers build their own backend
-font objects from this policy; ImGui fonts and scene text atlas fonts are not shared.
+The returned descriptors use borrowed static strings. Runtime consumers build their own backend font objects from this policy; ImGui fonts and scene text atlas fonts are not shared.
 
 ```c
 DvzFontDefaults dvz_font_defaults(void);
@@ -304,9 +298,7 @@ _Declared in `include/datoviz/font.h`:90._
 
 Return an empty font descriptor.
 
-Set `path` to select a font file. `family` and `style` are copied as diagnostic identity and do
-not perform operating-system font discovery. `face_index` selects a face in a font collection.
-`font_flags` is reserved for loader policy; no portable public flag bits are defined yet.
+Set `path` to select a font file. `family` and `style` are copied as diagnostic identity and do not perform operating-system font discovery. `face_index` selects a face in a font collection. `font_flags` is reserved for loader policy; no portable public flag bits are defined yet.
 
 ```c
 DvzFontDesc dvz_font_desc(void);
@@ -471,8 +463,7 @@ _Declared in `include/datoviz/fileio/fileio.h`:186._
 
 Release memory returned by Datoviz public APIs.
 
-Use this function for owned buffers returned through public API calls such as file loading,
-shader compilation, screenshots, and readbacks. Passing NULL is allowed.
+Use this function for owned buffers returned through public API calls such as file loading, shader compilation, screenshots, and readbacks. Passing NULL is allowed.
 
 ```c
 void dvz_memory_free(
@@ -494,8 +485,7 @@ _Declared in `include/datoviz/common/functions.h`:71._
 
 Extract the data payload from an in-memory NumPy NPY v1 buffer.
 
-This minimal parser validates the magic and payload offset but does not expose or convert the
-array dtype, shape, byte order, or storage order.
+This minimal parser validates the magic and payload offset but does not expose or convert the array dtype, shape, byte order, or storage order.
 
 ```c
 void * dvz_parse_npy(
@@ -581,8 +571,7 @@ _Declared in `include/datoviz/fileio/fileio.h`:230._
 
 Read the data payload of a NumPy NPY v1 file.
 
-This minimal reader strips the NPY header but does not expose or convert the array dtype, shape,
-byte order, or storage order.
+This minimal reader strips the NPY header but does not expose or convert the array dtype, shape, byte order, or storage order.
 
 ```c
 void * dvz_read_npy(
@@ -624,8 +613,7 @@ _Declared in `include/datoviz/fileio/fileio.h`:155._
 
 Read a text file into an owned null-terminated buffer.
 
-The returned size excludes the terminating null byte. Embedded null bytes are preserved and
-remain observable through the explicit size.
+The returned size excludes the terminating null byte. Embedded null bytes are preserved and remain observable through the explicit size.
 
 ```c
 char * dvz_read_text(

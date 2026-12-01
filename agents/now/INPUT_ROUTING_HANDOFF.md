@@ -1,6 +1,6 @@
 # Canonical Input Routing
 
-Status: RC3 correction implemented locally on `fix/input-router-gesture-ownership`; not merged or published. Main implementation commit: `3690cc8f8`. Updated: 2026-10-17.
+Status: RC3 gesture correction `3690cc8f8` and committed-buffer-growth correction `cb4859066` are integrated in `main`. Physical input acceptance, exact-candidate proof and downstream IBL pin promotion remain separate. Integration reconciled: 2026-12-01; historical local-candidate evidence follows.
 
 ## Result
 
@@ -34,4 +34,4 @@ The isolated f77 scientific candidate with both fixes passes **1,087 IBL tests w
 
 ## Remaining gates
 
-Physical macOS/Windows input and interactive maintainer review remain unverified. Local Linux success does not approve release artifacts or baseline promotion. Keep the change local until the maintainer reviews the exact final commits and approves merge/publication; IBL pin promotion is a separate decision.
+Physical macOS/Windows input and interactive maintainer review remain unverified. Local Linux success does not approve release artifacts or baseline promotion. The two corrections are integrated in `main`; publication of new release artifacts and downstream IBL pin promotion still require their separate approvals.

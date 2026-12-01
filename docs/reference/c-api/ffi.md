@@ -6,9 +6,7 @@ Pointer-oriented helper functions for raw ctypes, WASM, and foreign runtimes.
 
 !!! info "Status: advanced/unstable"
 
-    This generated page lists exported C functions and their canonical public types
-    classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are
-    documented separately.
+    This generated page lists exported C functions and their canonical public types classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are documented separately.
 
 Use this page when a foreign-function interface cannot safely call the canonical C API by value or cannot construct native records directly.
 
@@ -476,9 +474,7 @@ _Declared in `include/datoviz/ffi.h`:275._
 
 Create a hosted present view around an external Vulkan surface from FFI-friendly handles.
 
-Foreign-function-interface adapters may use this helper when constructing
-DvzWindowExternalSurfaceInfo directly is undesirable. Native C and C++ callers should prefer
-dvz_view_external_surface().
+Foreign-function-interface adapters may use this helper when constructing DvzWindowExternalSurfaceInfo directly is undesirable. Native C and C++ callers should prefer dvz_view_external_surface().
 
 ```c
 DvzView * dvz_ffi_view_external_surface(
@@ -513,9 +509,7 @@ _Declared in `include/datoviz/ffi.h`:65._
 
 Update a hosted external surface from FFI-friendly handles.
 
-Foreign-function-interface adapters may use this helper when constructing
-DvzWindowExternalSurfaceInfo directly is undesirable. Native C and C++ callers should prefer
-dvz_view_update_external_surface().
+Foreign-function-interface adapters may use this helper when constructing DvzWindowExternalSurfaceInfo directly is undesirable. Native C and C++ callers should prefer dvz_view_update_external_surface().
 
 ```c
 DvzResult dvz_ffi_view_update_external_surface(

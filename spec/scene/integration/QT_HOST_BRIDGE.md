@@ -1,6 +1,6 @@
 # Qt Host Bridge Architecture And Packaging
 
-Status: v0.4 implemented architecture and RC3 packaging contract. This document defines how `datoviz.qt` works with PyQt6 without adding Qt to `libdatoviz`.
+Status: implemented v0.4 architecture, RC3 base-package boundary and RC4 split-provider contract. This document defines how `datoviz.qt` works with PyQt6 without adding Qt to `libdatoviz`.
 
 Related policy:
 
@@ -222,7 +222,7 @@ If those exist later, the same native bridge can be reused by passing the unwrap
 
 Main Datoviz wheels should not bundle Qt or PyQt just for this bridge.
 
-RC1 and RC2 disposition and the RC3 packaging route:
+RC1/RC2 history and the current packaging allocation:
 
 1. The main `datoviz` wheel ships the `datoviz.qt` Python adapter and the `datoviz[qt]` extra, but
    not Qt, PyQt, or `datoviz_qtbridge`.
@@ -230,7 +230,7 @@ RC1 and RC2 disposition and the RC3 packaging route:
    files are present and skip it without failing the core build when they are absent.
 3. RC1 and RC2 have no packaged bridge provider. Their Qt/PyQt path is source-build-only, and `datoviz[qt]` alone is insufficient because that extra installs PyQt6 but not the native bridge.
 4. Local developers and RC testers use `DATOVIZ_QTBRIDGE_LIBRARY` or an installed provider location to point `datoviz.qt` at a source-built bridge.
-5. RC3 must provide the first split binary route through conda-forge because it can keep PyQt, Qt, and the bridge on one managed Qt runtime. Local source artifacts are prerequisite evidence, not completion of the release gate.
+5. The first official split conda provider is allocated to RC4. It keeps PyQt, Qt and the bridge on one managed runtime. RC3 keeps base packages independent of Qt and preserves source-build hosting and missing-provider diagnostics; provider promotion requires an explicit maintainer decision.
 6. PyPI provider wheels can be considered only after the bridge ABI, Qt runtime-version policy,
    wheel repair behavior, and failure diagnostics are proven on every target OS.
 
@@ -241,7 +241,7 @@ layout consequences.
 
 ## Split Provider Release Route
 
-The bridge is a provider artifact, not part of the base wheel. RC3 release work is:
+The bridge is a provider artifact outside the base wheel. The following official-provider work is allocated to RC4 unless explicitly promoted:
 
 1. Require published Qt packages whose QtGui build exposes Vulkan and the public `QVulkanInstance` headers on every claimed target; a locally injected feedstock artifact does not satisfy the release gate.
 2. Require a published PyQt6 build against that Qt runtime whose native and cross-built artifacts expose `QVulkanInstance` and `QWindow.setVulkanInstance()`; do not disable the regression test to accommodate an older non-Vulkan Qt artifact.
@@ -257,7 +257,7 @@ The bridge is a provider artifact, not part of the base wheel. RC3 release work 
 
 7. Record the exact Qt runtime version reported by PyQt6 and by `datoviz_qtbridge`; mismatches must remain hard failures with clear diagnostics.
 8. Exercise negative probes for missing PyQt6, unsupported PyQt/PySide Vulkan bindings, missing bridge library, bridge ABI mismatch, Qt runtime mismatch, and missing platform WSI support.
-9. Publish the split provider only after local proof and feedstock CI are green; the package must depend on the same conda-managed Qt/PyQt runtime it links against, and RC3 must validate the resulting exact artifacts on supported hosted platforms.
+9. Publish the split provider only after local proof and feedstock CI are green; the package must depend on the same conda-managed Qt/PyQt runtime it links against, and the provider release must validate the resulting exact artifacts on supported hosted platforms.
 10. For PyPI, defer provider wheels until there is a documented per-platform policy for bundling or depending on Qt runtime libraries without changing the base `datoviz` wheel contract.
 
 The provider route must never make `import datoviz` depend on Qt, PyQt, or `datoviz_qtbridge`.
@@ -270,7 +270,7 @@ The provider route must never make `import datoviz` depend on Qt, PyQt, or `dato
 3. `datoviz/qt.py` loads and validates the bridge, checks ABI and Qt runtime compatibility, unwraps `QVulkanInstance`, adopts and reads back the Datoviz Vulkan instance, validates the PyQt surface, and reports missing capabilities without affecting base imports.
 4. `python -m datoviz.qt` provides the narrow diagnostic probe, and `examples/python/qt/hosted_pyqt.py` remains the user-facing rendering smoke.
 5. Source and local split-package validation cover Linux x86-64 and macOS ARM64, including a packaged bridge, compatible locally built PyQt Vulkan bindings, and base-only imports without PyQt or the provider.
-6. Published provider artifacts and supported hosted-platform exact-artifact validation remain the RC3 packaging work defined above.
+6. Published provider artifacts and supported hosted-platform exact-artifact validation remain RC4 work under the current release allocation.
 
 
 ## Validation

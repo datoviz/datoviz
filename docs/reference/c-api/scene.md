@@ -6,9 +6,7 @@ Retained figures, panels, cameras, controllers, scene objects, queries, and fram
 
 !!! info "Status: stable"
 
-    This generated page lists exported C functions and their canonical public types
-    classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are
-    documented separately.
+    This generated page lists exported C functions and their canonical public types classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are documented separately.
 
 Use this page when you are writing retained scene/app code and already know the scene object or controller you need.
 
@@ -708,8 +706,7 @@ Types: 198
 
 Create a camera motion animation.
 
-The camera and tracks referenced by the copied descriptor are borrowed and must outlive the
-animation.
+The camera and tracks referenced by the copied descriptor are borrowed and must outlive the animation.
 
 ```c
 DvzAnimation * dvz_anim_camera_motion(
@@ -732,8 +729,7 @@ _Declared in `include/datoviz/scene/animation.h`:571._
 
 Destroy an animation handle owned by its scene.
 
-This invalidates the scene-owned handle without destroying any borrowed track, visual, camera,
-controller, callback user data, or the scene itself.
+This invalidates the scene-owned handle without destroying any borrowed track, visual, camera, controller, callback user data, or the scene itself.
 
 ```c
 void dvz_anim_destroy(
@@ -751,8 +747,7 @@ _Declared in `include/datoviz/scene/animation.h`:644._
 
 Create a wrapped linear phase animation driven by the scene clock.
 
-The descriptor is copied. Its callback and user data are retained until the animation is
-destroyed, so the caller must keep any objects referenced by them valid for that lifetime.
+The descriptor is copied. Its callback and user data are retained until the animation is destroyed, so the caller must keep any objects referenced by them valid for that lifetime.
 
 ```c
 DvzAnimation * dvz_anim_phase(
@@ -808,8 +803,7 @@ _Declared in `include/datoviz/scene/animation.h`:611._
 
 Set how an animation responds to an interactive controller.
 
-A non-NULL controller is borrowed until this policy is replaced or cleared and must remain valid
-for that lifetime.
+A non-NULL controller is borrowed until this policy is replaced or cleared and must remain valid for that lifetime.
 
 ```c
 DvzResult dvz_anim_set_interaction_policy(
@@ -832,8 +826,7 @@ _Declared in `include/datoviz/scene/animation.h`:586._
 
 #### `dvz_anim_set_speed()` { #dvz_anim_set_speed .dvz-api-function }
 
-Set the scalar speed used by phase animations, or the local-time multiplier used by track-backed
-animations.
+Set the scalar speed used by phase animations, or the local-time multiplier used by track-backed animations.
 
 ```c
 DvzResult dvz_anim_set_speed(
@@ -890,8 +883,7 @@ _Declared in `include/datoviz/scene/animation.h`:632._
 
 Create a timer animation driven by the scene clock.
 
-The descriptor is copied. Its callback and user data are retained until the animation is
-destroyed, so the caller must keep any objects referenced by them valid for that lifetime.
+The descriptor is copied. Its callback and user data are retained until the animation is destroyed, so the caller must keep any objects referenced by them valid for that lifetime.
 
 ```c
 DvzAnimation * dvz_anim_timer(
@@ -928,9 +920,7 @@ _Declared in `include/datoviz/scene/animation.h`:350._
 
 Create a generic track animation driven by the scene clock.
 
-The track, callback, and user data are retained until the animation is destroyed. The caller
-must keep the track and any objects referenced by the callback or user data valid for that
-lifetime.
+The track, callback, and user data are retained until the animation is destroyed. The caller must keep the track and any objects referenced by the callback or user data valid for that lifetime.
 
 ```c
 DvzAnimation * dvz_anim_track(
@@ -955,8 +945,7 @@ _Declared in `include/datoviz/scene/animation.h`:537._
 
 Create a visual-local transform animation.
 
-The visual and any tracks referenced by the copied descriptor are borrowed and must outlive the
-animation.
+The visual and any tracks referenced by the copied descriptor are borrowed and must outlive the animation.
 
 ```c
 DvzAnimation * dvz_anim_visual_transform(
@@ -1251,7 +1240,7 @@ _Declared in `include/datoviz/scene/annotation.h`:91._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:705._
+    _Declared in `include/datoviz/scene/enums.h`:713._
 
 ## Arcball { #arcball }
 
@@ -1387,9 +1376,7 @@ _Declared in `include/datoviz/scene.h`:1692._
 
 Set plot-area margins for one panel-owned axis.
 
-Margins are in visual-space units relative to the panel bounds. Defaults are zero to preserve
-edge-to-edge Datoviz behavior. Nonzero values can reserve space for future tick labels, legends,
-or other panel adornments.
+Margins are in visual-space units relative to the panel bounds. Defaults are zero to preserve edge-to-edge Datoviz behavior. Nonzero values can reserve space for future tick labels, legends, or other panel adornments.
 
 ```c
 DvzResult dvz_axis_set_plot_margins(
@@ -1454,9 +1441,7 @@ _Declared in `include/datoviz/scene.h`:1702._
 
 Set explicit tick positions and optional labels for one panel-owned axis.
 
-Explicit tick values are in panel data coordinates and are rendered in the supplied order. When
-labels are supplied, Datoviz copies them before this function returns. Passing an empty tick
-record is valid and renders no ticks, tick labels, or grid lines until explicit ticks are cleared.
+Explicit tick values are in panel data coordinates and are rendered in the supplied order. When labels are supplied, Datoviz copies them before this function returns. Passing an empty tick record is valid and renders no ticks, tick labels, or grid lines until explicit ticks are cleared.
 
 ```c
 DvzResult dvz_axis_set_ticks(
@@ -1849,8 +1834,7 @@ _Declared in `include/datoviz/scene/scale.h`:522._
 
 Set the colorbar panel-edge anchor.
 
-Panel-left and panel-right anchors use vertical orientation. Panel-top and panel-bottom anchors
-use horizontal orientation.
+Panel-left and panel-right anchors use vertical orientation. Panel-top and panel-bottom anchors use horizontal orientation.
 
 ```c
 DvzResult dvz_colorbar_set_anchor(
@@ -1890,9 +1874,7 @@ _Declared in `include/datoviz/scene/scale.h`:540._
 
 Update colorbar layout and placement parameters.
 
-The descriptor updates orientation, placement mode, anchor, reserve size, geometry gaps, explicit
-detached placement, colorbar flags, and title when a non-NULL title is supplied. Attached
-colorbar anchors must match the requested orientation.
+The descriptor updates orientation, placement mode, anchor, reserve size, geometry gaps, explicit detached placement, colorbar flags, and title when a non-NULL title is supplied. Attached colorbar anchors must match the requested orientation.
 
 ```c
 DvzResult dvz_colorbar_set_layout(
@@ -1932,8 +1914,7 @@ _Declared in `include/datoviz/scene/scale.h`:551._
 
 Set explicit tick positions and optional labels for one colorbar.
 
-Tick values are scalar-domain values. Labels are copied when supplied; when labels is NULL,
-colorbar formatting is used.
+Tick values are scalar-domain values. Labels are copied when supplied; when labels is NULL, colorbar formatting is used.
 
 ```c
 DvzResult dvz_colorbar_set_ticks(
@@ -2032,7 +2013,7 @@ _Declared in `include/datoviz/scene/scale.h`:501._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:601._
+    _Declared in `include/datoviz/scene/enums.h`:609._
 
 <a id="type-dvzcolorbarplacementmode"></a>
 
@@ -2045,7 +2026,7 @@ _Declared in `include/datoviz/scene/scale.h`:501._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:608._
+    _Declared in `include/datoviz/scene/enums.h`:616._
 
 <a id="type-dvzcolorbarticks"></a>
 
@@ -2130,8 +2111,7 @@ _Declared in `include/datoviz/scene/scale.h`:443._
 
 Create a scene-owned custom LUT colormap.
 
-The color array is copied. Samples use linear interpolation between neighboring entries after
-mapping the normalized scalar coordinate to [0, count - 1].
+The color array is copied. Samples use linear interpolation between neighboring entries after mapping the normalized scalar coordinate to [0, count - 1].
 
 ```c
 DvzColormap * dvz_colormap_custom(
@@ -2247,9 +2227,7 @@ _Declared in `include/datoviz/scene/scale.h`:480._
 
 Set custom color stops on a colormap.
 
-`stops` must contain `count` entries and must not be NULL unless `count` is zero. The stop array
-is copied before return. Passing zero entries clears custom stops and restores the built-in or
-default mapping policy.
+`stops` must contain `count` entries and must not be NULL unless `count` is zero. The stop array is copied before return. Passing zero entries clears custom stops and restores the built-in or default mapping policy.
 
 ```c
 DvzResult dvz_colormap_set_stops(
@@ -2287,7 +2265,7 @@ _Declared in `include/datoviz/scene/scale.h`:467._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:587._
+    _Declared in `include/datoviz/scene/enums.h`:595._
 
 <a id="type-dvzcolormap"></a>
 
@@ -2327,7 +2305,7 @@ _Declared in `include/datoviz/scene/scale.h`:467._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:579._
+    _Declared in `include/datoviz/scene/enums.h`:587._
 
 <a id="type-dvzcolormapstop"></a>
 
@@ -2367,8 +2345,7 @@ _Declared in `include/datoviz/scene.h`:537._
 
 Destroy a scene-owned controller.
 
-Panels borrowing the controller are detached. Controller payload accessors return borrowed
-handles and must not be destroyed separately.
+Panels borrowing the controller are detached. Controller payload accessors return borrowed handles and must not be destroyed separately.
 
 ```c
 void dvz_controller_destroy(
@@ -2420,9 +2397,7 @@ _Declared in `include/datoviz/scene.h`:1200._
 
 Create a scene-owned controller state link.
 
-Links propagate selected semantic state components from a source controller to a distinct target
-controller in the same scene. The first supported link mode is one-way propagation between
-controllers of the same family.
+Links propagate selected semantic state components from a source controller to a distinct target controller in the same scene. The first supported link mode is one-way propagation between controllers of the same family.
 
 ```c
 DvzControllerLink * dvz_controller_link(
@@ -2806,8 +2781,7 @@ _Declared in `include/datoviz/scene/field.h`:214._
 
 Return the default field-slot sampling descriptor.
 
-The default uses linear minification and magnification filters, clamp-to-edge addressing, and
-no mipmaps.
+The default uses linear minification and magnification filters, clamp-to-edge addressing, and no mipmaps.
 
 ```c
 DvzFieldSamplingDesc dvz_field_sampling_desc(void);
@@ -2865,7 +2839,7 @@ DvzResult dvz_figure_add_compute(
 | `figure` | [`DvzFigure`](scene.md#type-dvzfigure) * | the figure |
 | `compute` | [`DvzSceneCompute`](scene.md#type-dvzscenecompute) * | the compute pass |
 
-_Declared in `include/datoviz/scene.h`:2487._
+_Declared in `include/datoviz/scene.h`:2502._
 
 #### `dvz_figure_color_pipeline()` { #dvz_figure_color_pipeline .dvz-api-function }
 
@@ -2904,9 +2878,7 @@ _Declared in `include/datoviz/scene.h`:472._
 
 Emit an immutable frame artifact from a retained figure.
 
-The artifact owns the DRP2 command stream snapshot, frozen upload payload bytes, and split packet
-spans for one frame. Retained scene mutation is legal immediately after successful artifact
-creation and affects only later artifacts.
+The artifact owns the DRP2 command stream snapshot, frozen upload payload bytes, and split packet spans for one frame. Retained scene mutation is legal immediately after successful artifact creation and affects only later artifacts.
 
 ```c
 DvzSceneFrameArtifact * dvz_figure_emit_frame(
@@ -2950,8 +2922,7 @@ _Declared in `include/datoviz/scene.h`:304._
 
 Create a retained grid layout object owned by a figure.
 
-Rows and columns default to weight-based sizing with weight 1.0. Grid margins and gutters
-default to zero logical pixels.
+Rows and columns default to weight-based sizing with weight 1.0. Grid margins and gutters default to zero logical pixels.
 
 ```c
 DvzGrid * dvz_figure_grid(
@@ -3025,7 +2996,7 @@ DvzResult dvz_figure_remove_compute(
 | `figure` | [`DvzFigure`](scene.md#type-dvzfigure) * | the figure |
 | `compute` | [`DvzSceneCompute`](scene.md#type-dvzscenecompute) * | the compute pass |
 
-_Declared in `include/datoviz/scene.h`:2497._
+_Declared in `include/datoviz/scene.h`:2512._
 
 #### `dvz_figure_resize()` { #dvz_figure_resize .dvz-api-function }
 
@@ -3069,8 +3040,7 @@ _Declared in `include/datoviz/scene.h`:259._
 
 Set the figure color pipeline used by app/offscreen rendering.
 
-The default is DVZ_COLOR_PIPELINE_LINEAR_SRGB. DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND is an
-opt-in compatibility mode that blends semantic sRGB colors in display space.
+The default is DVZ_COLOR_PIPELINE_LINEAR_SRGB. DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND is an opt-in compatibility mode that blends semantic sRGB colors in display space.
 
 ```c
 DvzResult dvz_figure_set_color_pipeline(
@@ -3091,8 +3061,7 @@ _Declared in `include/datoviz/scene.h`:342._
 
 Set a fixed logical-pixel reservation around one figure's content area.
 
-Panels and grids resolve inside the remaining content rectangle. Pass NULL to reset every side
-to zero.
+Panels and grids resolve inside the remaining content rectangle. Pass NULL to reset every side to zero.
 
 ```c
 DvzResult dvz_figure_set_reserve(
@@ -3133,9 +3102,7 @@ _Declared in `include/datoviz/scene.h`:281._
 
 Validate retained figure state without emitting a frame.
 
-This checks panel layout, panel attachments, visual-local invariants, and retained scene rules
-that can be evaluated without backend resources. Pass NULL for `caps` to use default
-capabilities.
+This checks panel layout, panel attachments, visual-local invariants, and retained scene rules that can be evaluated without backend resources. Pass NULL for `caps` to use default capabilities.
 
 ```c
 _Bool dvz_figure_validate(
@@ -3158,10 +3125,7 @@ _Declared in `include/datoviz/scene.h`:570._
 
 Convert a host-window logical pointer position to figure layout coordinates.
 
-Raw input events keep backend/window logical coordinates. Scene, panel, and query helpers use
-figure layout coordinates. When a valid host-window size is supplied, this function maps the
-position by the figure/window size ratio; otherwise it falls back to the supplied content scale
-values, or identity scale when no scale is available.
+Raw input events keep backend/window logical coordinates. Scene, panel, and query helpers use figure layout coordinates. When a valid host-window size is supplied, this function maps the position by the figure/window size ratio; otherwise it falls back to the supplied content scale values, or identity scale when no scale is available.
 
 ```c
 _Bool dvz_figure_window_to_layout(
@@ -3235,9 +3199,7 @@ _Declared in `include/datoviz/scene/fly.h`:37._
 
 Create a scene-owned font resource.
 
-Descriptor strings are copied before return. A nonempty `path` selects the font file; `family`
-and `style` provide identity and diagnostics but do not perform platform font discovery. The
-scene owns the returned resource.
+Descriptor strings are copied before return. A nonempty `path` selects the font file; `family` and `style` provide identity and diagnostics but do not perform platform font discovery. The scene owns the returned resource.
 
 ```c
 DvzFont * dvz_font(
@@ -3258,9 +3220,7 @@ _Declared in `include/datoviz/scene/text.h`:75._
 
 Destroy a font resource.
 
-The caller must first destroy or detach every text object, annotation, text block, atlas, and
-glyph visual that borrows the font or one of its atlases. Destroying the scene releases all
-remaining fonts after dependent scene objects.
+The caller must first destroy or detach every text object, annotation, text block, atlas, and glyph visual that borrows the font or one of its atlases. Destroying the scene releases all remaining fonts after dependent scene objects.
 
 ```c
 void dvz_font_destroy(
@@ -3294,10 +3254,7 @@ _Declared in `include/datoviz/scene/text.h`:87._
 
 Return the font atlas matching a spec.
 
-The returned atlas is owned by the font's scene and remains valid until the font or scene is
-destroyed. Every text or glyph visual that borrows the atlas must therefore remain within that
-lifetime. When the requested renderer falls back internally, this function returns the fallback
-atlas.
+The returned atlas is owned by the font's scene and remains valid until the font or scene is destroyed. Every text or glyph visual that borrows the atlas must therefore remain within that lifetime. When the requested renderer falls back internally, this function returns the fallback atlas.
 
 ```c
 const DvzTextAtlas * dvz_font_atlas(
@@ -3425,8 +3382,7 @@ _Declared in `include/datoviz/scene/scale.h`:188._
 
 Destroy a retained figure-owned grid layout object.
 
-Grid-owned panels are detached from the grid and remain valid as free-placement panels at their
-last resolved descriptors.
+Grid-owned panels are detached from the grid and remain valid as free-placement panels at their last resolved descriptors.
 
 ```c
 void dvz_grid_destroy(
@@ -3947,8 +3903,7 @@ _Declared in `include/datoviz/scene/plot.h`:127._
 
 Return a borrowed role visual from a guide span.
 
-Advanced inspection escape hatch. Valid roles are `DVZ_PLOT_ROLE_FILL` and
-`DVZ_PLOT_ROLE_OUTLINE`.
+Advanced inspection escape hatch. Valid roles are `DVZ_PLOT_ROLE_FILL` and `DVZ_PLOT_ROLE_OUTLINE`.
 
 ```c
 DvzVisual * dvz_guide_span_visual(
@@ -4014,7 +3969,7 @@ _Declared in `include/datoviz/scene/plot.h`:115._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:631._
+    _Declared in `include/datoviz/scene/enums.h`:639._
 
 ## Hover { #hover }
 
@@ -4041,8 +3996,7 @@ _Declared in `include/datoviz/scene/interaction.h`:320._
 
 #### `dvz_hover_apply_query()` { #dvz_hover_apply_query .dvz-api-function }
 
-Apply one query result to a hover object.
-The query result must originate from the hover object's scene.
+Apply one query result to a hover object. The query result must originate from the hover object's scene.
 
 ```c
 DvzResult dvz_hover_apply_query(
@@ -4080,9 +4034,7 @@ _Declared in `include/datoviz/scene/interaction.h`:337._
 
 Copy the currently hovered item into caller-owned storage.
 
-The output is written only when an item is currently hovered. The returned value is false for
-an inactive hover, a NULL output pointer, or a NULL hover object. The copied item remains valid
-independently of the hover object's subsequent updates.
+The output is written only when an item is currently hovered. The returned value is false for an inactive hover, a NULL output pointer, or a NULL hover object. The copied item remains valid independently of the hover object's subsequent updates.
 
 ```c
 _Bool dvz_hover_copy(
@@ -4135,8 +4087,7 @@ _Declared in `include/datoviz/scene/interaction.h`:328._
 
 Configure hover visual styling.
 
-The initial implementation affects point, pixel, and marker visuals. Pass NULL to restore
-defaults.
+The initial implementation affects point, pixel, and marker visuals. Pass NULL to restore defaults.
 
 ```c
 DvzResult dvz_hover_set_visual_style(
@@ -4507,7 +4458,7 @@ _Declared in `include/datoviz/scene/interaction.h`:211._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:541._
+    _Declared in `include/datoviz/scene/enums.h`:549._
 
 <a id="type-dvzitemstatevisualflag"></a>
 
@@ -4522,7 +4473,7 @@ _Declared in `include/datoviz/scene/interaction.h`:211._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:553._
+    _Declared in `include/datoviz/scene/enums.h`:561._
 
 <a id="type-dvzitemstatevisualstyle"></a>
 
@@ -4798,7 +4749,7 @@ _Declared in `include/datoviz/scene/scale.h`:674._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:615._
+    _Declared in `include/datoviz/scene/enums.h`:623._
 
 ## Lighting { #lighting }
 
@@ -4808,8 +4759,7 @@ _Declared in `include/datoviz/scene/scale.h`:674._
 
 Create a reusable scene-owned light.
 
-The initial active types are ambient and directional. Directional vectors are normalized during
-validation. The scene destroys every remaining light automatically.
+The initial active types are ambient and directional. Directional vectors are normalized during validation. The scene destroys every remaining light automatically.
 
 ```c
 DvzLight * dvz_light(
@@ -4830,8 +4780,7 @@ _Declared in `include/datoviz/scene.h`:135._
 
 Return default options for one scene-owned light type.
 
-Ambient lights default to white linear color at intensity `0.15`. Directional lights default to
-white linear color at intensity `1` with direction `(-0.45, 0.35, 0.82)` normalized.
+Ambient lights default to white linear color at intensity `0.15`. Directional lights default to white linear color at intensity `1` with direction `(-0.45, 0.35, 0.82)` normalized.
 
 ```c
 DvzLightDesc dvz_light_desc(
@@ -4963,9 +4912,7 @@ _Declared in `include/datoviz/scene.h`:768._
 
 Replace a panel's ordered light set.
 
-At most `DVZ_SCENE_MAX_PANEL_LIGHTS` active same-scene lights may be supplied. An empty set is
-explicit and disables lighting contributions. The complete candidate is validated before the
-current set changes.
+At most `DVZ_SCENE_MAX_PANEL_LIGHTS` active same-scene lights may be supplied. An empty set is explicit and disables lighting contributions. The complete candidate is validated before the current set changes.
 
 ```c
 DvzResult dvz_panel_set_lights(
@@ -5103,8 +5050,7 @@ _Declared in `include/datoviz/scene/interaction.h`:190._
 
 Return the scene-local identity of a link channel.
 
-The identity is nonzero while the channel is alive. NULL and explicitly destroyed channels
-return zero. Like every scene-owned handle, the pointer must not be used after scene destruction.
+The identity is nonzero while the channel is alive. NULL and explicitly destroyed channels return zero. Like every scene-owned handle, the pointer must not be used after scene destruction.
 
 ```c
 uint32_t dvz_link_channel_id(
@@ -5139,8 +5085,7 @@ _Declared in `include/datoviz/scene/interaction.h`:182._
 
 Create a passive orientation gizmo attached to one source panel.
 
-The gizmo observes the source panel's effective rendered orientation and displays it as a
-fixed-size inset triad with lit mesh arrows, a central hub, and orientation rings.
+The gizmo observes the source panel's effective rendered orientation and displays it as a fixed-size inset triad with lit mesh arrows, a central hub, and orientation rings.
 
 ```c
 DvzOrientationGizmo * dvz_orientation_gizmo(
@@ -5637,8 +5582,7 @@ _Declared in `include/datoviz/scene.h`:712._
 
 Add all generated visual roles of a composite to a panel.
 
-The composite is realized before attachment. Generated visuals are then attached to the panel
-with the same semantics as dvz_panel_add_visual().
+The composite is realized before attachment. Generated visuals are then attached to the panel with the same semantics as dvz_panel_add_visual().
 
 ```c
 DvzResult dvz_panel_add_composite(
@@ -5682,8 +5626,7 @@ _Declared in `include/datoviz/scene.h`:1244._
 
 Return the default 2D panel axes descriptor.
 
-The descriptor leaves labels empty. `dvz_panel_set_axes_2d()` applies default tick policy and
-grid-enabled default styles when it creates the panel axes.
+The descriptor leaves labels empty. `dvz_panel_set_axes_2d()` applies default tick policy and grid-enabled default styles when it creates the panel axes.
 
 ```c
 DvzPanelAxes2DDesc dvz_panel_axes_2d_desc(void);
@@ -5718,8 +5661,7 @@ _Declared in `include/datoviz/scene.h`:1618._
 
 Copy the current panel background descriptor.
 
-Image background pixels are copied into scene-owned visual state when set; the returned image
-descriptor reports type and dimensions but has `image.rgba == NULL`.
+Image background pixels are copied into scene-owned visual state when set; the returned image descriptor reports type and dimensions but has `image.rgba == NULL`.
 
 ```c
 _Bool dvz_panel_background(
@@ -5831,7 +5773,7 @@ DvzResult dvz_panel_bounds(
 | `space` | [`DvzBoundsSpace`](scene.md#type-dvzboundsspace) | target bounds space |
 | `out` | [`DvzBounds`](scene.md#type-dvzbounds) * | output bounding box |
 
-_Declared in `include/datoviz/scene.h`:2280._
+_Declared in `include/datoviz/scene.h`:2295._
 
 #### `dvz_panel_bounds_visible()` { #dvz_panel_bounds_visible .dvz-api-function }
 
@@ -5924,8 +5866,7 @@ _Declared in `include/datoviz/scene.h`:1540._
 
 Route an input router through one panel's bound controllers.
 
-The panel supplies viewport-local context before events reach scene-owned controllers, so shared
-controllers do not own a single canonical viewport.
+The panel supplies viewport-local context before events reach scene-owned controllers, so shared controllers do not own a single canonical viewport.
 
 ```c
 DvzResult dvz_panel_connect_input(
@@ -6060,8 +6001,7 @@ _Declared in `include/datoviz/scene.h`:927._
 
 Return the number of first-class guide layout records in a frame snapshot.
 
-Guide layouts describe retained adornment boxes such as axes, axis text, guide lines, guide
-spans, colorbars, and legends in figure logical pixels.
+Guide layouts describe retained adornment boxes such as axes, axis text, guide lines, guide spans, colorbars, and legends in figure logical pixels.
 
 ```c
 uint32_t dvz_panel_frame_guide_count(
@@ -6266,8 +6206,7 @@ _Declared in `include/datoviz/scene.h`:721._
 
 Return one panel's current inner rectangle in figure pixel coordinates.
 
-The inner rectangle is the panel outer rectangle after padding and before resolved reserve,
-expressed in figure logical pixels.
+The inner rectangle is the panel outer rectangle after padding and before resolved reserve, expressed in figure logical pixels.
 
 ```c
 _Bool dvz_panel_inner_rect_px(
@@ -6288,9 +6227,7 @@ _Declared in `include/datoviz/scene.h`:831._
 
 Return one panel's current plot rectangle in figure pixel coordinates.
 
-The plot rectangle is the panel outer rectangle after padding and resolved reserve, expressed in
-figure logical pixels. Panel query positions remain panel-local logical pixels with origin at the
-outer panel rectangle.
+The plot rectangle is the panel outer rectangle after padding and resolved reserve, expressed in figure logical pixels. Panel query positions remain panel-local logical pixels with origin at the outer panel rectangle.
 
 ```c
 _Bool dvz_panel_plot_rect_px(
@@ -6407,10 +6344,7 @@ _Declared in `include/datoviz/scene/interaction.h`:450._
 
 Resolve an immutable snapshot of one panel's current frame geometry and coarse revisions.
 
-The returned object owns a copy of the resolved frame info and remains immutable until released.
-It is an inspection contract only: resolving a frame does not emit, render, or mutate visual
-resources. Later panel, figure, view, or guide edits produce different revision values in later
-snapshots, but do not alter snapshots already returned to the caller.
+The returned object owns a copy of the resolved frame info and remains immutable until released. It is an inspection contract only: resolving a frame does not emit, render, or mutate visual resources. Later panel, figure, view, or guide edits produce different revision values in later snapshots, but do not alter snapshots already returned to the caller.
 
 ```c
 DvzPanelFrameSnapshot * dvz_panel_resolve_frame(
@@ -6429,10 +6363,7 @@ _Declared in `include/datoviz/scene.h`:859._
 
 Apply common 2D axes defaults to a panel-owned X/Y axis pair.
 
-This helper fetches the panel-owned X/Y axes, applies the default tick policy and grid-enabled
-default style to both axes, sets labels, and makes both axes visible. Passing NULL uses
-dvz_panel_axes_2d_desc(). Use `dvz_axis_set_tick_policy()` and `dvz_axis_set_style()` for custom
-per-axis tick policy or style.
+This helper fetches the panel-owned X/Y axes, applies the default tick policy and grid-enabled default style to both axes, sets labels, and makes both axes visible. Passing NULL uses dvz_panel_axes_2d_desc(). Use `dvz_axis_set_tick_policy()` and `dvz_axis_set_style()` for custom per-axis tick policy or style.
 
 ```c
 DvzResult dvz_panel_set_axes_2d(
@@ -6453,12 +6384,7 @@ _Declared in `include/datoviz/scene.h`:1644._
 
 Set or update a panel background.
 
-Backgrounds are rendered as a fixed full-panel visual behind regular visuals. Passing NULL or
-a descriptor with type DVZ_PANEL_BACKGROUND_NONE clears the current background. Linear gradients
-use panel-local start and end points in [0, 1]. Background color and gradient float components
-are display/sRGB-authored semantic colors; RGB is linearized before rendering arithmetic and
-alpha remains linear. Image backgrounds accept tightly packed RGBA8 sRGB color pixels and stretch
-them to the panel rectangle.
+Backgrounds are rendered as a fixed full-panel visual behind regular visuals. Passing NULL or a descriptor with type DVZ_PANEL_BACKGROUND_NONE clears the current background. Linear gradients use panel-local start and end points in [0, 1]. Background color and gradient float components are display/sRGB-authored semantic colors; RGB is linearized before rendering arithmetic and alpha remains linear. Image backgrounds accept tightly packed RGBA8 sRGB color pixels and stretch them to the panel rectangle.
 
 ```c
 DvzResult dvz_panel_set_background(
@@ -6479,10 +6405,7 @@ _Declared in `include/datoviz/scene.h`:1286._
 
 Set or update a uniform-color background for a panel.
 
-Internally creates a fullscreen-quad visual attached behind regular visuals with
-controller_mode=FIXED so the background fills the panel rect and is unaffected by
-panzoom/arcball navigation. Repeat calls update the existing background's color
-instead of stacking new visuals.
+Internally creates a fullscreen-quad visual attached behind regular visuals with controller_mode=FIXED so the background fills the panel rect and is unaffected by panzoom/arcball navigation. Repeat calls update the existing background's color instead of stacking new visuals.
 
 ```c
 DvzResult dvz_panel_set_background_color(
@@ -6503,8 +6426,7 @@ _Declared in `include/datoviz/scene.h`:1324._
 
 Set, update, or clear a fixed panel border.
 
-Borders are panel chrome: they are rendered as a fixed screen-space overlay, do not affect plot
-layout, and do not reserve space. Passing NULL, visible=false, or width_px=0 clears the border.
+Borders are panel chrome: they are rendered as a fixed screen-space overlay, do not affect plot layout, and do not reserve space. Passing NULL, visible=false, or width_px=0 clears the border.
 
 ```c
 DvzResult dvz_panel_set_border(
@@ -6525,8 +6447,7 @@ _Declared in `include/datoviz/scene.h`:1347._
 
 Show or hide the panel-owned visual bounds overlay.
 
-The overlay is a generated wireframe segment visual in visual space. It follows the panel
-controller and is rebuilt from visible, controller-applied visuals before frame emission.
+The overlay is a generated wireframe segment visual in visual space. It follows the panel controller and is rebuilt from visible, controller-applied visuals before frame emission.
 
 ```c
 DvzResult dvz_panel_set_bounds_visible(
@@ -6566,8 +6487,7 @@ _Declared in `include/datoviz/scene/camera.h`:37._
 
 Update a panel rectangle in normalized figure-content coordinates.
 
-Changing the descriptor updates panel viewport/scissor state on the next emit and marks
-layout-dependent adornments dirty.
+Changing the descriptor updates panel viewport/scissor state on the next emit and marks layout-dependent adornments dirty.
 
 ```c
 DvzResult dvz_panel_set_desc(
@@ -6588,10 +6508,7 @@ _Declared in `include/datoviz/scene.h`:734._
 
 Set a panel data domain for one axis dimension.
 
-Axis support currently covers finite linear X/Y domains. Domain endpoints are ordered, not
-sorted: reversed domains such as `min=10, max=0` are legal and reverse the data-to-visual
-mapping. Axis geometry is derived from this domain and the panel panzoom extent during frame
-emission.
+Axis support currently covers finite linear X/Y domains. Domain endpoints are ordered, not sorted: reversed domains such as `min=10, max=0` are legal and reverse the data-to-visual mapping. Axis geometry is derived from this domain and the panel panzoom extent during frame emission.
 
 ```c
 DvzResult dvz_panel_set_domain(
@@ -6616,9 +6533,7 @@ _Declared in `include/datoviz/scene.h`:1505._
 
 Set a fixed pixel padding inside one panel's outer rectangle.
 
-Padding is applied before reserves are resolved: the padded inner panel rectangle contains both
-the plot rectangle and reserved adornment bands. Use padding for simple inset spacing; attached
-adornments normally manage reserve bands themselves. Pass NULL to reset every side to zero.
+Padding is applied before reserves are resolved: the padded inner panel rectangle contains both the plot rectangle and reserved adornment bands. Use padding for simple inset spacing; attached adornments normally manage reserve bands themselves. Pass NULL to reset every side to zero.
 
 ```c
 DvzResult dvz_panel_set_padding(
@@ -6639,9 +6554,7 @@ _Declared in `include/datoviz/scene.h`:808._
 
 Set a fixed pixel reservation around one panel's plot area.
 
-This is an advanced/manual plot-space override in logical pixels. Bare panels are edge-to-edge by
-default, while attached axes, colorbars, and legends normally reserve their own bands. Pass NULL
-to reset the manual reserve to zero.
+This is an advanced/manual plot-space override in logical pixels. Bare panels are edge-to-edge by default, while attached axes, colorbars, and legends normally reserve their own bands. Pass NULL to reset the manual reserve to zero.
 
 ```c
 DvzResult dvz_panel_set_reserve(
@@ -6662,10 +6575,7 @@ _Declared in `include/datoviz/scene.h`:782._
 
 Set a panel 2D view descriptor.
 
-Passing NULL clears the active 2D view. Explicit descriptor domains are copied into the retained
-view and synchronized to panel axes for compatibility.
-With DVZ_PANEL_VIEW2D_ASPECT_EQUAL, VIEW and DATA coordinates preserve equal X/Y screen scale
-under the current plot rectangle.
+Passing NULL clears the active 2D view. Explicit descriptor domains are copied into the retained view and synchronized to panel axes for compatibility. With DVZ_PANEL_VIEW2D_ASPECT_EQUAL, VIEW and DATA coordinates preserve equal X/Y screen scale under the current plot rectangle.
 
 ```c
 DvzResult dvz_panel_set_view2d(
@@ -6707,10 +6617,7 @@ _Declared in `include/datoviz/scene.h`:1579._
 
 Convert one 2D point between explicit panel coordinate spaces.
 
-Figure, panel, inner, and plot pixel spaces use logical pixels. Panel pixels are local to the
-outer panel rectangle and match `dvz_panel_query_px()` coordinates. DATA coordinates use the
-current visible data domain. VIEW coordinates are the visual coordinates used by visuals attached
-with `DVZ_VISUAL_COORD_VIEW`.
+Figure, panel, inner, and plot pixel spaces use logical pixels. Panel pixels are local to the outer panel rectangle and match `dvz_panel_query_px()` coordinates. DATA coordinates use the current visible data domain. VIEW coordinates are the visual coordinates used by visuals attached with `DVZ_VISUAL_COORD_VIEW`.
 
 ```c
 _Bool dvz_panel_transform_point(
@@ -6737,8 +6644,7 @@ _Declared in `include/datoviz/scene.h`:973._
 
 Return the default revisioned panel 2D view descriptor.
 
-The descriptor owns both fitting policy and optional ordered DATA-domain endpoints. Reversed
-domains are legal and preserved.
+The descriptor owns both fitting policy and optional ordered DATA-domain endpoints. Reversed domains are legal and preserved.
 
 ```c
 DvzPanelView2DDesc dvz_panel_view2d_desc(void);
@@ -6825,11 +6731,7 @@ _Declared in `include/datoviz/scene.h`:1589._
 
 Return the current visible data domain for one panel dimension.
 
-The panel's data-to-view policy is combined with the current panzoom extent. The returned
-endpoints preserve the active domain orientation, so reversed domains return reversed visible
-endpoints. When no explicit domain has been configured, the default visual domain [-1, +1] is
-used. Use this for data/pixel conversion; `dvz_panel_transform_point()` wraps the common point
-conversions.
+The panel's data-to-view policy is combined with the current panzoom extent. The returned endpoints preserve the active domain orientation, so reversed domains return reversed visible endpoints. When no explicit domain has been configured, the default visual domain [-1, +1] is used. Use this for data/pixel conversion; `dvz_panel_transform_point()` wraps the common point conversions.
 
 ```c
 _Bool dvz_panel_visible_domain(
@@ -6854,9 +6756,7 @@ _Declared in `include/datoviz/scene.h`:1608._
 
 Return one visual's bounds in the coordinate space of one panel attachment.
 
-`DVZ_BOUNDS_SPACE_VISUAL` returns the retained visual-space AABB. `DVZ_BOUNDS_SPACE_SCREEN`
-projects the visual-space box through the panel attachment MVP and returns pixel bounds relative
-to the figure.
+`DVZ_BOUNDS_SPACE_VISUAL` returns the retained visual-space AABB. `DVZ_BOUNDS_SPACE_SCREEN` projects the visual-space box through the panel attachment MVP and returns pixel bounds relative to the figure.
 
 ```c
 DvzResult dvz_panel_visual_bounds(
@@ -6875,7 +6775,7 @@ DvzResult dvz_panel_visual_bounds(
 | `space` | [`DvzBoundsSpace`](scene.md#type-dvzboundsspace) | target bounds space |
 | `out` | [`DvzBounds`](scene.md#type-dvzbounds) * | output bounding box |
 
-_Declared in `include/datoviz/scene.h`:2268._
+_Declared in `include/datoviz/scene.h`:2283._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -7315,8 +7215,7 @@ _Declared in `include/datoviz/scene/interaction.h`:525._
 
 Return the default panel-local placement descriptor.
 
-The default anchors a zero-sized widget to the panel top-left corner with no offset. Callers
-normally override anchors, size, and offsets before resolving.
+The default anchors a zero-sized widget to the panel top-left corner with no offset. Callers normally override anchors, size, and offsets before resolving.
 
 ```c
 DvzPlacement dvz_placement(void);
@@ -7359,9 +7258,7 @@ _Declared in `include/datoviz/scene.h`:1039._
 
 Resolve a placement to a panel-local rectangle.
 
-`panel_rect` and `figure_rect` are expressed in logical figure pixels. Panel-space placements
-resolve inside the panel; figure-space placements resolve inside the figure and are returned in
-the panel's local coordinate system.
+`panel_rect` and `figure_rect` are expressed in logical figure pixels. Panel-space placements resolve inside the panel; figure-space placements resolve inside the figure and are returned in the panel's local coordinate system.
 
 ```c
 _Bool dvz_placement_resolve(
@@ -7413,7 +7310,7 @@ _Declared in `include/datoviz/scene.h`:1057._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:623._
+    _Declared in `include/datoviz/scene/enums.h`:631._
 
 ## Plot { #plot }
 
@@ -7470,7 +7367,7 @@ _Declared in `include/datoviz/scene/interaction.h`:438._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:731._
+    _Declared in `include/datoviz/scene/enums.h`:739._
 
 <a id="type-dvzqueryhitpolicy"></a>
 
@@ -7484,7 +7381,7 @@ _Declared in `include/datoviz/scene/interaction.h`:438._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:483._
+    _Declared in `include/datoviz/scene/enums.h`:491._
 
 <a id="type-dvzqueryprofile"></a>
 
@@ -7499,7 +7396,7 @@ _Declared in `include/datoviz/scene/interaction.h`:438._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:491._
+    _Declared in `include/datoviz/scene/enums.h`:499._
 
 <a id="type-dvzqueryrequest"></a>
 
@@ -7600,7 +7497,7 @@ _Declared in `include/datoviz/scene/interaction.h`:438._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:500._
+    _Declared in `include/datoviz/scene/enums.h`:508._
 
 <a id="type-dvzqueryvaluekind"></a>
 
@@ -7619,7 +7516,7 @@ _Declared in `include/datoviz/scene/interaction.h`:438._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:518._
+    _Declared in `include/datoviz/scene/enums.h`:526._
 
 ## Rect { #rect }
 
@@ -7912,8 +7809,7 @@ _Declared in `include/datoviz/scene/field.h`:367._
 
 Mark a borrowed external sampled-field buffer as changed.
 
-The next frame copies the complete tightly packed pixel buffer into the field texture. This does
-not synchronize an external producer; the caller must establish the producer/Datoviz ordering.
+The next frame copies the complete tightly packed pixel buffer into the field texture. This does not synchronize an external producer; the caller must establish the producer/Datoviz ordering.
 
 ```c
 DvzResult dvz_sampled_field_invalidate(
@@ -7932,11 +7828,7 @@ _Declared in `include/datoviz/scene/field.h`:292._
 
 Change the field extent and replace the entire payload.
 
-The field format, semantic, dimensionality, and visual bindings are preserved. Bound image
-visuals receive a full dirty mark so the next scene emission reallocates the texture if needed.
-`width`, `height`, and `depth` must describe a non-empty extent. `view->data` must cover that
-extent and is copied before return. This operation is unavailable while the field borrows an
-external buffer.
+The field format, semantic, dimensionality, and visual bindings are preserved. Bound image visuals receive a full dirty mark so the next scene emission reallocates the texture if needed. `width`, `height`, and `depth` must describe a non-empty extent. `view->data` must cover that extent and is copied before return. This operation is unavailable while the field borrows an external buffer.
 
 ```c
 DvzResult dvz_sampled_field_resize(
@@ -7963,11 +7855,7 @@ _Declared in `include/datoviz/scene/field.h`:326._
 
 Attach a borrowed external pixel buffer to a sampled field.
 
-The initial contract accepts exactly one same-scene buffer with COPY_SRC usage, stride 4, and
-a tightly packed RGBA8_UNORM payload matching the 2D field extent. The buffer remains owned by
-the caller. One buffer may back only one field, and an externally backed field may bind only one
-visual. CPU data mutation is unavailable while attached; call dvz_sampled_field_invalidate() after
-every external full-image write.
+The initial contract accepts exactly one same-scene buffer with COPY_SRC usage, stride 4, and a tightly packed RGBA8_UNORM payload matching the 2D field extent. The buffer remains owned by the caller. One buffer may back only one field, and an externally backed field may bind only one visual. CPU data mutation is unavailable while attached; call dvz_sampled_field_invalidate() after every external full-image write.
 
 ```c
 DvzResult dvz_sampled_field_set_buffer(
@@ -7988,9 +7876,7 @@ _Declared in `include/datoviz/scene/field.h`:280._
 
 Replace the entire field payload.
 
-`view->data` must cover the full field extent. Payload bytes are copied into scene-owned storage
-before return and may be released by the caller after this function returns. Passing NULL or an
-empty view is rejected. This operation is unavailable while the field borrows an external buffer.
+`view->data` must cover the full field extent. Payload bytes are copied into scene-owned storage before return and may be released by the caller after this function returns. Passing NULL or an empty view is rejected. This operation is unavailable while the field borrows an external buffer.
 
 ```c
 DvzResult dvz_sampled_field_set_data(
@@ -8030,9 +7916,7 @@ _Declared in `include/datoviz/scene/field.h`:354._
 
 Update a field subregion in sample coordinates.
 
-`region` must be non-empty and fully inside the current field extent. `view->data` must cover the
-subregion and is copied before return. This operation is unavailable while the field borrows an
-external buffer.
+`region` must be non-empty and fully inside the current field extent. `view->data` must cover the subregion and is copied before return. This operation is unavailable while the field borrows an external buffer.
 
 ```c
 DvzResult dvz_sampled_field_update_region(
@@ -8308,8 +8192,7 @@ _Declared in `include/datoviz/scene/scale.h`:206._
 
 Copy one retained categorical entry from a scale.
 
-The copied label pointer, when non-NULL, points to scale-owned storage and remains valid until
-the scale categories are changed or the scale is destroyed.
+The copied label pointer, when non-NULL, points to scale-owned storage and remains valid until the scale categories are changed or the scale is destroyed.
 
 ```c
 _Bool dvz_scale_category(
@@ -8444,8 +8327,7 @@ _Declared in `include/datoviz/scene/scale.h`:366._
 
 Replace retained categorical entries on a scale.
 
-Entries are valid only on categorical scales. Passing NULL or count=0 clears explicit entries
-and restores palette-index fallback for categorical mapping.
+Entries are valid only on categorical scales. Passing NULL or count=0 clears explicit entries and restores palette-index fallback for categorical mapping.
 
 ```c
 DvzResult dvz_scale_set_categories(
@@ -8556,8 +8438,7 @@ _Declared in `include/datoviz/scene/scale.h`:262._
 
 Update or append retained categorical entries on a scale.
 
-Entries are valid only on categorical scales. Existing entries with matching category ids are
-replaced in place. New entries are appended. Duplicate ids in the input batch are rejected.
+Entries are valid only on categorical scales. Existing entries with matching category ids are replaced in place. New entries are appended. Duplicate ids in the input batch are rejected.
 
 ```c
 DvzResult dvz_scale_update_categories(
@@ -8654,7 +8535,7 @@ _Declared in `include/datoviz/scene/scale.h`:275._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:571._
+    _Declared in `include/datoviz/scene/enums.h`:579._
 
 ## Scale Bar { #scale-bar }
 
@@ -8664,8 +8545,7 @@ _Declared in `include/datoviz/scene/scale.h`:275._
 
 Create a retained scale bar attached to a panel.
 
-`DvzScaleBar` is a typed alias for the retained annotation object returned here. Pass NULL for
-the default descriptor. Destroy it with `dvz_annotation_destroy((DvzAnnotation*)scalebar)`.
+`DvzScaleBar` is a typed alias for the retained annotation object returned here. Pass NULL for the default descriptor. Destroy it with `dvz_annotation_destroy((DvzAnnotation*)scalebar)`.
 
 ```c
 DvzScaleBar * dvz_scale_bar(
@@ -8884,7 +8764,7 @@ _Declared in `include/datoviz/scene/annotation.h`:146._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:715._
+    _Declared in `include/datoviz/scene/enums.h`:723._
 
 <a id="type-dvzscalebarreferencemode"></a>
 
@@ -8898,7 +8778,7 @@ _Declared in `include/datoviz/scene/annotation.h`:146._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:722._
+    _Declared in `include/datoviz/scene/enums.h`:730._
 
 ## Scene { #scene }
 
@@ -8922,10 +8802,7 @@ _Declared in `include/datoviz/scene.h`:56._
 
 Create a reusable scene-owned buffer resource.
 
-v0.4 visuals bind these buffers through `dvz_visual_set_buffer()`.
-The initial supported slot is primitive `"index"` buffers. `stride` is the byte stride
-of one item in the uploaded payload (for example `sizeof(DvzIndex)` for 32-bit index buffers,
-or `sizeof(uint16_t)` for 16-bit).
+v0.4 visuals bind these buffers through `dvz_visual_set_buffer()`. The initial supported slot is primitive `"index"` buffers. `stride` is the byte stride of one item in the uploaded payload (for example `sizeof(DvzIndex)` for 32-bit index buffers, or `sizeof(uint16_t)` for 16-bit).
 
 ```c
 DvzSceneBuffer * dvz_scene_buffer(
@@ -8940,7 +8817,7 @@ DvzSceneBuffer * dvz_scene_buffer(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `desc` | `const` [`DvzSceneBufferDesc`](scene.md#type-dvzscenebufferdesc) * | the buffer descriptor |
 
-_Declared in `include/datoviz/scene.h`:2357._
+_Declared in `include/datoviz/scene.h`:2372._
 
 #### `dvz_scene_buffer_desc()` { #dvz_scene_buffer_desc .dvz-api-function }
 
@@ -8956,7 +8833,7 @@ DvzSceneBufferDesc dvz_scene_buffer_desc(void);
 
 Related: [`dvz_scene_buffer()`](#dvz_scene_buffer).
 
-_Declared in `include/datoviz/scene.h`:2365._
+_Declared in `include/datoviz/scene.h`:2380._
 
 #### `dvz_scene_buffer_destroy()` { #dvz_scene_buffer_destroy .dvz-api-function }
 
@@ -8972,7 +8849,7 @@ void dvz_scene_buffer_destroy(
 | --- | --- | --- |
 | `buffer` | [`DvzSceneBuffer`](scene.md#type-dvzscenebuffer) * | the buffer |
 
-_Declared in `include/datoviz/scene.h`:2373._
+_Declared in `include/datoviz/scene.h`:2388._
 
 #### `dvz_scene_buffer_info()` { #dvz_scene_buffer_info .dvz-api-function }
 
@@ -8991,15 +8868,13 @@ _Bool dvz_scene_buffer_info(
 | `buffer` | `const` [`DvzSceneBuffer`](scene.md#type-dvzscenebuffer) * | the buffer |
 | `out` | [`DvzSceneBufferDesc`](scene.md#type-dvzscenebufferdesc) * | output buffer descriptor |
 
-_Declared in `include/datoviz/scene.h`:2397._
+_Declared in `include/datoviz/scene.h`:2412._
 
 #### `dvz_scene_buffer_resource_key()` { #dvz_scene_buffer_resource_key .dvz-api-function }
 
 Return the retained scene resource key for a scene buffer.
 
-The key is stable for the buffer lifetime and is attached as a DRP2 stream label when a figure is
-emitted. Advanced runtimes can combine this with `dvz_drp2_stream_label_id()` to register a live
-external buffer without scanning draw commands.
+The key is stable for the buffer lifetime and is attached as a DRP2 stream label when a figure is emitted. Advanced runtimes can combine this with `dvz_drp2_stream_label_id()` to register a live external buffer without scanning draw commands.
 
 ```c
 _Bool dvz_scene_buffer_resource_key(
@@ -9016,7 +8891,7 @@ _Bool dvz_scene_buffer_resource_key(
 | `out` | `char` * | output string buffer |
 | `out_size` | `size_t` | output string capacity |
 
-_Declared in `include/datoviz/scene.h`:2413._
+_Declared in `include/datoviz/scene.h`:2428._
 
 #### `dvz_scene_buffer_set_data()` { #dvz_scene_buffer_set_data .dvz-api-function }
 
@@ -9037,7 +8912,7 @@ DvzResult dvz_scene_buffer_set_data(
 | `data` | `const` `void` * | the packed byte payload borrowed for the duration of the call |
 | `byte_size` | `uint64_t` | the payload size in bytes |
 
-_Declared in `include/datoviz/scene.h`:2388._
+_Declared in `include/datoviz/scene.h`:2403._
 
 #### `dvz_scene_clock_dt()` { #dvz_scene_clock_dt .dvz-api-function }
 
@@ -9077,8 +8952,7 @@ _Declared in `include/datoviz/scene/animation.h`:322._
 
 Create an experimental scene-owned compute pass.
 
-The compute pass owns no backend handles. It stores shader source, dispatch dimensions, and
-buffer bindings that are lowered into DRP2 before figure render passes.
+The compute pass owns no backend handles. It stores shader source, dispatch dimensions, and buffer bindings that are lowered into DRP2 before figure render passes.
 
 ```c
 DvzSceneCompute * dvz_scene_compute(
@@ -9093,7 +8967,7 @@ DvzSceneCompute * dvz_scene_compute(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `desc` | `const` [`DvzSceneComputeDesc`](scene.md#type-dvzscenecomputedesc) * | the compute descriptor |
 
-_Declared in `include/datoviz/scene.h`:2427._
+_Declared in `include/datoviz/scene.h`:2442._
 
 #### `dvz_scene_compute_desc()` { #dvz_scene_compute_desc .dvz-api-function }
 
@@ -9109,7 +8983,7 @@ DvzSceneComputeDesc dvz_scene_compute_desc(void);
 
 Related: [`dvz_scene_compute()`](#dvz_scene_compute).
 
-_Declared in `include/datoviz/scene.h`:2435._
+_Declared in `include/datoviz/scene.h`:2450._
 
 #### `dvz_scene_compute_destroy()` { #dvz_scene_compute_destroy .dvz-api-function }
 
@@ -9125,14 +8999,13 @@ void dvz_scene_compute_destroy(
 | --- | --- | --- |
 | `compute` | [`DvzSceneCompute`](scene.md#type-dvzscenecompute) * | the compute pass |
 
-_Declared in `include/datoviz/scene.h`:2443._
+_Declared in `include/datoviz/scene.h`:2458._
 
 #### `dvz_scene_compute_set_buffer()` { #dvz_scene_compute_set_buffer .dvz-api-function }
 
 Bind a scene buffer to one compute shader binding.
 
-The buffer must advertise `DVZ_SCENE_BUFFER_USAGE_STORAGE`. v0.4 currently supports storage
-buffers only. Ranges are passed through to the DRP2 bind group.
+The buffer must advertise `DVZ_SCENE_BUFFER_USAGE_STORAGE`. v0.4 currently supports storage buffers only. Ranges are passed through to the DRP2 bind group.
 
 ```c
 DvzResult dvz_scene_compute_set_buffer(
@@ -9155,7 +9028,7 @@ DvzResult dvz_scene_compute_set_buffer(
 | `byte_offset` | `uint64_t` | byte offset into the buffer |
 | `byte_size` | `uint64_t` | bound byte range, or 0 for the remaining buffer range |
 
-_Declared in `include/datoviz/scene.h`:2473._
+_Declared in `include/datoviz/scene.h`:2488._
 
 #### `dvz_scene_compute_set_dispatch()` { #dvz_scene_compute_set_dispatch .dvz-api-function }
 
@@ -9178,7 +9051,7 @@ DvzResult dvz_scene_compute_set_dispatch(
 | `y` | `uint32_t` | workgroup count in Y |
 | `z` | `uint32_t` | workgroup count in Z |
 
-_Declared in `include/datoviz/scene.h`:2456._
+_Declared in `include/datoviz/scene.h`:2471._
 
 #### `dvz_scene_destroy()` { #dvz_scene_destroy .dvz-api-function }
 
@@ -9250,8 +9123,7 @@ _Declared in `include/datoviz/scene.h`:650._
 
 Return one encoded packet span and companion payload arena from the frame artifact.
 
-Empty phases return true with NULL packet and zero sizes. Returned spans are borrowed from the
-artifact and remain valid only until artifact destruction.
+Empty phases return true with NULL packet and zero sizes. Returned spans are borrowed from the artifact and remain valid only until artifact destruction.
 
 ```c
 _Bool dvz_scene_frame_artifact_get_packet(
@@ -9280,8 +9152,7 @@ _Declared in `include/datoviz/scene.h`:667._
 
 Serialize the artifact stream snapshot to DRP2 JSON.
 
-The returned string is owned by the caller and should be released with
-dvz_drp2_stream_json_destroy().
+The returned string is owned by the caller and should be released with dvz_drp2_stream_json_destroy().
 
 ```c
 char * dvz_scene_frame_artifact_json(
@@ -9370,8 +9241,7 @@ _Declared in `include/datoviz/scene/animation.h`:341._
 
 Return the retained hover state for one panel.
 
-The returned pointer is borrowed scene state. It remains valid until the next hover/query update
-for the panel or scene destruction and must not be mutated or retained.
+The returned pointer is borrowed scene state. It remains valid until the next hover/query update for the panel or scene destruction and must not be mutated or retained.
 
 ```c
 const DvzHoverState * dvz_scene_hover(
@@ -9392,10 +9262,7 @@ _Declared in `include/datoviz/scene/interaction.h`:491._
 
 Return the process-unique identity of a scene.
 
-DvzId is a fixed-width opaque identity. It is stable for the Datoviz object lifetime and is
-independent from DRP2 ids, backend handles, and adapter protocol ids. Scene identities are not
-reused during the process lifetime, but are not persistent across process restart, serialization,
-or replay.
+DvzId is a fixed-width opaque identity. It is stable for the Datoviz object lifetime and is independent from DRP2 ids, backend handles, and adapter protocol ids. Scene identities are not reused during the process lifetime, but are not persistent across process restart, serialization, or replay.
 
 ```c
 DvzId dvz_scene_id(
@@ -9414,8 +9281,7 @@ _Declared in `include/datoviz/scene.h`:70._
 
 Serialize the scene to a JSON string.
 
-The JSON document contains the full scene graph: figures, panels, visuals, and attribute data
-(base64-encoded). The caller must free the returned string with dvz_scene_json_destroy().
+The JSON document contains the full scene graph: figures, panels, visuals, and attribute data (base64-encoded). The caller must free the returned string with dvz_scene_json_destroy().
 
 ```c
 char * dvz_scene_json(
@@ -9488,10 +9354,7 @@ _Declared in `include/datoviz/scene.h`:102._
 
 Set the scene clock mode used by animations.
 
-Realtime mode advances from monotonic wall-clock timestamps. Fixed-step mode advances by
-1 / fps on every submitted scene step and is intended for deterministic tests, fixtures, and
-offscreen capture. External mode is for host-driven loops that supply explicit time values with
-dvz_scene_step_external().
+Realtime mode advances from monotonic wall-clock timestamps. Fixed-step mode advances by 1 / fps on every submitted scene step and is intended for deterministic tests, fixtures, and offscreen capture. External mode is for host-driven loops that supply explicit time values with dvz_scene_step_external().
 
 ```c
 DvzResult dvz_scene_set_clock_mode(
@@ -9512,8 +9375,7 @@ _Declared in `include/datoviz/scene/animation.h`:286._
 
 Set the scene font defaults used by text objects without an explicit font.
 
-The scene copies the descriptor values, but string pointers remain borrowed and must outlive
-any later default-font resolution that uses them.
+The scene copies the descriptor values, but string pointers remain borrowed and must outlive any later default-font resolution that uses them.
 
 ```c
 DvzResult dvz_scene_set_font_defaults(
@@ -9553,9 +9415,7 @@ _Declared in `include/datoviz/scene/animation.h`:297._
 
 Advance an external-clock scene and run active animation callbacks.
 
-This function is intended for browser, GUI toolkit, and embedded hosts that own the event loop
-and have authoritative frame timestamps. It switches the scene clock to external mode, stores the
-supplied time/delta verbatim after validation, and runs animation callbacks once.
+This function is intended for browser, GUI toolkit, and embedded hosts that own the event loop and have authoritative frame timestamps. It switches the scene clock to external mode, stores the supplied time/delta verbatim after validation, and runs animation callbacks once.
 
 ```c
 DvzResult dvz_scene_step_external(
@@ -9617,7 +9477,7 @@ _Declared in `include/datoviz/scene/animation.h`:312._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:649._
+    _Declared in `include/datoviz/scene/enums.h`:657._
 
 <a id="type-dvzscenebuffer"></a>
 
@@ -9776,7 +9636,7 @@ _Declared in `include/datoviz/scene/animation.h`:312._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:441._
+    _Declared in `include/datoviz/scene/enums.h`:449._
 
 ## Select { #select }
 
@@ -9795,7 +9655,7 @@ _Declared in `include/datoviz/scene/animation.h`:312._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:532._
+    _Declared in `include/datoviz/scene/enums.h`:540._
 
 ## Selection { #selection }
 
@@ -9822,8 +9682,7 @@ _Declared in `include/datoviz/scene/interaction.h`:221._
 
 #### `dvz_selection_apply_query()` { #dvz_selection_apply_query .dvz-api-function }
 
-Apply one query result to a selection object.
-The query result must originate from the selection's scene.
+Apply one query result to a selection object. The query result must originate from the selection's scene.
 
 ```c
 DvzResult dvz_selection_apply_query(
@@ -9861,8 +9720,7 @@ _Declared in `include/datoviz/scene/interaction.h`:238._
 
 Copy resolved selection contents into caller-owned storage.
 
-Writes at most `max_items` entries. Use `dvz_selection_count()` first to detect whether the
-output buffer is large enough; extra entries are not copied.
+Writes at most `max_items` entries. Use `dvz_selection_count()` first to detect whether the output buffer is large enough; extra entries are not copied.
 
 ```c
 void dvz_selection_copy(
@@ -9933,8 +9791,7 @@ _Declared in `include/datoviz/scene/interaction.h`:229._
 
 Configure selected/unselected visual styling for retained point-like item states.
 
-The initial implementation affects point, pixel, and marker visuals. Pass NULL to restore
-defaults.
+The initial implementation affects point, pixel, and marker visuals. Pass NULL to restore defaults.
 
 ```c
 DvzResult dvz_selection_set_visual_style(
@@ -9955,8 +9812,7 @@ _Declared in `include/datoviz/scene/interaction.h`:262._
 
 Return the default selection visual style.
 
-The default preserves the first retained-selection behavior: selected items render normally and
-unselected point-like items are dimmed while a selection is active.
+The default preserves the first retained-selection behavior: selected items render normally and unselected point-like items are dimmed while a selection is active.
 
 ```c
 DvzSelectionVisualStyle dvz_selection_visual_style(void);
@@ -10043,8 +9899,7 @@ _Declared in `include/datoviz/scene/interaction.h`:249._
 
 Create a retained text object attached to a panel.
 
-The text object owns semantic string, style, placement, and renderer state. Rendering lowers to
-an internal glyph visual during frame preparation.
+The text object owns semantic string, style, placement, and renderer state. Rendering lowers to an internal glyph visual during frame preparation.
 
 ```c
 DvzText * dvz_text(
@@ -10112,9 +9967,7 @@ _Declared in `include/datoviz/scene/text.h`:61._
 
 Return the default retained text placement.
 
-The default is panel-local screen placement. Use `DVZ_TEXT_PLACEMENT_DATA` when text should stay
-anchored to panel data coordinates; `DvzTextPlacement::offset` remains a logical-pixel offset in
-every placement mode.
+The default is panel-local screen placement. Use `DVZ_TEXT_PLACEMENT_DATA` when text should stay anchored to panel data coordinates; `DvzTextPlacement::offset` remains a logical-pixel offset in every placement mode.
 
 ```c
 DvzTextPlacement dvz_text_placement(void);
@@ -10199,9 +10052,7 @@ _Declared in `include/datoviz/scene/text.h`:339._
 
 Replace all items in a retained text collection.
 
-Strings, positions, offsets, anchors, sizes, colors, and angles are copied before return. Passing
-`item_count == 0` clears the collection; otherwise `items` must point to `item_count` entries.
-Use this function when several per-item properties should change atomically.
+Strings, positions, offsets, anchors, sizes, colors, and angles are copied before return. Passing `item_count == 0` clears the collection; otherwise `items` must point to `item_count` entries. Use this function when several per-item properties should change atomically.
 
 ```c
 DvzResult dvz_text_set_items(
@@ -10388,8 +10239,7 @@ _Declared in `include/datoviz/scene/text.h`:236._
 
 Replace the UTF-8 strings of an existing retained text collection.
 
-String contents are copied before return. `item_count` must match the current collection item
-count.
+String contents are copied before return. `item_count` must match the current collection item count.
 
 ```c
 DvzResult dvz_text_set_strings(
@@ -10412,9 +10262,7 @@ _Declared in `include/datoviz/scene/text.h`:271._
 
 Set the style of a retained text object.
 
-`style->font`, when non-NULL, is borrowed and must belong to the same scene as `text`. It must
-remain alive until the text is destroyed or another style is selected. Bold, italic, and
-underline currently record style intent; they do not discover or synthesize alternate faces.
+`style->font`, when non-NULL, is borrowed and must belong to the same scene as `text`. It must remain alive until the text is destroyed or another style is selected. Bold, italic, and underline currently record style intent; they do not discover or synthesize alternate faces.
 
 ```c
 DvzResult dvz_text_set_style(
@@ -10435,10 +10283,7 @@ _Declared in `include/datoviz/scene/text.h`:366._
 
 Return the default retained text style.
 
-The returned style leaves `size_px` unresolved as 0.0f; retained text resolves that value from
-the owning scene font defaults. It also leaves `font` as NULL so font-backed renderers resolve
-the owning scene sans default lazily. Set a positive `size_px` or an explicit scene-owned `font`
-to override those defaults.
+The returned style leaves `size_px` unresolved as 0.0f; retained text resolves that value from the owning scene font defaults. It also leaves `font` as NULL so font-backed renderers resolve the owning scene sans default lazily. Set a positive `size_px` or an explicit scene-owned `font` to override those defaults.
 
 ```c
 DvzTextStyle dvz_text_style(void);
@@ -10474,7 +10319,7 @@ _Declared in `include/datoviz/scene/text.h`:41._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:696._
+    _Declared in `include/datoviz/scene/enums.h`:704._
 
 <a id="type-dvztextitem"></a>
 
@@ -10546,7 +10391,7 @@ _Declared in `include/datoviz/scene/text.h`:41._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:677._
+    _Declared in `include/datoviz/scene/enums.h`:685._
 
 <a id="type-dvztextrenderer"></a>
 
@@ -10562,7 +10407,7 @@ _Declared in `include/datoviz/scene/text.h`:41._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:686._
+    _Declared in `include/datoviz/scene/enums.h`:694._
 
 <a id="type-dvztextstyle"></a>
 
@@ -10593,8 +10438,7 @@ _Declared in `include/datoviz/scene/text.h`:41._
 
 Return the sampled field containing the atlas texture.
 
-The field is owned by the atlas's font scene. It may be bound to glyph visuals but must not be
-destroyed or mutated by the caller.
+The field is owned by the atlas's font scene. It may be bound to glyph visuals but must not be destroyed or mutated by the caller.
 
 ```c
 const DvzSampledField * dvz_text_atlas_field(
@@ -11610,4 +11454,4 @@ _Declared in `include/datoviz/scene/scale.h`:115._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:640._
+    _Declared in `include/datoviz/scene/enums.h`:648._

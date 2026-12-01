@@ -6,9 +6,7 @@ FramePlan builders, DRP2 emission helpers, and packet spans used by runtime and 
 
 !!! info "Status: advanced/unstable"
 
-    This generated page lists exported C functions and their canonical public types
-    classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are
-    documented separately.
+    This generated page lists exported C functions and their canonical public types classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are documented separately.
 
 Use this page for advanced runtime, fixture, or WASM/WebGPU integration work. Ordinary retained scene code should use scene frame artifacts.
 
@@ -430,8 +428,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:492._
 
 Emit split setup/update/frame DRP2 binary packets from a FramePlan.
 
-This native boundary emits the packet stream consumed by the current runtime paths. JSON export
-remains separate fixture/debug output and is not used here.
+This native boundary emits the packet stream consumed by the current runtime paths. JSON export remains separate fixture/debug output and is not used here.
 
 ```c
 DvzFramePlanPacketResult * dvz_frame_plan_emitter_emit_drp2_packets(
@@ -458,9 +455,7 @@ _Declared in `include/datoviz/scene/frame_packets.h`:70._
 
 Look up the DRP2 object id assigned to an emitter-internal key.
 
-Returns the id previously assigned to `key`, or 0 if the key has not been allocated yet.
-Debug/test-only advanced helper; string keys are internal emitter implementation details and are
-not stable public resource names.
+Returns the id previously assigned to `key`, or 0 if the key has not been allocated yet. Debug/test-only advanced helper; string keys are internal emitter implementation details and are not stable public resource names.
 
 ```c
 uint64_t dvz_frame_plan_emitter_object_id(
@@ -683,9 +678,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:93._
 
 Append an explicit texture-to-buffer or buffer-to-texture copy node.
 
-`direction` controls which offset and origin fields apply. Texture-to-buffer copies use
-`src_attachment_index`, `src_origin`, and `dst_offset`. Buffer-to-texture copies use
-`src_offset` and `dst_origin`.
+`direction` controls which offset and origin fields apply. Texture-to-buffer copies use `src_attachment_index`, `src_origin`, and `dst_offset`. Buffer-to-texture copies use `src_offset` and `dst_origin`.
 
 ```c
 _Bool dvz_frame_plan_copy_ex(
@@ -786,8 +779,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:225._
 
 Return a FramePlan node.
 
-The returned pointer is borrowed from the plan. Any call that appends a node may reallocate node
-storage and invalidate it; it is also invalid after the plan is destroyed.
+The returned pointer is borrowed from the plan. Any call that appends a node may reallocate node storage and invalidate it; it is also invalid after the plan is destroyed.
 
 ```c
 const DvzFramePlanNode * dvz_frame_plan_node_get(
@@ -913,9 +905,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:264._
 
 Append an upload node with actual data to be encoded into the DRP2 stream.
 
-Buffer uploads copy the bytes into emitted DRP2 packet/stream storage during emission. Texture
-uploads keep the source pointer borrowed in the emitted in-process stream until runtime execution
-or packet encoding copies it into an arena. Keep texture payloads alive through that boundary.
+Buffer uploads copy the bytes into emitted DRP2 packet/stream storage during emission. Texture uploads keep the source pointer borrowed in the emitted in-process stream until runtime execution or packet encoding copies it into an arena. Keep texture payloads alive through that boundary.
 
 ```c
 _Bool dvz_frame_plan_upload_bytes(
@@ -960,8 +950,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:100._
 
 Append an upload node from a descriptor.
 
-Use this for texture uploads, topology hints, or byte uploads that need explicit metadata at node
-creation time. Texture writes are selected by non-zero `texture_width`.
+Use this for texture uploads, topology hints, or byte uploads that need explicit metadata at node creation time. Texture writes are selected by non-zero `texture_width`.
 
 ```c
 _Bool dvz_frame_plan_upload_ex(

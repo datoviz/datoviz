@@ -6,9 +6,7 @@ Vulkan rendering resources, pipelines, commands, and synchronization through the
 
 !!! info "Status: advanced/unstable"
 
-    This generated page lists exported C functions and their canonical public types
-    classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are
-    documented separately.
+    This generated page lists exported C functions and their canonical public types classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are documented separately.
 
 Use this advanced API when building or integrating a renderer below DRP2. Ordinary applications should use the retained scene and app APIs.
 
@@ -461,8 +459,7 @@ _Declared in `include/datoviz/vklite/sync.h`:364._
 
 Start recording the currently selected owned command buffer.
 
-This convenience wrapper logs failures from dvz_cmd_begin_result(). It must not be used with an
-externally owned command buffer wrapped as already recording.
+This convenience wrapper logs failures from dvz_cmd_begin_result(). It must not be used with an externally owned command buffer wrapped as already recording.
 
 ```c
 void dvz_cmd_begin(
@@ -957,8 +954,7 @@ _Declared in `include/datoviz/vklite/rendering.h`:308._
 
 Stop recording the currently selected owned command buffer.
 
-This convenience wrapper logs failures from dvz_cmd_end_result(). It must not be used with an
-externally owned command buffer wrapped as already recording.
+This convenience wrapper logs failures from dvz_cmd_end_result(). It must not be used with an externally owned command buffer wrapped as already recording.
 
 ```c
 void dvz_cmd_end(
@@ -995,9 +991,7 @@ _Declared in `include/datoviz/vklite/commands.h`:179._
 
 Record a push-constant update for a slots pipeline layout.
 
-The requested byte range must be non-empty, four-byte aligned, contained in a range previously
-declared with `dvz_slots_push()`, and visible to every requested shader stage. The function
-copies `size` bytes from @p data into the command stream before returning.
+The requested byte range must be non-empty, four-byte aligned, contained in a range previously declared with `dvz_slots_push()`, and visible to every requested shader stage. The function copies `size` bytes from @p data into the command stream before returning.
 
 ```c
 DvzResult dvz_cmd_push_constants(
@@ -1026,9 +1020,7 @@ _Declared in `include/datoviz/vklite/slots.h`:128._
 
 Release the command buffers back to the Vulkan command pool.
 
-The wrapper itself remains alive; call dvz_commands_destroy() to also
-tear down the underlying pool and dvz_commands_free() to reclaim the heap
-wrapper allocation.
+The wrapper itself remains alive; call dvz_commands_destroy() to also tear down the underlying pool and dvz_commands_free() to reclaim the heap wrapper allocation.
 
 ```c
 void dvz_cmd_release(
@@ -1256,8 +1248,7 @@ _Declared in `include/datoviz/vklite/commands.h`:113._
 
 Create a set of command buffers.
 
-The status is INIT when the command buffers are initialized, and CREATED when they are filled.
-Reinitializing a live wrapper requires dvz_commands_destroy() first.
+The status is INIT when the command buffers are initialized, and CREATED when they are filled. Reinitializing a live wrapper requires dvz_commands_destroy() first.
 
 ```c
 void dvz_commands(
@@ -1298,10 +1289,7 @@ _Declared in `include/datoviz/vklite/commands.h`:133._
 
 Allocate an empty commands wrapper.
 
-Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers:
-initialize with dvz_commands(), record or wrap existing command buffers,
-destroy when done, and free only if this wrapper came from
-dvz_commands_create_wrapper().
+Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers: initialize with dvz_commands(), record or wrap existing command buffers, destroy when done, and free only if this wrapper came from dvz_commands_create_wrapper().
 
 ```c
 DvzCommands * dvz_commands_create_wrapper(void);
@@ -1335,8 +1323,7 @@ _Declared in `include/datoviz/vklite/commands.h`:143._
 
 Destroy a set of command buffers.
 
-This releases the wrapped Vulkan command buffers and returns the wrapper to
-a reusable initialized state.
+This releases the wrapped Vulkan command buffers and returns the wrapper to a reusable initialized state.
 
 ```c
 void dvz_commands_destroy(
@@ -1387,10 +1374,7 @@ _Declared in `include/datoviz/vklite/commands.h`:123._
 
 Detach a borrowed recording command buffer from a reusable wrapper.
 
-This operation only accepts wrappers initialized by dvz_commands_wrap_borrowed_recording(). It
-clears all borrowed device and command-buffer references without ending, resetting, submitting,
-freeing, or otherwise touching the Vulkan command buffer. Owned and recording-control wrappers
-are rejected without mutation.
+This operation only accepts wrappers initialized by dvz_commands_wrap_borrowed_recording(). It clears all borrowed device and command-buffer references without ending, resetting, submitting, freeing, or otherwise touching the Vulkan command buffer. Owned and recording-control wrappers are rejected without mutation.
 
 ```c
 DvzResult dvz_commands_unwrap(
@@ -1409,9 +1393,7 @@ _Declared in `include/datoviz/vklite/commands.h`:295._
 
 Wrap an existing Vulkan command buffer in a DvzCommands struct.
 
-The wrapped command buffer remains externally owned. This helper is intended for command buffers
-whose owner grants recording-control operations such as begin, end, or reset. Queue submission is
-not supported for wrappers created by this function because no queue is supplied.
+The wrapped command buffer remains externally owned. This helper is intended for command buffers whose owner grants recording-control operations such as begin, end, or reset. Queue submission is not supported for wrappers created by this function because no queue is supplied.
 
 ```c
 void dvz_commands_wrap(
@@ -1433,9 +1415,7 @@ _Declared in `include/datoviz/vklite/commands.h`:265._
 
 Wrap an externally-owned Vulkan command buffer that is already recording.
 
-The returned wrapper may be passed to vklite command-recording helpers only. Calls that would
-begin, end, reset, submit, or destroy the borrowed command buffer are rejected before touching
-Vulkan.
+The returned wrapper may be passed to vklite command-recording helpers only. Calls that would begin, end, reset, submit, or destroy the borrowed command buffer are rejected before touching Vulkan.
 
 ```c
 void dvz_commands_wrap_borrowed_recording(
@@ -1457,8 +1437,7 @@ _Declared in `include/datoviz/vklite/commands.h`:280._
 
 Initialize or reset a rendering wrapper.
 
-Reinitialization clears any previously configured attachment state so callers can safely reuse
-the wrapper across recording passes without relying on direct struct mutation.
+Reinitialization clears any previously configured attachment state so callers can safely reuse the wrapper across recording passes without relying on direct struct mutation.
 
 ```c
 void dvz_rendering(
@@ -1536,9 +1515,7 @@ _Declared in `include/datoviz/vklite/rendering.h`:155._
 
 Allocate an empty rendering wrapper.
 
-DvzRendering is intentionally opaque. It owns a coupled rendering-state bundle whose attachment
-arrays and cached Vulkan structs are kept consistent through the public API rather than direct
-field mutation.
+DvzRendering is intentionally opaque. It owns a coupled rendering-state bundle whose attachment arrays and cached Vulkan structs are kept consistent through the public API rather than direct field mutation.
 
 ```c
 DvzRendering * dvz_rendering_create_wrapper(void);
@@ -2460,9 +2437,7 @@ _Declared in `include/datoviz/vklite/swapchain.h`:234._
 
 Initialize a compute pipeline.
 
-This prepares the wrapper for configuration. Call dvz_compute_create() once
-after setting the shader module and pipeline layout. Recreating a live
-compute pipeline requires dvz_compute_destroy() first.
+This prepares the wrapper for configuration. Call dvz_compute_create() once after setting the shader module and pipeline layout. Recreating a live compute pipeline requires dvz_compute_destroy() first.
 
 ```c
 void dvz_compute(
@@ -2482,8 +2457,7 @@ _Declared in `include/datoviz/vklite/compute.h`:80._
 
 Create a compute pipeline after it has been set up.
 
-This function creates the wrapped Vulkan pipeline exactly once per live
-wrapper. Call dvz_compute_destroy() before attempting to create it again.
+This function creates the wrapped Vulkan pipeline exactly once per live wrapper. Call dvz_compute_destroy() before attempting to create it again.
 
 ```c
 int dvz_compute_create(
@@ -2504,10 +2478,7 @@ _Declared in `include/datoviz/vklite/compute.h`:127._
 
 Allocate an empty compute wrapper.
 
-Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers:
-initialize with dvz_compute(), configure, call dvz_compute_create() once,
-then destroy before any recreate and free only if this wrapper came from
-dvz_compute_create_wrapper().
+Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers: initialize with dvz_compute(), configure, call dvz_compute_create() once, then destroy before any recreate and free only if this wrapper came from dvz_compute_create_wrapper().
 
 ```c
 DvzCompute * dvz_compute_create_wrapper(void);
@@ -2523,8 +2494,7 @@ _Declared in `include/datoviz/vklite/compute.h`:66._
 
 Destroy a compute pipeline.
 
-This releases the wrapped Vulkan pipeline and returns the wrapper to a
-reusable initialized state.
+This releases the wrapped Vulkan pipeline and returns the wrapper to a reusable initialized state.
 
 ```c
 void dvz_compute_destroy(
@@ -2654,12 +2624,7 @@ _Declared in `include/datoviz/vklite/compute.h`:114._
 
 Initialize and allocate descriptors.
 
-This is a one-shot pool-backed allocation helper. The wrapper does not own the descriptor pool
-and does not provide an independent Vulkan destroy entry point. Descriptor sets remain valid
-only while the parent device/pool stays alive, and callers must not allocate into the same
-wrapper twice without discarding it and starting from a fresh wrapper. This
-intentionally differs from the heavier create/destroy/free wrappers used for
-buffers, images, pipelines, and samplers.
+This is a one-shot pool-backed allocation helper. The wrapper does not own the descriptor pool and does not provide an independent Vulkan destroy entry point. Descriptor sets remain valid only while the parent device/pool stays alive, and callers must not allocate into the same wrapper twice without discarding it and starting from a fresh wrapper. This intentionally differs from the heavier create/destroy/free wrappers used for buffers, images, pipelines, and samplers.
 
 ```c
 void dvz_descriptors(
@@ -2707,9 +2672,7 @@ _Declared in `include/datoviz/vklite/descriptors.h`:112._
 
 Allocate an empty descriptor wrapper.
 
-This wrapper is intentionally lightweight: it refers to descriptor sets allocated from the
-device-owned descriptor pool rather than owning an independent Vulkan object with a separate
-destroy path.
+This wrapper is intentionally lightweight: it refers to descriptor sets allocated from the device-owned descriptor pool rather than owning an independent Vulkan object with a separate destroy path.
 
 ```c
 DvzDescriptors * dvz_descriptors_create_wrapper(void);
@@ -2725,8 +2688,7 @@ _Declared in `include/datoviz/vklite/descriptors.h`:59._
 
 Free a descriptor wrapper allocated by dvz_descriptors_create().
 
-This releases the CPU-side wrapper and returns its Vulkan descriptor sets to the parent
-device-owned descriptor pool. The wrapper must be freed before the parent device is destroyed.
+This releases the CPU-side wrapper and returns its Vulkan descriptor sets to the parent device-owned descriptor pool. The wrapper must be freed before the parent device is destroyed.
 
 ```c
 void dvz_descriptors_free(
@@ -2808,9 +2770,7 @@ _Declared in `include/datoviz/vklite/descriptors.h`:86._
 
 Initialize a graphics pipeline.
 
-This prepares the wrapper for configuration. Call dvz_graphics_create() once
-after setting shaders, layout, and fixed-function state. Recreating a live
-graphics pipeline requires dvz_graphics_destroy() first.
+This prepares the wrapper for configuration. Call dvz_graphics_create() once after setting shaders, layout, and fixed-function state. Recreating a live graphics pipeline requires dvz_graphics_destroy() first.
 
 ```c
 void dvz_graphics(
@@ -2993,8 +2953,7 @@ _Declared in `include/datoviz/vklite/graphics.h`:411._
 
 Create a graphics pipeline after it has been set up.
 
-This function creates the wrapped Vulkan pipeline exactly once per live
-wrapper. Call dvz_graphics_destroy() before attempting to create it again.
+This function creates the wrapped Vulkan pipeline exactly once per live wrapper. Call dvz_graphics_destroy() before attempting to create it again.
 
 ```c
 int dvz_graphics_create(
@@ -3015,10 +2974,7 @@ _Declared in `include/datoviz/vklite/graphics.h`:439._
 
 Allocate an empty graphics wrapper.
 
-Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers:
-initialize with dvz_graphics(), configure, call dvz_graphics_create() once,
-then destroy before any recreate and free only if this wrapper came from
-dvz_graphics_create_wrapper().
+Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers: initialize with dvz_graphics(), configure, call dvz_graphics_create() once, then destroy before any recreate and free only if this wrapper came from dvz_graphics_create_wrapper().
 
 ```c
 DvzGraphics * dvz_graphics_create_wrapper(void);
@@ -3124,8 +3080,7 @@ _Declared in `include/datoviz/vklite/graphics.h`:287._
 
 Destroy a graphics pipeline.
 
-This releases the wrapped Vulkan pipeline and returns the wrapper to a
-reusable initialized state.
+This releases the wrapped Vulkan pipeline and returns the wrapper to a reusable initialized state.
 
 ```c
 void dvz_graphics_destroy(
@@ -3293,8 +3248,7 @@ _Declared in `include/datoviz/vklite/graphics.h`:209._
 
 #### `dvz_graphics_primitive_restart()` { #dvz_graphics_primitive_restart .dvz-api-function }
 
-Set whether a special index value (when using indexed rendering) allows to restart the
-primitive.
+Set whether a special index value (when using indexed rendering) allows to restart the primitive.
 
 ```c
 void dvz_graphics_primitive_restart(
@@ -3513,8 +3467,7 @@ _Declared in `include/datoviz/vklite/graphics.h`:355._
 
 Create a shader module.
 
-This function creates the wrapped Vulkan shader module exactly once per live
-wrapper. Call dvz_shader_destroy() before attempting to create it again.
+This function creates the wrapped Vulkan shader module exactly once per live wrapper. Call dvz_shader_destroy() before attempting to create it again.
 
 ```c
 int dvz_shader(
@@ -3539,9 +3492,7 @@ _Declared in `include/datoviz/vklite/shader.h`:71._
 
 Allocate an empty shader wrapper.
 
-Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers:
-call dvz_shader() once per live wrapper, destroy before any recreate, and
-free only if this wrapper came from dvz_shader_create_wrapper().
+Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers: call dvz_shader() once per live wrapper, destroy before any recreate, and free only if this wrapper came from dvz_shader_create_wrapper().
 
 ```c
 DvzShader * dvz_shader_create_wrapper(void);
@@ -3557,8 +3508,7 @@ _Declared in `include/datoviz/vklite/shader.h`:54._
 
 Destroy a shader module.
 
-This releases the wrapped Vulkan shader module and returns the wrapper to a
-reusable initialized state.
+This releases the wrapped Vulkan shader module and returns the wrapper to a reusable initialized state.
 
 ```c
 void dvz_shader_destroy(
@@ -3609,9 +3559,7 @@ _Declared in `include/datoviz/vklite/shader.h`:81._
 
 Initialize pipeline slots (aka Vulkan descriptor set layout).
 
-This prepares the wrapper for configuration. Call dvz_slots_create() once
-after declaring bindings and push-constant ranges. Recreating live slots
-requires dvz_slots_destroy() first.
+This prepares the wrapper for configuration. Call dvz_slots_create() once after declaring bindings and push-constant ranges. Recreating live slots requires dvz_slots_destroy() first.
 
 ```c
 void dvz_slots(
@@ -3676,8 +3624,7 @@ _Declared in `include/datoviz/vklite/slots.h`:201._
 
 Create a pipeline layout that combines two existing descriptor set layouts.
 
-The resulting pipeline layout covers set 0 (from layout0) and set 1 (from layout1).
-The returned VkPipelineLayout must be destroyed by the caller with vkDestroyPipelineLayout.
+The resulting pipeline layout covers set 0 (from layout0) and set 1 (from layout1). The returned VkPipelineLayout must be destroyed by the caller with vkDestroyPipelineLayout.
 
 ```c
 VkPipelineLayout dvz_slots_combined_pipeline_layout(
@@ -3700,9 +3647,7 @@ _Declared in `include/datoviz/vklite/slots.h`:169._
 
 Create the slots after they have been set up.
 
-This function creates the wrapped Vulkan descriptor-set layouts and pipeline
-layout exactly once per live wrapper. Call dvz_slots_destroy() before
-attempting to create them again.
+This function creates the wrapped Vulkan descriptor-set layouts and pipeline layout exactly once per live wrapper. Call dvz_slots_destroy() before attempting to create them again.
 
 ```c
 int dvz_slots_create(
@@ -3723,10 +3668,7 @@ _Declared in `include/datoviz/vklite/slots.h`:144._
 
 Allocate an empty slots wrapper.
 
-Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers:
-initialize with dvz_slots(), configure, call dvz_slots_create() once, then
-destroy before any recreate and free only if this wrapper came from
-dvz_slots_create_wrapper().
+Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers: initialize with dvz_slots(), configure, call dvz_slots_create() once, then destroy before any recreate and free only if this wrapper came from dvz_slots_create_wrapper().
 
 ```c
 DvzSlots * dvz_slots_create_wrapper(void);
@@ -3763,8 +3705,7 @@ _Declared in `include/datoviz/vklite/slots.h`:223._
 
 Destroy the slots.
 
-This releases the wrapped Vulkan layouts and returns the wrapper to a
-reusable initialized state.
+This releases the wrapped Vulkan layouts and returns the wrapper to a reusable initialized state.
 
 ```c
 void dvz_slots_destroy(
@@ -3979,9 +3920,7 @@ _Declared in `include/datoviz/vklite/slots.h`:234._
 
 Initialize a GPU buffer.
 
-This prepares the wrapper for configuration. Call dvz_buffer_create() once
-after setting the desired size, usage, and allocation flags. Recreating a
-live buffer requires dvz_buffer_destroy() first.
+This prepares the wrapper for configuration. Call dvz_buffer_create() once after setting the desired size, usage, and allocation flags. Recreating a live buffer requires dvz_buffer_destroy() first.
 
 ```c
 void dvz_buffer(
@@ -4020,8 +3959,7 @@ _Declared in `include/datoviz/vklite/buffers.h`:82._
 
 Create the buffer after it has been set.
 
-This function creates the wrapped Vulkan buffer exactly once per live
-wrapper. Call dvz_buffer_destroy() before attempting to create it again.
+This function creates the wrapped Vulkan buffer exactly once per live wrapper. Call dvz_buffer_destroy() before attempting to create it again.
 
 ```c
 int dvz_buffer_create(
@@ -4042,10 +3980,7 @@ _Declared in `include/datoviz/vklite/buffers.h`:140._
 
 Allocate an empty buffer wrapper.
 
-Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers:
-initialize with dvz_buffer(), configure, call dvz_buffer_create() once, then
-destroy before any recreate and free only if this wrapper came from
-dvz_buffer_create_wrapper().
+Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers: initialize with dvz_buffer(), configure, call dvz_buffer_create() once, then destroy before any recreate and free only if this wrapper came from dvz_buffer_create_wrapper().
 
 ```c
 DvzBuffer * dvz_buffer_create_wrapper(void);
@@ -4061,8 +3996,7 @@ _Declared in `include/datoviz/vklite/buffers.h`:63._
 
 Destroy a buffer.
 
-This releases the wrapped Vulkan buffer and returns the wrapper to a reusable
-initialized state.
+This releases the wrapped Vulkan buffer and returns the wrapper to a reusable initialized state.
 
 ```c
 void dvz_buffer_destroy(
@@ -4082,9 +4016,7 @@ _Declared in `include/datoviz/vklite/buffers.h`:255._
 
 Download a buffer data to the CPU.
 
-!!! important
-This function does **not** use any GPU synchronization primitive: this is the responsibility
-of the caller.
+!!! important This function does **not** use any GPU synchronization primitive: this is the responsibility of the caller.
 
 ```c
 void dvz_buffer_download(
@@ -4256,9 +4188,7 @@ _Declared in `include/datoviz/vklite/buffers.h`:210._
 
 Upload data to a GPU buffer.
 
-!!! important
-This function does **not** use any GPU synchronization primitive: this is the responsibility
-of the caller.
+!!! important This function does **not** use any GPU synchronization primitive: this is the responsibility of the caller.
 
 ```c
 void dvz_buffer_upload(
@@ -4670,9 +4600,7 @@ _Declared in `include/datoviz/vklite/images.h`:411._
 
 Initialize image views for an existing images wrapper.
 
-This prepares the wrapper for configuration. Call dvz_image_views_create()
-once after setting the desired view type, aspect, and subresource range.
-Recreating live image views requires dvz_image_views_destroy() first.
+This prepares the wrapper for configuration. Call dvz_image_views_create() once after setting the desired view type, aspect, and subresource range. Recreating live image views requires dvz_image_views_destroy() first.
 
 ```c
 void dvz_image_views(
@@ -4727,9 +4655,7 @@ _Declared in `include/datoviz/vklite/images.h`:374._
 
 Create image views.
 
-This function creates the wrapped Vulkan image views exactly once per live
-wrapper. Call dvz_image_views_destroy() before attempting to create them
-again.
+This function creates the wrapped Vulkan image views exactly once per live wrapper. Call dvz_image_views_destroy() before attempting to create them again.
 
 ```c
 int dvz_image_views_create(
@@ -4750,10 +4676,7 @@ _Declared in `include/datoviz/vklite/images.h`:353._
 
 Allocate an empty image-view wrapper.
 
-Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers:
-initialize with dvz_image_views(), configure, call dvz_image_views_create()
-once, then destroy before any recreate and free only if this wrapper came
-from dvz_image_views_create_wrapper().
+Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers: initialize with dvz_image_views(), configure, call dvz_image_views_create() once, then destroy before any recreate and free only if this wrapper came from dvz_image_views_create_wrapper().
 
 ```c
 DvzImageViews * dvz_image_views_create_wrapper(void);
@@ -4769,8 +4692,7 @@ _Declared in `include/datoviz/vklite/images.h`:89._
 
 Destroy image views.
 
-This releases the wrapped Vulkan image views and returns the wrapper to a
-reusable initialized state.
+This releases the wrapped Vulkan image views and returns the wrapper to a reusable initialized state.
 
 ```c
 void dvz_image_views_destroy(
@@ -4883,9 +4805,7 @@ _Declared in `include/datoviz/vklite/images.h`:307._
 
 Initialize a set of GPU images.
 
-This prepares the wrapper for configuration. Call dvz_images_create() once
-after setting the desired format, size, usage, and allocation policy.
-Recreating a live image set requires dvz_images_destroy() first.
+This prepares the wrapper for configuration. Call dvz_images_create() once after setting the desired format, size, usage, and allocation policy. Recreating a live image set requires dvz_images_destroy() first.
 
 ```c
 void dvz_images(
@@ -4946,8 +4866,7 @@ _Declared in `include/datoviz/vklite/images.h`:240._
 
 Create the images after they have been set up.
 
-This function creates the wrapped Vulkan images exactly once per live
-wrapper. Call dvz_images_destroy() before attempting to create them again.
+This function creates the wrapped Vulkan images exactly once per live wrapper. Call dvz_images_destroy() before attempting to create them again.
 
 ```c
 int dvz_images_create(
@@ -4968,10 +4887,7 @@ _Declared in `include/datoviz/vklite/images.h`:219._
 
 Allocate an empty images wrapper.
 
-Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers:
-initialize with dvz_images(), configure, call dvz_images_create() once, then
-destroy before any recreate and free only if this wrapper came from
-dvz_images_create_wrapper().
+Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers: initialize with dvz_images(), configure, call dvz_images_create() once, then destroy before any recreate and free only if this wrapper came from dvz_images_create_wrapper().
 
 ```c
 DvzImages * dvz_images_create_wrapper(void);
@@ -4987,8 +4903,7 @@ _Declared in `include/datoviz/vklite/images.h`:66._
 
 Destroy images.
 
-This releases Datoviz-owned Vulkan images and returns the wrapper to a reusable initialized
-state. Images installed with `dvz_images_wrap()` are borrowed and are not destroyed.
+This releases Datoviz-owned Vulkan images and returns the wrapper to a reusable initialized state. Images installed with `dvz_images_wrap()` are borrowed and are not destroyed.
 
 ```c
 void dvz_images_destroy(
@@ -5189,8 +5104,7 @@ _Declared in `include/datoviz/vklite/images.h`:156._
 
 Wrap an existing Vulkan image into a DvzImages struct.
 
-The Vulkan image remains externally owned. Datoviz records the handle for view creation,
-transitions, and descriptor binding according to later calls, but does not destroy the image.
+The Vulkan image remains externally owned. Datoviz records the handle for view creation, transitions, and descriptor binding according to later calls, but does not destroy the image.
 
 ```c
 void dvz_images_wrap(
@@ -5216,9 +5130,7 @@ _Declared in `include/datoviz/vklite/images.h`:278._
 
 Initialize a texture sampler.
 
-This prepares the wrapper for configuration. Call dvz_sampler_create() once
-after setting filter and address-mode state. Recreating a live sampler
-requires dvz_sampler_destroy() first.
+This prepares the wrapper for configuration. Call dvz_sampler_create() once after setting filter and address-mode state. Recreating a live sampler requires dvz_sampler_destroy() first.
 
 ```c
 void dvz_sampler(
@@ -5276,8 +5188,7 @@ _Declared in `include/datoviz/vklite/sampler.h`:124._
 
 Create the sampler after it has been set up.
 
-This function creates the wrapped Vulkan sampler exactly once per live
-wrapper. Call dvz_sampler_destroy() before attempting to create it again.
+This function creates the wrapped Vulkan sampler exactly once per live wrapper. Call dvz_sampler_destroy() before attempting to create it again.
 
 ```c
 int dvz_sampler_create(
@@ -5298,10 +5209,7 @@ _Declared in `include/datoviz/vklite/sampler.h`:137._
 
 Allocate an empty sampler wrapper.
 
-Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers:
-initialize with dvz_sampler(), configure, call dvz_sampler_create() once,
-then destroy before any recreate and free only if this wrapper came from
-dvz_sampler_create_wrapper().
+Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers: initialize with dvz_sampler(), configure, call dvz_sampler_create() once, then destroy before any recreate and free only if this wrapper came from dvz_sampler_create_wrapper().
 
 ```c
 DvzSampler * dvz_sampler_create_wrapper(void);
@@ -5317,8 +5225,7 @@ _Declared in `include/datoviz/vklite/sampler.h`:68._
 
 Destroy a sampler.
 
-This releases the wrapped Vulkan sampler and returns the wrapper to a
-reusable initialized state.
+This releases the wrapped Vulkan sampler and returns the wrapper to a reusable initialized state.
 
 ```c
 void dvz_sampler_destroy(
@@ -5761,8 +5668,7 @@ _Declared in `include/datoviz/vklite/sync.h`:300._
 
 Add a buffer barrier to a set of barriers
 
-Each barrier kind has capacity `DVZ_MAX_BARRIERS`. Returns NULL when the buffer-barrier capacity
-is exhausted.
+Each barrier kind has capacity `DVZ_MAX_BARRIERS`. Returns NULL when the buffer-barrier capacity is exhausted.
 
 ```c
 DvzBarrierBuffer * dvz_barriers_buffer(
@@ -5856,8 +5762,7 @@ _Declared in `include/datoviz/vklite/sync.h`:310._
 
 Add an image barrier to a set of barriers
 
-Each barrier kind has capacity `DVZ_MAX_BARRIERS`. Returns NULL when the image-barrier capacity
-is exhausted.
+Each barrier kind has capacity `DVZ_MAX_BARRIERS`. Returns NULL when the image-barrier capacity is exhausted.
 
 ```c
 DvzBarrierImage * dvz_barriers_image(
@@ -5895,8 +5800,7 @@ _Declared in `include/datoviz/vklite/sync.h`:394._
 
 Add a memory barrier to a set of barriers
 
-Each barrier kind has capacity `DVZ_MAX_BARRIERS`. Returns NULL when the memory-barrier capacity
-is exhausted.
+Each barrier kind has capacity `DVZ_MAX_BARRIERS`. Returns NULL when the memory-barrier capacity is exhausted.
 
 ```c
 DvzBarrierMemory * dvz_barriers_memory(
@@ -6275,8 +6179,7 @@ _Declared in `include/datoviz/vklite/sync.h`:593._
 
 Add a command buffer to the submission.
 
-A submission stores at most `DVZ_MAX_COMMANDS` command buffers. Extra command buffers are ignored
-after logging an error.
+A submission stores at most `DVZ_MAX_COMMANDS` command buffers. Extra command buffers are ignored after logging an error.
 
 ```c
 void dvz_submit_command(
@@ -6381,8 +6284,7 @@ _Declared in `include/datoviz/vklite/sync.h`:690._
 
 Add a semaphore to signal.
 
-A submission stores at most `DVZ_MAX_SEMAPHORES` signal semaphores. Extra signals are ignored
-after logging an error.
+A submission stores at most `DVZ_MAX_SEMAPHORES` signal semaphores. Extra signals are ignored after logging an error.
 
 ```c
 void dvz_submit_signal(
@@ -6423,8 +6325,7 @@ _Declared in `include/datoviz/vklite/sync.h`:658._
 
 Add a semaphore to wait on.
 
-A submission stores at most `DVZ_MAX_SEMAPHORES` wait semaphores. Extra waits are ignored after
-logging an error.
+A submission stores at most `DVZ_MAX_SEMAPHORES` wait semaphores. Extra waits are ignored after logging an error.
 
 ```c
 void dvz_submit_wait(

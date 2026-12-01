@@ -6,9 +6,7 @@ Panel-level rendering techniques including multisampling and depth-based post-pr
 
 !!! info "Status: stable"
 
-    This generated page lists exported C functions and their canonical public types
-    classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are
-    documented separately.
+    This generated page lists exported C functions and their canonical public types classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are documented separately.
 
 Use this page to configure rendering techniques that operate on a complete panel rather than one visual family.
 
@@ -92,9 +90,7 @@ _Declared in `include/datoviz/scene.h`:1409._
 
 Configure ambient occlusion for one panel.
 
-AO evaluates deterministic view-space visibility from the coherent opaque surface record and
-applies it only to eligible ambient or indirect diffuse lighting. Pass NULL to disable AO on the
-panel. Descriptor values are clamped to implementation-supported ranges.
+AO evaluates deterministic view-space visibility from the coherent opaque surface record and applies it only to eligible ambient or indirect diffuse lighting. Pass NULL to disable AO on the panel. Descriptor values are clamped to implementation-supported ranges.
 
 ```c
 DvzResult dvz_panel_set_ao(
@@ -182,9 +178,7 @@ _Declared in `include/datoviz/scene.h`:1374._
 
 Configure Eye-Dome Lighting for one panel.
 
-EDL is a depth-based post-process intended to improve local depth perception for dense point,
-pixel, and opaque geometry views. Pass NULL to disable EDL on the panel. The descriptor values
-are clamped to implementation-supported ranges.
+EDL is a depth-based post-process intended to improve local depth perception for dense point, pixel, and opaque geometry views. Pass NULL to disable EDL on the panel. The descriptor values are clamped to implementation-supported ranges.
 
 ```c
 DvzResult dvz_panel_set_edl(
@@ -241,8 +235,7 @@ _Declared in `include/datoviz/scene.h`:694._
 
 Configure internal multisample antialiasing for one panel.
 
-The panel renders opaque scene color/depth into transient multisample attachments and resolves
-into the figure target. Pass NULL or a descriptor with enabled=false to disable MSAA.
+The panel renders opaque scene color/depth into transient multisample attachments and resolves into the figure target. Pass NULL or a descriptor with enabled=false to disable MSAA.
 
 ```c
 DvzResult dvz_panel_set_msaa(
@@ -285,9 +278,7 @@ _Declared in `include/datoviz/scene.h`:1401._
 
 Configure generic screen-space scene occlusion for one panel.
 
-Scene occlusion is active only when the panel contains at least one visible visual marked as a
-scene occluder and at least one visible visual marked as scene-occluded. Pass NULL or a disabled
-descriptor to disable the panel path.
+Scene occlusion is active only when the panel contains at least one visible visual marked as a scene occluder and at least one visible visual marked as scene-occluded. Pass NULL or a disabled descriptor to disable the panel path.
 
 ```c
 DvzResult dvz_panel_set_scene_occlusion(
@@ -335,7 +326,7 @@ DvzResult dvz_visual_set_scene_occluded(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `enabled` | `_Bool` | whether the visual should be attenuated by scene occlusion |
 
-_Declared in `include/datoviz/scene.h`:1979._
+_Declared in `include/datoviz/scene.h`:1994._
 
 #### `dvz_visual_set_scene_occluder()` { #dvz_visual_set_scene_occluder .dvz-api-function }
 
@@ -354,7 +345,7 @@ DvzResult dvz_visual_set_scene_occluder(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `enabled` | `_Bool` | whether the visual should act as a scene occluder |
 
-_Declared in `include/datoviz/scene.h`:1969._
+_Declared in `include/datoviz/scene.h`:1984._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -417,7 +408,7 @@ DvzResult dvz_visual_set_volume_occluded(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `enabled` | `_Bool` | whether the visual should sample panel volume occlusion |
 
-_Declared in `include/datoviz/scene.h`:1959._
+_Declared in `include/datoviz/scene.h`:1974._
 
 #### `dvz_volume_occlusion_desc()` { #dvz_volume_occlusion_desc .dvz-api-function }
 

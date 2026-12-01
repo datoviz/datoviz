@@ -6,9 +6,7 @@ Vulkan instances, devices, queues, allocation, GPU contexts, and memory interop.
 
 !!! info "Status: advanced/unstable"
 
-    This generated page lists exported C functions and their canonical public types
-    classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are
-    documented separately.
+    This generated page lists exported C functions and their canonical public types classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are documented separately.
 
 Use this advanced API for direct Vulkan ownership and interop below vklite.
 
@@ -157,10 +155,7 @@ Types: 27
 
 Create an allocator for the stable low-level Datoviz allocation path.
 
-This is the main allocator entry point for regular buffer/image allocation workflows.
-External-memory interop remains a narrower advanced path documented in
-`datoviz/vk/memory_interop.h`. Reinitializing a live allocator requires
-dvz_allocator_destroy() first.
+This is the main allocator entry point for regular buffer/image allocation workflows. External-memory interop remains a narrower advanced path documented in `datoviz/vk/memory_interop.h`. Reinitializing a live allocator requires dvz_allocator_destroy() first.
 
 ```c
 int dvz_device_allocator(
@@ -546,8 +541,7 @@ _Declared in `include/datoviz/vk/queues.h`:191._
 
 Get a queue for a role from a queue-selection plan or device-owned queue table.
 
-The returned queue may be a dedicated queue for the role, or the main queue when that queue
-intentionally satisfies the requested role.
+The returned queue may be a dedicated queue for the role, or the main queue when that queue intentionally satisfies the requested role.
 
 ```c
 DvzQueue * dvz_queue_from_role(
@@ -637,9 +631,7 @@ _Declared in `include/datoviz/vk/queues.h`:210._
 
 Choose a logical-device queue plan from a capability snapshot.
 
-This function is part of the intentional public low-level queue-planning API. It does not create
-Vulkan queues by itself; it selects family/role assignments that higher-level device setup then
-requests explicitly.
+This function is part of the intentional public low-level queue-planning API. It does not create Vulkan queues by itself; it selects family/role assignments that higher-level device setup then requests explicitly.
 
 ```c
 void dvz_queues(
@@ -1352,9 +1344,7 @@ _Declared in `include/datoviz/vk/gpu.h`:79._
 
 Query a GPU queue-family capability snapshot from an instance.
 
-Together with DvzQueues, this forms the public low-level queue-planning surface used before
-device creation. Callers should treat the result as a capability snapshot, not as owned runtime
-state.
+Together with DvzQueues, this forms the public low-level queue-planning surface used before device creation. Callers should treat the result as a capability snapshot, not as owned runtime state.
 
 ```c
 _Bool dvz_instance_gpu_queue_caps(
@@ -1464,9 +1454,7 @@ _Declared in `include/datoviz/vk/instance.h`:162._
 
 Get the supported extensions before creating an instance.
 
-The returned string array is borrowed instance-owned storage. It remains valid until the next
-extension probe on the same instance or instance destruction. Callers must not mutate or free the
-array or strings.
+The returned string array is borrowed instance-owned storage. It remains valid until the next extension probe on the same instance or instance destruction. Callers must not mutate or free the array or strings.
 
 ```c
 char ** dvz_instance_supported_extensions(
@@ -1487,9 +1475,7 @@ _Declared in `include/datoviz/vk/instance.h`:218._
 
 Get the supported layers before creating an instance.
 
-The returned string array is borrowed instance-owned storage. It remains valid until the next
-layer probe on the same instance or instance destruction. Callers must not mutate or free the
-array or strings.
+The returned string array is borrowed instance-owned storage. It remains valid until the next layer probe on the same instance or instance destruction. Callers must not mutate or free the array or strings.
 
 ```c
 char ** dvz_instance_supported_layers(
@@ -1559,10 +1545,7 @@ _Declared in `include/datoviz/vk/instance.h`:178._
 
 Allocate an empty allocation wrapper.
 
-Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers:
-fill them through allocator create/import helpers, destroy the owning Vulkan
-resource before discarding them, and free only if this wrapper came from
-dvz_allocation_create().
+Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers: fill them through allocator create/import helpers, destroy the owning Vulkan resource before discarding them, and free only if this wrapper came from dvz_allocation_create().
 
 ```c
 DvzAllocation * dvz_allocation_create(void);
@@ -1647,9 +1630,7 @@ _Declared in `include/datoviz/vk/memory.h`:126._
 
 Return the Vulkan device-memory handle backing an allocation.
 
-This is an advanced interop helper for external-memory workflows. Regular Datoviz callers
-should prefer the allocator/map/copy helpers in `memory.h` instead of depending on raw memory
-handles.
+This is an advanced interop helper for external-memory workflows. Regular Datoviz callers should prefer the allocator/map/copy helpers in `memory.h` instead of depending on raw memory handles.
 
 ```c
 VkDeviceMemory dvz_allocation_memory(
@@ -1703,8 +1684,7 @@ _Declared in `include/datoviz/vk/memory.h`:167._
 
 Allocate and create a Vulkan buffer.
 
-The input create-info struct is treated as caller-owned configuration and is
-not retained or mutated after this call returns.
+The input create-info struct is treated as caller-owned configuration and is not retained or mutated after this call returns.
 
 ```c
 int dvz_allocator_buffer(
@@ -1781,9 +1761,7 @@ _Declared in `include/datoviz/vk/memory.h`:283._
 
 Allocate an empty allocator wrapper.
 
-Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers:
-initialize with dvz_device_allocator(), destroy with dvz_allocator_destroy(),
-and free only if this wrapper came from dvz_allocator_create().
+Heap-allocated wrappers follow the same lifecycle as stack-owned wrappers: initialize with dvz_device_allocator(), destroy with dvz_allocator_destroy(), and free only if this wrapper came from dvz_allocator_create().
 
 ```c
 DvzVma * dvz_allocator_create(void);
@@ -1876,8 +1854,7 @@ _Declared in `include/datoviz/vk/memory.h`:116._
 
 Export an allocation for another GPU API.
 
-This function is part of the advanced external-memory interop surface. It is intended for
-specialized paths such as video/interop plumbing rather than ordinary Datoviz allocation use.
+This function is part of the advanced external-memory interop surface. It is intended for specialized paths such as video/interop plumbing rather than ordinary Datoviz allocation use.
 
 ```c
 int dvz_allocator_export(
@@ -1900,8 +1877,7 @@ _Declared in `include/datoviz/vk/memory_interop.h`:204._
 
 Return the external-handle type configured on an allocator.
 
-This helper belongs to the narrower external-memory interop surface rather than the stable
-allocation path.
+This helper belongs to the narrower external-memory interop surface rather than the stable allocation path.
 
 ```c
 VkExternalMemoryHandleTypeFlagsKHR dvz_allocator_external(
@@ -1959,8 +1935,7 @@ _Declared in `include/datoviz/vk/memory.h`:83._
 
 Allocate and create a Vulkan image.
 
-The input create-info struct is treated as caller-owned configuration and is
-not retained or mutated after this call returns.
+The input create-info struct is treated as caller-owned configuration and is not retained or mutated after this call returns.
 
 ```c
 int dvz_allocator_image(
@@ -1987,18 +1962,11 @@ _Declared in `include/datoviz/vk/memory.h`:221._
 
 Import an external GPU data pointer to a Vulkan buffer.
 
-This function belongs to the advanced external-memory interop surface, not the stable
-low-level allocation path.
+This function belongs to the advanced external-memory interop surface, not the stable low-level allocation path.
 
-This declaration remains intentionally public even though the active branch currently exercises
-import paths only narrowly; future allocator-interop hardening is expected to build on this
-surface rather than reintroducing private entry points.
+This declaration remains intentionally public even though the active branch currently exercises import paths only narrowly; future allocator-interop hardening is expected to build on this surface rather than reintroducing private entry points.
 
-!!! warning
-This CUDA/CuPy-owned pointer -> Vulkan import direction remains experimental on the current
-branch. It is unreliable in practice and should not be treated as a stable v0.4 contract.
-Prefer the opposite direction: create/export Vulkan memory first, then import the external
-memory handle into CUDA/CuPy.
+!!! warning This CUDA/CuPy-owned pointer -> Vulkan import direction remains experimental on the current branch. It is unreliable in practice and should not be treated as a stable v0.4 contract. Prefer the opposite direction: create/export Vulkan memory first, then import the external memory handle into CUDA/CuPy.
 
 ```c
 int dvz_allocator_import_buffer(
@@ -2027,12 +1995,9 @@ _Declared in `include/datoviz/vk/memory_interop.h`:352._
 
 Import an external GPU data pointer to a Vulkan image.
 
-This function belongs to the advanced external-memory interop surface, not the stable
-low-level allocation path.
+This function belongs to the advanced external-memory interop surface, not the stable low-level allocation path.
 
-This declaration remains intentionally public even though the active branch does not yet rely on
-image import broadly; future allocator-interop hardening is expected to build on this surface
-rather than reintroducing private entry points.
+This declaration remains intentionally public even though the active branch does not yet rely on image import broadly; future allocator-interop hardening is expected to build on this surface rather than reintroducing private entry points.
 
 ```c
 int dvz_allocator_import_image(
@@ -2121,9 +2086,7 @@ _Declared in `include/datoviz/vk/memory.h`:243._
 
 Export a Vulkan-owned buffer allocation and package external interop metadata.
 
-This helper transfers ownership of `out->memory_handle` to the caller on success. The optional
-`semaphore_handle` is copied into the descriptor as metadata; ownership of that handle remains
-defined by the call site that exported it.
+This helper transfers ownership of `out->memory_handle` to the caller on success. The optional `semaphore_handle` is copied into the descriptor as metadata; ownership of that handle remains defined by the call site that exported it.
 
 ```c
 int dvz_interop_buffer_export(
@@ -2172,11 +2135,7 @@ _Declared in `include/datoviz/vk/memory_interop.h`:116._
 
 Export a vklite buffer and package external interop metadata.
 
-This is the preferred public helper for CUDA/CuPy import of Datoviz/Vulkan-owned buffers. It
-avoids exposing private `DvzBuffer` allocation internals to examples and bindings. On success,
-ownership of `out->memory_handle` transfers to the caller. If `config->semaphore` is non-NULL,
-this function also exports a semaphore handle and transfers `out->semaphore_handle` ownership to
-the caller.
+This is the preferred public helper for CUDA/CuPy import of Datoviz/Vulkan-owned buffers. It avoids exposing private `DvzBuffer` allocation internals to examples and bindings. On success, ownership of `out->memory_handle` transfers to the caller. If `config->semaphore` is non-NULL, this function also exports a semaphore handle and transfers `out->semaphore_handle` ownership to the caller.
 
 ```c
 int dvz_interop_buffer_export_from_buffer(
@@ -2199,10 +2158,7 @@ _Declared in `include/datoviz/vk/memory_interop.h`:246._
 
 Signal a timeline semaphore from the main Vulkan queue after ordered transfer reads.
 
-This helper submits an owned barrier command and signals `semaphore` from that GPU queue; it
-never performs a CPU semaphore signal. Call it only after the declared transfer reads were
-submitted to the same main queue, so queue order releases the buffer to the external writer.
-`buffer` remains caller-owned and this helper does not alter its ownership or lifetime.
+This helper submits an owned barrier command and signals `semaphore` from that GPU queue; it never performs a CPU semaphore signal. Call it only after the declared transfer reads were submitted to the same main queue, so queue order releases the buffer to the external writer. `buffer` remains caller-owned and this helper does not alter its ownership or lifetime.
 
 ```c
 _Bool dvz_interop_buffer_signal_timeline_after_transfer(
@@ -2229,9 +2185,7 @@ _Declared in `include/datoviz/vk/memory_interop.h`:309._
 
 Wait on a timeline semaphore before Vulkan reads an interop buffer as vertex input.
 
-This helper is the explicit Vulkan-side synchronization point for CUDA/CuPy writes into a
-Vulkan-owned exported buffer. It submits a short barrier command on the main queue that waits for
-`semaphore` to reach `value`, then makes external writes visible to vertex-attribute reads.
+This helper is the explicit Vulkan-side synchronization point for CUDA/CuPy writes into a Vulkan-owned exported buffer. It submits a short barrier command on the main queue that waits for `semaphore` to reach `value`, then makes external writes visible to vertex-attribute reads.
 
 ```c
 _Bool dvz_interop_buffer_wait_timeline(
@@ -2258,11 +2212,7 @@ _Declared in `include/datoviz/vk/memory_interop.h`:289._
 
 Wait on a timeline semaphore before Vulkan consumes externally written interop-buffer data.
 
-This helper is the explicit Vulkan-side synchronization point for CUDA/CuPy writes into a
-Vulkan-owned exported buffer. It submits a short barrier command on the main queue that waits for
-`semaphore` to reach `value`, then makes external writes visible to the declared `consumer`.
-`buffer` remains caller-owned; this function borrows it and only records/submits its own command
-buffer on the device main queue.
+This helper is the explicit Vulkan-side synchronization point for CUDA/CuPy writes into a Vulkan-owned exported buffer. It submits a short barrier command on the main queue that waits for `semaphore` to reach `value`, then makes external writes visible to the declared `consumer`. `buffer` remains caller-owned; this function borrows it and only records/submits its own command buffer on the device main queue.
 
 ```c
 _Bool dvz_interop_buffer_wait_timeline_for_consumer(
@@ -2291,10 +2241,7 @@ _Declared in `include/datoviz/vk/memory_interop.h`:269._
 
 Create an advanced GPU context for Vulkan-owned CUDA/CuPy interop buffers.
 
-This helper is binding substrate, not the final high-level Python API. It creates a Datoviz GPU
-context whose allocator exports Vulkan memory with `memory_handle_type`, and whose device has the
-external-memory, external-semaphore, and timeline-semaphore support needed by the Linux/NVIDIA
-CuPy smoke. Destroy the returned context with dvz_gpu_ctx_destroy().
+This helper is binding substrate, not the final high-level Python API. It creates a Datoviz GPU context whose allocator exports Vulkan memory with `memory_handle_type`, and whose device has the external-memory, external-semaphore, and timeline-semaphore support needed by the Linux/NVIDIA CuPy smoke. Destroy the returned context with dvz_gpu_ctx_destroy().
 
 ```c
 DvzGpuCtx * dvz_interop_gpu_ctx(
@@ -2315,10 +2262,7 @@ _Declared in `include/datoviz/vk/memory_interop.h`:153._
 
 Create an advanced GPU context for CUDA/CuPy interop that also supports presentation.
 
-This is the configurable variant of dvz_interop_gpu_ctx(). It keeps the same external-memory
-allocator policy and timeline-semaphore setup, then optionally adds caller-provided Vulkan
-instance extensions and canvas/swapchain device extensions. Use it when a borrowed interop GPU
-context must also back a visible GLFW or hosted-surface canvas.
+This is the configurable variant of dvz_interop_gpu_ctx(). It keeps the same external-memory allocator policy and timeline-semaphore setup, then optionally adds caller-provided Vulkan instance extensions and canvas/swapchain device extensions. Use it when a borrowed interop GPU context must also back a visible GLFW or hosted-surface canvas.
 
 ```c
 DvzGpuCtx * dvz_interop_gpu_ctx_ex(

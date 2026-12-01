@@ -6,9 +6,7 @@ Boxes, vectors, animation curves, parallelism, pseudo-random generation, and sta
 
 !!! info "Status: stable"
 
-    This generated page lists exported C functions and their canonical public types
-    classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are
-    documented separately.
+    This generated page lists exported C functions and their canonical public types classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are documented separately.
 
 Use these helpers for numeric work shared by scene, controller, and runtime integrations.
 
@@ -213,10 +211,7 @@ _Declared in `include/datoviz/math/box.h`:108._
 
 #### `dvz_box_extent()` { #dvz_box_extent .dvz-api-function }
 
-Return the extent of a box, in the same coordinate system, depending on the target viewport
-aspect ratio. `DVZ_BOX_EXTENT_DEFAULT` returns the input box unchanged. `EXPAND` preserves the
-center and grows the smaller axis so the returned box contains the input. `CONTRACT` preserves
-the center and shrinks the larger axis so the returned box is contained by the input.
+Return the extent of a box, in the same coordinate system, depending on the target viewport aspect ratio. `DVZ_BOX_EXTENT_DEFAULT` returns the input box unchanged. `EXPAND` preserves the center and grows the smaller axis so the returned box contains the input. `CONTRACT` preserves the center and shrinks the larger axis so the returned box is contained by the input.
 
 ```c
 DvzBox dvz_box_extent(
@@ -1351,8 +1346,7 @@ _Declared in `include/datoviz/math/stats.h`:79._
 
 #### `dvz_threads_default()` { #dvz_threads_default .dvz-api-function }
 
-Set the number of threads to use in OpenMP-aware functions based on DVZ_NUM_THREADS, or take
-half of dvz_num_procs().
+Set the number of threads to use in OpenMP-aware functions based on DVZ_NUM_THREADS, or take half of dvz_num_procs().
 
 ```c
 DvzResult dvz_threads_default(void);
@@ -1382,8 +1376,7 @@ _Declared in `include/datoviz/math/parallel.h`:60._
 
 Set the number of threads to use in OpenMP-aware functions.
 
-Positive values request an absolute count. Nonpositive values are interpreted relative to the
-processor count (`-1` means all but one processor); the resolved count must be positive.
+Positive values request an absolute count. Nonpositive values are interpreted relative to the processor count (`-1` means all but one processor); the resolved count must be positive.
 
 ```c
 DvzResult dvz_threads_set(

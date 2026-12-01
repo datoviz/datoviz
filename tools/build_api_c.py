@@ -238,7 +238,22 @@ def doc_parts(raw: str | None) -> tuple[str, dict[str, str], str]:
         text.append(line)
     while text and not text[-1]:
         text.pop()
-    return "\n".join(text), params, ret
+    # C comments wrap to the code line limit; Markdown prose stays on one source line.
+    prose: list[str] = []
+    fenced = False
+    for line in text:
+        if line.startswith(("```", "~~~")):
+            fenced = not fenced
+            prose.append(line)
+        elif fenced or not line or line.startswith(("|", "#", ">")):
+            prose.append(line)
+        elif re.match(r"^(?:[-*+] |\d+[.)] )", line):
+            prose.append(line)
+        elif prose and prose[-1] and not prose[-1].startswith(("|", "#", ">", "```", "~~~")):
+            prose[-1] += " " + line
+        else:
+            prose.append(line)
+    return "\n".join(prose), params, ret
 
 
 def table_cell(text: str) -> str:
@@ -429,9 +444,7 @@ def render_page_intro(page: PagePolicy, functions: list[dict], type_count: int) 
     lines = [
         f"!!! info \"Status: {page.status}\"",
         "",
-        "    This generated page lists exported C functions and their canonical public types",
-        "    classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are",
-        "    documented separately.",
+        "    This generated page lists exported C functions and their canonical public types classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are documented separately.",
         "",
     ]
     if page.audience:

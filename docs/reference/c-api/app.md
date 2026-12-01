@@ -6,9 +6,7 @@ Native app loop, windows, canvases, input routing, GUI hooks, frame streams, cap
 
 !!! info "Status: mixed tiers; see spec/api/status.yml"
 
-    This generated page lists exported C functions and their canonical public types
-    classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are
-    documented separately.
+    This generated page lists exported C functions and their canonical public types classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are documented separately.
 
 Use this page when integrating Datoviz into a native app loop, window, canvas, GUI, capture, or video path.
 
@@ -337,8 +335,7 @@ Types: 123
 
 Create an app bound to a scene.
 
-Allocates a GPU context, a DRP2 runtime, and a window host.  Returns NULL when no suitable
-GPU is available.
+Allocates a GPU context, a DRP2 runtime, and a window host.  Returns NULL when no suitable GPU is available.
 
 ```c
 DvzApp * dvz_app(
@@ -357,8 +354,7 @@ _Declared in `include/datoviz/app.h`:318._
 
 Return the default app capture configuration.
 
-The returned config enables no capture by default. When enabled, outputs are written in the
-current directory with basename "capture" at 60 FPS using the automatic video backend.
+The returned config enables no capture by default. When enabled, outputs are written in the current directory with basename "capture" at 60 FPS using the automatic video backend.
 
 ```c
 DvzAppCaptureConfig dvz_app_capture_config(void);
@@ -374,10 +370,7 @@ _Declared in `include/datoviz/app.h`:839._
 
 Return an app capture configuration derived from environment variables.
 
-`DVZ_CAPTURE` accepts comma-, semicolon-, plus-, colon-, pipe-, or space-separated tokens:
-`dvzr`, `mp4`/`video`, `png`, `all`, or false-like values (`0`, `false`, `off`, `none`).
-Optional overrides are `DVZ_CAPTURE_DIR`, `DVZ_CAPTURE_BASENAME`, `DVZ_CAPTURE_FPS`,
-`DVZ_CAPTURE_VIDEO_BACKEND`, and `DVZ_CAPTURE_VIDEO_MODE` (`auto`, `external`, `cpu`).
+`DVZ_CAPTURE` accepts comma-, semicolon-, plus-, colon-, pipe-, or space-separated tokens: `dvzr`, `mp4`/`video`, `png`, `all`, or false-like values (`0`, `false`, `off`, `none`). Optional overrides are `DVZ_CAPTURE_DIR`, `DVZ_CAPTURE_BASENAME`, `DVZ_CAPTURE_FPS`, `DVZ_CAPTURE_VIDEO_BACKEND`, and `DVZ_CAPTURE_VIDEO_MODE` (`auto`, `external`, `cpu`).
 
 ```c
 DvzAppCaptureConfig dvz_app_capture_config_from_env(
@@ -428,9 +421,7 @@ _Declared in `include/datoviz/app.h`:359._
 
 Destroy native windows that have received a close request.
 
-Hosted integrations should call this after polling the window host and observing
-`dvz_app_should_exit(app)`. The function runs the same per-view close cleanup used by
-`dvz_app_run(app, 0)`.
+Hosted integrations should call this after polling the window host and observing `dvz_app_should_exit(app)`. The function runs the same per-view close cleanup used by `dvz_app_run(app, 0)`.
 
 ```c
 _Bool dvz_app_reap_closed_views(
@@ -480,12 +471,7 @@ _Declared in `include/datoviz/app.h`:306._
 
 Run the frame loop.
 
-Finite runs render the requested number of frames. Interactive runs (`frame_count == 0`) use
-the app scheduler: on-demand mode waits for resize/input/request-frame invalidation, while
-continuous mode renders active windows until the configured exit policy or dvz_app_stop() stops
-the loop. Runtime resources for a view whose close request causes the loop to return remain valid
-until dvz_app_reap_closed_views() or dvz_app_destroy(), allowing callers to unsubscribe input
-callbacks after dvz_app_run() returns.
+Finite runs render the requested number of frames. Interactive runs (`frame_count == 0`) use the app scheduler: on-demand mode waits for resize/input/request-frame invalidation, while continuous mode renders active windows until the configured exit policy or dvz_app_stop() stops the loop. Runtime resources for a view whose close request causes the loop to return remain valid until dvz_app_reap_closed_views() or dvz_app_destroy(), allowing callers to unsubscribe input callbacks after dvz_app_run() returns.
 
 ```c
 void dvz_app_run(
@@ -505,10 +491,7 @@ _Declared in `include/datoviz/app.h`:1175._
 
 Return whether the app's interactive loop should exit.
 
-Hosted integrations that drive the app with `dvz_app_render_once()` should poll their window
-host, call this function, reap closed views with `dvz_app_reap_closed_views()` when it returns
-true, and destroy or replace the hosted app. This mirrors the exit-policy check used by
-`dvz_app_run(app, 0)`.
+Hosted integrations that drive the app with `dvz_app_render_once()` should poll their window host, call this function, reap closed views with `dvz_app_reap_closed_views()` when it returns true, and destroy or replace the hosted app. This mirrors the exit-policy check used by `dvz_app_run(app, 0)`.
 
 ```c
 _Bool dvz_app_should_exit(
@@ -561,8 +544,7 @@ _Declared in `include/datoviz/app.h`:368._
 
 Return the Vulkan instance owned by the app.
 
-Hosted integrations use this borrowed handle to create their native VkSurfaceKHR after passing
-required instance extensions to dvz_app_with_config().
+Hosted integrations use this borrowed handle to create their native VkSurfaceKHR after passing required instance extensions to dvz_app_with_config().
 
 ```c
 VkInstance dvz_app_vk_instance(
@@ -581,8 +563,7 @@ _Declared in `include/datoviz/app_interop.h`:41._
 
 Create an app bound to a scene with explicit host integration requirements.
 
-Use this entry point when an external UI toolkit owns the native window and requires Vulkan
-instance extensions before Datoviz creates its GPU context.
+Use this entry point when an external UI toolkit owns the native window and requires Vulkan instance extensions before Datoviz creates its GPU context.
 
 ```c
 DvzApp * dvz_app_with_config(
@@ -603,11 +584,7 @@ _Declared in `include/datoviz/app.h`:331._
 
 Create an app bound to a scene with optional caller-provided host resources.
 
-NULL resources make the app allocate the same stack as dvz_app_with_config().  Individual NULL
-fields are created and owned by the app.  Non-NULL fields are borrowed exclusively for the app
-lifetime and must outlive the app.  When a runtime is provided, a GPU context must also be
-provided, and the runtime must have been created from that GPU context's device and allocator.
-App config instance-extension fields only affect app-created GPU contexts.
+NULL resources make the app allocate the same stack as dvz_app_with_config().  Individual NULL fields are created and owned by the app.  Non-NULL fields are borrowed exclusively for the app lifetime and must outlive the app.  When a runtime is provided, a GPU context must also be provided, and the runtime must have been created from that GPU context's device and allocator. App config instance-extension fields only affect app-created GPU contexts.
 
 ```c
 DvzApp * dvz_app_with_resources(
@@ -787,8 +764,7 @@ _Declared in `include/datoviz/app.h`:348._
 
 Capture the latest presented canvas frame and write it to a PNG file.
 
-PNG capture uses the same screenshot/export contract as dvz_canvas_capture_rgba(): sRGB-encoded
-RGBA8 color with straight linear alpha.
+PNG capture uses the same screenshot/export contract as dvz_canvas_capture_rgba(): sRGB-encoded RGBA8 color with straight linear alpha.
 
 ```c
 int dvz_canvas_capture_png(
@@ -809,9 +785,7 @@ _Declared in `include/datoviz/canvas.h`:370._
 
 Capture the latest presented canvas frame into a newly allocated RGBA buffer.
 
-The returned pixels are screenshot/export pixels: tightly packed RGBA8 with sRGB-encoded RGB
-channels and straight linear alpha. Use a dedicated query/readback API for scientific values that
-must remain in linear float or data space.
+The returned pixels are screenshot/export pixels: tightly packed RGBA8 with sRGB-encoded RGB channels and straight linear alpha. Use a dedicated query/readback API for scientific values that must remain in linear float or data space.
 
 ```c
 int dvz_canvas_capture_rgba(
@@ -836,9 +810,7 @@ _Declared in `include/datoviz/canvas.h`:355._
 
 Capture the latest presented canvas frame into a caller-provided RGBA buffer.
 
-The returned pixels are screenshot/export pixels: tightly packed RGBA8 with sRGB-encoded RGB
-channels and straight linear alpha. Use a dedicated query/readback API for scientific values that
-must remain in linear float or data space.
+The returned pixels are screenshot/export pixels: tightly packed RGBA8 with sRGB-encoded RGB channels and straight linear alpha. Use a dedicated query/readback API for scientific values that must remain in linear float or data space.
 
 ```c
 int dvz_canvas_capture_rgba_into(
@@ -865,11 +837,7 @@ _Declared in `include/datoviz/canvas.h`:334._
 
 Return a default canvas configuration used when callers do not override fields.
 
-The caller must set the borrowed `window` and `device` fields before creating a canvas. The
-returned configuration selects present rendering, FIFO presentation, the runtime default color
-format, no depth attachment, and `DVZ_CANVAS_DEFAULT_TIMING_HISTORY` timing samples. Set
-`depth_format` to a supported Vulkan depth or depth-stencil format to request a Canvas-owned
-attachment for every frame resource set.
+The caller must set the borrowed `window` and `device` fields before creating a canvas. The returned configuration selects present rendering, FIFO presentation, the runtime default color format, no depth attachment, and `DVZ_CANVAS_DEFAULT_TIMING_HISTORY` timing samples. Set `depth_format` to a supported Vulkan depth or depth-stencil format to request a Canvas-owned attachment for every frame resource set.
 
 ```c
 DvzCanvasConfig dvz_canvas_config(void);
@@ -887,10 +855,7 @@ _Declared in `include/datoviz/canvas.h`:166._
 
 Augment a GPU-context configuration with the requirements of a Canvas route.
 
-The caller must initialize @p config with dvz_gpu_ctx_config(). Existing caller-selected
-validation, GPU, allocation, extension, and feature choices are preserved. The helper adds the
-standard Canvas Vulkan features, deduplicates backend-required instance extensions, and enables
-presentation device extensions only for present mode.
+The caller must initialize @p config with dvz_gpu_ctx_config(). Existing caller-selected validation, GPU, allocation, extension, and feature choices are preserved. The helper adds the standard Canvas Vulkan features, deduplicates backend-required instance extensions, and enables presentation device extensions only for present mode.
 
 ```c
 DvzResult dvz_canvas_configure_gpu_ctx(
@@ -957,9 +922,7 @@ _Declared in `include/datoviz/canvas.h`:384._
 
 Allocate a new canvas tied to a window surface and device.
 
-`cfg->window` and `cfg->device` are required borrowed objects and must outlive the canvas. The
-canvas copies the configuration and owns the stream, allocator, synchronization, and render
-resources it creates; it does not destroy the window or device.
+`cfg->window` and `cfg->device` are required borrowed objects and must outlive the canvas. The canvas copies the configuration and owns the stream, allocator, synchronization, and render resources it creates; it does not destroy the window or device.
 
 ```c
 DvzCanvas * dvz_canvas_create(
@@ -1015,9 +978,7 @@ _Declared in `include/datoviz/canvas.h`:251._
 
 Return the resolved color-attachment format used by Canvas frames.
 
-Offscreen canvases resolve their format at creation. Present canvases with an explicit
-DvzCanvasConfig::color_format also resolve immediately; otherwise the format remains
-VK_FORMAT_UNDEFINED until the swapchain is created by a successful frame acquisition.
+Offscreen canvases resolve their format at creation. Present canvases with an explicit DvzCanvasConfig::color_format also resolve immediately; otherwise the format remains VK_FORMAT_UNDEFINED until the swapchain is created by a successful frame acquisition.
 
 ```c
 VkFormat dvz_canvas_frame_format(
@@ -1118,15 +1079,9 @@ _Declared in `include/datoviz/canvas.h`:271._
 
 Register a draw callback executed before each successful dvz_canvas_frame() returns.
 
-The callback and `user_data` are borrowed and must remain valid until replaced, cleared, or the
-canvas is destroyed. The callback receives a borrowed frame whose Vulkan handles are valid only
-for that invocation and must not be destroyed, reset, submitted, transitioned, or retained.
+The callback and `user_data` are borrowed and must remain valid until replaced, cleared, or the canvas is destroyed. The callback receives a borrowed frame whose Vulkan handles are valid only for that invocation and must not be destroyed, reset, submitted, transitioned, or retained.
 
-The canvas clears every render target it owns to opaque black once, when that target is created
-or recreated, before any callback sees it. A callback that records no rendering, or one that uses
-a load operation instead of clearing, therefore reads defined contents rather than whatever the
-driver left in a fresh image. Contents from the second frame onward are governed entirely by the
-callback's own load operation.
+The canvas clears every render target it owns to opaque black once, when that target is created or recreated, before any callback sees it. A callback that records no rendering, or one that uses a load operation instead of clearing, therefore reads defined contents rather than whatever the driver left in a fresh image. Contents from the second frame onward are governed entirely by the callback's own load operation.
 
 ```c
 void dvz_canvas_set_draw_callback(
@@ -1148,8 +1103,7 @@ _Declared in `include/datoviz/canvas.h`:240._
 
 Access the stream underpinning the canvas.
 
-The caller must not destroy the returned stream. It remains valid until the canvas is destroyed
-or reconfiguring a sink rebuilds the canvas stream.
+The caller must not destroy the returned stream. It remains valid until the canvas is destroyed or reconfiguring a sink rebuilds the canvas stream.
 
 ```c
 DvzStream * dvz_canvas_stream(
@@ -1185,8 +1139,7 @@ _Declared in `include/datoviz/canvas.h`:261._
 
 Read the recorded frame timings.
 
-The returned view is owned by the canvas and may be invalidated or overwritten by subsequent
-frame submissions. It must not be freed and remains valid at most until canvas destruction.
+The returned view is owned by the canvas and may be invalidated or overwritten by subsequent frame submissions. It must not be freed and remains valid at most until canvas destruction.
 
 ```c
 const DvzFrameTiming * dvz_canvas_timings(
@@ -1533,8 +1486,7 @@ _Declared in `include/datoviz/gui.h`:298._
 
 Start a bounded child region with independent scrolling.
 
-A non-positive width or height uses the corresponding remaining content extent.
-Call dvz_gui_end_child() for every call, including when this function returns false.
+A non-positive width or height uses the corresponding remaining content extent. Call dvz_gui_end_child() for every call, including when this function returns false.
 
 ```c
 _Bool dvz_gui_begin_child(
@@ -1802,8 +1754,7 @@ _Declared in `include/datoviz/gui.h`:672._
 
 Dock an ImGui window into the default full-view dockspace the first time it is shown.
 
-Call before dvz_gui_begin() with the same title. The request is applied only once per title, so
-user-driven docking changes are not overwritten on later frames.
+Call before dvz_gui_begin() with the same title. The request is applied only once per title, so user-driven docking changes are not overwritten on later frames.
 
 ```c
 DvzResult dvz_gui_dock_window_once(
@@ -2992,12 +2943,7 @@ _Declared in `include/datoviz/gui.h`:923._
 
 Create a dockable ImGui viewport that renders a figure into an owned offscreen window.
 
-A GUI viewport is an ImGui-hosted Datoviz render target. It is not a scene DvzPanel. The
-supplied figure may contain any scene panels and visuals; the viewport creates and manages the
-offscreen view used to render that figure, then displays the latest source image in an
-ImGui window created by dvz_gui_viewport_window().
-The GUI overlay and figure are borrowed and must outlive the returned viewport. Destroying the
-viewport disables its internally created source view but does not destroy the figure.
+A GUI viewport is an ImGui-hosted Datoviz render target. It is not a scene DvzPanel. The supplied figure may contain any scene panels and visuals; the viewport creates and manages the offscreen view used to render that figure, then displays the latest source image in an ImGui window created by dvz_gui_viewport_window(). The GUI overlay and figure are borrowed and must outlive the returned viewport. Destroying the viewport disables its internally created source view but does not destroy the figure.
 
 ```c
 DvzGuiViewport * dvz_gui_viewport(
@@ -3034,8 +2980,7 @@ _Declared in `include/datoviz/gui.h`:242._
 
 Destroy a dockable ImGui viewport.
 
-An internally created source view is disabled; a caller-provided source view remains enabled.
-The associated GUI overlay, figure, and source view are not destroyed.
+An internally created source view is disabled; a caller-provided source view remains enabled. The associated GUI overlay, figure, and source view are not destroyed.
 
 ```c
 void dvz_gui_viewport_destroy(
@@ -3053,10 +2998,7 @@ _Declared in `include/datoviz/gui.h`:751._
 
 Create a dockable ImGui viewport from an existing offscreen view.
 
-This is the advanced path for callers that already own the source view. Most users should
-prefer dvz_gui_viewport(), which creates the offscreen source from a figure. The source window
-must use offscreen canvas rendering. The GUI overlay and source view are borrowed and must
-outlive the returned viewport; destroying the viewport does not destroy or disable the source.
+This is the advanced path for callers that already own the source view. Most users should prefer dvz_gui_viewport(), which creates the offscreen source from a figure. The source window must use offscreen canvas rendering. The GUI overlay and source view are borrowed and must outlive the returned viewport; destroying the viewport does not destroy or disable the source.
 
 ```c
 DvzGuiViewport * dvz_gui_viewport_from_window(
@@ -3079,8 +3021,7 @@ _Declared in `include/datoviz/gui.h`:710._
 
 Return the input router used by a GUI viewport's offscreen view.
 
-Pass the returned router to dvz_panel_connect_input() to route input through scene panels
-rendered in the GUI viewport.
+Pass the returned router to dvz_panel_connect_input() to route input through scene panels rendered in the GUI viewport.
 
 ```c
 struct DvzInputRouter * dvz_gui_viewport_input(
@@ -3099,8 +3040,7 @@ _Declared in `include/datoviz/gui.h`:723._
 
 Return the last mouse position over a dockable GUI viewport image.
 
-The position and size are in the viewport source window's logical coordinates. The returned
-state is refreshed by dvz_gui_viewport_window().
+The position and size are in the viewport source window's logical coordinates. The returned state is refreshed by dvz_gui_viewport_window().
 
 ```c
 _Bool dvz_gui_viewport_mouse(
@@ -3125,9 +3065,7 @@ _Declared in `include/datoviz/gui.h`:738._
 
 Show a dockable ImGui window containing a Datoviz-rendered viewport image.
 
-Hidden or collapsed viewport windows stop rendering their source figure by default after the
-first image is available. Set DVZ_GUI_VIEWPORT_FLAGS_RENDER_WHEN_HIDDEN to keep the source
-rendering continuously.
+Hidden or collapsed viewport windows stop rendering their source figure by default after the first image is available. Set DVZ_GUI_VIEWPORT_FLAGS_RENDER_WHEN_HIDDEN to keep the source rendering continuously.
 
 ```c
 _Bool dvz_gui_viewport_window(
@@ -3453,8 +3391,7 @@ _Declared in `include/datoviz/gui.h`:769._
 
 Emit a union input event. Callbacks run synchronously on the emitting thread.
 
-The event is copied and delivered only to the frozen union audience. This does not invoke typed
-callbacks, advance gesture recognition, or update cached resize state.
+The event is copied and delivered only to the frozen union audience. This does not invoke typed callbacks, advance gesture recognition, or update cached resize state.
 
 ```c
 void dvz_input_emit_event(
@@ -3492,13 +3429,7 @@ _Declared in `include/datoviz/input/router.h`:240._
 
 Emit a raw pointer event. Callbacks run synchronously on the emitting thread.
 
-The router copies the event and freezes both callback audiences, then processes its canonical
-gesture history once if recognition is active. It delivers a newly derived gesture to the union
-stream first, the original to typed pointer callbacks second, and the original to the union
-stream exactly once last. Both union stages use the same frozen audience. Already-semantic
-pointer events are forwarded without changing recognition history or deriving another event.
-Gesture activation changes inside callbacks affect nested and later emissions; any derived
-event already computed for this emission remains valid.
+The router copies the event and freezes both callback audiences, then processes its canonical gesture history once if recognition is active. It delivers a newly derived gesture to the union stream first, the original to typed pointer callbacks second, and the original to the union stream exactly once last. Both union stages use the same frozen audience. Already-semantic pointer events are forwarded without changing recognition history or deriving another event. Gesture activation changes inside callbacks affect nested and later emissions; any derived event already computed for this emission remains valid.
 
 ```c
 void dvz_input_emit_pointer(
@@ -3518,9 +3449,7 @@ _Declared in `include/datoviz/input/router.h`:216._
 
 Emit a resize event. Callbacks run synchronously on the emitting thread.
 
-The router copies the event and caches it for `dvz_input_router_last_resize()` after preparing
-both callback audiences and before invoking callbacks. Allocation failure leaves the cache
-unchanged.
+The router copies the event and caches it for `dvz_input_router_last_resize()` after preparing both callback audiences and before invoking callbacks. Allocation failure leaves the cache unchanged.
 
 ```c
 void dvz_input_emit_resize(
@@ -3558,8 +3487,7 @@ _Declared in `include/datoviz/input/router.h`:340._
 
 Emit one committed UTF-8 span synchronously.
 
-The event and its UTF-8 bytes are borrowed only until this call returns. Empty or malformed
-UTF-8 spans are rejected without dispatch.
+The event and its UTF-8 bytes are borrowed only until this call returns. Empty or malformed UTF-8 spans are rejected without dispatch.
 
 ```c
 DvzResult dvz_input_emit_text(
@@ -3580,20 +3508,11 @@ _Declared in `include/datoviz/input/router.h`:268._
 
 Create an input event router.
 
-All operations on a router must be serialized on one thread. Callbacks run synchronously and
-may emit nested events on that thread; concurrent router access is not supported. The router
-must outlive active emission calls and gesture handles. Callback data must remain valid until
-unsubscription or router destruction. Destroying a router from one of its callbacks is
-prohibited.
+All operations on a router must be serialized on one thread. Callbacks run synchronously and may emit nested events on that thread; concurrent router access is not supported. The router must outlive active emission calls and gesture handles. Callback data must remain valid until unsubscription or router destruction. Destroying a router from one of its callbacks is prohibited.
 
-Each emission freezes its typed and union callback audiences before invoking any callback.
-Callbacks run in subscription order within each stream. Removed subscriptions are skipped;
-new subscriptions are eligible for nested or later emissions, but not the remainder of the
-emission in progress. Nested emissions complete before the outer callback resumes.
+Each emission freezes its typed and union callback audiences before invoking any callback. Callbacks run in subscription order within each stream. Removed subscriptions are skipped; new subscriptions are eligible for nested or later emissions, but not the remainder of the emission in progress. Nested emissions complete before the outer callback resumes.
 
-If an audience snapshot cannot be allocated, the emission invokes no callbacks and changes no
-gesture history or cached resize state. Void emitters log and drop the event; text emission
-returns `DVZ_ERROR`.
+If an audience snapshot cannot be allocated, the emission invokes no callbacks and changes no gesture history or cached resize state. Void emitters log and drop the event; text emission returns `DVZ_ERROR`.
 
 ```c
 DvzInputRouter * dvz_input_router(void);
@@ -3609,8 +3528,7 @@ _Declared in `include/datoviz/input/router.h`:148._
 
 Destroy a router.
 
-Destroy all gesture activation handles and finish all emission calls first. This function must
-not be called from a router callback. Destruction removes all remaining subscriptions.
+Destroy all gesture activation handles and finish all emission calls first. This function must not be called from a router callback. Destruction removes all remaining subscriptions.
 
 ```c
 void dvz_input_router_destroy(
@@ -3628,11 +3546,7 @@ _Declared in `include/datoviz/input/router.h`:160._
 
 Read the most recent resize event seen by the router.
 
-Returns true and fills @p out when a resize has been emitted at least once,
-false otherwise (e.g. for routers that have never had a backend resize).
-Useful for late subscribers (e.g. controllers connected after window creation)
-to learn the current window/framebuffer dimensions without waiting for the
-next resize.
+Returns true and fills @p out when a resize has been emitted at least once, false otherwise (e.g. for routers that have never had a backend resize). Useful for late subscribers (e.g. controllers connected after window creation) to learn the current window/framebuffer dimensions without waiting for the next resize.
 
 ```c
 _Bool dvz_input_router_last_resize(
@@ -3653,9 +3567,7 @@ _Declared in `include/datoviz/input/router.h`:316._
 
 Subscribe to routed union-style input events.
 
-This stream carries pointer, keyboard, text, resize, and scale events in one callback. When a
-`DvzPointerGestureHandler` activation is held for the router, this stream also receives
-gesture-derived pointer events such as click, double-click, drag-start, drag, and drag-stop.
+This stream carries pointer, keyboard, text, resize, and scale events in one callback. When a `DvzPointerGestureHandler` activation is held for the router, this stream also receives gesture-derived pointer events such as click, double-click, drag-start, drag, and drag-stop.
 
 ```c
 DvzCallbackId dvz_input_subscribe_event(
@@ -3699,13 +3611,9 @@ _Declared in `include/datoviz/input/router.h`:229._
 
 Subscribe to raw pointer events.
 
-These callbacks receive backend-normalized pointer position, button, and wheel events emitted
-directly through `dvz_input_emit_pointer()`. Gesture-derived events such as click, double-click,
-drag-start, drag, and drag-stop are emitted on the union input stream; use
-`dvz_input_subscribe_event()` when those higher-level pointer events are needed.
+These callbacks receive backend-normalized pointer position, button, and wheel events emitted directly through `dvz_input_emit_pointer()`. Gesture-derived events such as click, double-click, drag-start, drag, and drag-stop are emitted on the union input stream; use `dvz_input_subscribe_event()` when those higher-level pointer events are needed.
 
-The router borrows @p user_data and passes it unchanged to @p callback. The callback and user
-data must remain valid until the subscription is removed or the router is destroyed.
+The router borrows @p user_data and passes it unchanged to @p callback. The callback and user data must remain valid until the subscription is removed or the router is destroyed.
 
 ```c
 DvzCallbackId dvz_input_subscribe_pointer(
@@ -3805,11 +3713,7 @@ _Declared in `include/datoviz/input/pointer.h`:118._
 
 Unsubscribe from any router callback by subscription id.
 
-Returns true when a callback was removed and false when @p id is `DVZ_CALLBACK_ID_NONE` or is
-not currently registered on this router. Subscriptions added during an emission begin with a
-nested or later emission, not a remaining derived, typed, or original-union stage of the current
-emission. A subscription removed before its turn is not invoked. Removing a subscription
-preserves the order of the remaining callbacks.
+Returns true when a callback was removed and false when @p id is `DVZ_CALLBACK_ID_NONE` or is not currently registered on this router. Subscriptions added during an emission begin with a nested or later emission, not a remaining derived, typed, or original-union stage of the current emission. A subscription removed before its turn is not invoked. Removing a subscription preserves the order of the remaining callbacks.
 
 ```c
 _Bool dvz_input_unsubscribe(
@@ -3830,8 +3734,7 @@ _Declared in `include/datoviz/input/router.h`:198._
 
 Emit a keyboard event on the router.
 
-The constructed event borrows @p user_data; callbacks run synchronously before this function
-returns.
+The constructed event borrows @p user_data; callbacks run synchronously before this function returns.
 
 ```c
 void dvz_keyboard_emit(
@@ -3959,8 +3862,7 @@ _Declared in `include/datoviz/input/pointer.h`:109._
 
 Emit a normalized pointer event on the router.
 
-Raw coordinates, window dimensions, and @p content_scale are stored unchanged. The constructed
-event borrows @p user_data and is dispatched synchronously.
+Raw coordinates, window dimensions, and @p content_scale are stored unchanged. The constructed event borrows @p user_data and is dispatched synchronously.
 
 ```c
 void dvz_pointer_emit_position(
@@ -3998,8 +3900,7 @@ _Declared in `include/datoviz/input/pointer.h`:140._
 
 Emit a wheel event with pixel deltas.
 
-Pointer coordinates, window dimensions, content scale, and wheel deltas are copied unchanged.
-Dispatch is synchronous.
+Pointer coordinates, window dimensions, content scale, and wheel deltas are copied unchanged. Dispatch is synchronous.
 
 ```c
 void dvz_pointer_emit_wheel(
@@ -4037,15 +3938,9 @@ _Declared in `include/datoviz/input/pointer.h`:165._
 
 Acquire an activation of the router's canonical pointer gesture interpreter.
 
-Each successful call returns a distinct owned handle. All handles for a router activate one
-shared gesture history: the first activation initializes recognition, additional activations
-preserve history, and destroying the last handle disables recognition and resets history.
-Routers without an activation forward originals without synthesizing gestures.
+Each successful call returns a distinct owned handle. All handles for a router activate one shared gesture history: the first activation initializes recognition, additional activations preserve history, and destroying the last handle disables recognition and resets history. Routers without an activation forward originals without synthesizing gestures.
 
-The router interprets raw pointer events once and emits only newly derived click, double-click,
-drag-start, drag, and drag-stop events on its union input stream. Subscribe with
-`dvz_input_subscribe_event()` to receive those gestures. Additional handles do not multiply
-delivery or reset an active click/drag sequence.
+The router interprets raw pointer events once and emits only newly derived click, double-click, drag-start, drag, and drag-stop events on its union input stream. Subscribe with `dvz_input_subscribe_event()` to receive those gestures. Additional handles do not multiply delivery or reset an active click/drag sequence.
 
 ```c
 DvzPointerGestureHandler * dvz_pointer_gesture_handler(
@@ -4064,9 +3959,7 @@ _Declared in `include/datoviz/input/pointer.h`:189._
 
 Release one owned gesture activation handle.
 
-Other handles keep the canonical interpreter and its history active. Releasing the last handle
-disables recognition and resets history. This may be called from a router callback; changes
-affect nested and later emissions without invalidating an already-derived outer event.
+Other handles keep the canonical interpreter and its history active. Releasing the last handle disables recognition and resets history. This may be called from a router callback; changes affect nested and later emissions without invalidating an already-derived outer event.
 
 ```c
 void dvz_pointer_gesture_handler_destroy(
@@ -4631,10 +4524,7 @@ _Declared in `include/datoviz/stream.h`:35._
 
 Allocate a stream tied to a Vulkan device and the requested configuration.
 
-The stream copies `cfg` and frame descriptors, but borrows the Vulkan device, sink registry,
-backend descriptors, backend configurations, and Vulkan handles referenced by frames. The
-registry must remain valid while attachment by name is possible. Backend descriptors and their
-configuration payloads must remain valid until the corresponding sink is destroyed.
+The stream copies `cfg` and frame descriptors, but borrows the Vulkan device, sink registry, backend descriptors, backend configurations, and Vulkan handles referenced by frames. The registry must remain valid while attachment by name is possible. Backend descriptors and their configuration payloads must remain valid until the corresponding sink is destroyed.
 
 ```c
 DvzStream * dvz_stream_create(
@@ -4785,8 +4675,7 @@ _Declared in `include/datoviz/stream.h`:198._
 
 Register a sink backend for later attachment by name or automatic selection.
 
-The registry stores the descriptor pointer rather than copying the descriptor or its name.
-Both must remain valid until the registry is destroyed.
+The registry stores the descriptor pointer rather than copying the descriptor or its name. Both must remain valid until the registry is destroyed.
 
 ```c
 void dvz_stream_sink_registry_register(
@@ -4820,8 +4709,7 @@ _Declared in `include/datoviz/video.h`:144._
 
 Start the stream by providing a frame description and launching every sink.
 
-The descriptor is copied, but its Vulkan and operating-system handles remain borrowed and must
-satisfy the ownership and lifetime contract in `DvzStreamFrame` until updated or stopped.
+The descriptor is copied, but its Vulkan and operating-system handles remain borrowed and must satisfy the ownership and lifetime contract in `DvzStreamFrame` until updated or stopped.
 
 ```c
 int dvz_stream_start(
@@ -4878,8 +4766,7 @@ _Declared in `include/datoviz/stream.h`:115._
 
 Update the frame description while the stream is running, restarting sinks if needed.
 
-The descriptor is copied. Replaced borrowed handles may be released only after this call has
-stopped or successfully updated every sink.
+The descriptor is copied. Replaced borrowed handles may be released only after this call has stopped or successfully updated every sink.
 
 ```c
 int dvz_stream_update(
@@ -4900,8 +4787,7 @@ _Declared in `include/datoviz/stream.h`:129._
 
 Return the encoder configuration used when no overrides are supplied.
 
-Width, height, and FPS are zero in the returned initializer. Canvas/stream users inherit those
-fields from the stream; standalone encoder creation resolves them to 1080p60.
+Width, height, and FPS are zero in the returned initializer. Canvas/stream users inherit those fields from the stream; standalone encoder creation resolves them to 1080p60.
 
 ```c
 DvzVideoEncoderConfig dvz_video_encoder_config(void);
@@ -4917,8 +4803,7 @@ _Declared in `include/datoviz/video.h`:122._
 
 Return the default video sink configuration that wraps the encoder defaults.
 
-The nested encoder leaves width, height, and FPS unresolved so canvas/stream attachment can
-inherit the active stream geometry and cadence.
+The nested encoder leaves width, height, and FPS unresolved so canvas/stream attachment can inherit the active stream geometry and cadence.
 
 ```c
 DvzVideoSinkConfig dvz_video_sink_config(void);
@@ -5178,10 +5063,7 @@ _Declared in `include/datoviz/video.h`:135._
 
 Create a view for a figure from an explicit descriptor.
 
-Descriptor dimensions use the `size_policy` and `size_*` fields.  For offscreen views,
-`DVZ_VIEW_SIZE_FRAMEBUFFER_PX` preserves exact-pixel output; `DVZ_VIEW_SIZE_HOST_LOGICAL_PX`
-derives the framebuffer size from logical dimensions and device scale.  render_scale is tracked
-separately for future supersampling and does not currently change the framebuffer size.
+Descriptor dimensions use the `size_policy` and `size_*` fields.  For offscreen views, `DVZ_VIEW_SIZE_FRAMEBUFFER_PX` preserves exact-pixel output; `DVZ_VIEW_SIZE_HOST_LOGICAL_PX` derives the framebuffer size from logical dimensions and device scale.  render_scale is tracked separately for future supersampling and does not currently change the framebuffer size.
 
 ```c
 DvzView * dvz_view(
@@ -5267,8 +5149,7 @@ _Declared in `include/datoviz/app.h`:631._
 
 Return the runtime capability snapshot for a live view.
 
-The snapshot is scene-facing and backend-neutral. It reports the runtime facts used by scene
-planning and query/readback adaptation without exposing Vulkan, canvas, or runtime handles.
+The snapshot is scene-facing and backend-neutral. It reports the runtime facts used by scene planning and query/readback adaptation without exposing Vulkan, canvas, or runtime handles.
 
 ```c
 _Bool dvz_view_capabilities(
@@ -5289,9 +5170,7 @@ _Declared in `include/datoviz/app.h`:715._
 
 Start captures for a view from environment variables.
 
-This is a convenience wrapper around dvz_app_capture_config_from_env() and
-dvz_view_capture_start(). If `DVZ_CAPTURE` is unset or disables capture, the function is a
-no-op and returns success.
+This is a convenience wrapper around dvz_app_capture_config_from_env() and dvz_view_capture_start(). If `DVZ_CAPTURE` is unset or disables capture, the function is a no-op and returns success.
 
 ```c
 DvzResult dvz_view_capture_from_env(
@@ -5312,9 +5191,7 @@ _Declared in `include/datoviz/app.h`:882._
 
 Capture the last rendered frame and write it to a PNG file.
 
-Convenience wrapper around dvz_view_canvas() + dvz_canvas_capture_png().
-Call after at least one dvz_app_run() iteration. PNG capture is an sRGB RGBA8 screenshot/export,
-not a scientific linear-float readback.
+Convenience wrapper around dvz_view_canvas() + dvz_canvas_capture_png(). Call after at least one dvz_app_run() iteration. PNG capture is an sRGB RGBA8 screenshot/export, not a scientific linear-float readback.
 
 ```c
 DvzResult dvz_view_capture_png(
@@ -5335,9 +5212,7 @@ _Declared in `include/datoviz/app.h`:828._
 
 Start configured captures for a view.
 
-DVZR capture records emitted app DRP2 frame streams, video capture enables the canvas video
-sink, and PNG capture is written when dvz_view_capture_stop() is called after rendering. PNG and
-CPU video capture use sRGB RGBA8 screenshot pixels.
+DVZR capture records emitted app DRP2 frame streams, video capture enables the canvas video sink, and PNG capture is written when dvz_view_capture_stop() is called after rendering. PNG and CPU video capture use sRGB RGBA8 screenshot pixels.
 
 ```c
 DvzResult dvz_view_capture_start(
@@ -5358,8 +5233,7 @@ _Declared in `include/datoviz/app.h`:867._
 
 Stop active captures started by dvz_view_capture_start().
 
-Video capture is disabled, DVZR recordings are closed, and pending PNG capture is written from
-the last rendered frame as sRGB RGBA8 screenshot pixels.
+Video capture is disabled, DVZR recordings are closed, and pending PNG capture is written from the last rendered frame as sRGB RGBA8 screenshot pixels.
 
 ```c
 DvzResult dvz_view_capture_stop(
@@ -5504,8 +5378,7 @@ _Declared in `include/datoviz/app.h`:570._
 
 Emit a hosted resize event for a view.
 
-External UI adapters call this after host resize notifications so Datoviz controllers and figure
-sizing see the host's logical and framebuffer dimensions.
+External UI adapters call this after host resize notifications so Datoviz controllers and figure sizing see the host's logical and framebuffer dimensions.
 
 ```c
 DvzResult dvz_view_emit_resize(
@@ -5592,9 +5465,7 @@ _Declared in `include/datoviz/app.h`:588._
 
 Create a hosted present view around an externally-owned Vulkan surface.
 
-The caller owns the native event loop and must create the Vulkan surface using the instance
-extensions passed to dvz_app_with_config().  Datoviz owns only the rendering objects built on
-top of the supplied surface unless surface->owned_by_datoviz is true.
+The caller owns the native event loop and must create the Vulkan surface using the instance extensions passed to dvz_app_with_config().  Datoviz owns only the rendering objects built on top of the supplied surface unless surface->owned_by_datoviz is true.
 
 ```c
 DvzView * dvz_view_external_surface(
@@ -5677,8 +5548,7 @@ _Declared in `include/datoviz/gui.h`:267._
 
 Return the input router for a view.
 
-Pass the returned router to dvz_panel_connect_input() to route panel-local input through
-scene-owned controller bindings. Returns NULL when GPU support is absent.
+Pass the returned router to dvz_panel_connect_input() to route panel-local input through scene-owned controller bindings. Returns NULL when GPU support is absent.
 
 ```c
 struct DvzInputRouter * dvz_view_input(
@@ -5717,8 +5587,7 @@ _Declared in `include/datoviz/app.h`:691._
 
 Create an offscreen view for a figure.
 
-The figure's panels and visuals are rendered into an offscreen framebuffer of the given size
-on every call to dvz_app_run().
+The figure's panels and visuals are rendered into an offscreen framebuffer of the given size on every call to dvz_app_run().
 
 ```c
 DvzView * dvz_view_offscreen(
@@ -5764,9 +5633,7 @@ _Declared in `include/datoviz/app.h`:778._
 
 Post a callback to run on the view owner thread.
 
-The callback is queued from any thread and drained near the start of dvz_view_render_once().
-The queue stores the callback pointer and user_data value verbatim; the caller must ensure both
-remain valid until the callback has run.
+The callback is queued from any thread and drained near the start of dvz_view_render_once(). The queue stores the callback pointer and user_data value verbatim; the caller must ensure both remain valid until the callback has run.
 
 ```c
 DvzResult dvz_view_post(
@@ -5789,9 +5656,7 @@ _Declared in `include/datoviz/app.h`:1094._
 
 Start recording emitted scene DRP2 frame streams for a view.
 
-The recording is a `.dvzr` directory written by the DRP2 linear recorder. Frames are appended
-from the app draw path after successful runtime execution. Call
-dvz_view_record_stop() to close the recording before replaying it.
+The recording is a `.dvzr` directory written by the DRP2 linear recorder. Frames are appended from the app draw path after successful runtime execution. Call dvz_view_record_stop() to close the recording before replaying it.
 
 ```c
 DvzResult dvz_view_record_start(
@@ -5829,9 +5694,7 @@ _Declared in `include/datoviz/app.h`:917._
 
 Release a hosted external surface before the host destroys it.
 
-Clears the request-frame callback, marks the surface temporarily unavailable, and runs one
-render-once step so the present swapchain observes the unavailable surface and releases borrowed
-surface-dependent objects. The host remains responsible for destroying the VkSurfaceKHR.
+Clears the request-frame callback, marks the surface temporarily unavailable, and runs one render-once step so the present swapchain observes the unavailable surface and releases borrowed surface-dependent objects. The host remains responsible for destroying the VkSurfaceKHR.
 
 ```c
 int dvz_view_release_external_surface(
@@ -5867,9 +5730,7 @@ _Declared in `include/datoviz/app.h`:1053._
 
 Render one frame for a single view without polling any Datoviz-owned event loop.
 
-This is the primary hosted-loop primitive for Qt, SDL, Tk, IPython, and other integrations where
-the caller owns scheduling. Returns the dvz_canvas_frame() status when no frame was submitted.
-Disabled views are skipped and return DVZ_CANVAS_FRAME_READY without submitting.
+This is the primary hosted-loop primitive for Qt, SDL, Tk, IPython, and other integrations where the caller owns scheduling. Returns the dvz_canvas_frame() status when no frame was submitted. Disabled views are skipped and return DVZ_CANVAS_FRAME_READY without submitting.
 
 ```c
 int dvz_view_render_once(
@@ -5983,8 +5844,7 @@ _Declared in `include/datoviz/app.h`:961._
 
 Start live replay of a DRP2 recording in a view.
 
-The replay path executes recorded DRP2 frame streams directly. App recordings render into the
-current view frame by attaching that borrowed frame under the recording's target id.
+The replay path executes recorded DRP2 frame streams directly. App recordings render into the current view frame by attaching that borrowed frame under the recording's target id.
 
 ```c
 DvzResult dvz_view_replay_start(
@@ -6022,8 +5882,7 @@ _Declared in `include/datoviz/app.h`:939._
 
 Request that the host schedules another frame for a view.
 
-Hosted UI adapters should map the registered callback to their native repaint primitive, for
-example QWindow::requestUpdate(), QWidget::update(), an SDL wakeup, or a Tk idle callback.
+Hosted UI adapters should map the registered callback to their native repaint primitive, for example QWindow::requestUpdate(), QWidget::update(), an SDL wakeup, or a Tk idle callback.
 
 ```c
 DvzResult dvz_view_request_frame(
@@ -6042,8 +5901,7 @@ _Declared in `include/datoviz/app.h`:1065._
 
 Resize a view's logical and framebuffer extent.
 
-Intended for offscreen or externally-hosted windows whose size is controlled by another UI
-toolkit. GLFW windows should normally be resized by the platform window itself.
+Intended for offscreen or externally-hosted windows whose size is controlled by another UI toolkit. GLFW windows should normally be resized by the platform window itself.
 
 ```c
 DvzResult dvz_view_resize(
@@ -6066,9 +5924,7 @@ _Declared in `include/datoviz/app.h`:996._
 
 Resize a view with distinct logical and framebuffer dimensions.
 
-This is intended for hosted/offscreen views displayed in a higher-DPI container. The figure uses
-logical dimensions while the canvas renders into framebuffer dimensions derived from the device
-scale.
+This is intended for hosted/offscreen views displayed in a higher-DPI container. The figure uses logical dimensions while the canvas renders into framebuffer dimensions derived from the device scale.
 
 ```c
 DvzResult dvz_view_resize_scaled(
@@ -6093,8 +5949,7 @@ _Declared in `include/datoviz/app.h`:1012._
 
 Resize a view with distinct logical dimensions and per-axis device scale.
 
-This is intended for hosted/offscreen views displayed in a container whose X and Y device scales
-differ. Most callers should use `dvz_view_resize_scaled()` when the scale is uniform.
+This is intended for hosted/offscreen views displayed in a container whose X and Y device scales differ. Most callers should use `dvz_view_resize_scaled()` when the scale is uniform.
 
 ```c
 DvzResult dvz_view_resize_scaled_xy(
@@ -6138,11 +5993,7 @@ _Declared in `include/datoviz/app.h`:680._
 
 Register a callback invoked after each successful frame for one view.
 
-The callback runs after the scene frame artifact has been emitted, executed, request processing
-has completed, and the artifact-owned stream snapshot has been destroyed. Scene mutations from
-the callback are therefore allowed and become visible on the next frame.
-The callback and user data are retained until replaced, cleared, or the view is destroyed; the
-caller must keep them valid for that lifetime.
+The callback runs after the scene frame artifact has been emitted, executed, request processing has completed, and the artifact-owned stream snapshot has been destroyed. Scene mutations from the callback are therefore allowed and become visible on the next frame. The callback and user data are retained until replaced, cleared, or the view is destroyed; the caller must keep them valid for that lifetime.
 
 ```c
 DvzResult dvz_view_set_frame_callback(
@@ -6165,10 +6016,7 @@ _Declared in `include/datoviz/app.h`:1129._
 
 Register a GUI callback called while building each ImGui frame.
 
-The callback can be registered only after `dvz_view_gui()` has created the overlay; calling this
-before overlay creation returns DVZ_ERROR.
-The callback and user data are retained until replaced, cleared, or the view is destroyed; the
-caller must keep them valid for that lifetime.
+The callback can be registered only after `dvz_view_gui()` has created the overlay; calling this before overlay creation returns DVZ_ERROR. The callback and user data are retained until replaced, cleared, or the view is destroyed; the caller must keep them valid for that lifetime.
 
 ```c
 DvzResult dvz_view_set_gui_callback(
@@ -6191,8 +6039,7 @@ _Declared in `include/datoviz/gui.h`:285._
 
 Enable or disable rendering for a view.
 
-Disabled windows remain owned by the app but dvz_view_render_once() skips them. This is
-intended for hosted/offscreen integrations such as hidden dock tabs.
+Disabled windows remain owned by the app but dvz_view_render_once() skips them. This is intended for hosted/offscreen integrations such as hidden dock tabs.
 
 ```c
 DvzResult dvz_view_set_render_enabled(
@@ -6213,10 +6060,7 @@ _Declared in `include/datoviz/app.h`:1044._
 
 Register a callback invoked whenever Datoviz requests another frame.
 
-This is a passive scheduling signal: it does not change dvz_app_run() behavior and does not
-render by itself. The host remains responsible for calling dvz_view_render_once().
-The callback and user data are retained until replaced, cleared, or the view is destroyed; the
-caller must keep them valid for that lifetime.
+This is a passive scheduling signal: it does not change dvz_app_run() behavior and does not render by itself. The host remains responsible for calling dvz_view_render_once(). The callback and user data are retained until replaced, cleared, or the view is destroyed; the caller must keep them valid for that lifetime.
 
 ```c
 DvzResult dvz_view_set_request_frame_callback(
@@ -6338,9 +6182,7 @@ _Declared in `include/datoviz/app.h`:469._
 
 Return a reference-pixel size request.
 
-Reference pixels are CSS-like canvas units.  A reference-pixel canvas targets a physical size
-of width/reference_dpi by height/reference_dpi inches when live-window physical metrics are
-available.
+Reference pixels are CSS-like canvas units.  A reference-pixel canvas targets a physical size of width/reference_dpi by height/reference_dpi inches when live-window physical metrics are available.
 
 ```c
 DvzViewSizeDesc dvz_view_size_desc_reference_px(
@@ -6363,8 +6205,7 @@ _Declared in `include/datoviz/app.h`:455._
 
 Resolve a size descriptor without creating a view.
 
-This deterministic resolver uses descriptor overrides only.  Live-window backend metrics may
-refine the final resolved size after view creation; query that with dvz_view_resolved_size().
+This deterministic resolver uses descriptor overrides only.  Live-window backend metrics may refine the final resolved size after view creation; query that with dvz_view_resolved_size().
 
 ```c
 DvzResolvedViewSize dvz_view_size_resolve(
@@ -6406,9 +6247,7 @@ _Declared in `include/datoviz/app.h`:813._
 
 Update the hosted external surface associated with a view.
 
-Use this when the host toolkit recreates or resizes its native surface.  A NULL surface handle is
-accepted to mark the surface temporarily unavailable; rendering then returns
-DVZ_CANVAS_FRAME_WAIT_SURFACE until a valid surface is supplied again.
+Use this when the host toolkit recreates or resizes its native surface.  A NULL surface handle is accepted to mark the surface temporarily unavailable; rendering then returns DVZ_CANVAS_FRAME_WAIT_SURFACE until a valid surface is supplied again.
 
 ```c
 DvzResult dvz_view_update_external_surface(
@@ -6446,9 +6285,7 @@ _Declared in `include/datoviz/app.h`:733._
 
 Wake the host scheduler for a view.
 
-This function is safe to call from another thread. It requests scheduler attention without
-executing user-posted callbacks immediately; posted callbacks are drained on the view owner
-thread by dvz_view_render_once().
+This function is safe to call from another thread. It requests scheduler attention without executing user-posted callbacks immediately; posted callbacks are drained on the view owner thread by dvz_view_render_once().
 
 ```c
 DvzResult dvz_view_wake(
@@ -6467,11 +6304,9 @@ _Declared in `include/datoviz/app.h`:1078._
 
 Create an interactive native-window view for a figure.
 
-Opens a visible window backed by a present (swapchain) canvas.  The frame loop started by
-dvz_app_run(app, 0) drives rendering until the user closes the window.
+Opens a visible window backed by a present (swapchain) canvas.  The frame loop started by dvz_app_run(app, 0) drives rendering until the user closes the window.
 
-Uses the configured native window backend. Returns NULL when the backend is unavailable, no
-display is available, or window creation fails.
+Uses the configured native window backend. Returns NULL when the backend is unavailable, no display is available, or window creation fails.
 
 ```c
 DvzView * dvz_view_window(
@@ -6898,10 +6733,7 @@ _Declared in `include/datoviz/window/backend.h`:198._
 
 Register raw GLFW input callbacks for integrations that must see events before Datoviz routing.
 
-These callbacks are only used by GLFW windows. A callback returning true consumes the event and
-prevents the corresponding Datoviz pointer/keyboard event from being emitted. The callback table
-is copied, but `user_data` is borrowed and must remain valid until the callbacks are replaced,
-cleared, or the window is destroyed.
+These callbacks are only used by GLFW windows. A callback returning true consumes the event and prevents the corresponding Datoviz pointer/keyboard event from being emitted. The callback table is copied, but `user_data` is borrowed and must remain valid until the callbacks are replaced, cleared, or the window is destroyed.
 
 ```c
 void dvz_window_glfw_set_input_callbacks(
@@ -6969,9 +6801,7 @@ _Declared in `include/datoviz/window.h`:77._
 
 Register a backend so it can be used during window creation.
 
-The descriptor is copied into the host. Pointers stored inside it, including `name`, `user_data`,
-and callback-dependent state, remain borrowed and must outlive the host or be unregistered only
-by destroying the host.
+The descriptor is copied into the host. Pointers stored inside it, including `name`, `user_data`, and callback-dependent state, remain borrowed and must outlive the host or be unregistered only by destroying the host.
 
 ```c
 void dvz_window_host_register_backend(
@@ -7028,8 +6858,7 @@ _Declared in `include/datoviz/window/backend.h`:280._
 
 Query backend-required Vulkan instance extension names.
 
-The returned names are borrowed from backend state and remain valid until that backend state is
-reconfigured or the host is destroyed.
+The returned names are borrowed from backend state and remain valid until that backend state is reconfigured or the host is destroyed.
 
 ```c
 int dvz_window_host_required_extensions(
@@ -7172,8 +7001,7 @@ _Declared in `include/datoviz/window.h`:172._
 
 Store an opaque user data pointer on the window.
 
-The window does not take ownership. The pointer must remain valid for every callback that uses
-it, until replaced or the window is destroyed.
+The window does not take ownership. The pointer must remain valid for every callback that uses it, until replaced or the window is destroyed.
 
 ```c
 void dvz_window_set_user_data(
@@ -7248,9 +7076,7 @@ _Declared in `include/datoviz/window.h`:195._
 
 Attach an externally-created Vulkan surface to a wrap window.
 
-When `info->owned_by_datoviz` is false, the instance and surface remain caller-owned and must
-outlive their attachment. When true, Datoviz destroys the surface on replacement, detachment, or
-window destruction; the Vulkan instance always remains caller-owned and must outlive the surface.
+When `info->owned_by_datoviz` is false, the instance and surface remain caller-owned and must outlive their attachment. When true, Datoviz destroys the surface on replacement, detachment, or window destruction; the Vulkan instance always remains caller-owned and must outlive the surface.
 
 ```c
 int dvz_window_wrap_attach_surface(
@@ -7308,8 +7134,7 @@ _Declared in `include/datoviz/window/backend.h`:228._
 
 Update the externally-managed Vulkan surface associated with a wrap window.
 
-Ownership of the old and replacement surfaces follows each descriptor's
-`owned_by_datoviz` value. Passing matching null handles reports temporary surface loss.
+Ownership of the old and replacement surfaces follows each descriptor's `owned_by_datoviz` value. Passing matching null handles reports temporary surface loss.
 
 ```c
 int dvz_window_wrap_update_surface(

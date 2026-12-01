@@ -375,6 +375,7 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzPolygon`](visuals.md#type-dvzpolygon) | typedef | Visuals And Composites API | `include/datoviz/scene/types.h` |
 | [`DvzPolygonDesc`](visuals.md#type-dvzpolygondesc) | record | Visuals And Composites API | `include/datoviz/geom/types.h` |
 | [`DvzPolygonMode`](runtime-vulkan.md#type-dvzpolygonmode) | enum | Vulkan Foundation API | `include/datoviz/vk/enums.h` |
+| [`DvzPolygonOrder`](visuals.md#type-dvzpolygonorder) | enum | Visuals And Composites API | `include/datoviz/scene/enums.h` |
 | [`DvzPolygonRing`](visuals.md#type-dvzpolygonring) | record | Visuals And Composites API | `include/datoviz/geom/types.h` |
 | [`DvzPolygonStyle`](visuals.md#type-dvzpolygonstyle) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
 | [`DvzPolygons`](visuals.md#type-dvzpolygons) | typedef | Visuals And Composites API | `include/datoviz/scene/types.h` |

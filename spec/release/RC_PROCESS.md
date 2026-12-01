@@ -117,4 +117,4 @@ Each RC should have issue labels or project fields that separate:
 5. documentation issues;
 6. final-release blockers.
 
-After each RC feedback window, summarize findings before the next candidate. RC1 feedback produced a narrow RC2 packaged native-window hotfix, moving its former planned scope to RC3. RC3 now proves the tutorial-facing API and rewritten chapters 1-3 in addition to the documentation, packaging, and quality surface. All 16 chapters and their development previews are already implemented on `main`; RC4 completes independent reader and exact-package acceptance and freezes the tutorial and installed developer experience before final v0.4.0.
+After each RC feedback window, summarize findings before the next candidate. RC1 feedback produced a narrow RC2 packaged native-window hotfix, moving its former planned scope to RC3. RC3 includes the implemented 16-chapter course and epilogue, tutorial-facing API, documentation, packaging and quality surface. Maintainer course proofreading and current local documentation are accepted. RC4 owns reader feedback, comprehensive exact-package and interactive acceptance, and tutorial API freeze before final v0.4.0.

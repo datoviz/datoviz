@@ -6,9 +6,7 @@ Low-level camera, panzoom, arcball, fly, and turntable controller records.
 
 !!! info "Status: advanced/unstable"
 
-    This generated page lists exported C functions and their canonical public types
-    classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are
-    documented separately.
+    This generated page lists exported C functions and their canonical public types classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are documented separately.
 
 Use these advanced records for integrations below the retained scene controller API.
 
@@ -677,8 +675,7 @@ _Declared in `include/datoviz/controller/camera.h`:123._
 
 Destroy a camera.
 
-Use only with standalone cameras returned by `dvz_camera_create()`. Panel-owned cameras returned
-by `dvz_panel_set_camera_desc()` or `dvz_panel_camera()` are destroyed with their owning panel/scene.
+Use only with standalone cameras returned by `dvz_camera_create()`. Panel-owned cameras returned by `dvz_panel_set_camera_desc()` or `dvz_panel_camera()` are destroyed with their owning panel/scene.
 
 ```c
 void dvz_camera_destroy(
@@ -839,8 +836,7 @@ _Declared in `include/datoviz/controller/camera.h`:190._
 
 Set explicit orthographic projection bounds.
 
-This preserves the bounds exactly as supplied, including reversed left/right or bottom/top
-pairs. Unlike `dvz_camera_set_orthographic()`, these bounds are not rewritten on resize.
+This preserves the bounds exactly as supplied, including reversed left/right or bottom/top pairs. Unlike `dvz_camera_set_orthographic()`, these bounds are not rewritten on resize.
 
 ```c
 DvzResult dvz_camera_set_orthographic_bounds(
@@ -1649,8 +1645,7 @@ _Declared in `include/datoviz/controller/fly.h`:137._
 
 #### `dvz_panzoom_connect()` { #dvz_panzoom_connect .dvz-api-function }
 
-Subscribe the panzoom to an input router.
-The panzoom pointer callback will be registered; call dvz_panzoom_disconnect() to remove it.
+Subscribe the panzoom to an input router. The panzoom pointer callback will be registered; call dvz_panzoom_disconnect() to remove it.
 
 ```c
 DvzResult dvz_panzoom_connect(
@@ -1841,8 +1836,7 @@ _Declared in `include/datoviz/controller/panzoom.h`:243._
 
 Process a pointer event and update panzoom state.
 
-The event is borrowed for the duration of the call. Events outside the configured viewport are
-not consumed.
+The event is borrowed for the duration of the call. Events outside the configured viewport are not consumed.
 
 ```c
 _Bool dvz_panzoom_pointer(
@@ -1901,8 +1895,7 @@ _Declared in `include/datoviz/controller/panzoom.h`:164._
 
 Resolve panzoom state against a caller-provided base visual extent.
 
-On success, the model matrix is identity and the output contains the resolved view and
-orthographic projection matrices plus the visible extent in the base extent's coordinates.
+On success, the model matrix is identity and the output contains the resolved view and orthographic projection matrices plus the visible extent in the base extent's coordinates.
 
 ```c
 _Bool dvz_panzoom_resolve(

@@ -6,9 +6,7 @@ Datoviz Rendering Protocol command streams, packets, recording, and runtime inte
 
 !!! info "Status: advanced/unstable"
 
-    This generated page lists exported C functions and their canonical public types
-    classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are
-    documented separately.
+    This generated page lists exported C functions and their canonical public types classified by the v0.4 C API reference policy. Raw Python `ctypes` call forms are documented separately.
 
 Use this page for advanced command-stream and packet work. Ordinary scene code should start from the Scene API.
 
@@ -213,9 +211,7 @@ _Declared in `include/datoviz/drp2/stream.h`:126._
 
 Return the default BeginRenderPass descriptor.
 
-The descriptor starts with one color attachment slot available to fill. Rectangle fields use
-framebuffer pixels. A zero width or height for render area, viewport, or scissor means "use the
-full first color attachment" at execution time.
+The descriptor starts with one color attachment slot available to fill. Rectangle fields use framebuffer pixels. A zero width or height for render area, viewport, or scissor means "use the full first color attachment" at execution time.
 
 ```c
 DvzDrp2RenderPassDesc dvz_drp2_render_pass_desc(void);
@@ -403,10 +399,7 @@ _Declared in `include/datoviz/drp2/stream.h`:923._
 
 Append a BeginRenderPass command for a normalized target sub-region.
 
-The render pass targets the rectangle `(x, y, width, height)` in normalized
-[0, 1] attachment coordinates. When `clear` is true, the runtime clears the
-full target before rendering; when false, existing target contents are
-preserved and only subsequent draw commands are clipped to the region.
+The render pass targets the rectangle `(x, y, width, height)` in normalized [0, 1] attachment coordinates. When `clear` is true, the runtime clears the full target before rendering; when false, existing target contents are preserved and only subsequent draw commands are clipped to the region.
 
 ```c
 _Bool dvz_drp2_stream_begin_render_pass_region_clear(
@@ -514,8 +507,7 @@ _Declared in `include/datoviz/drp2/stream.h`:1040._
 
 #### `dvz_drp2_stream_begin_render_pass_set_depth()` { #dvz_drp2_stream_begin_render_pass_set_depth .dvz-api-function }
 
-Attach a transient depth attachment request to the most recently appended BeginRenderPass
-command.
+Attach a transient depth attachment request to the most recently appended BeginRenderPass command.
 
 ```c
 _Bool dvz_drp2_stream_begin_render_pass_set_depth(
@@ -738,8 +730,7 @@ _Declared in `include/datoviz/drp2/stream.h`:59._
 
 Append a CreateBindGroup command with explicit resource entries.
 
-`entry_count` must be in `[1, DVZ_DRP2_MAX_BINDINGS]` and `entries` must not be NULL. Invalid
-inputs are rejected and no command is appended.
+`entry_count` must be in `[1, DVZ_DRP2_MAX_BINDINGS]` and `entries` must not be NULL. Invalid inputs are rejected and no command is appended.
 
 ```c
 _Bool dvz_drp2_stream_create_bind_group_entries(
@@ -766,8 +757,7 @@ _Declared in `include/datoviz/drp2/stream.h`:686._
 
 Append a CreateBindGroupLayout command with explicit entries.
 
-`entry_count` must be in `[1, DVZ_DRP2_MAX_BINDINGS]` and `entries` must not be NULL. Invalid
-inputs are rejected and no command is appended.
+`entry_count` must be in `[1, DVZ_DRP2_MAX_BINDINGS]` and `entries` must not be NULL. Invalid inputs are rejected and no command is appended.
 
 ```c
 _Bool dvz_drp2_stream_create_bind_group_layout_entries(
@@ -859,10 +849,7 @@ _Declared in `include/datoviz/drp2/stream.h`:528._
 
 Append a CreateRenderPipeline command from a descriptor.
 
-`binding_count` and `attr_count` must be at most `DVZ_DRP2_MAX_BINDINGS`. Count-zero pointer
-arrays may be NULL; non-zero counts require all matching arrays except `binding_step_modes`,
-which may be NULL to select per-vertex stepping. `bind_group_layout_count` must be at most
-`DVZ_DRP2_MAX_BIND_GROUPS`. Oversized or missing arrays are rejected and no command is appended.
+`binding_count` and `attr_count` must be at most `DVZ_DRP2_MAX_BINDINGS`. Count-zero pointer arrays may be NULL; non-zero counts require all matching arrays except `binding_step_modes`, which may be NULL to select per-vertex stepping. `bind_group_layout_count` must be at most `DVZ_DRP2_MAX_BIND_GROUPS`. Oversized or missing arrays are rejected and no command is appended.
 
 ```c
 _Bool dvz_drp2_stream_create_render_pipeline(
@@ -1573,8 +1560,7 @@ _Declared in `include/datoviz/drp2/stream.h`:1396._
 
 Return a command from a DRP2 command stream.
 
-The returned pointer is borrowed from the stream. Any call that appends a command may reallocate
-command storage and invalidate it; it is also invalid after the stream is destroyed.
+The returned pointer is borrowed from the stream. Any call that appends a command may reallocate command storage and invalidate it; it is also invalid after the stream is destroyed.
 
 ```c
 const DvzDrp2Command * dvz_drp2_stream_get(
@@ -1649,10 +1635,7 @@ _Declared in `include/datoviz/drp2/stream.h`:1506._
 
 Serialize a command stream as JSON with write payloads referenced by index.
 
-WriteBuffer and WriteTexture commands backed by in-process raw bytes are serialized with a
-`data_ref` index and `data_encoding: "wasm-memory"` instead of inline base64. The referenced
-payloads are available through `dvz_drp2_stream_payload_*()`. Commands that only have a base64
-payload keep the normal inline `data` field.
+WriteBuffer and WriteTexture commands backed by in-process raw bytes are serialized with a `data_ref` index and `data_encoding: "wasm-memory"` instead of inline base64. The referenced payloads are available through `dvz_drp2_stream_payload_*()`. Commands that only have a base64 payload keep the normal inline `data` field.
 
 ```c
 char * dvz_drp2_stream_json_payload_refs(
@@ -1673,8 +1656,7 @@ _Declared in `include/datoviz/drp2/stream.h`:1455._
 
 Return a debug label attached to a numeric DRP2 id.
 
-The returned pointer is borrowed from the stream. Any later `dvz_drp2_stream_set_label()` call
-may reallocate label storage and invalidate it; it is also invalid after the stream is destroyed.
+The returned pointer is borrowed from the stream. Any later `dvz_drp2_stream_set_label()` call may reallocate label storage and invalidate it; it is also invalid after the stream is destroyed.
 
 ```c
 const char * dvz_drp2_stream_label(
@@ -1788,8 +1770,7 @@ _Declared in `include/datoviz/drp2/stream.h`:1497._
 
 Attach a bind-group layout to the most recently appended CreateRenderPipeline command.
 
-Descriptor-based creation can set bind-group layouts directly. This helper remains available
-for incremental stream-building code that appends optional layout state after creation.
+Descriptor-based creation can set bind-group layouts directly. This helper remains available for incremental stream-building code that appends optional layout state after creation.
 
 ```c
 _Bool dvz_drp2_stream_pipeline_set_bind_group_layout(
@@ -2038,8 +2019,7 @@ _Declared in `include/datoviz/drp2/stream.h`:150._
 
 Append a ResourceBarrier command for a buffer range.
 
-The first active DRP2 barrier slice covers compute storage writes made visible to a later vertex
-input or copy read in the same command encoder.
+The first active DRP2 barrier slice covers compute storage writes made visible to a later vertex input or copy read in the same command encoder.
 
 ```c
 _Bool dvz_drp2_stream_resource_barrier(
@@ -2322,15 +2302,11 @@ _Declared in `include/datoviz/drp2/stream.h`:726._
 
 Append a WriteBuffer command from raw bytes.
 
-In-process callers that have a raw byte pointer should prefer this entry
-point over dvz_drp2_stream_write_buffer_base64 (which takes a pre-encoded base64
-string and is intended for JSON wire-loading paths).
+In-process callers that have a raw byte pointer should prefer this entry point over dvz_drp2_stream_write_buffer_base64 (which takes a pre-encoded base64 string and is intended for JSON wire-loading paths).
 
-The stream owns a copy of `data`. The base64 string is computed lazily, only
-if the stream is later serialized to JSON.
+The stream owns a copy of `data`. The base64 string is computed lazily, only if the stream is later serialized to JSON.
 
-size==0 is a valid WebGPU-shaped no-op: returns true without recording a
-command and does not retain `data` (which may legitimately be NULL).
+size==0 is a valid WebGPU-shaped no-op: returns true without recording a command and does not retain `data` (which may legitimately be NULL).
 
 ```c
 _Bool dvz_drp2_stream_write_buffer_bytes(
@@ -2388,9 +2364,7 @@ _Declared in `include/datoviz/drp2/stream.h`:771._
 
 Append a WriteTexture command for a full 2D mip level using borrowed raw bytes.
 
-The runtime path consumes the borrowed pointer directly with no base64 round-trip. JSON
-serialization re-encodes lazily. The caller must keep `data` alive until the stream has executed
-or has been serialized.
+The runtime path consumes the borrowed pointer directly with no base64 round-trip. JSON serialization re-encodes lazily. The caller must keep `data` alive until the stream has executed or has been serialized.
 
 ```c
 _Bool dvz_drp2_stream_write_texture_2d_borrowed(
@@ -3222,8 +3196,7 @@ _Declared in `include/datoviz/drp2/packet.h`:69._
 
 Decode a binary packet plus payload arena into a DRP2 command stream.
 
-The returned command stream is owned by the caller and must be destroyed with
-`dvz_drp2_stream_destroy()`. The payload arena must remain alive while the decoded stream is used.
+The returned command stream is owned by the caller and must be destroyed with `dvz_drp2_stream_destroy()`. The payload arena must remain alive while the decoded stream is used.
 
 ```c
 DvzDrp2CommandStream * dvz_drp2_packet_decode_stream(
@@ -3266,9 +3239,7 @@ _Declared in `include/datoviz/drp2/packet.h`:139._
 
 Encode a DRP2 command stream as a binary packet plus payload arena.
 
-The returned `packet` and `arena` buffers are owned by the caller and must be released with
-`dvz_drp2_packet_destroy()`. JSON/base64-only payload commands are intentionally rejected; the
-runtime packet path requires raw payload bytes.
+The returned `packet` and `arena` buffers are owned by the caller and must be released with `dvz_drp2_packet_destroy()`. JSON/base64-only payload commands are intentionally rejected; the runtime packet path requires raw payload bytes.
 
 ```c
 _Bool dvz_drp2_packet_encode_stream(
@@ -3301,8 +3272,7 @@ _Declared in `include/datoviz/drp2/packet.h`:110._
 
 Encode only commands whose default phase matches `kind`.
 
-This is the native split-packet bridge used before browser execution is changed. Empty phases
-return true with NULL packet and zero sizes.
+This is the native split-packet bridge used before browser execution is changed. Empty phases return true with NULL packet and zero sizes.
 
 ```c
 _Bool dvz_drp2_packet_encode_stream_phase(
@@ -3631,8 +3601,7 @@ _Declared in `include/datoviz/drp2/recording.h`:145._
 
 Write a linear DRP2 recording directory.
 
-Supported MVP commands are stored as portable JSON records with payload bytes in blobs.
-Unsupported commands fall back to ABI-local raw command blobs for development replay.
+Supported MVP commands are stored as portable JSON records with payload bytes in blobs. Unsupported commands fall back to ABI-local raw command blobs for development replay.
 
 ```c
 _Bool dvz_drp2_recording_write_stream(
@@ -3742,11 +3711,7 @@ _Declared in `include/datoviz/drp2/runtime.h`:112._
 
 Arm one externally-written buffer handoff for the next BufferToTexture copy from this buffer.
 
-The runtime borrows `desc->semaphore`. A vklite-backed runtime waits for `wait_value` at the
-transfer stage, acquires the source buffer for transfer reads, copies it, releases transfer-read
-access, and signals `signal_value` from that same submission. A second arm is rejected until the
-pending handoff is consumed. Semantic-only runtimes validate the one-shot state without requiring
-a semaphore wrapper.
+The runtime borrows `desc->semaphore`. A vklite-backed runtime waits for `wait_value` at the transfer stage, acquires the source buffer for transfer reads, copies it, releases transfer-read access, and signals `signal_value` from that same submission. A second arm is rejected until the pending handoff is consumed. Semantic-only runtimes validate the one-shot state without requiring a semaphore wrapper.
 
 ```c
 _Bool dvz_drp2_runtime_arm_external_buffer_timeline(
@@ -3769,11 +3734,7 @@ _Declared in `include/datoviz/drp2/runtime.h`:194._
 
 Attach a borrowed stream frame as a runtime render target.
 
-The runtime retains the frame's borrowed color image, optional depth image, image views, and
-command-buffer handles under `texture_id`. They must remain valid until this target is replaced,
-the runtime is reset, or the runtime is destroyed. The command buffer must already be recording,
-and the target must be attached again before each later execution that records into a new frame.
-The runtime records into it but does not begin, end, reset, submit, or destroy it.
+The runtime retains the frame's borrowed color image, optional depth image, image views, and command-buffer handles under `texture_id`. They must remain valid until this target is replaced, the runtime is reset, or the runtime is destroyed. The command buffer must already be recording, and the target must be attached again before each later execution that records into a new frame. The runtime records into it but does not begin, end, reset, submit, or destroy it.
 
 ```c
 _Bool dvz_drp2_runtime_attach_frame_target(
@@ -3796,9 +3757,7 @@ _Declared in `include/datoviz/drp2/runtime.h`:252._
 
 Record a copy from a runtime-owned texture into a borrowed stream frame.
 
-The destination frame must declare `DVZ_STREAM_FRAME_USAGE_COPY_DST`, and its command buffer must
-already be recording. This call records into the borrowed command buffer without ending,
-submitting, resetting, or destroying it.
+The destination frame must declare `DVZ_STREAM_FRAME_USAGE_COPY_DST`, and its command buffer must already be recording. This call records into the borrowed command buffer without ending, submitting, resetting, or destroying it.
 
 ```c
 _Bool dvz_drp2_runtime_copy_texture_to_frame(
@@ -3839,11 +3798,7 @@ _Declared in `include/datoviz/drp2/runtime.h`:147._
 
 Download bytes from a DRP2 buffer into CPU memory.
 
-Must be called after dvz_drp2_runtime_execute() has completed. The requested byte range must fit
-in a live buffer created with `DVZ_DRP2_BUFFER_USAGE_MAP_READ`. A successful download whose
-buffer id, offset, and size exactly match the oldest pending QueueSubmit readback acknowledges
-and consumes that request; an ad-hoc or out-of-order download of another valid range does not
-release a pending readback pin.
+Must be called after dvz_drp2_runtime_execute() has completed. The requested byte range must fit in a live buffer created with `DVZ_DRP2_BUFFER_USAGE_MAP_READ`. A successful download whose buffer id, offset, and size exactly match the oldest pending QueueSubmit readback acknowledges and consumes that request; an ad-hoc or out-of-order download of another valid range does not release a pending readback pin.
 
 ```c
 _Bool dvz_drp2_runtime_download_buffer(
@@ -3870,9 +3825,7 @@ _Declared in `include/datoviz/drp2/runtime.h`:288._
 
 Execute a command stream through a DRP2 runtime skeleton.
 
-A backend execution failure may occur after earlier commands have changed backend state, so the
-runtime rejects subsequent operations until dvz_drp2_runtime_reset() restores an empty,
-synchronized state.
+A backend execution failure may occur after earlier commands have changed backend state, so the runtime rejects subsequent operations until dvz_drp2_runtime_reset() restores an empty, synchronized state.
 
 ```c
 DvzDrp2ValidationResult dvz_drp2_runtime_execute(
@@ -3929,9 +3882,7 @@ _Declared in `include/datoviz/drp2/runtime.h`:136._
 
 Register a runtime-provided buffer under a DRP2 buffer id.
 
-The registration is live-runtime state and is not portable DRP2 stream data. Semantic-only
-runtimes use `size` and `usage` without requiring a backend buffer. Vklite-backed runtimes borrow
-`desc->buffer`; the caller must keep it alive until the runtime is reset or destroyed.
+The registration is live-runtime state and is not portable DRP2 stream data. Semantic-only runtimes use `size` and `usage` without requiring a backend buffer. Vklite-backed runtimes borrow `desc->buffer`; the caller must keep it alive until the runtime is reset or destroyed.
 
 ```c
 _Bool dvz_drp2_runtime_register_external_buffer(
@@ -3954,10 +3905,7 @@ _Declared in `include/datoviz/drp2/runtime.h`:176._
 
 Reset a DRP2 runtime to an empty semantic and backend state.
 
-This releases runtime-owned objects while keeping the runtime itself and its borrowed
-device/allocator configuration alive for reuse. Vklite-backed runtimes wait for submitted device
-work before releasing owned backend resources. Reset also recovers a runtime that rejected
-further operations after a backend execution failure.
+This releases runtime-owned objects while keeping the runtime itself and its borrowed device/allocator configuration alive for reuse. Vklite-backed runtimes wait for submitted device work before releasing owned backend resources. Reset also recovers a runtime that rejected further operations after a backend execution failure.
 
 ```c
 void dvz_drp2_runtime_reset(
@@ -3975,9 +3923,7 @@ _Declared in `include/datoviz/drp2/runtime.h`:161._
 
 Create a DRP2 runtime using the vklite backend boundary.
 
-The runtime copies the configuration but borrows its device and allocator. Both must remain live
-until the runtime is destroyed. A configuration with both pointers NULL creates a semantic-only
-runtime that validates streams without executing backend commands.
+The runtime copies the configuration but borrows its device and allocator. Both must remain live until the runtime is destroyed. A configuration with both pointers NULL creates a semantic-only runtime that validates streams without executing backend commands.
 
 ```c
 DvzDrp2Runtime * dvz_drp2_runtime_vklite(
