@@ -5,6 +5,7 @@ requires = [
     "build",
     "tqdm",
     "libclang",
+    "pyyaml",
     "auditwheel; sys_platform == 'linux'",
     "delocate; sys_platform == 'darwin'",
     "delvewheel; sys_platform == 'win32'",

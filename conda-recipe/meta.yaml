@@ -25,6 +25,8 @@ outputs:
         - cmake
         - ninja
         - pkg-config  # [unix]
+        - python
+        - pyyaml
         - shaderc 2026.3
       host:
         - cglm
@@ -66,6 +68,7 @@ outputs:
         - pip
         - setuptools
         - wheel
+        - pyyaml
         - tomli  # [py<311]
       run:
         - python

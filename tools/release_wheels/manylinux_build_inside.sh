@@ -74,7 +74,7 @@ export PATH="$(dirname "$python_bin"):$PATH"
 export DVZ_CMAKE_ARGS="${DVZ_CMAKE_ARGS:--DDVZ_ENABLE_SHADERC=ON -DDVZ_BUILD_TESTING=OFF -DDVZ_BUILD_EXAMPLES=OFF -DDVZ_VALIDATE_SPIRV=ON -DDVZ_REQUIRE_PRECOMPILED_SHADERS=ON}"
 export DVZ_WHEEL_RUNTIME_DIRS="${DVZ_WHEEL_RUNTIME_DIRS:-/usr/lib64:/usr/lib}"
 
-"$python_bin" -m pip install -U pip auditwheel build libclang tqdm wheel
+"$python_bin" -m pip install -U pip auditwheel build libclang pyyaml tqdm wheel
 
 git config --global --add safe.directory /workspace || true
 git config --global --add safe.directory /workspace/external/kvazaar || true
