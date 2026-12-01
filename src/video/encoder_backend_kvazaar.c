@@ -755,6 +755,13 @@ static int kvazaar_init(DvzVideoEncoder* enc)
 static int kvazaar_start(DvzVideoEncoder* enc)
 {
     ANN(enc);
+    // External GPU capture does not guarantee host-visible memory or linear image tiling.
+    // The CPU backend must use the RGBA readback route instead of mapping that allocation.
+    if (enc->memory_fd >= 0)
+    {
+        log_error("kvazaar external GPU capture is unsupported; use CPU readback capture");
+        return -1;
+    }
     DvzVideoBackendKvazaar* state = kvazaar_state(enc);
     if (!state)
     {

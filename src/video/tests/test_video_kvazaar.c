@@ -415,6 +415,10 @@ int test_video_kvazaar(TstContext* suite, const TstCase* tstitem)
     cfg.backend = "kvazaar";
     cfg.raw_path = NULL;
 
+#if !(defined(DVZ_HAS_NVENC) && DVZ_HAS_NVENC)
+    // Exercise the same unavailable-NVENC fallback used by the external canvas sink.
+    cfg.backend = "nvenc";
+#endif
     DvzVideoEncoder* encoder = dvz_video_encoder_create(device, &cfg);
     if (!encoder)
     {
@@ -422,6 +426,14 @@ int test_video_kvazaar(TstContext* suite, const TstCase* tstitem)
         rc = 1;
         goto cleanup;
     }
+    // Even a mappable allocation must be rejected when supplied as external GPU capture.
+    // Reusing the borrowed image and memory below also checks that failure preserves ownership.
+    int external_rc = 0;
+    AT_EXPECTED_ERROR_STRICT(
+        suite, (external_rc = dvz_video_encoder_start(
+                    encoder, ctx.image, ctx.memory, ctx.memory_size, 0, -1, NULL)) < 0);
+    AT(!encoder->started);
+    AT(encoder->backend_data == NULL);
     if (dvz_video_encoder_start(encoder, ctx.image, ctx.memory, ctx.memory_size, -1, -1, NULL) !=
         0)
     {
