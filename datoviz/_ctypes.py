@@ -6212,7 +6212,7 @@ DvzInstanceConfig._fields_ = [
 DvzInteropBufferExport._fields_ = [
     ('version', ctypes.c_uint32),
     ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
-    ('memory_handle', ctypes.c_long),
+    ('memory_handle', ctypes.c_ssize_t),
     ('memory_handle_type', ctypes.c_uint32),
     ('_ctypes_padding_1', (ctypes.c_uint8 * 4)),
     ('allocation_size', ctypes.c_uint64),
@@ -6225,7 +6225,7 @@ DvzInteropBufferExport._fields_ = [
     ('device_uuid_valid', ctypes.c_uint32),
     ('device_uuid', (ctypes.c_uint8 * 16)),
     ('_ctypes_padding_2', (ctypes.c_uint8 * 4)),
-    ('semaphore_handle', ctypes.c_long),
+    ('semaphore_handle', ctypes.c_ssize_t),
     ('semaphore_handle_type', ctypes.c_uint32),
     ('_ctypes_padding_3', (ctypes.c_uint8 * 4)),
     ('semaphore_value', ctypes.c_uint64),
@@ -7784,7 +7784,7 @@ else:
  * @param[out] handle the exported handle pointing to that allocation
  * @return 0 on success, non-zero on unsupported interop or Vulkan failure
  */"""
-    dvz_allocator_export.argtypes = [ctypes.POINTER(DvzVma), ctypes.POINTER(DvzAllocation), ctypes.c_void_p]
+    dvz_allocator_export.argtypes = [ctypes.POINTER(DvzVma), ctypes.POINTER(DvzAllocation), ctypes.POINTER(ctypes.c_ssize_t)]
     dvz_allocator_export.restype = ctypes.c_int
 
 
@@ -7889,7 +7889,7 @@ else:
  * @param[out] vk_buffer the created VkBuffer handle
  * @return 0 on success, -1 on failure
  */"""
-    dvz_allocator_import_buffer.argtypes = [ctypes.POINTER(DvzVma), ctypes.c_void_p, ctypes.c_uint, ctypes.c_long, ctypes.POINTER(DvzAllocation), ctypes.c_void_p]
+    dvz_allocator_import_buffer.argtypes = [ctypes.POINTER(DvzVma), ctypes.c_void_p, ctypes.c_uint, ctypes.c_ssize_t, ctypes.POINTER(DvzAllocation), ctypes.c_void_p]
     dvz_allocator_import_buffer.restype = ctypes.c_int
 
 
@@ -7916,7 +7916,7 @@ else:
  * @param[out] vk_image the created VkImage handle
  * @return 0 on success, -1 on failure
  */"""
-    dvz_allocator_import_image.argtypes = [ctypes.POINTER(DvzVma), ctypes.c_void_p, ctypes.c_uint, ctypes.c_long, ctypes.POINTER(DvzAllocation), ctypes.c_void_p]
+    dvz_allocator_import_image.argtypes = [ctypes.POINTER(DvzVma), ctypes.c_void_p, ctypes.c_uint, ctypes.c_ssize_t, ctypes.POINTER(DvzAllocation), ctypes.c_void_p]
     dvz_allocator_import_image.restype = ctypes.c_int
 
 
@@ -15554,7 +15554,7 @@ else:
  *
  * @param handle owned platform external handle
  */"""
-    dvz_external_handle_close.argtypes = [ctypes.c_long]
+    dvz_external_handle_close.argtypes = [ctypes.c_ssize_t]
     dvz_external_handle_close.restype = None
 
 
@@ -22480,7 +22480,7 @@ else:
  * @param[out] out export descriptor
  * @return 0 on success, non-zero on invalid input, unsupported interop, or Vulkan failure
  */"""
-    dvz_interop_buffer_export.argtypes = [ctypes.POINTER(DvzVma), ctypes.POINTER(DvzAllocation), ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint32, ctypes.c_long, ctypes.c_uint32, ctypes.c_uint64, ctypes.POINTER(DvzInteropBufferExport)]
+    dvz_interop_buffer_export.argtypes = [ctypes.POINTER(DvzVma), ctypes.POINTER(DvzAllocation), ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint32, ctypes.c_ssize_t, ctypes.c_uint32, ctypes.c_uint64, ctypes.POINTER(DvzInteropBufferExport)]
     dvz_interop_buffer_export.restype = ctypes.c_int
 
 
@@ -28769,7 +28769,7 @@ else:
  * @return native handle on success, `DVZ_EXTERNAL_HANDLE_INVALID` on failure
  */"""
     dvz_semaphore_export.argtypes = [ctypes.POINTER(DvzSemaphore), ctypes.c_uint]
-    dvz_semaphore_export.restype = ctypes.c_long
+    dvz_semaphore_export.restype = ctypes.c_ssize_t
 
 
 try:

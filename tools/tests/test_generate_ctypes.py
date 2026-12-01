@@ -234,6 +234,9 @@ class FixedWidthTypeTests(unittest.TestCase):
             "DvzCategoryId": "ctypes.c_int64",
             "DvzSize": "ctypes.c_uint64",
             "DvzTimestamp": "ctypes.c_int64",
+            "DvzExternalHandle": "ctypes.c_ssize_t",
+            "intptr_t": "ctypes.c_ssize_t",
+            "uintptr_t": "ctypes.c_size_t",
             "VkAccessFlags2": "ctypes.c_uint64",
             "VkDeviceSize": "ctypes.c_uint64",
             "VkPipelineStageFlags2": "ctypes.c_uint64",
@@ -244,6 +247,57 @@ class FixedWidthTypeTests(unittest.TestCase):
                     {"qualtype": alias, "canonical": "unsigned long"}, set(), set()
                 )
                 self.assertEqual(actual, expected)
+
+    def test_external_handle_record_and_function_use_pointer_sized_type(self) -> None:
+        api = {
+            "records": [
+                *_input_event_support_records(),
+                {
+                    "name": "DvzInteropBufferExport",
+                    "kind": "struct",
+                    "opaque": False,
+                    "size": ctypes.sizeof(ctypes.c_ssize_t),
+                    "align": ctypes.alignment(ctypes.c_ssize_t),
+                    "fields": [
+                        {
+                            "name": "memory_handle",
+                            "type": {
+                                "qualtype": "DvzExternalHandle",
+                                "canonical": "long",
+                            },
+                            "offset": 0,
+                            "size": ctypes.sizeof(ctypes.c_ssize_t),
+                        }
+                    ],
+                },
+            ],
+            "functions": [
+                {
+                    "name": "dvz_interop_handle_export",
+                    "result": {"qualtype": "void"},
+                    "parameters": [
+                        {
+                            "name": "handle",
+                            "type": {
+                                "qualtype": "DvzExternalHandle",
+                                "canonical": "long",
+                            },
+                        }
+                    ],
+                }
+            ],
+        }
+        text, skipped = ctypes_gen.generate(
+            api, forced_layout_records={"DvzInteropBufferExport"}
+        )
+        namespace = _execute_generated(text)
+        self.assertEqual(skipped, [])
+        record = namespace["DvzInteropBufferExport"]
+        self.assertEqual(record.memory_handle.offset, 0)
+        self.assertEqual(record.memory_handle.size, ctypes.sizeof(ctypes.c_ssize_t))
+        self.assertIs(record._fields_[0][1], ctypes.c_ssize_t)
+        function = namespace["dvz_interop_handle_export"]
+        self.assertIs(function.argtypes[0], ctypes.c_ssize_t)
 
     def test_callback_parser_prefers_fixed_width_spelling(self) -> None:
         api = {
