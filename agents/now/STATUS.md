@@ -4,6 +4,14 @@ Status: active post-RC2 work toward RC3, then RC4 and final v0.4.0, with RC5 con
 
 Keep this file current and short. Durable behavior belongs in `spec/`; completed campaign detail belongs in Git history, release assets, and tagged documentation.
 
+## RC3 Coverage Reconciliation, 2026-12-01
+
+The maintainer’s readiness review exposed gaps that the earlier freeze recommendation did not account for. A subsequent audit reconciled 84 requirement/evidence rows across 22 agent files and 38 spec files containing RC3 commitments. The earlier recommendation is withdrawn pending closure or explicit disposition of the findings below; RC3 remains unfrozen. Detailed audit records and the updated private review remain under ignored `build/rc3-readiness/commitment-audit/`.
+
+The generated C API reference fails freshness checks in `techniques.md`, `scene.md`, `visuals.md` and `types.md`. All 107 canonical PNGs pass existence/nonblank full-pixel checks, but the campaign’s 14 common C scenes do not establish exhaustive gallery or rendered-page correctness. The strict documentation build used 107 hermetic image placeholders. Fresh strict browser proof covers three routes among 92 declared live WebGPU entries and does not close the lighting/GTAO browser semantic matrix. Point Cloud used six million points on Linux and 500,000 on Windows/macOS, so equivalent workload evidence remains open. Canonical polygon/choropleth promotion and three raster residual dispositions also remain open.
+
+Most core implementation lanes are integrated or locally complete. Input-routing integration labels are stale: the gesture and committed-buffer-growth fixes are ancestors of `main`. Course and current-local-documentation acceptance stay closed. Automatic video fallback, default Qt provider publication, composed paint picking and broader scientific/device-lifecycle work retain their RC4 allocation. Exact official artifacts and hosted candidate checks remain post-freeze gates. This reconciliation changes the completeness assessment, not the recorded successful test results.
+
 ## RC3 Readiness Review, 2026-12-01
 
 The maintainer has completed course proofreading and accepts the current local documentation, including the four-page visual pilot. These review gates are closed; broader visual rollout is outside this readiness campaign. Older proofreading and pilot-review reminders below are historical and do not reopen acceptance.

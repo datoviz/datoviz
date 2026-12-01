@@ -2,7 +2,7 @@
 
 The active branch is `main`. RC2 is closed; RC3 is the next release milestone, followed by RC4 and final v0.4.0. Current preparation is recorded in [STATUS.md](STATUS.md) and the [2026-09-08 candidate preparation](RELEASE.md#rc3-preparation-before-maintainer-review-2026-09-08); published artifacts retain their recorded evidence.
 
-Start with the [2026-12-01 readiness campaign](STATUS.md#rc3-readiness-review-2026-12-01). Course proofreading and current local documentation are accepted. The cross-platform review package is complete; leave the freeze decision to the maintainer.
+Start with the [RC3 coverage reconciliation](STATUS.md#rc3-coverage-reconciliation-2026-12-01). The commitment audit found documentation freshness, real-media, Point Cloud workload and WebGPU coverage gaps. Preserve accepted course/documentation reviews and explicit RC4 deferrals; close or disposition the remaining findings before renewing the freeze recommendation.
 
 Use [../../AGENTS.md](../../AGENTS.md) for ordinary implementation routing. For current Linux hardware evidence and the macOS/Windows return sequence, use [the current development queue](STATUS.md#next-development-checks). For historical Windows/Linux stack/build validation, desktop review and the initial video-fallback finding, use [the next-session handoff](HANDOFF_WINDOWS_VALIDATION.md#next-session-handoff-2026-11-25). RC3 freeze waits for the maintainer’s review of the readiness package. Read [STATUS.md](STATUS.md) when work affects release scope or readiness and [RELEASE.md](RELEASE.md) for release planning or packaging. Read only the matching lanes below.
 
