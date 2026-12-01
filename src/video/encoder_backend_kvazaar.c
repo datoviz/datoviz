@@ -94,6 +94,8 @@ static kvz_picture* kvazaar_alloc_picture(DvzVideoBackendKvazaar* state);
 static bool kvazaar_convert_rgba_to_yuv(
     DvzVideoBackendKvazaar* state, kvz_picture* picture, const uint8_t* base, size_t src_stride);
 
+static void kvazaar_pad_picture(DvzVideoBackendKvazaar* state, kvz_picture* picture);
+
 static int kvazaar_emit_sample(
     DvzVideoEncoder* enc, kvz_data_chunk* chunks, uint32_t total_size, uint32_t duration,
     bool keyframe);
@@ -354,6 +356,7 @@ static int kvazaar_encode_rgba_frame(
         state->api->picture_free(picture);
         return -1;
     }
+    kvazaar_pad_picture(state, picture);
     picture->pts = (int64_t)enc->frame_idx;
 
     kvz_data_chunk* chunks = NULL;
@@ -386,6 +389,12 @@ static int kvazaar_encode_rgba_frame(
 
 
 
+/**
+ * Allocate the picture on Kvazaar's eight-pixel minimum coding-unit grid.
+ *
+ * @param state backend state with the uncropped input dimensions
+ * @return owned padded picture, or NULL when allocation or size validation fails
+ */
 static kvz_picture* kvazaar_alloc_picture(DvzVideoBackendKvazaar* state)
 {
     ANN(state);
@@ -393,12 +402,60 @@ static kvz_picture* kvazaar_alloc_picture(DvzVideoBackendKvazaar* state)
     {
         return NULL;
     }
+    const uint64_t width = ((uint64_t)state->width + 7) & ~UINT64_C(7);
+    const uint64_t height = ((uint64_t)state->height + 7) & ~UINT64_C(7);
+    // Kvazaar computes the luma allocation size with signed 32-bit multiplication.
+    if (width > INT32_MAX || height > INT32_MAX || width * height > INT32_MAX)
+    {
+        return NULL;
+    }
     if (state->api->picture_alloc_csp)
     {
         return state->api->picture_alloc_csp(
-            KVZ_CSP_420, (int32_t)state->width, (int32_t)state->height);
+            KVZ_CSP_420, (int32_t)width, (int32_t)height);
     }
-    return state->api->picture_alloc((int32_t)state->width, (int32_t)state->height);
+    return state->api->picture_alloc((int32_t)width, (int32_t)height);
+}
+
+
+
+/**
+ * Extend the visible YUV edges into the padding, matching Kvazaar's input reader.
+ *
+ * @param state backend state with the visible input dimensions
+ * @param picture converted picture with padded plane storage
+ */
+static void kvazaar_pad_picture(DvzVideoBackendKvazaar* state, kvz_picture* picture)
+{
+    ANN(state);
+    ANN(picture);
+    kvz_pixel* planes[] = {picture->y, picture->u, picture->v};
+    for (uint32_t plane = 0; plane < 3; plane++)
+    {
+        const uint32_t shift = plane == 0 ? 0 : 1;
+        const uint32_t width = state->width >> shift;
+        const uint32_t height = state->height >> shift;
+        const uint32_t padded_width = (uint32_t)picture->width >> shift;
+        const uint32_t padded_height = (uint32_t)picture->height >> shift;
+        const size_t stride = (size_t)picture->stride >> shift;
+        for (uint32_t row = 0; row < padded_height; row++)
+        {
+            kvz_pixel* dst = planes[plane] + (size_t)row * stride;
+            if (row < height)
+            {
+                for (uint32_t col = width; col < padded_width; col++)
+                {
+                    dst[col] = dst[width - 1];
+                }
+            }
+            else
+            {
+                const kvz_pixel* last = planes[plane] + (size_t)(height - 1) * stride;
+                const size_t row_size = (size_t)padded_width * sizeof(kvz_pixel);
+                dvz_memcpy(dst, row_size, last, row_size);
+            }
+        }
+    }
 }
 
 

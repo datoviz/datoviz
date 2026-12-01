@@ -37,8 +37,8 @@
 /*  Helpers                                                                                      */
 /*************************************************************************************************/
 
-#define KVZ_TEST_VIDEO_WIDTH   640
-#define KVZ_TEST_VIDEO_HEIGHT  360
+#define KVZ_TEST_VIDEO_WIDTH   958
+#define KVZ_TEST_VIDEO_HEIGHT  540
 #define KVZ_TEST_VIDEO_FPS     15
 #define KVZ_TEST_VIDEO_SECONDS 2
 #define NFRAMES                (KVZ_TEST_VIDEO_FPS * KVZ_TEST_VIDEO_SECONDS)
@@ -375,6 +375,71 @@ static bool kvz_cpu_record_clear(KvzCpuCtx* ctx, const VkClearColorValue* clr)
 /*  Test                                                                                         */
 /*************************************************************************************************/
 
+/**
+ * Encode CPU RGBA frames with padding required on both axes.
+ *
+ * @param device borrowed Vulkan device required by the encoder
+ * @return zero on successful encoding and nonempty output
+ */
+static int kvz_cpu_encode_padded_rgba(DvzDevice* device)
+{
+    const uint32_t width = 962;
+    const uint32_t height = 542;
+    const size_t stride = (size_t)width * 4;
+    uint8_t* rgba = (uint8_t*)dvz_calloc(height, stride);
+    FILE* bitstream = tmpfile();
+    DvzVideoEncoderConfig cfg = dvz_video_encoder_config();
+    cfg.backend = "kvazaar";
+    cfg.width = width;
+    cfg.height = height;
+    cfg.fps = KVZ_TEST_VIDEO_FPS;
+    cfg.mux = DVZ_VIDEO_MUX_NONE;
+    DvzVideoEncoder* encoder = dvz_video_encoder_create(device, &cfg);
+    int result = 1;
+    if (!rgba || !bitstream || !encoder)
+    {
+        goto cleanup;
+    }
+    for (uint32_t row = 0; row < height; row++)
+    {
+        for (uint32_t col = 0; col < width; col++)
+        {
+            uint8_t* pixel = rgba + (size_t)row * stride + (size_t)col * 4;
+            pixel[0] = (uint8_t)col;
+            pixel[1] = (uint8_t)row;
+            pixel[2] = 128;
+            pixel[3] = 255;
+        }
+    }
+    if (dvz_video_encoder_start(
+            encoder, VK_NULL_HANDLE, VK_NULL_HANDLE, 0, -1, -1, bitstream) != 0)
+    {
+        goto cleanup;
+    }
+    for (uint32_t frame = 0; frame < 2; frame++)
+    {
+        if (dvz_video_encoder_submit_rgba(encoder, rgba, width, height, stride, frame) != 0)
+        {
+            goto cleanup;
+        }
+    }
+    if (dvz_video_encoder_stop(encoder) == 0 && fflush(bitstream) == 0 && ftell(bitstream) > 0)
+    {
+        result = 0;
+    }
+
+cleanup:
+    dvz_video_encoder_destroy(encoder);
+    if (bitstream)
+    {
+        fclose(bitstream);
+    }
+    dvz_free(rgba);
+    return result;
+}
+
+
+
 int test_video_kvazaar(TstContext* suite, const TstCase* tstitem)
 {
     ANN(suite);
@@ -480,6 +545,7 @@ int test_video_kvazaar(TstContext* suite, const TstCase* tstitem)
         rc = 1;
         goto cleanup;
     }
+    rc = kvz_cpu_encode_padded_rgba(device);
 
 cleanup:
     if (encoder)
