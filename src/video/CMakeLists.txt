@@ -27,8 +27,9 @@ target_include_directories(datoviz_video
         ${PROJECT_SOURCE_DIR}/src/thread
 )
 
+# These shared roots must keep Vulkan headers ahead of imported provider headers in consumers.
 target_include_directories(datoviz_video
-    SYSTEM PUBLIC
+    PUBLIC
         ${PROJECT_SOURCE_DIR}/external
         ${PROJECT_SOURCE_DIR}/external/volk
 )
