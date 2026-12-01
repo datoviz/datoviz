@@ -70,6 +70,9 @@ The maintainer completed course proofreading and accepted the current local docu
 
 ## 3. RC4 Course And Installed Developer Experience
 
+Automatic video fallback is allocated to RC4 by maintainer decision. Select a compatible encoder and capture path together so `AUTO` can use CPU readback with Kvazaar when NVENC is unavailable. RC3 retains safe rejection of incompatible external capture; software recording remains available through explicit CPU readback. This deferral does not block RC3 freeze.
+
+
 Required deliverables:
 
 1. Resolve or record RC3 course feedback, and repeat the isolated-reader audit after the RC3 revision pass.

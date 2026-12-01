@@ -16,6 +16,8 @@ The readiness campaign is complete and awaits maintainer review. Linux passed 1,
 
 The maintainer must choose whether to freeze, dispose of exact canonical-media proposals and residuals, and review documented limits. The six-wheel, base-conda, hosted-platform and exact frozen-artifact gates remain pending. No candidate identity, tag, public upload, GitHub message, canonical media or website deployment was created by this campaign. Humanizer and a final wording check cover this campaign section and the revised acceptance passages only; older prose retains its prior review scope.
 
+The maintainer explicitly deferred automatic video fallback to RC4. RC3 keeps the safe rejection of incompatible external GPU input and supports Kvazaar recording through explicit `DVZ_VIDEO_CAPTURE_CPU_READBACK` / `DVZ_CAPTURE_VIDEO_MODE=cpu`. `AUTO` does not yet switch the capture path to CPU readback when NVENC is unavailable; this is a documented RC3 limitation, not a remaining RC3 implementation task. RC4 should select a compatible encoder and capture path together before recording starts.
+
 ## Current Position
 
 RC2 is closed at `v0.4.0rc2`, release commit `8a3bd7509`; its artifacts and exclusions remain immutable. Active development is `main`; protected `v0.3-maintenance` preserves v0.3 and `dev` remains frozen. [Branch cutover evidence](BRANCH_CUTOVER.md) records validation head `d3d7142f0`.
