@@ -1,10 +1,10 @@
 # RC3 Lighting Foundation Slice
 
-Status: complete at validated implementation head `8fd98715e`. Updated: 2026-08-15.
+Status: native foundation validated at `8fd98715e`; full WebGPU GTAO parity allocated to RC4 by maintainer decision on 2026-12-01. RC3 remains unfrozen.
 
 This slice makes the smallest pre-final lighting correction that prevents a later PBR rearchitecture. It separates panel lighting from visual materials and separates direct from indirect illumination in the shared shader contract. It does not implement full PBR, image-based lighting, or the optional multi-light showcase.
 
-The requirements and sequence below are retained as completion evidence. They describe the implemented contract, not pending RC3 work.
+The requirements and sequence below retain the intended lighting contract and earlier implementation evidence. RC3 includes native GTAO and baseline WebGPU lighting; current browser routes explicitly omit ambient occlusion. Full WebGPU GTAO parity and its browser semantic matrix are RC4 acceptance work.
 
 The semantic sources of truth remain [LIGHTING.md](../semantics/LIGHTING.md), [MATERIAL_LIGHTING_API.md](../proposals/active/MATERIAL_LIGHTING_API.md), and [OCCLUSION_EFFECTS.md](../implementation/OCCLUSION_EFFECTS.md).
 
