@@ -970,7 +970,7 @@ static bool _scenario_init(DvzScenarioContext* ctx, void** out_user)
         "crosshair animation setup failed");
 
     dvz_fprintf(
-        stderr, "loaded %" PRIu32 " atoms from %s\n", state->atoms.count, state->atoms.path);
+        stdout, "loaded %" PRIu32 " atoms from %s\n", state->atoms.count, state->atoms.path);
     ok = true;
 cleanup:
     return ok;

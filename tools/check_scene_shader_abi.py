@@ -155,6 +155,8 @@ def _failures() -> list[str]:
 
     for name in ["sphere.frag.wgsl", "sphere_query_u32.frag.wgsl"]:
         text = (WGSL_DIR / name).read_text(encoding="utf8")
+        if '#include "common.wgsl"' not in text:
+            failures.append(f"WGSL sphere depth helper has no common declarations: {name}")
         if "scene_clip_to_device_clip(mvp.proj * view_position)" not in text:
             failures.append(f"WGSL sphere depth bypasses backend clip conversion: {name}")
         if "clip.y = -clip.y" in text or "-input.coord.y" in text:

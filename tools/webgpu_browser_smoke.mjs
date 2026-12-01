@@ -4,8 +4,8 @@ import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, extname, join, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { inflateSync } from 'node:zlib';
 
@@ -35,7 +35,8 @@ const COLOR_RESET = '\x1b[0m';
 
 const CAPTURE_CANVAS_WIDTH = 1280;
 const CAPTURE_CANVAS_HEIGHT = 720;
-const CAPTURE_PAGE_CHROME_HEIGHT = 96;
+// Leave space for wrapped limitation notices without shrinking the fixed capture canvas.
+const CAPTURE_PAGE_CHROME_HEIGHT = 192;
 const CAPTURE_DEVICE_SCALE_FACTOR = 1;
 
 const routeFilterArgument = process.argv.find((argument) => argument.startsWith('--route='));
@@ -97,7 +98,7 @@ export async function startStaticServer() {
             ? `build/${pathname.slice(1)}`
             : pathname.slice(1);
       const file = resolve(root, relative);
-      if (!file.startsWith(`${root}/`) && file !== root) {
+      if (!file.startsWith(`${root}${sep}`) && file !== root) {
         res.writeHead(403);
         res.end('forbidden');
         return;
@@ -1124,7 +1125,7 @@ async function main() {
     existsSync(resolve(root, 'build-wasm-scene/wasm/datoviz_wasm_scene.mjs')),
     'build-wasm-scene/wasm/datoviz_wasm_scene.mjs is missing; run `just wasm-scene-build` first',
   );
-  const artifactsDir = resolve(root, 'build/webgpu-browser-smoke');
+  const artifactsDir = resolve(process.env.DVZ_WEBGPU_ARTIFACTS || resolve(root, 'build/webgpu-browser-smoke'));
   await mkdir(artifactsDir, { recursive: true });
   const { server, baseUrl } = await startStaticServer();
   const chrome = await startChrome();
@@ -1195,7 +1196,13 @@ async function main() {
           { label: 'Textured Planets and Orbital Debris', kind: 'animated' },
         ],
       ]);
-      const route = filteredRoutes.get(routeFilter);
+      const { liveExampleById } = await import(pathToFileURL(resolve(root, 'examples/webgpu/live_examples.js')).href);
+      const declared = liveExampleById(routeFilter);
+      const route = filteredRoutes.get(routeFilter) ?? (declared ? {
+        label: declared.label,
+        kind: declared.animate ? 'animated' : undefined,
+        generic: true,
+      } : undefined);
       requireOk(route !== undefined, `unknown filtered WebGPU route: ${routeFilter}`);
       const path = `/examples/webgpu/live.html?id=${routeFilter}`;
       const screenshot = join(artifactsDir, `webgpu_live_${routeFilter}.png`);
@@ -1240,6 +1247,13 @@ async function main() {
         return;
       }
       console.log(passLine(`filtered live ${routeFilter}: ${result.initialStatus}`));
+      await writeFile(join(artifactsDir, 'route-proof.json'), JSON.stringify({
+        route: routeFilter,
+        assertionScope: route.generic
+          ? (route.kind === 'animated' ? 'rendering, animation advancement, pointer continuity and teardown' : 'rendering, packet lifecycle, resize, drag/wheel and teardown; route-specific semantics not asserted')
+          : 'existing named route assertions',
+        result,
+      }, null, 2));
       return;
     }
     let wasmBasic = null;

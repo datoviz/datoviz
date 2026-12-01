@@ -1270,7 +1270,7 @@ static bool _scenario_init(DvzScenarioContext* ctx, void** out_user)
         strcmp(state->sky_model.snapshot_utc, state->orbit_model.snapshot_utc) == 0,
         "celestial sky and debris snapshots do not match; rerun both preparation commands");
     dvz_fprintf(
-        stderr, "textured_planet: %u Gaia stars, %ux%u 2MASS sky, snapshot %s\n",
+        stdout, "textured_planet: %u Gaia stars, %ux%u 2MASS sky, snapshot %s\n",
         state->sky_model.stars.count, state->sky_model.galaxy.width,
         state->sky_model.galaxy.height, state->sky_model.snapshot_utc);
     _state_reset_debris_controls(state);
@@ -1283,7 +1283,7 @@ static bool _scenario_init(DvzScenarioContext* ctx, void** out_user)
             state->debris_sizes != NULL,
         "failed to allocate orbital-debris data");
     dvz_fprintf(
-        stderr, "textured_planet: %u real catalogued objects, snapshot %s\n", debris_count,
+        stdout, "textured_planet: %u real catalogued objects, snapshot %s\n", debris_count,
         state->orbit_model.snapshot_utc);
 
     ctx->figure = dvz_figure(ctx->scene, ctx->width, ctx->height, 0);
