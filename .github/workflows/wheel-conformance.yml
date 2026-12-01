@@ -16,7 +16,7 @@ on:
       version:
         description: "Release version contained in the wheels"
         required: true
-        default: "0.4.0rc2"
+        default: "0.4.0rc3"
         type: string
   workflow_run:
     workflows: ["Wheels"]
