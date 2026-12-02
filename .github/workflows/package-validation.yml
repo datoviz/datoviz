@@ -1,0 +1,160 @@
+name: "Base package validation"
+run-name: "Base packages · Wheels ${{ inputs.wheel_run_id }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      wheel_run_id:
+        description: "Successful Wheels run supplying the shared source artifact"
+        required: true
+        type: string
+      source_commit:
+        description: "Full commit SHA recorded in that source artifact"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: "4"
+
+jobs:
+  base-conda:
+    name: "Base conda / ${{ matrix.platform }}"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            platform: win-64
+            croot: C:/dvz-conda-bld
+          - runner: macos-15
+            platform: osx-arm64
+            croot: /tmp/datoviz-conda-bld
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-source
+          path: release-input
+          run-id: ${{ inputs.wheel_run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify and stage shared source
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: python tools/release_wheels/stage_source.py --manifest release-input/source.json --destination release-source --commit "$env:SOURCE_COMMIT"
+        if: runner.os == 'Windows'
+      - name: Verify and stage shared source
+        if: runner.os != 'Windows'
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: python tools/release_wheels/stage_source.py --manifest release-input/source.json --destination release-source --commit "$SOURCE_COMMIT"
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - uses: conda-incubator/setup-miniconda@v4
+        with:
+          miniforge-version: latest
+          activate-environment: package-build
+          python-version: "3.13"
+          channels: conda-forge
+          conda-remove-defaults: true
+      - name: Build and test base packages
+        shell: bash -el {0}
+        env:
+          BUILD_ROOT: ${{ matrix.croot }}
+        run: |
+          conda install --yes --override-channels -c conda-forge conda-build conda-index cmake ninja
+          python -c "import os,shutil; assert shutil.which('cl' if os.name == 'nt' else 'cc'), 'consumer compiler missing'"
+          python tools/validate_base_conda.py --source-manifest release-input/source.json --source release-source --work validation --croot "$BUILD_ROOT"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: base-conda-validation-${{ matrix.platform }}
+          path: |
+            validation/*.json
+            validation/recipe
+            validation/packages
+            validation/installed/environment.json
+            validation/installed/*.png
+            validation/installed/consumer/CMakeLists.txt
+            validation/installed/consumer/build/CMakeCache.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+  windows-vcpkg:
+    name: "Clean Windows vcpkg consumer"
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      VCPKG_ROOT: C:/dvz-vcpkg
+      VCPKG_BINARY_SOURCES: clear
+      VCPKG_KEEP_ENV_VARS: DATOVIZ_VCPKG_SOURCE_PATH;VIRTUAL_ENV
+      VCPKG_MAX_CONCURRENCY: "4"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-source
+          path: release-input
+          run-id: ${{ inputs.wheel_run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify and stage shared source
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: python tools/release_wheels/stage_source.py --manifest release-input/source.json --destination release-source --commit "$env:SOURCE_COMMIT"
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Tools
+        run: |
+          choco install cmake ninja -y
+          python -m pip install pyyaml
+      - name: Build the overlay and installed consumer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $baseline = (Get-Content vcpkg-configuration.json | ConvertFrom-Json).'default-registry'.baseline
+          git clone --filter=blob:none https://github.com/microsoft/vcpkg.git "$env:VCPKG_ROOT"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C "$env:VCPKG_ROOT" checkout $baseline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m venv --system-site-packages validation/python
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:VIRTUAL_ENV = "$PWD/validation/python"
+          $env:DATOVIZ_VCPKG_SOURCE_PATH = "$PWD/release-source"
+          $installed = "$PWD/validation/vcpkg-installed"
+          & "$env:VCPKG_ROOT/vcpkg.exe" install datoviz:x64-windows --classic "--overlay-ports=$PWD/vcpkg-overlay/ports" "--x-install-root=$installed"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake -S examples/c/integration/cmake_package -B validation/consumer -GNinja "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows "-DVCPKG_INSTALLED_DIR=$installed" -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build validation/consumer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PATH = "$installed/x64-windows/bin;$env:PATH"
+          & ./validation/consumer/datoviz_cmake_package_example.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $source = Get-Content release-source/build/release-source.json | ConvertFrom-Json
+          @{status='pass'; source=$source; validator_commit=$env:GITHUB_SHA; vcpkg_commit=$baseline; triplet='x64-windows'; render='not tested on hosted Windows'; registry_submission='not performed'} | ConvertTo-Json -Depth 6 | Set-Content validation/result.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: clean-windows-vcpkg-validation
+          path: |
+            validation/result.json
+            release-source/build/release-source.json
+            validation/consumer/CMakeCache.txt
+            C:/dvz-vcpkg/buildtrees/datoviz/*.log
+          retention-days: 30

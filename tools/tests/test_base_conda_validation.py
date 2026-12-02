@@ -1,0 +1,94 @@
+"""Guard base-package scope and the separation of source and recipe identities."""
+
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import validate_base_conda as check
+
+
+def source_fixture(tmp_path):
+    archive = tmp_path / "source.tar.gz"
+    archive.write_bytes(b"identified source input")
+    record = {"commit": "a" * 40, "version": "0.4.0rc3", "archive": archive.name,
+              "sha512": hashlib.sha512(archive.read_bytes()).hexdigest()}
+    manifest = tmp_path / "source.json"
+    manifest.write_text(json.dumps(record))
+    source = tmp_path / "source"
+    (source / "build").mkdir(parents=True)
+    (source / "build/release-source.json").write_text(json.dumps(record))
+    work = tmp_path / "work"
+    work.mkdir()
+    return manifest, source, work
+
+
+def test_effective_recipe_keeps_base_outputs_and_records_override(tmp_path):
+    manifest, source, work = source_fixture(tmp_path)
+    result = check.prepare_recipe(manifest, source, work)
+    text = (work / "recipe/meta.yaml").read_text()
+    assert "  - name: datoviz-qtbridge" not in text
+    assert "  - name: libdatoviz" in text and "  - name: datoviz\n" in text
+    assert "about:" in text and "recipe-maintainers:" in text
+    assert result["source"]["commit"] == "a" * 40
+    assert result["validator_commit"] != result["source"]["commit"]
+    bat = work / "recipe/bld_libdatoviz.bat"
+    assert "-DDVZ_SHADERC_RUNTIME_LIBRARY=shaderc.dll" in bat.read_text()
+    assert result["recipe_sha256"][bat.name] == hashlib.sha256(bat.read_bytes()).hexdigest()
+
+
+def test_rejects_mismatched_receipt_and_modified_archive(tmp_path):
+    manifest, source, work = source_fixture(tmp_path)
+    (source / "build/release-source.json").write_text("{}")
+    with pytest.raises(ValueError, match="receipt"):
+        check.prepare_recipe(manifest, source, work)
+    (source / "build/release-source.json").write_text(manifest.read_text())
+    (tmp_path / "source.tar.gz").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="checksum"):
+        check.prepare_recipe(manifest, source, work)
+    assert not (work / "recipe").exists()
+
+
+def test_clean_environment_removes_development_overrides(tmp_path, monkeypatch):
+    for key in ("VULKAN_SDK", "VK_DRIVER_FILES", "PYTHONPATH", "DYLD_LIBRARY_PATH", "DATOVIZ_LIBRARY"):
+        monkeypatch.setenv(key, "development override")
+    env = check.clean_environment(tmp_path)
+    assert not any(key in env for key in ("VULKAN_SDK", "VK_DRIVER_FILES", "PYTHONPATH", "DYLD_LIBRARY_PATH", "DATOVIZ_LIBRARY"))
+    assert env["PYTHONNOUSERSITE"] == "1"
+    assert env["PATH"].startswith(str(tmp_path))
+    monkeypatch.setattr(check.sys, "platform", "darwin")
+    with pytest.raises(RuntimeError, match="MoltenVK"):
+        check.clean_environment(tmp_path)
+    icd = tmp_path / "share/vulkan/icd.d/MoltenVK_icd.json"
+    icd.parent.mkdir(parents=True)
+    icd.write_text("{}")
+    assert check.clean_environment(tmp_path)["VK_DRIVER_FILES"] == str(icd)
+
+
+def test_prefix_without_conda_metadata_is_not_a_pass(tmp_path):
+    with pytest.raises(RuntimeError, match="Qt-free"):
+        check.validate_prefix(tmp_path, tmp_path / "validation", "0.4.0rc3")
+
+
+def test_hosted_validation_is_manual_and_uses_same_source_for_all_jobs():
+    # BaseLoader preserves the GitHub Actions 'on' key rather than treating it as YAML 1.1 true.
+    workflow = yaml.load((ROOT / ".github/workflows/package-validation.yml").read_text(), Loader=yaml.BaseLoader)
+    assert set(workflow["on"]) == {"workflow_dispatch"}
+    assert workflow["permissions"] == {"contents": "read", "actions": "read"}
+    for job in workflow["jobs"].values():
+        steps = job["steps"]
+        downloads = [step for step in steps if step.get("uses", "").startswith("actions/download-artifact@")]
+        assert len(downloads) == 1
+        assert downloads[0]["with"]["name"] == "release-source"
+        assert downloads[0]["with"]["run-id"] == "${{ inputs.wheel_run_id }}"
+        assert any("stage_source.py" in step.get("run", "") for step in steps)
+        assert all("anaconda upload" not in step.get("run", "") for step in steps)
+    vcpkg = workflow["jobs"]["windows-vcpkg"]
+    assert vcpkg["env"]["VCPKG_BINARY_SOURCES"] == "clear"
+    assert "DATOVIZ_VCPKG_SOURCE_PATH" in vcpkg["env"]["VCPKG_KEEP_ENV_VARS"]

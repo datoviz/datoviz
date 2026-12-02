@@ -8,6 +8,7 @@ cmake -S "%SRC_DIR%" -B build-conda -G Ninja ^
     -DDVZ_CGLM_SOURCE=SYSTEM ^
     -DDVZ_KVAZAAR_SOURCE=OFF ^
     -DDVZ_ENABLE_CUDA=OFF ^
+    -DDVZ_SHADERC_RUNTIME_LIBRARY=shaderc.dll ^
     -DDVZ_ENABLE_QT_BRIDGE=OFF
 if errorlevel 1 exit 1
 
