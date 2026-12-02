@@ -401,8 +401,7 @@ jobs:
         shell: pwsh
         run: |
           $runtimeDirs = @(
-            "$PWD/build/vcpkg_installed/${{ matrix.vcpkg_triplet }}/bin",
-            "$PWD/build/vcpkg_installed/${{ matrix.vcpkg_triplet }}/debug/bin"
+            "$PWD/build/vcpkg_installed/${{ matrix.vcpkg_triplet }}/bin"
           ) -join [IO.Path]::PathSeparator
           "DVZ_WHEEL_RUNTIME_DIRS=$runtimeDirs" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           $env:DVZ_WHEEL_RUNTIME_DIRS = $runtimeDirs

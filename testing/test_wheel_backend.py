@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import shutil
 import subprocess
 import zipfile
@@ -8,6 +10,7 @@ from email.parser import Parser
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tools.datoviz_build_backend import native_payload, repair
 from tools.datoviz_build_backend import wheel as wheel_backend
@@ -338,8 +341,10 @@ def test_stage_macos_native_requires_moltenvk(
         _stage_native(config, config.stage_dir / "datoviz")
 
 
+@pytest.mark.parametrize("runtime_source", ["explicit", "workflow"])
+@pytest.mark.parametrize("triplet", ["x64-windows", "arm64-windows"])
 def test_stage_windows_native_uses_configured_build_dir(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime_source: str, triplet: str
 ) -> None:
     _write_project(tmp_path)
     native = tmp_path / "native"
@@ -352,8 +357,8 @@ def test_stage_windows_native_uses_configured_build_dir(
     runtime = tmp_path / "runtime"
     runtime.mkdir(parents=True)
     (runtime / "runtime.dll").write_bytes(b"runtime")
-    release_bin = native / "vcpkg_installed" / "x64-windows" / "bin"
-    debug_bin = native / "vcpkg_installed" / "x64-windows" / "debug" / "bin"
+    release_bin = native / "vcpkg_installed" / triplet / "bin"
+    debug_bin = native / "vcpkg_installed" / triplet / "debug" / "bin"
     release_bin.mkdir(parents=True)
     debug_bin.mkdir(parents=True)
     (release_bin / "dependency.dll").write_bytes(b"release dependency")
@@ -382,7 +387,16 @@ def test_stage_windows_native_uses_configured_build_dir(
     package = tmp_path / "stage" / "datoviz"
     monkeypatch.setattr(native_payload.platform, "system", lambda: "Windows")
     monkeypatch.setattr(native_payload.shutil, "which", lambda name: str(mingw / "gcc.exe"))
-    monkeypatch.setenv("DVZ_WHEEL_RUNTIME_DIRS", str(runtime))
+    runtime_dirs = [str(runtime)]
+    if runtime_source == "workflow":
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/wheels.yml"
+        steps = yaml.safe_load(workflow.read_text(encoding="utf8"))["jobs"]["windows"]["steps"]
+        command = next(step["run"] for step in steps if step.get("name") == "Build wheels")
+        directories = command.split("$runtimeDirs = @(", 1)[1].split(") -join", 1)[0]
+        for directory in re.findall(r'"([^"\n]+)"', directories):
+            directory = directory.replace("$PWD/build", str(native))
+            runtime_dirs.append(directory.replace("${{ matrix.vcpkg_triplet }}", triplet))
+    monkeypatch.setenv("DVZ_WHEEL_RUNTIME_DIRS", os.pathsep.join(runtime_dirs))
 
     entries = _stage_native(config, package)
 
