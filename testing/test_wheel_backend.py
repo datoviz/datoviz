@@ -352,6 +352,13 @@ def test_stage_windows_native_uses_configured_build_dir(
     runtime = tmp_path / "runtime"
     runtime.mkdir(parents=True)
     (runtime / "runtime.dll").write_bytes(b"runtime")
+    release_bin = native / "vcpkg_installed" / "x64-windows" / "bin"
+    debug_bin = native / "vcpkg_installed" / "x64-windows" / "debug" / "bin"
+    release_bin.mkdir(parents=True)
+    debug_bin.mkdir(parents=True)
+    (release_bin / "dependency.dll").write_bytes(b"release dependency")
+    (debug_bin / "dependency.dll").write_bytes(b"debug dependency")
+    (debug_bin / "dependencyd.dll").write_bytes(b"debug CRT dependency")
 
     stale = tmp_path / "build" / "src"
     stale.mkdir(parents=True)
@@ -383,12 +390,15 @@ def test_stage_windows_native_uses_configured_build_dir(
         "datoviz.dll",
         "datoviz.lib",
         "runtime.dll",
+        "dependency.dll",
     }
     assert {entry.wheel_path for entry in entries} == {
         "datoviz/datoviz.dll",
         "datoviz/datoviz.lib",
         "datoviz/runtime.dll",
+        "datoviz/dependency.dll",
     }
+    assert (package / "dependency.dll").read_bytes() == b"release dependency"
 
 
 def test_stage_windows_native_rejects_missing_shared_shaderc(

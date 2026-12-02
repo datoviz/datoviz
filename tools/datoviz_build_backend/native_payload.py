@@ -212,7 +212,6 @@ def _stage_native(config: ReleaseWheelConfig, package_dir: Path) -> list[Payload
                 "*.dll.a",
                 "*.lib",
                 "vcpkg_installed/*-windows/bin/*.dll",
-                "vcpkg_installed/*-windows/debug/bin/*.dll",
             ],
             package_dir,
         )
