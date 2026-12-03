@@ -562,9 +562,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Initialize license authorities
+        run: >-
+          git submodule update --init --recursive
+          external/cglm external/cimgui external/glfw external/kvazaar
+          external/msdf-atlas-gen
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
+      - name: Validate source license inventory
+        run: python tools/check_third_party_notices.py
       - uses: actions/download-artifact@v8
         with:
           pattern: wheel-*

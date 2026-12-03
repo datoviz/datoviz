@@ -119,6 +119,29 @@ def test_wheels_ci_audits_downloaded_matrix_and_retains_failure_report():
     assert set(job['needs'])=={'linux','macos','windows'}
     assert any(step.get('with',{}).get('pattern')=='wheel-*' for step in job['steps'])
     assert any('audit_wheel.py' in step.get('run','') and '--require-matrix' in step['run'] for step in job['steps'])
+    # The auditor compares wheel notices with source authorities in nested submodules.
+    import configparser
+    import shlex
+    root = Path(__file__).resolve().parents[2]
+    modules = configparser.ConfigParser()
+    modules.read(root / '.gitmodules')
+    authorities = [line.strip() for line in (root / 'licenses/THIRD_PARTY_LICENSES.txt').read_text().splitlines()
+                   if line.strip() and not line.startswith('#')]
+    required = {modules[section]['path'] for section in modules.sections()
+                if any(name.startswith(modules[section]['path'] + '/') for name in authorities)}
+    steps = job['steps']
+    init_index = next((i for i, step in enumerate(steps)
+                       if 'git submodule update' in step.get('run', '')), None)
+    assert init_index is not None, 'audit checkout must initialize source license authorities'
+    command = shlex.split(steps[init_index]['run'])
+    assert '--init' in command and '--recursive' in command
+    assert required == {arg for arg in command if arg.startswith('external/')}
+    assert 'data' not in command
+    check_index = next(i for i, step in enumerate(steps)
+                       if 'check_third_party_notices.py' in step.get('run', ''))
+    audit_index = next(i for i, step in enumerate(steps)
+                       if 'audit_wheel.py' in step.get('run', ''))
+    assert 0 < init_index < check_index < audit_index
     upload=next(step for step in job['steps'] if step.get('uses','').startswith('actions/upload-artifact@'))
     assert upload['if']=='always()' and upload['with']['if-no-files-found']=='error'
 
