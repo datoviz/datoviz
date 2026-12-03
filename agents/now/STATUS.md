@@ -6,7 +6,11 @@ Keep this file current and short. Durable behavior belongs in `spec/`; completed
 
 ## Package Dependency Diagnoses, 2026-12-03
 
-Commit `725a3da27` is on main. All six builds in Wheels run `47134018767` passed, including both macOS 15 targets and Windows ARM64. The final audit failed because its checkout omitted the submodules containing reference license files. Three Mac arm64 Python smoke jobs were cancelled and automatic conformance was skipped. The local workflow correction initializes only the five required dependency trees, including nested submodules, and validates the source license inventory before downloading wheels. It still needs publication and a new workflow run.
+Wheels run `47190475740` passes at `c6e9671a2`, including the retried Mac arm64 Python 3.14 job. All six profiles in conformance run `47220836712` pass. The aggregate remains pending and its enforcement job fails: the two Windows checkouts converted the auditor source to CRLF, so their byte fingerprints differ from the Linux aggregate checkout. A temporary Git checkout with `core.autocrlf=true` reproduces the exact Windows fingerprint. Local attributes preserve LF for fingerprinted validation inputs; the regression checks both auditors and confirms that real source edits still invalidate evidence. All 83 focused tests pass. The fingerprint algorithm and acceptance rules are unchanged; publication and a fresh conformance-only run against the successful Wheels run remain pending.
+
+The current six wheels pass an independent audit of 59 native binaries, exactly matching the hosted audit. Their source archive, builder receipts and generated bindings are verified. Exact-wheel installed-consumer checks and all four runtime controls pass on physical Linux, physical Mac arm64 and the Mesa 26 software stack. The Windows physical host is unreachable; earlier physical results remain bound to their earlier wheel hashes and are not promoted to the changed Windows wheels. Current evidence is retained under ignored `build/rc3-preparation/2026-12-03-c6e9671a2-conformance/`.
+
+Commit `725a3da27` is on main. All six builds in Wheels run `47134018767` passed, including both macOS 15 targets and Windows ARM64. The final audit failed because its checkout omitted the submodules containing reference license files. Three Mac arm64 Python smoke jobs were cancelled and automatic conformance was skipped. The local workflow correction initializes only the five required dependency trees, including nested submodules, and validates the source license inventory before downloading wheels. Correction `c6e9671a2` was published and its replacement Wheels run passes, as recorded above.
 
 All 14 downloaded artifact archives match their GitHub digests. The source archive passes SHA512 verification, all six builder receipts identify that same archive and both generated binding files match it in every wheel. An independent audit passes all six unchanged wheels and all 59 native binaries. These are local results; the original hosted audit remains failed.
 
@@ -20,7 +24,7 @@ There are 82 passing packaging, audit and evidence tests. The workflow regressio
 
 The notice inventory contains 45 package files and maps 16 native component families, including statically linked shaderc dependencies. Distribution-term and source-availability review remains open for Graphite2 and the Microsoft runtime. Required hosted checks, physical human acceptance and final artifact selection remain open. No tag or release has been created; RC3 is unfrozen.
 
-Humanizer review covers this section, the revised dispatch and the private correction review. Earlier prose-review records retain their original scope.
+Humanizer review covers this section, the revised dispatch and the private correction and conformance reviews. Earlier prose-review records retain their original scope.
 
 ## Systematic Wheel Binary Audit, 2026-12-03
 

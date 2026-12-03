@@ -1,0 +1,6 @@
+# Keep fingerprinted audit inputs identical across platform checkouts.
+/tools/datoviz_build_backend/*.py text eol=lf
+/tools/release_wheels/*.py text eol=lf
+/tools/datoviz_build_backend/binary_policy.json text eol=lf
+/tools/release_wheels/runtime_policy_probe.c text eol=lf
+/licenses/RUNTIME_LICENSES.json text eol=lf
