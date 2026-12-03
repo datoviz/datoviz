@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import sysconfig
 import zipfile
 from pathlib import Path
 
@@ -19,6 +20,22 @@ def runtime_audit_identity() -> str:
              Path(__file__).with_name('native_formats.py'), Path(__file__).with_name('validate.py'),
              ROOT / 'tools/release_wheels/runtime_policy_probe.c']
     return hashlib.sha256(b''.join(p.read_bytes() for p in files)).hexdigest()
+
+
+def validation_library_candidates(manifest: Path, name: Path) -> list[Path]:
+    """Resolve manifests using SDK-relative paths and standard Linux loader directories."""
+    if name.is_absolute():
+        return [name]
+    candidates = [manifest.parent / name]
+    candidates.extend(parent / part / name for parent in manifest.parents for part in ('lib', 'Bin'))
+    if sys.platform.startswith('linux') and len(name.parts) == 1:
+        multiarch = sysconfig.get_config_var('MULTIARCH')
+        for root in (Path('/usr/lib'), Path('/lib')):
+            if multiarch:
+                candidates.append(root / multiarch / name)
+            candidates.append(root / name)
+        candidates.extend(Path(root) / name for root in ('/usr/lib64', '/lib64'))
+    return candidates
 
 
 def validation_environment(python: Path, destination: Path) -> dict:
@@ -38,9 +55,7 @@ def validation_environment(python: Path, destination: Path) -> dict:
             if layer.get('name') != 'VK_LAYER_KHRONOS_validation':
                 continue
             name = Path(layer['library_path'])
-            candidates = [name] if name.is_absolute() else [manifest.parent / name]
-            if not name.is_absolute():
-                candidates.extend(parent / part / name for parent in manifest.parents for part in ('lib', 'Bin'))
+            candidates = validation_library_candidates(manifest, name)
             library = next((p.resolve() for p in candidates if p.is_file()), None)
             if library is None:
                 continue
@@ -131,7 +146,8 @@ def audit_runtime(python: Path, work: Path, wheel: Path, *, render: bool, valida
         hashes = {}
         with zipfile.ZipFile(wheel) as archive:
             for name in archive.namelist():
-                if not name.startswith(('datoviz/', 'datoviz.libs/')) or name.endswith('/'):
+                if (not name.startswith(('datoviz/', 'datoviz.libs/')) and
+                    '.dist-info/licenses/' not in name) or name.endswith('/'):
                     continue
                 if '..' in Path(name).parts or '\\' in name:
                     raise ValueError(f'unsafe wheel path: {name}')
@@ -149,7 +165,7 @@ def audit_runtime(python: Path, work: Path, wheel: Path, *, render: bool, valida
         source = destination / 'consumer'
         source.mkdir()
         shutil.copy2(ROOT / 'tools/release_wheels/runtime_policy_probe.c', source / 'main.c')
-        (source / 'CMakeLists.txt').write_text('cmake_minimum_required(VERSION 3.21)\nproject(runtime_policy C)\nfind_package(datoviz REQUIRED)\nadd_executable(probe main.c)\ntarget_link_libraries(probe PRIVATE datoviz::datoviz ${CMAKE_DL_LIBS})\n')
+        (source / 'CMakeLists.txt').write_text('cmake_minimum_required(VERSION 3.21)\nproject(runtime_policy C)\nfind_package(datoviz REQUIRED)\nadd_executable(probe main.c)\ntarget_link_libraries(probe PRIVATE datoviz::datoviz ${CMAKE_DL_LIBS})\ndatoviz_copy_runtime_dlls(probe)\n')
         build = source / 'build'
         run('configure', ['cmake', '-S', source, '-B', build, '-GNinja', '-DCMAKE_BUILD_TYPE=Release',
             '-Ddatoviz_DIR=' + str(relocation / 'datoviz/lib/cmake/datoviz')], os.environ.copy())

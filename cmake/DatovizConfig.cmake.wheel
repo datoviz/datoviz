@@ -2,6 +2,32 @@ cmake_minimum_required(VERSION 3.21)
 
 get_filename_component(_dvz_root "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 
+# Deploy the wheel's complete Windows DLL closure beside a native executable.
+function(datoviz_copy_runtime_dlls target)
+    if(NOT TARGET "${target}")
+        message(FATAL_ERROR "Unknown Datoviz runtime consumer target: ${target}")
+    endif()
+    if(WIN32)
+        get_filename_component(_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../.." ABSOLUTE)
+        file(GLOB _runtime_dlls "${_root}/*.dll" "${_root}/../datoviz.libs/*.dll")
+        add_custom_command(TARGET "${target}" POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                ${_runtime_dlls} "$<TARGET_FILE_DIR:${target}>"
+            COMMAND_EXPAND_LISTS VERBATIM
+        )
+        file(GLOB _license_dirs "${_root}/../datoviz-*.dist-info/licenses")
+        list(LENGTH _license_dirs _license_count)
+        if(NOT _license_count EQUAL 1)
+            message(FATAL_ERROR "Expected one Datoviz wheel license directory")
+        endif()
+        add_custom_command(TARGET "${target}" POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory
+                "${_license_dirs}" "$<TARGET_FILE_DIR:${target}>/datoviz-licenses"
+            VERBATIM
+        )
+    endif()
+endfunction()
+
 if(NOT TARGET datoviz::datoviz)
     add_library(datoviz::datoviz SHARED IMPORTED)
 

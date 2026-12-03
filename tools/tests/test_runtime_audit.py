@@ -51,3 +51,17 @@ def test_apple_system_framework_png_is_not_a_package_fallback(tmp_path, monkeypa
     hashes={'datoviz/libdatoviz.dylib':hashlib.sha256(b'core').hexdigest()}
     modules=verify_modules([str(path),'/System/Library/Frameworks/ImageIO.framework/Resources/libPng.dylib'],root,hashes,render=False)
     assert modules['not_exercised']==[]
+
+
+def test_system_validation_layer_lookup_includes_multiarch_and_lib64(monkeypatch):
+    from tools.datoviz_build_backend import runtime_audit
+    monkeypatch.setattr(runtime_audit.sys, 'platform', 'linux')
+    monkeypatch.setattr(runtime_audit.sysconfig, 'get_config_var', lambda key: 'x86_64-linux-gnu')
+    manifest = Path('/usr/share/vulkan/explicit_layer.d/validation.json')
+    name = Path('libVkLayer_khronos_validation.so')
+    candidates = runtime_audit.validation_library_candidates(manifest, name)
+    assert Path('/usr/lib/x86_64-linux-gnu') / name in candidates
+    assert Path('/usr/lib64') / name in candidates
+    assert Path('/lib/x86_64-linux-gnu') / name in candidates
+    absolute = Path('/sdk/lib/libVkLayer_khronos_validation.so')
+    assert runtime_audit.validation_library_candidates(manifest, absolute) == [absolute]

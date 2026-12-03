@@ -1,0 +1,16 @@
+Microsoft Visual C++ Release runtime
+
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+These proprietary runtime DLLs are covered by the applicable Microsoft Visual Studio Software License Terms. Datoviz's MIT license does not apply to them. Release wheels use the architecture-specific redistributable files from the build toolchain's Release CRT directory.
+
+Redistribution information:
+https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files
+
+Visual Studio license directory:
+https://visualstudio.microsoft.com/license-terms/
+
+Visual Studio 2022 distributable code list:
+https://learn.microsoft.com/visualstudio/releases/2022/redistribution
+
+The release owner must verify the applicable Visual Studio redistribution terms before publishing a wheel containing these files. Packaging checks verify the DLLs and this notice; they do not establish redistribution permission.

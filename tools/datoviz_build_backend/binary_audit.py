@@ -12,6 +12,8 @@ from pathlib import Path
 
 from .native_formats import native_format, read_binary
 from .validate import validate_wheel
+from .runtime_licenses import audit_license_coverage
+from .config import ROOT
 
 POLICY_PATH = Path(__file__).with_name('binary_policy.json')
 SCHEMA = 'datoviz.wheel-binary-audit.v1'
@@ -25,7 +27,9 @@ def digest(data: bytes) -> str:
 def audit_identity() -> dict:
     """Bind evidence to the policy and the code that interpreted it."""
     files = [Path(__file__).with_name(name) for name in (
-        'binary_audit.py', 'native_formats.py', 'validate.py', 'manifest.py', 'tags.py')]
+        'binary_audit.py', 'native_formats.py', 'validate.py', 'manifest.py', 'tags.py',
+        'runtime_licenses.py', 'license_payload.py')]
+    files.append(ROOT / 'licenses/RUNTIME_LICENSES.json')
     return {'policy_sha256': digest(POLICY_PATH.read_bytes()),
             'auditor_sha256': digest(b''.join(p.read_bytes() for p in files))}
 
@@ -133,7 +137,8 @@ def audit_graph(binaries: dict, tag: str, policy: dict) -> list[str]:
                 for value in record['rpath'] + record['runpath']:
                     search_directory(value, path, expected_kind)
                 if expected_kind == 'macho':
-                    if record['minimum'] is None or tuple(record['minimum']) > (15, 0, 0):
+                    deployment_target = tuple(map(int, tag.split('_')[1:3])) + (0,)
+                    if record['minimum'] is None or tuple(record['minimum']) > deployment_target:
                         errors.append(f'{path}: macOS deployment target exceeds wheel tag: {record["minimum"]}')
                     identity = record.get('install_name') or ''
                     if identity.startswith('/'):
@@ -197,6 +202,11 @@ def audit_wheel(wheel: Path) -> dict:
                         result['errors'].append(f'{path}: unable to parse binary: {exc}')
                 elif re.search(r'\.(?:dll|dylib|so(?:\.[0-9.]+)?)$', path, re.I):
                     result['errors'].append(f'{path}: runtime filename has unrecognized binary format')
+            try:
+                result['license_coverage'] = audit_license_coverage(
+                    archive, result['binaries'], tag, policy)
+            except Exception as exc:
+                result['errors'].append(f'runtime license coverage: {exc}')
         result['errors'].extend(audit_graph(result['binaries'], tag, policy))
     except Exception as exc:
         result['errors'].append(f'{type(exc).__name__}: {exc}')

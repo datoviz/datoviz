@@ -274,6 +274,9 @@ uint64_t dvz_canvas_swapchain_recreate_count(const DvzCanvas* canvas);
 
 VkExternalSemaphoreHandleTypeFlags dvz_canvas_timeline_handle_type(void);
 
+bool _dvz_canvas_timeline_export_supported(
+    VkPhysicalDevice physical_device, VkExternalSemaphoreHandleTypeFlags handle_type);
+
 int _dvz_canvas_allocator_create(DvzCanvas* canvas);
 
 void _dvz_canvas_allocator_destroy(DvzCanvas* canvas);

@@ -64,7 +64,13 @@ find_package(datoviz CONFIG REQUIRED)
 
 add_executable(my_datoviz_app main.c)
 target_link_libraries(my_datoviz_app PRIVATE datoviz::datoviz)
+
+if(COMMAND datoviz_copy_runtime_dlls)
+    datoviz_copy_runtime_dlls(my_datoviz_app)
+endif()
 ```
+
+Windows wheels include isolated MSVC Release runtime DLLs. The wheel's `datoviz_copy_runtime_dlls()` helper copies Datoviz and its DLL dependencies beside your executable, along with the package license materials in `datoviz-licenses/`. Python configures the wheel's DLL directories automatically.
 
 If the Datoviz package directory is not on CMake's normal prefix path, point CMake at it:
 

@@ -585,7 +585,15 @@ void dvz_semaphore_timeline(
     {
         info.pNext = &timeline_info;
     }
-    VK_CHECK_RESULT(vkCreateSemaphore(vkd, &info, NULL, &semaphore->vk_semaphore));
+    VkSemaphore handle = VK_NULL_HANDLE;
+    VkResult result = vkCreateSemaphore(vkd, &info, NULL, &handle);
+    if (result != VK_SUCCESS)
+    {
+        semaphore->vk_semaphore = VK_NULL_HANDLE;
+        log_error("timeline semaphore creation failed (%d)", result);
+        return;
+    }
+    semaphore->vk_semaphore = handle;
     log_trace("created timeline semaphore %#x", semaphore->vk_semaphore);
     dvz_obj_created(&semaphore->obj);
 }

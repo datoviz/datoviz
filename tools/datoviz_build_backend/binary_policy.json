@@ -4,7 +4,7 @@
     "elf": "manylinux external ABI libraries; auditwheel remains responsible for symbol-version policy",
     "macho": "Apple operating-system libraries and frameworks",
     "pe": "Windows operating-system DLLs and API-set contracts",
-    "python_runtime": "External MSVC Release redistributable prerequisite; availability on a stock Windows/Python install is not established by this audit"
+    "python_runtime": "MSVC Release runtime must be bundled from the active build toolchain"
   },
   "architectures": {
     "manylinux_2_34_x86_64": [
@@ -93,11 +93,7 @@
       "winspool.drv",
       "ws2_32.dll"
     ],
-    "python_runtime": [
-      "msvcp140.dll",
-      "vcruntime140.dll",
-      "vcruntime140_1.dll"
-    ]
+    "python_runtime": []
   },
   "components": {
     "datoviz": "Datoviz engine or exported native component",
@@ -113,12 +109,14 @@
     "tinyxml2": "MSDF font tooling dependency",
     "pthread": "Windows pthread runtime",
     "vulkan": "macOS Vulkan loader",
-    "moltenvk": "macOS Vulkan implementation"
+    "moltenvk": "macOS Vulkan implementation",
+    "msvcp140": "Microsoft C++ Release runtime",
+    "vcruntime140": "Microsoft C/C++ Release runtime"
   },
   "bundled_patterns": {
     "elf": "lib(datoviz|shaderc_shared|spirv-tools(?:-opt)?|freetype|png16|brotlicommon|brotlidec|bz2|harfbuzz|graphite2)(?:-[0-9a-f]{8})?\\.so(?:\\.[0-9.]+)?",
     "macho": "lib(datoviz|shaderc_shared|moltenvk|vulkan|freetype|png16|brotlicommon|brotlidec|tinyxml2)(?:\\.[0-9]+)*\\.dylib",
-    "pe": "(datoviz(?:_canvas|_core|_vk)?|spirv-tools-shared|freetype|libpng16|zlib1|brotlicommon|brotlidec|brotlienc|bz2|pthreadvc3|pthreadvce3|pthreadvse3)\\.dll"
+    "pe": "((?:msvcp140|vcruntime140(?:_1)?)(?:-[0-9a-f]{32})?|datoviz(?:_canvas|_core|_vk)?|spirv-tools-shared|freetype|libpng16|zlib1|brotlicommon|brotlidec|brotlienc|bz2|pthreadvc3|pthreadvce3|pthreadvse3)\\.dll"
   },
   "lazy_dependencies": {
     "elf": {

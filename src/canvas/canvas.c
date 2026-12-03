@@ -811,6 +811,39 @@ static int canvas_offscreen_prepare_frame(DvzCanvas* canvas, DvzStreamFrame* fra
     return 0;
 }
 
+/**
+ * Query export support for a timeline semaphore, independently of extension availability.
+ *
+ * @param physical_device Vulkan physical device.
+ * @param handle_type Requested external handle type.
+ * @return Whether the requested timeline handle can be exported.
+ */
+bool _dvz_canvas_timeline_export_supported(
+    VkPhysicalDevice physical_device, VkExternalSemaphoreHandleTypeFlags handle_type)
+{
+    if (handle_type == 0)
+    {
+        return false;
+    }
+    VkSemaphoreTypeCreateInfo timeline = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+        .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
+    };
+    VkPhysicalDeviceExternalSemaphoreInfo info = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_SEMAPHORE_INFO,
+        .pNext = &timeline,
+        .handleType = (VkExternalSemaphoreHandleTypeFlagBits)handle_type,
+    };
+    VkExternalSemaphoreProperties properties = {
+        .sType = VK_STRUCTURE_TYPE_EXTERNAL_SEMAPHORE_PROPERTIES,
+    };
+    vkGetPhysicalDeviceExternalSemaphoreProperties(physical_device, &info, &properties);
+    return (properties.externalSemaphoreFeatures & VK_EXTERNAL_SEMAPHORE_FEATURE_EXPORTABLE_BIT) &&
+           (properties.compatibleHandleTypes & handle_type) == handle_type;
+}
+
+
+
 static bool canvas_device_check_extensions(DvzCanvas* canvas)
 {
     ANN(canvas);
@@ -866,7 +899,8 @@ static bool canvas_device_check_extensions(DvzCanvas* canvas)
 #endif
         )
         {
-            canvas->supports_external_semaphore = true;
+            canvas->supports_external_semaphore = _dvz_canvas_timeline_export_supported(
+                dvz_device_physical_device(canvas->device), sem_handle);
         }
     }
 
@@ -1015,6 +1049,11 @@ static int canvas_create_timeline(DvzCanvas* canvas)
         ANN(canvas->timeline_semaphore);
     }
     dvz_semaphore_timeline(canvas->device, 0, canvas->timeline_semaphore, handle_type);
+    if (dvz_semaphore_handle(canvas->timeline_semaphore) == VK_NULL_HANDLE)
+    {
+        log_error("canvas timeline semaphore creation failed");
+        return -1;
+    }
     if (handle_type != 0)
     {
 #if OS_UNIX

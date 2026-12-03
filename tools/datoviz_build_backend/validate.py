@@ -694,7 +694,8 @@ def _cmake_consumer_smoke(python: Path, work: Path) -> None:
         "project(datoviz_wheel_consumer C)\n"
         "find_package(datoviz REQUIRED)\n"
         "add_executable(datoviz_cmake_consumer main.c)\n"
-        "target_link_libraries(datoviz_cmake_consumer PRIVATE datoviz::datoviz)\n",
+        "target_link_libraries(datoviz_cmake_consumer PRIVATE datoviz::datoviz)\n"
+        "datoviz_copy_runtime_dlls(datoviz_cmake_consumer)\n",
         encoding="utf8",
     )
     cmake_dir = subprocess.check_output(
@@ -751,7 +752,8 @@ def _c_installed_example(python: Path, work: Path, *, render: bool) -> None:
         "project(datoviz_installed_example C)\n"
         "find_package(datoviz REQUIRED)\n"
         "add_executable(datoviz_installed_example main.c)\n"
-        "target_link_libraries(datoviz_installed_example PRIVATE datoviz::datoviz)\n",
+        "target_link_libraries(datoviz_installed_example PRIVATE datoviz::datoviz)\n"
+        "datoviz_copy_runtime_dlls(datoviz_installed_example)\n",
         encoding="utf8",
     )
     cmake_dir = subprocess.check_output(

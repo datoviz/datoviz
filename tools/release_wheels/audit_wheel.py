@@ -44,13 +44,22 @@ def main() -> int:
             dependencies = '<br>'.join(esc(d['name']) + ' → ' + esc(d['resolution'])
                 for s in binary['slices'] for d in s.get('dependencies', []))
             details = '<details><summary>Architecture and loading metadata</summary><pre>' + esc(json.dumps(binary['slices'], indent=2)) + '</pre></details>'
+            authorities = wheel.get('license_coverage', {}).get('binaries', {}).get(path, [])
+            if authorities:
+                details += '<details><summary>License and notice payloads</summary><pre>'
+                details += esc(json.dumps(authorities, indent=2)) + '</pre></details>'
             rows.append(f'<tr><td><code>{esc(path)}</code><br>{esc(binary.get("reason", ""))}{details}</td>'
                         f'<td><code>{esc(binary["sha256"])}</code></td><td>{dependencies}</td></tr>')
         errors = ''.join(f'<li>{esc(e)}</li>' for e in wheel['errors'])
+        notices = wheel.get('license_coverage', {})
+        notice_scope = '<p>' + esc(notices.get('scope', 'Notice coverage unavailable')) + '</p>'
+        if notices.get('static_components'):
+            notice_scope += '<details><summary>Static compiler notice coverage</summary><pre>'
+            notice_scope += esc(json.dumps(notices['static_components'], indent=2)) + '</pre></details>'
         sections.append(f'<section><h2>{esc(wheel["wheel"]["name"])}</h2><p>{esc(wheel["status"].upper())} · '
             f'<code>{esc(wheel["wheel"]["sha256"])}</code></p><ul>{errors}</ul>'
             f'<div class="table"><table><tr><th>Binary and purpose</th><th>SHA256</th><th>Dependencies</th></tr>{"".join(rows)}</table></div>'
-            f'<p>{esc(wheel["validation_policy"])}</p><p>{esc(wheel["build_configuration_limit"])}</p></section>')
+            f'{notice_scope}<p>{esc(wheel["validation_policy"])}</p><p>{esc(wheel["build_configuration_limit"])}</p></section>')
     page = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
     page += '<title>Datoviz wheel binary audit</title><style>html{color-scheme:dark}*{box-sizing:border-box;min-width:0}body{font:16px system-ui;background:#10151d;color:#e8edf5;max-width:1400px;margin:auto;padding:20px;overflow-wrap:anywhere}a{color:#7edbd6}section{margin:24px 0;padding:16px;background:#18222e}table{border-collapse:collapse;width:100%}td,th{padding:10px;border:1px solid #42516a;text-align:left;vertical-align:top}.table{overflow-x:auto}code{overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style></head><body>'
     page += f'<h1>Wheel binary audit: {esc(report["status"].upper())}</h1><p><a href="report.json">Complete inventory, architecture slices, loading paths and policy evidence</a></p>'

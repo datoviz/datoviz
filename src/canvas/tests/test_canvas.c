@@ -25,6 +25,7 @@
 #include "_alloc.h"
 #include "../../thread/thread_internal.h"
 #include "../../vk/_memory.h"
+#include "../../vklite/_sync.h"
 #include "_assertions.h"
 #include "_log.h"
 #include "_time_utils.h"
@@ -536,6 +537,128 @@ const DvzStreamSinkBackend CANVAS_REFRESH_PROBE_BACKEND = {
 /**
  * Validate the default canvas configuration.
  */
+/**
+ * Model a driver that supports binary export but rejects timeline export for one handle.
+ *
+ * @param gpu Unused physical device.
+ * @param info Requested semaphore type and handle.
+ * @param properties Reported export capabilities.
+ */
+static VKAPI_ATTR void VKAPI_CALL canvas_test_external_semaphore_properties(
+    VkPhysicalDevice gpu, const VkPhysicalDeviceExternalSemaphoreInfo* info,
+    VkExternalSemaphoreProperties* properties)
+{
+    (void)gpu;
+    const VkSemaphoreTypeCreateInfo* type = info->pNext;
+    properties->externalSemaphoreFeatures = VK_EXTERNAL_SEMAPHORE_FEATURE_EXPORTABLE_BIT;
+    properties->compatibleHandleTypes = info->handleType;
+    if (type == NULL || type->sType != VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO ||
+        type->semaphoreType != VK_SEMAPHORE_TYPE_TIMELINE)
+    {
+        return;
+    }
+    if (info->handleType == VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT)
+    {
+        properties->externalSemaphoreFeatures = 0;
+    }
+    else if (info->handleType == VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT)
+    {
+        properties->compatibleHandleTypes = 0;
+    }
+}
+
+
+
+/**
+ * Reject binary-only or incompatible exports while retaining supported timeline exports.
+ *
+ * @param suite Test context.
+ * @param item Test case.
+ * @return Test status.
+ */
+static int test_canvas_timeline_export_capabilities(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    PFN_vkGetPhysicalDeviceExternalSemaphoreProperties saved =
+        vkGetPhysicalDeviceExternalSemaphoreProperties;
+    vkGetPhysicalDeviceExternalSemaphoreProperties = canvas_test_external_semaphore_properties;
+    bool binary_only = _dvz_canvas_timeline_export_supported(
+        VK_NULL_HANDLE, VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT);
+    bool incompatible = _dvz_canvas_timeline_export_supported(
+        VK_NULL_HANDLE, VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT);
+    bool supported = _dvz_canvas_timeline_export_supported(
+        VK_NULL_HANDLE, VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_WIN32_BIT);
+    bool disabled = _dvz_canvas_timeline_export_supported(VK_NULL_HANDLE, 0);
+    vkGetPhysicalDeviceExternalSemaphoreProperties = saved;
+    AT(!binary_only);
+    AT(!incompatible);
+    AT(supported);
+    AT(!disabled);
+    return 0;
+}
+
+
+
+/**
+ * Simulate semaphore allocation failure without initializing the output handle.
+ *
+ * @param device Unused device.
+ * @param info Unused create info.
+ * @param allocator Unused allocator.
+ * @param semaphore Unwritten output handle.
+ * @return Allocation failure.
+ */
+static VKAPI_ATTR VkResult VKAPI_CALL canvas_test_semaphore_creation_failure(
+    VkDevice device, const VkSemaphoreCreateInfo* info, const VkAllocationCallbacks* allocator,
+    VkSemaphore* semaphore)
+{
+    (void)device;
+    (void)info;
+    (void)allocator;
+    (void)semaphore;
+    return VK_ERROR_OUT_OF_HOST_MEMORY;
+}
+
+
+
+/**
+ * Leave a failed timeline wrapper empty and safe to destroy.
+ *
+ * @param suite Test context.
+ * @param item Test case.
+ * @return Test status.
+ */
+static int test_canvas_timeline_creation_failure(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    DvzInstance* instance = NULL;
+    DvzDevice* device = NULL;
+    const char* skip_reason = NULL;
+    if (!canvas_test_create_instance_device(suite, &instance, &device, &skip_reason))
+    {
+        tst_skip(suite, skip_reason);
+        return 0;
+    }
+    DvzSemaphore* semaphore = dvz_semaphore_create_wrapper();
+    PFN_vkCreateSemaphore saved = vkCreateSemaphore;
+    vkCreateSemaphore = canvas_test_semaphore_creation_failure;
+    tst_expect_error_begin(suite);
+    dvz_semaphore_timeline(device, 0, semaphore, 0);
+    vkCreateSemaphore = saved;
+    int errors = tst_expect_error_end(suite);
+    bool empty = dvz_semaphore_handle(semaphore) == VK_NULL_HANDLE;
+    bool created = dvz_obj_is_created(&semaphore->obj);
+    dvz_semaphore_destroy(semaphore);
+    dvz_semaphore_free(semaphore);
+    canvas_test_destroy_instance_device(instance, device);
+    AT(errors == 0);
+    AT(empty);
+    AT(!created);
+    return 0;
+}
+
+
+
 int test_canvas_defaults(TstContext* suite, const TstCase* item)
 {
     ANN(suite);
@@ -2483,6 +2606,12 @@ int test_canvas(TstSuite* suite)
     const char* tags = "canvas";
     TST_MODULE(suite, tags);
     TST_CANVAS_CASE(test_canvas_defaults, TST_RES_CPU, TST_ISOLATION_THREAD_SAFE);
+    TST_CANVAS_CASE(
+        test_canvas_timeline_export_capabilities, TST_RES_CPU | TST_RES_GLOBAL_STATE,
+        TST_ISOLATION_EXCLUSIVE);
+    TST_CANVAS_CASE(
+        test_canvas_timeline_creation_failure,
+        TST_CANVAS_VK_RES | TST_RES_GLOBAL_STATE | TST_RES_LOG_CAPTURE, TST_ISOLATION_EXCLUSIVE);
     TST_CANVAS_CASE(
         test_canvas_allocator_wrapper_failure,
         TST_CANVAS_VK_RES | TST_RES_GLOBAL_STATE | TST_RES_LOG_CAPTURE, TST_ISOLATION_EXCLUSIVE);

@@ -7,6 +7,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -15,6 +16,7 @@ import zipfile
 from pathlib import Path
 
 from .tags import wheel_tags
+from .native_formats import native_format
 
 
 def repair_wheel(
@@ -43,7 +45,8 @@ def inspect_native_deps(wheel: Path) -> None:
     elif system == "Darwin":
         _run_optional(["delocate-listdeps", str(wheel)])
     elif system == "Windows":
-        _run_optional([sys.executable, "-m", "delvewheel", "show", str(wheel)])
+        _run_optional([sys.executable, "-m", "delvewheel", "show",
+                       "--analyze-existing", "--ignore-existing", str(wheel)])
 
 
 def _repair_macos(wheel: Path) -> Path:
@@ -57,6 +60,7 @@ def _repair_macos(wheel: Path) -> Path:
     repaired_dir.mkdir(parents=True)
     subprocess.run([delocate, "-w", str(repaired_dir), str(wheel)], check=True)
     repaired = _single_wheel(repaired_dir)
+    _validate_macos_deployment_target(repaired, platform_tag)
     wheel.unlink()
     target = wheel.parent / wheel.name
     repaired.replace(target)
@@ -65,6 +69,24 @@ def _repair_macos(wheel: Path) -> Path:
     _normalize_macos_install_names(target)
     _refresh_manifest_for_repair(target)
     return target
+
+
+def _validate_macos_deployment_target(wheel: Path, platform_tag: str) -> None:
+    """Reject provider libraries whose minimum macOS exceeds the requested wheel tag."""
+    from .native_formats import read_binary
+
+    parts = platform_tag.split('_')
+    target = (int(parts[1]), int(parts[2]), 0)
+    with zipfile.ZipFile(wheel) as archive:
+        for name in archive.namelist():
+            data = archive.read(name)
+            if native_format(data) != 'macho':
+                continue
+            for record in read_binary(data, 'macho'):
+                minimum = record.get('minimum')
+                if minimum and tuple(minimum) > target:
+                    raise RuntimeError(f'{name} requires macOS {minimum}; requested wheel target '
+                                       f'is {target}. Rebuild dependencies for that baseline.')
 
 
 def _normalize_macos_install_names(wheel: Path) -> None:
@@ -123,8 +145,34 @@ def _repair_linux(wheel: Path, *, platform_tag: str | None = None) -> Path:
 
 
 def _repair_windows(wheel: Path) -> Path:
+    from .windows_crt import prune_unused_dlls, resolve_crt
+
+    with zipfile.ZipFile(wheel) as archive:
+        files = {info.filename: archive.read(info.filename) for info in archive.infolist()
+                 if not info.is_dir()}
+    root = os.environ.get("VCToolsRedistDir")
+    removed = prune_unused_dlls(files)
+    directory, receipts = resolve_crt(
+        files, _platform_tag_from_wheel_name(wheel), Path(root) if root else None
+    )
+    manifest_name = "datoviz/_wheel_payload.json"
+    if receipts or removed:
+        manifest = json.loads(files[manifest_name])
+        manifest.setdefault("metadata", {})["windows_crt"] = receipts
+        manifest['metadata']['windows_removed_unused_payload'] = removed
+        manifest['entries'] = [entry for entry in manifest['entries']
+                               if entry['wheel_path'] not in removed]
+        files[manifest_name] = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
+        record = next(name for name in files if name.endswith(".dist-info/RECORD"))
+        files[record] = _record_bytes(files, record)
+        _write_wheel_files(wheel, files)
+        _refresh_manifest_for_repair(wheel)
+
+    options = ["--analyze-existing", "--ignore-existing"]
+    if directory:
+        options.extend(["--add-path", str(directory)])
     try:
-        subprocess.run([sys.executable, "-m", "delvewheel", "show", str(wheel)], check=True)
+        subprocess.run([sys.executable, "-m", "delvewheel", "show", *options, str(wheel)], check=True)
     except ModuleNotFoundError as exc:  # pragma: no cover - depends on environment.
         raise RuntimeError("delvewheel is required to repair Windows wheels") from exc
     repaired_dir = wheel.parent / ".repaired"
@@ -132,7 +180,7 @@ def _repair_windows(wheel: Path) -> Path:
         shutil.rmtree(repaired_dir)
     repaired_dir.mkdir(parents=True)
     subprocess.run(
-        [sys.executable, "-m", "delvewheel", "repair", "-w", str(repaired_dir), str(wheel)],
+        [sys.executable, "-m", "delvewheel", "repair", *options, "--with-mangle", "-w", str(repaired_dir), str(wheel)],
         check=True,
     )
     repaired = _single_wheel(repaired_dir)
@@ -209,9 +257,9 @@ def _refresh_manifest_for_repair(wheel: Path) -> None:
     entries = manifest.setdefault("entries", [])
     known = {entry.get("wheel_path") for entry in entries}
     for name in sorted(files):
-        if not name.startswith("datoviz/") or name in known:
+        if not name.startswith(("datoviz/", "datoviz.libs/")) or name in known:
             continue
-        if not _looks_repair_added(name):
+        if native_format(files[name]) is None:
             continue
         entries.append(
             {
@@ -233,15 +281,6 @@ def _refresh_manifest_for_repair(wheel: Path) -> None:
     files[record_name] = _record_bytes(files, record_name)
 
     _write_wheel_files(wheel, files)
-
-
-def _looks_repair_added(name: str) -> bool:
-    path = Path(name)
-    return any(part in {".dylibs", ".libs"} for part in path.parts) and path.suffix.lower() in {
-        ".dylib",
-        ".so",
-        ".dll",
-    }
 
 
 def _record_bytes(files: dict[str, bytes], record_name: str) -> bytes:

@@ -4,6 +4,22 @@ Status: active post-RC2 work toward RC3, then RC4 and final v0.4.0, with RC5 con
 
 Keep this file current and short. Durable behavior belongs in `spec/`; completed campaign detail belongs in Git history, release assets, and tagged documentation.
 
+## Package Dependency Diagnoses, 2026-12-03
+
+All 34 Wheels jobs passed for `95d94c35d`. Its separate conformance run `47110413447` failed on Linux x86_64 software rendering, cancelled Mac arm64 and passed the other four platforms. The corrections below are local; they need a new shared-source artifact campaign before freeze.
+
+The Linux crash reproduces with Mesa 26.2.4, LLVM 22 and Xvfb. Lavapipe advertises the semaphore extension without supporting the requested export. Canvas now queries timeline export capabilities, uses an internal semaphore when export is unavailable and checks creation failure before attempting export. The rebuilt Release wheel passes the four runtime controls on this software stack and on the physical Linux GPU.
+
+Windows repair now analyzes ctypes-loaded DLLs and selects architecture-matched Release CRTs from the active MSVC toolchain. It rejects older toolsets and mangles private runtime names to avoid Python's already-loaded DLLs. Import-closure pruning removes seven unused DLLs and three unused import libraries; adding the three required CRTs leaves 11 DLLs in the tested AMD64 wheel. The wheel's CMake helper deploys the complete DLL set and notices beside native executables.
+
+Mac repair now rejects a dependency minimum newer than the requested wheel tag. This caught local Homebrew dependencies requiring macOS 26 in a wheel labelled macOS 15. The corrected local diagnostic wheel targets macOS 26 and passes native checks. It is not evidence for the official macOS 15 baseline, which remains a hosted rebuild gate.
+
+There are 82 passing packaging, audit and evidence tests. The 14 focused native cases pass without skips on Linux Intel, Mac arm64 and both Windows AMD and NVIDIA GPUs. Installed Python/C rendering and all four runtime controls pass on the three physical platforms. Linux x86_64 and Windows AMD64 pass the canonical static audit; the local Mac wheel has a separate host-only diagnostic scope. Evidence is retained under ignored `build/rc3-preparation/2026-12-03-package-diagnosis/`.
+
+The notice inventory now contains 45 package files and maps 16 native component families, including statically linked shaderc dependencies. Final-wheel inspection requires the reviewed authority bytes. Distribution-term and source-availability review remains open for Graphite2 and the Microsoft runtime. Exact six-platform CI, physical human acceptance and final artifact selection remain open. No tag or release has been created; RC3 is unfrozen.
+
+Humanizer review covers this section, the revised dispatch, the CMake guide addition, the notice prose, the checklist addition and the private diagnostic review.
+
 ## Systematic Wheel Binary Audit, 2026-12-03
 
 The approved package-validator commit `ea614cab6` was pushed to main and package-validation run `47086710752` was dispatched with the original Wheels/source inputs. Its exact-commit submodule reachability check passed. The new binary-audit implementation is a separate local follow-up and still needs exact publication approval.

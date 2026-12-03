@@ -1,0 +1,2 @@
+# Preserve verbatim upstream notice bytes and spacing for the hash inventory.
+* -text -whitespace

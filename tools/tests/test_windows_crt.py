@@ -1,0 +1,82 @@
+"""MSVC runtime provenance, architecture and dependency closure controls."""
+
+from pathlib import Path
+
+import pytest
+
+from tools.datoviz_build_backend import windows_crt
+
+
+def setup_crt(tmp_path, monkeypatch, arch='x64'):
+    records = {
+        b'core': dict(architecture=0x8664, linker=(14, 44), imports={'msvcp140.dll'}),
+        b'cpp': dict(architecture=0x8664, linker=(14, 44), imports={'vcruntime140.dll'}),
+        b'crt': dict(architecture=0x8664, linker=(14, 44), imports={'kernel32.dll'}),
+    }
+    monkeypatch.setattr(windows_crt, 'pe_metadata', lambda data: records[data])
+    root = tmp_path / '14.44.35208'
+    folder = root / arch / 'Microsoft.VC143.CRT'
+    folder.mkdir(parents=True)
+    (folder / 'msvcp140.dll').write_bytes(b'cpp')
+    (folder / 'vcruntime140.dll').write_bytes(b'crt')
+    return root, records
+
+
+def test_runtime_closure_is_bundled_adjacent_to_native_consumers(tmp_path, monkeypatch):
+    root, _ = setup_crt(tmp_path, monkeypatch)
+    files = {'datoviz/datoviz.dll': b'core'}
+    directory, receipts = windows_crt.resolve_crt(files, 'win_amd64', root)
+    assert directory == root / 'x64/Microsoft.VC143.CRT'
+    assert {r['original_name'] for r in receipts} == {'msvcp140.dll', 'vcruntime140.dll'}
+    assert set(files) == {'datoviz/datoviz.dll'}
+    assert {r['toolset'] for r in receipts} == {'14.44.35208'}
+    assert all(r['source_sha256'] and r['architecture'] == 'x64' for r in receipts)
+
+
+def test_system_runtime_is_never_an_implicit_fallback(tmp_path, monkeypatch):
+    setup_crt(tmp_path, monkeypatch)
+    with pytest.raises(RuntimeError, match='VCToolsRedistDir'):
+        windows_crt.resolve_crt({'datoviz/datoviz.dll': b'core'}, 'win_amd64', None)
+
+
+@pytest.mark.parametrize('bad', ['old', 'wrong-architecture', 'conflicting-staged-runtime'])
+def test_runtime_must_match_toolchain_and_wheel(tmp_path, monkeypatch, bad):
+    root, records = setup_crt(tmp_path, monkeypatch)
+    files = {'datoviz/datoviz.dll': b'core'}
+    if bad == 'old':
+        records[b'cpp']['linker'] = (14, 43)
+    elif bad == 'wrong-architecture':
+        records[b'cpp']['architecture'] = 0xAA64
+    else:
+        files['datoviz/msvcp140.dll'] = b'crt'
+    with pytest.raises(RuntimeError):
+        windows_crt.resolve_crt(files, 'win_amd64', root)
+
+
+def test_arm64_runtime_uses_arm64_redist(tmp_path, monkeypatch):
+    root, records = setup_crt(tmp_path, monkeypatch, 'arm64')
+    for value in records.values():
+        value['architecture'] = 0xAA64
+    directory, receipts = windows_crt.resolve_crt({'datoviz/datoviz.dll': b'core'}, 'win_arm64', root)
+    assert all(r['architecture'] == 'arm64' for r in receipts)
+
+
+def test_prune_preserves_transitive_and_lazy_dlls_and_removes_unused_import_libraries(monkeypatch):
+    graph = {
+        b'core': {'freetype.dll', 'pthreadvc3.dll'},
+        b'font': {'brotlidec.dll'}, b'decoder': {'brotlicommon.dll'},
+        b'shaderc': {'spirv-tools-shared.dll'},
+    }
+    monkeypatch.setattr(windows_crt, 'pe_metadata', lambda data: {'imports': graph.get(data, set())})
+    files = {'datoviz/datoviz.dll': b'core', 'datoviz/datoviz.lib': b'import',
+             'datoviz/freetype.dll': b'font', 'datoviz/brotlidec.dll': b'decoder',
+             'datoviz/brotlicommon.dll': b'common', 'datoviz/pthreadVC3.dll': b'pthread',
+             'datoviz/libshaderc_shared.dll': b'shaderc', 'datoviz/SPIRV-Tools-shared.dll': b'spirv',
+             'datoviz/brotlienc.dll': b'encoder', 'datoviz/pthreadVCE3.dll': b'unused',
+             'datoviz/datoviz_core.dll': b'unused', 'datoviz/datoviz_core.lib': b'import'}
+    removed = windows_crt.prune_unused_dlls(files)
+    assert set(removed) == {'datoviz/brotlienc.dll', 'datoviz/pthreadVCE3.dll',
+                            'datoviz/datoviz_core.dll', 'datoviz/datoviz_core.lib'}
+    assert 'datoviz/datoviz.lib' in files
+    assert 'datoviz/SPIRV-Tools-shared.dll' in files
+    assert 'datoviz/brotlicommon.dll' in files

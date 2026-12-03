@@ -1,0 +1,299 @@
+{
+  "schema": "datoviz.runtime-license-inventory.v1",
+  "scope": "License and notice payload coverage; distribution terms still require release-owner review.",
+  "authorities": [
+    {
+      "path": "licenses/runtime/freetype-vcpkg.txt",
+      "sha256": "eb017f4c45e70b0b4a083109ff262dc9ee001bb433a057574e50416338f152bc",
+      "source": "https://github.com/microsoft/vcpkg/tree/b8ac6696e3af59f4f0666ab81a48ae589cde00a8/ports/freetype"
+    },
+    {
+      "path": "licenses/runtime/libpng-vcpkg.txt",
+      "sha256": "7317e078e2d3b5d7ba5a6159e650945153262b44b76f6700f8e9edb261c5143e",
+      "source": "https://github.com/microsoft/vcpkg/tree/b8ac6696e3af59f4f0666ab81a48ae589cde00a8/ports/libpng"
+    },
+    {
+      "path": "licenses/runtime/brotli-vcpkg.txt",
+      "sha256": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94",
+      "source": "https://github.com/microsoft/vcpkg/tree/b8ac6696e3af59f4f0666ab81a48ae589cde00a8/ports/brotli"
+    },
+    {
+      "path": "licenses/runtime/bzip2-vcpkg.txt",
+      "sha256": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3",
+      "source": "https://github.com/microsoft/vcpkg/tree/b8ac6696e3af59f4f0666ab81a48ae589cde00a8/ports/bzip2"
+    },
+    {
+      "path": "licenses/runtime/zlib-vcpkg.txt",
+      "sha256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243",
+      "source": "https://github.com/microsoft/vcpkg/tree/b8ac6696e3af59f4f0666ab81a48ae589cde00a8/ports/zlib"
+    },
+    {
+      "path": "licenses/runtime/pthreads-vcpkg.txt",
+      "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+      "source": "https://github.com/microsoft/vcpkg/tree/b8ac6696e3af59f4f0666ab81a48ae589cde00a8/ports/pthreads"
+    },
+    {
+      "path": "licenses/runtime/shaderc-vcpkg.txt",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "source": "https://github.com/microsoft/vcpkg/tree/b8ac6696e3af59f4f0666ab81a48ae589cde00a8/ports/shaderc"
+    },
+    {
+      "path": "licenses/runtime/glslang-vcpkg.txt",
+      "sha256": "adb783e734e906d1f46db5df29991dbde84bdb0ceab502ac2febb44fe3c2b5f4",
+      "source": "https://github.com/microsoft/vcpkg/tree/b8ac6696e3af59f4f0666ab81a48ae589cde00a8/ports/glslang"
+    },
+    {
+      "path": "licenses/runtime/spirv-tools-vcpkg.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source": "https://github.com/microsoft/vcpkg/tree/b8ac6696e3af59f4f0666ab81a48ae589cde00a8/ports/spirv-tools"
+    },
+    {
+      "path": "licenses/runtime/spirv-headers-vcpkg.txt",
+      "sha256": "ff04ae7e6a468587fe59434fee2e67c0e2a749b592c794b764ff80f30b94a084",
+      "source": "https://github.com/microsoft/vcpkg/tree/b8ac6696e3af59f4f0666ab81a48ae589cde00a8/ports/spirv-headers"
+    },
+    {
+      "path": "licenses/runtime/vulkan-loader-vcpkg.txt",
+      "sha256": "43c0a37e6a0fa7ff3c843b3ec5a4fac84b712558ddac103fbd4c1649662a9ece",
+      "source": "https://github.com/microsoft/vcpkg/tree/b8ac6696e3af59f4f0666ab81a48ae589cde00a8/ports/vulkan-loader"
+    },
+    {
+      "path": "licenses/runtime/vulkan-headers-vcpkg.txt",
+      "sha256": "ac24e5ea920e4318e4d02c4086ae51f53cfb03feed06c18df1019e7ada1ec7bc",
+      "source": "https://github.com/microsoft/vcpkg/tree/b8ac6696e3af59f4f0666ab81a48ae589cde00a8/ports/vulkan-headers"
+    },
+    {
+      "path": "licenses/runtime/tinyxml2-vcpkg.txt",
+      "sha256": "9332252e9b9e46db8285d4a3f0bf25f139bf1dca6781b956d57f2302efca6432",
+      "source": "https://github.com/microsoft/vcpkg/tree/b8ac6696e3af59f4f0666ab81a48ae589cde00a8/ports/tinyxml2"
+    },
+    {
+      "path": "licenses/runtime/freetype-rpm-FTL.TXT",
+      "sha256": "81a87c80bb6a62812d1b2e77164677b178150ed853fa9749bc6d772e2da4743f",
+      "source": "AlmaLinux 9 provider license payload: freetype/FTL.TXT"
+    },
+    {
+      "path": "licenses/runtime/freetype-rpm-LICENSE.TXT",
+      "sha256": "fd056de4196903a676208ef58cfddafc7d583d1f28fa2e44c309cf84a59e62fb",
+      "source": "AlmaLinux 9 provider license payload: freetype/LICENSE.TXT"
+    },
+    {
+      "path": "licenses/runtime/libpng-rpm-LICENSE",
+      "sha256": "bf5e22b9dce8464064ae17a48ea1133c3369ac9e1d80ef9e320e5219aa14ea9b",
+      "source": "AlmaLinux 9 provider license payload: libpng/LICENSE"
+    },
+    {
+      "path": "licenses/runtime/bzip2-rpm-LICENSE",
+      "sha256": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3",
+      "source": "AlmaLinux 9 provider license payload: bzip2-libs/LICENSE"
+    },
+    {
+      "path": "licenses/runtime/harfbuzz-rpm-COPYING",
+      "sha256": "beb3f017ceb41387667f78237a7cecf84defa0ed257c505894663d6a9f13211b",
+      "source": "AlmaLinux 9 provider license payload: harfbuzz/COPYING"
+    },
+    {
+      "path": "licenses/runtime/graphite2-rpm-COPYING",
+      "sha256": "2c272829ff23f182c8bf7ea12fedea69b0ae148663123ed5240c117cb129c9c1",
+      "source": "AlmaLinux 9 provider license payload: graphite2/COPYING"
+    },
+    {
+      "path": "licenses/runtime/graphite2-rpm-LICENSE",
+      "sha256": "a9bdde5616ecdd1e980b44f360600ee8783b1f99b8cc83a2beb163a0a390e861",
+      "source": "AlmaLinux 9 provider license payload: graphite2/LICENSE"
+    },
+    {
+      "path": "licenses/runtime/freetype-homebrew.txt",
+      "sha256": "bd36c8b474855fa294c2ec5c184544478ef3720aad37d65a6296a4f264fd2d3b",
+      "source": "https://freetype.org/license.html",
+      "provider_version": "2.14.3"
+    },
+    {
+      "path": "licenses/runtime/libpng-homebrew.txt",
+      "sha256": "bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526",
+      "source": "https://raw.githubusercontent.com/pnggroup/libpng/v1.6.59/LICENSE",
+      "provider_version": "1.6.59"
+    },
+    {
+      "path": "licenses/runtime/brotli-homebrew.txt",
+      "sha256": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94",
+      "source": "https://raw.githubusercontent.com/google/brotli/v1.2.0/LICENSE",
+      "provider_version": "1.2.0"
+    },
+    {
+      "path": "licenses/runtime/tinyxml2-homebrew.txt",
+      "sha256": "9332252e9b9e46db8285d4a3f0bf25f139bf1dca6781b956d57f2302efca6432",
+      "source": "https://raw.githubusercontent.com/leethomason/tinyxml2/11.0.0/LICENSE.txt",
+      "provider_version": "11.0.0"
+    },
+    {
+      "path": "licenses/runtime/moltenvk.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source": "https://raw.githubusercontent.com/KhronosGroup/MoltenVK/v1.4.2/LICENSE"
+    },
+    {
+      "path": "licenses/runtime/spirv-cross.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source": "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Cross/vulkan-sdk-1.4.328.1/LICENSE"
+    },
+    {
+      "path": "licenses/runtime/MSVC-NOTICE.txt",
+      "sha256": "23bc86deba8d91332df756fe96122404e1304b0b9b161795cd4e6177ee7ca6c8",
+      "source": "https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files",
+      "notice_only": true
+    },
+    {
+      "path": "assets/runtime/fonts/LICENSES/NotoSansMath-OFL-1.1.txt",
+      "sha256": "352df177a2ccb42595b3c278c20837e11dd5496859b9dee03329fcc14f67c2a0",
+      "source": "Vendored source authority retained at assets/runtime/fonts/LICENSES/NotoSansMath-OFL-1.1.txt"
+    },
+    {
+      "path": "assets/runtime/fonts/LICENSES/SourceCodePro-OFL-1.1.md",
+      "sha256": "0b2c3168605cb4f3ba54cf3cf2003f67ff894c66484c75702007f23eda92c353",
+      "source": "Vendored source authority retained at assets/runtime/fonts/LICENSES/SourceCodePro-OFL-1.1.md"
+    },
+    {
+      "path": "assets/runtime/fonts/LICENSES/SourceSans3-OFL-1.1.md",
+      "sha256": "937d1985d2d6d003b6efdfa47e098b96c69d55395175f154d7f56410c942f978",
+      "source": "Vendored source authority retained at assets/runtime/fonts/LICENSES/SourceSans3-OFL-1.1.md"
+    },
+    {
+      "path": "external/cglm/LICENSE",
+      "sha256": "431610a1607c117bc161f37d99a321da977deb27e4f1df367365a9ca422d9c1e",
+      "source": "Vendored source authority retained at external/cglm/LICENSE"
+    },
+    {
+      "path": "external/cimgui/LICENSE",
+      "sha256": "cf6a4390b1ae5b4dfbc79a4ab33c58852db4f17b3f5c6d9300f278050223884d",
+      "source": "Vendored source authority retained at external/cimgui/LICENSE"
+    },
+    {
+      "path": "external/cimgui/imgui/LICENSE.txt",
+      "sha256": "c80c5789748d955c4a650562baa0d750494e2c7128c2ca66aaebe2e3c4e198bf",
+      "source": "Vendored source authority retained at external/cimgui/imgui/LICENSE.txt"
+    },
+    {
+      "path": "external/glfw/LICENSE.md",
+      "sha256": "149704059b5d0bf551637e50042dd4de9c2cae921021f6636298911e3a5f9462",
+      "source": "Vendored source authority retained at external/glfw/LICENSE.md"
+    },
+    {
+      "path": "external/kvazaar/LICENSE",
+      "sha256": "3c1dc3d7f8a3d08c14f4fbe9942f45764d8a21a3296e8d83446f33fd65f21c38",
+      "source": "Vendored source authority retained at external/kvazaar/LICENSE"
+    },
+    {
+      "path": "external/kvazaar/LICENSE.EXT.greatest",
+      "sha256": "16f569c87d5ec20b7474b55ee0a8877b8f8b4dc13f9567ebe0b8fe8afdeb34d2",
+      "source": "Vendored source authority retained at external/kvazaar/LICENSE.EXT.greatest"
+    },
+    {
+      "path": "external/kvazaar/src/threadwrapper/LICENSE",
+      "sha256": "e4c9f82e9970cded92135cdc88f8a2f8e35b6d2fdb5fd879ea713cadfd6fbac3",
+      "source": "Vendored source authority retained at external/kvazaar/src/threadwrapper/LICENSE"
+    },
+    {
+      "path": "external/msdf-atlas-gen/LICENSE.txt",
+      "sha256": "1414ad29682525b5d209c83e8ed867b6277c6baf656837ee9271613a992b8d75",
+      "source": "Vendored source authority retained at external/msdf-atlas-gen/LICENSE.txt"
+    },
+    {
+      "path": "external/msdf-atlas-gen/artery-font-format/LICENSE.txt",
+      "sha256": "e916d006151c02489f521c3684fc3823397d9687ba6ff6da1ea66b307be1bd3a",
+      "source": "Vendored source authority retained at external/msdf-atlas-gen/artery-font-format/LICENSE.txt"
+    },
+    {
+      "path": "external/msdf-atlas-gen/msdfgen/LICENSE.txt",
+      "sha256": "32a94b25ad7072a78457d35019b32d73d2c265c806b0b76e9638fe800330bbe4",
+      "source": "Vendored source authority retained at external/msdf-atlas-gen/msdfgen/LICENSE.txt"
+    },
+    {
+      "path": "external/volk/LICENSE.md",
+      "sha256": "33c831f76b79501665e66c23ac8f876020457c216d44526a8f747da897999b35",
+      "source": "Vendored source authority retained at external/volk/LICENSE.md"
+    }
+  ],
+  "components": {
+    "datoviz": [
+      "LICENSE",
+      "assets/runtime/fonts/LICENSES/NotoSansMath-OFL-1.1.txt",
+      "assets/runtime/fonts/LICENSES/SourceCodePro-OFL-1.1.md",
+      "assets/runtime/fonts/LICENSES/SourceSans3-OFL-1.1.md",
+      "external/cglm/LICENSE",
+      "external/cimgui/LICENSE",
+      "external/cimgui/imgui/LICENSE.txt",
+      "external/glfw/LICENSE.md",
+      "external/kvazaar/LICENSE",
+      "external/kvazaar/LICENSE.EXT.greatest",
+      "external/kvazaar/src/threadwrapper/LICENSE",
+      "external/msdf-atlas-gen/LICENSE.txt",
+      "external/msdf-atlas-gen/artery-font-format/LICENSE.txt",
+      "external/msdf-atlas-gen/msdfgen/LICENSE.txt",
+      "external/volk/LICENSE.md"
+    ],
+    "shaderc": [
+      "licenses/runtime/shaderc-vcpkg.txt",
+      "licenses/runtime/glslang-vcpkg.txt",
+      "licenses/runtime/spirv-tools-vcpkg.txt",
+      "licenses/runtime/spirv-headers-vcpkg.txt"
+    ],
+    "spirv-tools": [
+      "licenses/runtime/spirv-tools-vcpkg.txt"
+    ],
+    "freetype": [
+      "licenses/runtime/freetype-vcpkg.txt",
+      "licenses/runtime/freetype-rpm-FTL.TXT",
+      "licenses/runtime/freetype-rpm-LICENSE.TXT",
+      "licenses/runtime/freetype-homebrew.txt"
+    ],
+    "png": [
+      "licenses/runtime/libpng-vcpkg.txt",
+      "licenses/runtime/libpng-rpm-LICENSE",
+      "licenses/runtime/libpng-homebrew.txt"
+    ],
+    "zlib": [
+      "licenses/runtime/zlib-vcpkg.txt"
+    ],
+    "brotli": [
+      "licenses/runtime/brotli-vcpkg.txt",
+      "licenses/runtime/brotli-homebrew.txt"
+    ],
+    "bz2": [
+      "licenses/runtime/bzip2-vcpkg.txt",
+      "licenses/runtime/bzip2-rpm-LICENSE"
+    ],
+    "harfbuzz": [
+      "licenses/runtime/harfbuzz-rpm-COPYING"
+    ],
+    "graphite2": [
+      "licenses/runtime/graphite2-rpm-COPYING",
+      "licenses/runtime/graphite2-rpm-LICENSE"
+    ],
+    "tinyxml2": [
+      "licenses/runtime/tinyxml2-vcpkg.txt",
+      "licenses/runtime/tinyxml2-homebrew.txt"
+    ],
+    "pthread": [
+      "licenses/runtime/pthreads-vcpkg.txt"
+    ],
+    "vulkan": [
+      "licenses/runtime/vulkan-loader-vcpkg.txt",
+      "licenses/runtime/vulkan-headers-vcpkg.txt"
+    ],
+    "moltenvk": [
+      "licenses/runtime/moltenvk.txt",
+      "licenses/runtime/spirv-cross.txt",
+      "licenses/runtime/vulkan-headers-vcpkg.txt"
+    ],
+    "msvcp140": [
+      "licenses/runtime/MSVC-NOTICE.txt"
+    ],
+    "vcruntime140": [
+      "licenses/runtime/MSVC-NOTICE.txt"
+    ]
+  },
+  "static_shaderc_platforms": [
+    "win_amd64",
+    "win_arm64"
+  ]
+}

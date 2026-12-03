@@ -121,3 +121,31 @@ def test_wheels_ci_audits_downloaded_matrix_and_retains_failure_report():
     assert any('audit_wheel.py' in step.get('run','') and '--require-matrix' in step['run'] for step in job['steps'])
     upload=next(step for step in job['steps'] if step.get('uses','').startswith('actions/upload-artifact@'))
     assert upload['if']=='always()' and upload['with']['if-no-files-found']=='error'
+
+
+def test_macos_repair_cannot_retag_newer_dependencies_as_an_older_baseline(tmp_path):
+    import struct
+    import zipfile
+    from tools.datoviz_build_backend.repair import _validate_macos_deployment_target
+    minimum = struct.pack('<IIII', 0x24, 16, 0x1a0000, 0x1a0000)
+    header = struct.pack('<IiiIIIII', 0xfeedfacf, 16777228, 0, 6, 1, len(minimum), 0, 0)
+    wheel = tmp_path / 'datoviz-0.4.0rc3-py3-none-macosx_26_0_arm64.whl'
+    with zipfile.ZipFile(wheel, 'w') as archive:
+        archive.writestr('datoviz/libdependency.dylib', header + minimum)
+    with pytest.raises(RuntimeError, match='Rebuild dependencies'):
+        _validate_macos_deployment_target(wheel, 'macosx_15_0_arm64')
+    _validate_macos_deployment_target(wheel, 'macosx_26_0_arm64')
+
+
+def test_macos_diagnostic_tag_keeps_its_own_minimum_without_changing_release_matrix():
+    import copy
+    policy = copy.deepcopy(POLICY)
+    policy['architectures']['macosx_26_0_arm64'] = policy['architectures']['macosx_15_0_arm64']
+    graph = {name: binary('macho', 16777228, rpath=[]) for name in (
+        'datoviz/libdatoviz.dylib', 'datoviz/libshaderc_shared.1.dylib',
+        'datoviz/libvulkan.1.dylib', 'datoviz/libMoltenVK.dylib')}
+    for value in graph.values():
+        value['slices'][0]['minimum'] = [26, 0, 0]
+    assert audit_graph(graph, 'macosx_26_0_arm64', policy) == []
+    assert any('deployment target' in e for e in audit_graph(graph, 'macosx_15_0_arm64', POLICY))
+    assert 'macosx_26_0_arm64' not in POLICY['architectures']
