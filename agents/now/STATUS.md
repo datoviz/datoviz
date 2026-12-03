@@ -4,6 +4,18 @@ Status: active post-RC2 work toward RC3, then RC4 and final v0.4.0, with RC5 con
 
 Keep this file current and short. Durable behavior belongs in `spec/`; completed campaign detail belongs in Git history, release assets, and tagged documentation.
 
+## RC3 Native Package Validation, 2026-12-03
+
+The approved validator commit `c8b81c3113b7e3cb45b452b06e8493bab1d0cd04` is on `main`; its hosted submodule reachability check passes. The native Mac arm64 and Windows AMD64 base-conda packages now pass against the exact hosted `0f1ac7884` source archive from Wheels run `46883690370`. Each campaign built both base outputs, installed them into a fresh Qt-free prefix, and passed raw scenes, Release checks, shaderc and installed CMake/Vulkan-loader consumers. Windows also passed offscreen rendering and an automated desktop window. Mac passed rendering with its explicit managed ICD and a separate default-discovery audit with system/Homebrew Vulkan and the SDK inaccessible; runtime traces identify prefix-owned Vulkan, MoltenVK and shaderc.
+
+Windows vcpkg now passes Debug and Release installed consumers against the exact hosted archive URL/SHA512. A long build directory exceeded the Windows command limit while embedding shaders; the accepted run uses a shorter owned build directory. The source archive is unchanged. Dependencies may use a read-only local cache; Datoviz was rebuilt into the fresh prefix. Keep the long-path build limitation with this evidence.
+
+The shared physical wheel profiles pass twice on Mac and Windows, with automated windows, deterministic captures and C/Python rendering parity. Combined with the recorded Linux unattended profile, the three-machine report passes machine coverage, evidence integrity and automated gates. Its human-interaction gate remains pending. Earlier course and documentation acceptance is unchanged.
+
+The approved [package-validation run 47082901628](https://github.com/datoviz/datoviz/actions/runs/47082901628) exposed two hosted setup failures: MSVC setup replaced the isolated vcpkg root, and Windows conda compiler activation exceeded the command-line limit with the runner's inherited PATH. Local corrections restore the isolated root after MSVC setup and bound PATH for conda-build. All 41 focused tests pass; native MSVC activation and a C consumer pass with a simulated oversized PATH reduced from 17,973 to 637 characters. These corrections still require approval of their final commit before push and a new dispatch. The hosted Mac job was cancelled with no executed steps; hosted Mac package validation remains open.
+
+The ignored `build/rc3-preparation/2026-12-03-c8b81c311-batch/` packet contains native package results, hashes, captures, the three-machine report and the updated freeze report. The existing private review remains dark. Humanizer review covers this section, the revised dispatch paragraph and the new private review/freeze prose. No tag, release, package-index publication or #166 comment was made. RC3 remains unfrozen.
+
 ## RC3 Hosted And Packaging Follow-up, 2026-12-02
 
 Published `main` is `0f1ac7884484cc6735ec6574bca72ef4eafc170e`. All 33 jobs in [Wheels run 46883690370](https://github.com/datoviz/datoviz/actions/runs/46883690370) pass, and all six builder receipts identify the same verified source archive. The two intervening Windows packaging fixes remove unused vcpkg Debug DLLs from the staged payload and explicit runtime search directories. Downloaded artifact hashes, architecture, Release dependencies and macOS deployment targets pass inspection. RC3 remains unfrozen.

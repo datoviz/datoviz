@@ -95,7 +95,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 120
     env:
-      VCPKG_ROOT: C:/dvz-vcpkg
+      DVZ_VALIDATION_VCPKG_ROOT: C:/dvz-vcpkg
       VCPKG_BINARY_SOURCES: clear
       VCPKG_KEEP_ENV_VARS: DATOVIZ_VCPKG_SOURCE_PATH;VIRTUAL_ENV
       VCPKG_MAX_CONCURRENCY: "4"
@@ -125,6 +125,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          # MSVC setup exports its bundled vcpkg root; select the isolated checkout after setup.
+          $env:VCPKG_ROOT = $env:DVZ_VALIDATION_VCPKG_ROOT
           $baseline = (Get-Content vcpkg-configuration.json | ConvertFrom-Json).'default-registry'.baseline
           git clone --filter=blob:none https://github.com/microsoft/vcpkg.git "$env:VCPKG_ROOT"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

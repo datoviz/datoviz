@@ -4,6 +4,7 @@ import hashlib
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -12,6 +13,20 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import validate_base_conda as check
+
+
+def test_windows_build_path_is_bounded_before_compiler_activation(monkeypatch):
+    monkeypatch.setattr(check, "os", SimpleNamespace(name="nt", pathsep=";"))
+    monkeypatch.setattr(check.sys, "executable", "C:/builder/python.exe")
+    monkeypatch.setattr(check.shutil, "which", lambda tool, path: f"C:/tools/{tool}.exe")
+    original = {"Path": "unused;" * 2000, "SYSTEMROOT": "C:/Windows",
+                "__VSCMD_PREINIT_PATH": "unused;" * 2000, "LIB": "compiler libraries"}
+    env = check.build_environment(original)
+    assert len(env["Path"]) < 1000
+    assert "C:/builder/Library/bin" in env["Path"] and "C:/tools" in env["Path"]
+    assert "C:/Windows/System32" in env["Path"]
+    assert "__VSCMD_PREINIT_PATH" not in env and env["LIB"] == original["LIB"]
+    assert original["Path"] == "unused;" * 2000
 
 
 def source_fixture(tmp_path):
@@ -92,3 +107,7 @@ def test_hosted_validation_is_manual_and_uses_same_source_for_all_jobs():
     vcpkg = workflow["jobs"]["windows-vcpkg"]
     assert vcpkg["env"]["VCPKG_BINARY_SOURCES"] == "clear"
     assert "DATOVIZ_VCPKG_SOURCE_PATH" in vcpkg["env"]["VCPKG_KEEP_ENV_VARS"]
+    # MSVC setup overwrites VCPKG_ROOT with Visual Studio's bundled directory.
+    assert vcpkg["env"]["DVZ_VALIDATION_VCPKG_ROOT"] == "C:/dvz-vcpkg"
+    build = next(step["run"] for step in vcpkg["steps"] if step.get("name") == "Build the overlay and installed consumer")
+    assert build.index("$env:VCPKG_ROOT = $env:DVZ_VALIDATION_VCPKG_ROOT") < build.index("git clone")

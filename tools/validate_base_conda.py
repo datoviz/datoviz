@@ -17,6 +17,27 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def build_environment(env: dict[str, str]) -> dict[str, str]:
+    """Leave room for conda's compiler activation within cmd.exe's PATH limit."""
+    env = env.copy()
+    if os.name != "nt":
+        return env
+    path_key = next((key for key in env if key.upper() == "PATH"), "PATH")
+    paths = [Path(sys.executable).parent / part for part in ("", "Scripts", "Library/bin")]
+    for tool in ("git", "cmake", "ninja", "cl", "link", "rc"):
+        executable = shutil.which(tool, path=env.get(path_key, ""))
+        if executable:
+            paths.append(Path(executable).parent)
+    windows = Path(env[next(key for key in env if key.upper() == "SYSTEMROOT")])
+    paths.extend((windows / "System32", windows))
+    env[path_key] = os.pathsep.join(dict.fromkeys(map(str, paths)))
+    # vcvarsall can restore the original, oversized hosted-runner PATH from this variable.
+    for key in list(env):
+        if key.upper() == "__VSCMD_PREINIT_PATH":
+            del env[key]
+    return env
+
+
 def clean_environment(prefix: Path) -> dict[str, str]:
     """Remove development overrides and prefer the installed prefix's binaries."""
     env = os.environ.copy()
@@ -158,7 +179,7 @@ def main() -> None:
     if args.prepare_only:
         return
     try:
-        env = os.environ.copy()
+        env = build_environment(os.environ.copy())
         archive = args.source_manifest.resolve().parent / result["source"]["archive"]
         env.update(DATOVIZ_CONDA_VERSION=result["source"]["version"],
                    DATOVIZ_CONDA_SOURCE_URL=archive.as_uri(),
