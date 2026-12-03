@@ -111,3 +111,9 @@ def test_hosted_validation_is_manual_and_uses_same_source_for_all_jobs():
     assert vcpkg["env"]["DVZ_VALIDATION_VCPKG_ROOT"] == "C:/dvz-vcpkg"
     build = next(step["run"] for step in vcpkg["steps"] if step.get("name") == "Build the overlay and installed consumer")
     assert build.index("$env:VCPKG_ROOT = $env:DVZ_VALIDATION_VCPKG_ROOT") < build.index("git clone")
+    # The registry baseline bootstraps a vcpkg release that rejects --classic.
+    install = next(line for line in build.splitlines() if 'vcpkg.exe" install' in line)
+    assert "--classic" not in install
+    assert build.index("Push-Location $classic.FullName") < build.index(install)
+    assert build.index(install) < build.index("Pop-Location")
+    assert '"--overlay-ports=$overlay"' in install and '"--x-install-root=$installed"' in install

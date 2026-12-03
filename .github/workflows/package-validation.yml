@@ -139,8 +139,17 @@ jobs:
           $env:VIRTUAL_ENV = "$PWD/validation/python"
           $env:DATOVIZ_VCPKG_SOURCE_PATH = "$PWD/release-source"
           $installed = "$PWD/validation/vcpkg-installed"
-          & "$env:VCPKG_ROOT/vcpkg.exe" install datoviz:x64-windows --classic "--overlay-ports=$PWD/vcpkg-overlay/ports" "--x-install-root=$installed"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $overlay = "$PWD/vcpkg-overlay/ports"
+          # The pinned vcpkg predates --classic; use an empty working directory without a manifest.
+          $classic = New-Item -ItemType Directory -Force validation/vcpkg-classic
+          Push-Location $classic.FullName
+          try {
+            & "$env:VCPKG_ROOT/vcpkg.exe" install datoviz:x64-windows "--overlay-ports=$overlay" "--x-install-root=$installed"
+            $installExit = $LASTEXITCODE
+          } finally {
+            Pop-Location
+          }
+          if ($installExit -ne 0) { exit $installExit }
           cmake -S examples/c/integration/cmake_package -B validation/consumer -GNinja "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows "-DVCPKG_INSTALLED_DIR=$installed" -DCMAKE_BUILD_TYPE=Release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build validation/consumer
