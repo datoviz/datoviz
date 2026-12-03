@@ -200,6 +200,8 @@ def run_installed_checks(
     cmake_consumer: bool = False,
     examples: str = "skip",
     qt_probe: str = "skip",
+    runtime_audit: bool = False,
+    validation_layer_audit: bool = False,
     keep: bool = False,
 ) -> None:
     """Install a wheel in a clean venv and run installed-package smokes."""
@@ -230,6 +232,9 @@ def run_installed_checks(
             _installed_example_smokes(python, work, profile=examples)
         if qt_probe != "skip":
             _qt_probe(python, work, required=qt_probe == "required")
+        if runtime_audit or validation_layer_audit:
+            from .runtime_audit import audit_runtime
+            audit_runtime(python, work, wheel, render=render, validation=validation_layer_audit)
     finally:
         if not keep and work_dir is None:
             shutil.rmtree(work, ignore_errors=True)
@@ -256,6 +261,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--examples", choices=("skip", "basic", "render"), default="skip")
     parser.add_argument("--qt-probe", choices=("skip", "optional", "required"), default="skip")
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--runtime-audit", action="store_true")
+    parser.add_argument("--validation-layer-audit", action="store_true")
     args = parser.parse_args(argv)
 
     if args.validate_dist:
@@ -273,9 +280,13 @@ def main(argv: list[str] | None = None) -> int:
         or args.cmake_consumer
         or args.examples != "skip"
         or args.qt_probe != "skip"
+        or args.runtime_audit
+        or args.validation_layer_audit
     ):
         run_installed_checks(
             wheel,
+            runtime_audit=args.runtime_audit,
+            validation_layer_audit=args.validation_layer_audit,
             work_dir=args.work_dir,
             release_build=args.release_build,
             render=args.render,

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 EVIDENCE_SCHEMA = 'datoviz.release-conformance.v1'
 REPORT_SCHEMA = 'datoviz.release-conformance-report.v1'
 MANUAL_SCENARIOS = (
@@ -364,6 +365,10 @@ def run_conformance(args: argparse.Namespace) -> int:
             argv.append('--render')
         if args.window:
             argv.append('--window')
+        if getattr(args, 'runtime_audit', False):
+            argv.append('--runtime-audit')
+        if getattr(args, 'validation_layer_audit', False):
+            argv.append('--validation-layer-audit')
         result = subprocess.run(  # noqa: S603
             argv, cwd=ROOT, text=True, capture_output=True, check=False
         )
@@ -385,6 +390,19 @@ def run_conformance(args: argparse.Namespace) -> int:
             'log': f'logs/{log_path.name}',
         }
         results.append(record)
+        runtime_report = work / 'runtime-audit/report.json'
+        if runtime_report.is_file():
+            runtime = json.loads(runtime_report.read_text())
+            target = output / f'runtime-audit-{repeat}.json'
+            shutil.copy2(runtime_report, target)
+            diagnostics = output / f'runtime-diagnostics-{repeat}'
+            diagnostics.mkdir()
+            for name in runtime.get('logs', {}):
+                shutil.copy2(runtime_report.parent / name, diagnostics / name)
+            record['runtime_audit'] = runtime
+            record['runtime_audit_path'] = target.name
+            record['runtime_audit_sha256'] = sha256(target)
+            record['runtime_audit_logdir'] = diagnostics.name
         if args.window:
             results.append(
                 {
@@ -594,7 +612,28 @@ def report_gates(evidence: list[dict[str, Any]], missing: list[str]) -> dict[str
         human = 'pass'
     else:
         human = 'pending'
+    from tools.datoviz_build_backend.runtime_audit import runtime_audit_identity
+    runtime_identity = runtime_audit_identity()
+    wheel_results = [result for item in evidence for result in item.get('results', [])
+                     if re.fullmatch(r'installed-wheel-\d+', result.get('id', ''))]
+    relocation = 'pending'
+    if wheel_results and all(result.get('runtime_audit', {}).get('status') == 'pass'
+                             and result['runtime_audit'].get('auditor_sha256') == runtime_identity
+                             and result['runtime_audit']['gates'].get('relocation_and_loader_paths') == 'pass'
+                             and result['runtime_audit']['gates'].get('release_validation_default_off') == 'pass'
+                             for result in wheel_results):
+        relocation = 'pass'
+    controls = [result.get('runtime_audit', {}).get('gates', {})
+                for item in physical for result in item.get('results', [])
+                if re.fullmatch(r'installed-wheel-\d+', result.get('id', ''))]
+    validation = ('pass' if controls and all(control.get('validation_positive_control') == 'pass'
+                  and control.get('render_without_layers') == 'pass' for control in controls)
+                  else 'pending')
+    if not physical:
+        validation = 'not-applicable'
     return {
+        'wheel_runtime_relocation': relocation,
+        'wheel_validation_policy': validation,
         'hosted_artifact_conformance': automated(hosted),
         'hosted_rendering': rendering,
         'installed_wheel_native_window': (
@@ -771,6 +810,7 @@ details{{margin-top:.75rem}}a{{color:#0759b5}}
 
 def aggregate(args: argparse.Namespace) -> int:
     """Consolidate machine evidence into one self-contained HTML report."""
+    from tools.datoviz_build_backend.runtime_audit import runtime_audit_identity
     output = args.output_dir.resolve()
     if output.exists():
         if not args.replace:
@@ -806,6 +846,7 @@ def aggregate(args: argparse.Namespace) -> int:
     status = 'fail' if 'fail' in gate_states else 'pending' if 'pending' in gate_states else 'pass'
     report = {
         'schema': REPORT_SCHEMA,
+        'runtime_auditor_sha256': runtime_audit_identity(),
         'generated_at_utc': utc_now(),
         'campaign': {
             'wheel_run_id': wheel_run_id,
@@ -989,6 +1030,21 @@ def _verify_evidence_files(evidence_path: Path, evidence: dict[str, Any]) -> Non
         path = resolve_file(str(capture.get('path', '')))
         if sha256(path) != capture.get('sha256'):
             raise ValueError(f'capture checksum mismatch: {capture.get("path", "")}')
+    for result in evidence.get('results', []):
+        if 'runtime_audit' not in result:
+            continue
+        path = resolve_file(result.get('runtime_audit_path', ''))
+        if sha256(path) != result.get('runtime_audit_sha256'):
+            raise ValueError('runtime audit checksum mismatch')
+        runtime = json.loads(path.read_text())
+        # Wheel evidence includes byte count while runtime reports identify name and hash.
+        expected = evidence.get('artifact_checksums', {}).get('wheel', {})
+        if runtime != result['runtime_audit'] or runtime.get('wheel') != {k: expected.get(k) for k in ('name', 'sha256')}:
+            raise ValueError('runtime audit does not match the evidence wheel or recorded report')
+        for name, checksum in runtime.get('logs', {}).items():
+            path = resolve_file(str(Path(result.get('runtime_audit_logdir', '')) / name))
+            if sha256(path) != checksum:
+                raise ValueError('runtime diagnostic checksum mismatch')
 
 
 def verify_bundle(args: argparse.Namespace) -> int:
@@ -1133,11 +1189,11 @@ def prepare_physical(args: argparse.Namespace) -> int:
     wheels = sorted(wheelhouse.glob('*.whl'))
     if len(wheels) != 1:
         raise ValueError(f'expected one wheel in {artifact}, found {len(wheels)}')
+    # Keep explicit layer discovery for the opt-in control. The runtime audit scrubs its
+    # separate default-render environment, including all SDK and layer overrides.
     for key in (
-        'VULKAN_SDK',
         'VK_DRIVER_FILES',
         'VK_ICD_FILENAMES',
-        'VK_LAYER_PATH',
         'DYLD_LIBRARY_PATH',
         'DYLD_FALLBACK_LIBRARY_PATH',
         'LD_LIBRARY_PATH',
@@ -1153,6 +1209,8 @@ def prepare_physical(args: argparse.Namespace) -> int:
         machine_id=machine_id,
         execution_class='physical-interactive',
         mode='physical',
+        runtime_audit=True,
+        validation_layer_audit=True,
         repeat=args.repeat,
         render=True,
         render_skip_reason='',
@@ -1302,6 +1360,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         '--examples-skip-reason', default='native example toolchain unavailable'
     )
     run_parser.add_argument('--keep-going', action='store_true')
+    run_parser.add_argument('--runtime-audit', action=argparse.BooleanOptionalAction, default=True)
+    run_parser.add_argument('--validation-layer-audit', action='store_true')
     run_parser.add_argument('--replace', action='store_true')
 
     approve_parser = subparsers.add_parser('approve', help='record explicit physical observations')

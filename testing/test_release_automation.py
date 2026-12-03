@@ -121,6 +121,7 @@ def test_github_draft_marks_release_candidate_as_prerelease(tmp_path, monkeypatc
 def test_conformance_campaign_matches_candidate_wheels(tmp_path, monkeypatch) -> None:
     """Accepted campaign evidence supersedes unavailable legacy physical hosts."""
     release_automation = _load_release_automation()
+    from tools.datoviz_build_backend.runtime_audit import runtime_audit_identity
     monkeypatch.setattr(release_automation, "ROOT", tmp_path)
     monkeypatch.setattr(release_automation.subprocess, "call", lambda *args, **kwargs: 0)
     report_path = tmp_path / "report.json"
@@ -128,13 +129,15 @@ def test_conformance_campaign_matches_candidate_wheels(tmp_path, monkeypatch) ->
         json.dumps(
             {
                 "schema": release_automation.CONFORMANCE_REPORT_SCHEMA,
+                "runtime_auditor_sha256": runtime_audit_identity(),
                 "status": "pass",
                 "campaign": {
                     "wheel_run_id": "123",
                     "artifact_commit": "artifact",
                     "validator_commit": "validator",
                 },
-                "gates": {"required_machine_coverage": "pass"},
+                "gates": {"required_machine_coverage": "pass", "wheel_runtime_relocation": "pass",
+                          "wheel_validation_policy": "pass"},
                 "missing_machines": [],
                 "evidence": [
                     {
@@ -195,3 +198,26 @@ def test_conformance_campaign_rejects_other_wheel_checksums(tmp_path, monkeypatc
 
     assert result["status"] == "fail"
     assert "checksums differ" in result["detail"]
+
+
+def test_binary_audit_gate_is_bound_to_exact_wheels_policy_and_report(tmp_path, monkeypatch):
+    from tools.datoviz_build_backend.binary_audit import audit_identity
+    release = _load_release_automation()
+    monkeypatch.setattr(release, 'ROOT', tmp_path)
+    path = tmp_path / 'binary-audit.json'
+    report = {'schema': 'datoviz.wheel-binary-audit-report.v1', **audit_identity(), 'status': 'pass',
+              'wheels': [{**audit_identity(), 'wheel': {'name': 'wheel.whl', 'sha256': 'abc'}, 'status': 'pass',
+                          'errors': [], 'binaries': {'lib': {}}, 'files': [{}]}]}
+    path.write_text(json.dumps(report))
+    artifacts = [{'kind': 'wheel', 'name': 'wheel.whl', 'sha256': 'abc'}, release.artifact_record(path, 'binary-audit')]
+    assert release.binary_audit_gate(artifacts)['status'] == 'pass'
+    artifacts[0]['sha256'] = 'changed-wheel'
+    assert release.binary_audit_gate(artifacts)['status'] == 'fail'
+    artifacts[0]['sha256'] = 'abc'
+    report['policy_sha256'] = 'old-policy'
+    path.write_text(json.dumps(report))
+    artifacts[1] = release.artifact_record(path, 'binary-audit')
+    assert 'policy changed' in release.binary_audit_gate(artifacts)['detail']
+    path.write_text('{}')
+    assert 'checksum changed' in release.binary_audit_gate(artifacts)['detail']
+    assert release.binary_audit_gate(artifacts[:1])['status'] == 'missing'

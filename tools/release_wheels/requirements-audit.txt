@@ -1,0 +1,4 @@
+# Cross-platform readers; no audited binary is executed by the static audit.
+pyelftools==0.33
+pefile==2024.8.26
+macholib==1.16.4

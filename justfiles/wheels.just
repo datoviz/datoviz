@@ -26,6 +26,10 @@ wheel-inspect *args:
     @python tools/release_wheels/inspect_wheel.py {{args}}
 #
 
+wheel-audit *args:
+    @python tools/release_wheels/audit_wheel.py {{args}}
+#
+
 wheel-check *args:
     @python tools/release_wheels/check_wheel.py {{args}}
 #
@@ -76,6 +80,7 @@ wheel-ci-local platform_tag='' rebuild='0' render='0':
         just wheel-validate --platform-tag "{{platform_tag}}"
     fi
     just wheel-inspect --native-deps
+    just wheel-audit --wheel-dir dist --output-dir build/wheel-audit
     if [ "{{render}}" = "1" ]; then
         just wheel-check --precompiled-shaders --shaderc --cmake-consumer --render --qt-probe optional
     else

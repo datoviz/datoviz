@@ -1,4 +1,5 @@
 fonttools
+-r tools/release_wheels/requirements-audit.txt
 imageio
 jsonschema
 libclang

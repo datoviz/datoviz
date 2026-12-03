@@ -32,6 +32,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--examples", choices=("skip", "basic", "render"), default="skip")
     parser.add_argument("--qt-probe", choices=("skip", "optional", "required"), default="skip")
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--runtime-audit", action="store_true")
+    parser.add_argument("--validation-layer-audit", action="store_true")
     return parser.parse_args()
 
 
@@ -41,6 +43,8 @@ def main() -> int:
     validate_wheel(wheel)
     run_installed_checks(
         wheel,
+        runtime_audit=args.runtime_audit,
+        validation_layer_audit=args.validation_layer_audit,
         work_dir=args.work_dir,
         release_build=args.release_build,
         render=args.render,

@@ -62,8 +62,34 @@ def _repair_macos(wheel: Path) -> Path:
     repaired.replace(target)
     shutil.rmtree(repaired_dir)
     _retag_wheel(target, platform_tag)
+    _normalize_macos_install_names(target)
     _refresh_manifest_for_repair(target)
     return target
+
+
+def _normalize_macos_install_names(wheel: Path) -> None:
+    """Remove builder-specific dylib IDs and renew signatures after changing Mach-O bytes."""
+    import tempfile
+    from .native_formats import native_format
+
+    with zipfile.ZipFile(wheel) as archive:
+        files = {info.filename: archive.read(info.filename) for info in archive.infolist()
+                 if not info.is_dir()}
+    with tempfile.TemporaryDirectory(prefix="datoviz-install-names-") as tmp:
+        for name, data in list(files.items()):
+            if native_format(data) != "macho":
+                continue
+            binary = Path(tmp) / Path(name).name
+            binary.write_bytes(data)
+            subprocess.run(["install_name_tool", "-id", "@rpath/" + binary.name, str(binary)], check=True)
+            subprocess.run(["codesign", "--force", "--sign", "-", str(binary)], check=True)
+            subprocess.run(["codesign", "--verify", "--strict", str(binary)], check=True)
+            files[name] = binary.read_bytes()
+    records = [name for name in files if name.endswith(".dist-info/RECORD")]
+    if len(records) != 1:
+        raise RuntimeError("expected one wheel RECORD")
+    files[records[0]] = _record_bytes(files, records[0])
+    _write_wheel_files(wheel, files)
 
 
 def _repair_linux(wheel: Path, *, platform_tag: str | None = None) -> Path:

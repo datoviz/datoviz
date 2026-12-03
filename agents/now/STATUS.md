@@ -4,6 +4,20 @@ Status: active post-RC2 work toward RC3, then RC4 and final v0.4.0, with RC5 con
 
 Keep this file current and short. Durable behavior belongs in `spec/`; completed campaign detail belongs in Git history, release assets, and tagged documentation.
 
+## Systematic Wheel Binary Audit, 2026-12-03
+
+The approved package-validator commit `ea614cab6` was pushed to main and package-validation run `47086710752` was dispatched with the original Wheels/source inputs. Its exact-commit submodule reachability check passed. The new binary-audit implementation is a separate local follow-up and still needs exact publication approval.
+
+The maintained cross-platform audit inventories every final wheel file and native binary, resolves direct and transitive ELF/Mach-O/PE dependencies against an explicit policy, checks architecture/deployment/GLIBC baselines and loading paths, and rejects Debug CRTs, known Debug DLLs, bundled validation-layer runtimes and missing lazy-loaded providers. The Wheels workflow now has a required downloaded-artifact audit job. Candidate readiness requires a hash-bound report from the current audit code and policy; shared conformance also requires current relocated-runtime and validation-policy evidence.
+
+All 68 native binaries in the six original hosted `0f1ac7884` wheels were inspected. Linux and Windows pass. The original Mac wheels have 14 absolute dylib self-identifiers, including delocate placeholders and provider build paths; these are distinct from dependency lookup paths. Mac repair now normalizes IDs, renews ad-hoc signatures and verifies them. Separately identified Mac derivatives pass the new audit; together with the four unchanged original wheels, the proposed six-wheel set passes. Original hashes and findings remain recorded. These derivatives are test artifacts, not published replacements.
+
+Strict runtime controls pass on Linux x86_64, Mac arm64 and Windows AMD64 using the original wheels: the installed C consumer confirms Release validation defaults off, relocated Python/native loading uses matching wheel bytes, GLSL compilation and rendering work with layers disabled, and an external Khronos layer detects the deliberate write-after-write control without submitting invalid commands. The normalized Mac arm64 derivative also passes. Corrected Mac x86_64 native execution remains a hosted gate; current proof for that derivative is static inspection and signature verification.
+
+There are 73 passing focused tests, including wrong architectures, transitive missing dependencies, unsafe search paths, delayed Debug CRT imports, stale/tampered evidence and runtime fallback detection. The ignored `build/rc3-preparation/2026-12-03-binary-audit/` packet retains reports, failure logs, corrected derivatives and source/probe identities. Third-party optimization flags remain a provenance limitation. External MSVC Release redistributables are explicitly classified as runtime prerequisites; stock Windows/Python availability remains unproved. Human interaction, final artifact selection and publication remain separate gates. RC3 is unfrozen.
+
+Humanizer review covers this section, the revised dispatch paragraph, the binary-audit additions to the distribution checklist and the private review prose.
+
 ## RC3 Native Package Validation, 2026-12-03
 
 The approved validator commit `c8b81c3113b7e3cb45b452b06e8493bab1d0cd04` is on `main`; its hosted submodule reachability check passes. The native Mac arm64 and Windows AMD64 base-conda packages now pass against the exact hosted `0f1ac7884` source archive from Wheels run `46883690370`. Each campaign built both base outputs, installed them into a fresh Qt-free prefix, and passed raw scenes, Release checks, shaderc and installed CMake/Vulkan-loader consumers. Windows also passed offscreen rendering and an automated desktop window. Mac passed rendering with its explicit managed ICD and a separate default-discovery audit with system/Homebrew Vulkan and the SDK inaccessible; runtime traces identify prefix-owned Vulkan, MoltenVK and shaderc.

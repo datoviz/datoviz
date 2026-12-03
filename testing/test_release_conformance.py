@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import json
 import struct
 import tarfile
@@ -207,10 +209,11 @@ def test_aggregate_builds_self_contained_report(tmp_path: Path) -> None:
         expected_machine=['linux-ci', 'macbook-m3'],
     )
 
-    assert conformance.aggregate(args) == 0
+    assert conformance.aggregate(args) == 1
 
     report = json.loads((output / 'report.json').read_text(encoding='utf8'))
-    assert report['status'] == 'pass'
+    assert report['status'] == 'pending'
+    assert report['gates']['wheel_runtime_relocation'] == 'pending'
     assert len(report['evidence']) == 2
     assert (output / 'index.html').is_file()
     assert (output / 'manifest.json').is_file()
@@ -430,3 +433,25 @@ def test_safe_extract_rejects_path_traversal(tmp_path: Path) -> None:
         assert 'unsafe evidence archive path' in str(exc)
     else:
         raise AssertionError('path traversal archive was accepted')
+
+
+def test_runtime_policy_evidence_is_current_and_hash_checked(tmp_path):
+    """A passing control must belong to this wheel and survive bundle integrity checks."""
+    from tools.datoviz_build_backend.runtime_audit import runtime_audit_identity
+    path = _evidence(tmp_path, 'physical', physical=True)
+    evidence = json.loads((path/'evidence.json').read_text())
+    runtime = {'schema': 'datoviz.wheel-runtime-audit.v1', 'status': 'pass',
+               'wheel': {'name':'wheel.whl','sha256':'abc'}, 'auditor_sha256':runtime_audit_identity(),
+               'gates': {key:'pass' for key in ['relocation_and_loader_paths','release_validation_default_off',
+                                              'render_without_layers','validation_positive_control']}}
+    report=path/'runtime-audit-1.json';report.write_text(json.dumps(runtime))
+    evidence['results'].append({'id':'installed-wheel-1','status':'pass','runtime_audit':runtime,
+                               'runtime_audit_path':report.name,'runtime_audit_sha256':conformance.sha256(report)})
+    conformance._verify_evidence_files(path/'evidence.json',evidence)
+    gates=conformance.report_gates([evidence],[])
+    assert gates['wheel_runtime_relocation']=='pass' and gates['wheel_validation_policy']=='pass'
+    runtime['auditor_sha256']='older-code'
+    assert conformance.report_gates([evidence],[])['wheel_runtime_relocation']=='pending'
+    report.write_text('{}')
+    with pytest.raises(ValueError,match='runtime audit checksum'):
+        conformance._verify_evidence_files(path/'evidence.json',evidence)

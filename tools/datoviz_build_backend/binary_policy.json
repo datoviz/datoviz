@@ -1,0 +1,140 @@
+{
+  "schema": "datoviz.wheel-binary-policy.v1",
+  "system_dependency_reasons": {
+    "elf": "manylinux external ABI libraries; auditwheel remains responsible for symbol-version policy",
+    "macho": "Apple operating-system libraries and frameworks",
+    "pe": "Windows operating-system DLLs and API-set contracts",
+    "python_runtime": "External MSVC Release redistributable prerequisite; availability on a stock Windows/Python install is not established by this audit"
+  },
+  "architectures": {
+    "manylinux_2_34_x86_64": [
+      "elf",
+      "EM_X86_64"
+    ],
+    "manylinux_2_34_aarch64": [
+      "elf",
+      "EM_AARCH64"
+    ],
+    "macosx_15_0_x86_64": [
+      "macho",
+      16777223
+    ],
+    "macosx_15_0_arm64": [
+      "macho",
+      16777228
+    ],
+    "win_amd64": [
+      "pe",
+      34404
+    ],
+    "win_arm64": [
+      "pe",
+      43620
+    ]
+  },
+  "system": {
+    "elf": [
+      "libc.so.6",
+      "libm.so.6",
+      "libdl.so.2",
+      "librt.so.1",
+      "libpthread.so.0",
+      "libgcc_s.so.1",
+      "libstdc++.so.6",
+      "libutil.so.1",
+      "libresolv.so.2",
+      "libz.so.1",
+      "libglib-2.0.so.0",
+      "libgobject-2.0.so.0",
+      "libgthread-2.0.so.0",
+      "libX11.so.6",
+      "libXext.so.6",
+      "libXrender.so.1",
+      "libICE.so.6",
+      "libSM.so.6",
+      "libGL.so.1",
+      "ld-linux-x86-64.so.2",
+      "ld-linux-aarch64.so.1"
+    ],
+    "macho": [
+      "/usr/lib/",
+      "/System/Library/Frameworks/"
+    ],
+    "pe": [
+      "advapi32.dll",
+      "bcrypt.dll",
+      "cfgmgr32.dll",
+      "combase.dll",
+      "comctl32.dll",
+      "comdlg32.dll",
+      "crypt32.dll",
+      "dwmapi.dll",
+      "gdi32.dll",
+      "imm32.dll",
+      "kernel32.dll",
+      "msvcrt.dll",
+      "ntdll.dll",
+      "ole32.dll",
+      "oleaut32.dll",
+      "opengl32.dll",
+      "powrprof.dll",
+      "psapi.dll",
+      "rpcrt4.dll",
+      "secur32.dll",
+      "setupapi.dll",
+      "shell32.dll",
+      "shlwapi.dll",
+      "ucrtbase.dll",
+      "user32.dll",
+      "userenv.dll",
+      "uxtheme.dll",
+      "version.dll",
+      "winmm.dll",
+      "winspool.drv",
+      "ws2_32.dll"
+    ],
+    "python_runtime": [
+      "msvcp140.dll",
+      "vcruntime140.dll",
+      "vcruntime140_1.dll"
+    ]
+  },
+  "components": {
+    "datoviz": "Datoviz engine or exported native component",
+    "shaderc": "Lazy-loaded runtime GLSL compiler",
+    "spirv-tools": "Shader compiler dependency",
+    "freetype": "Font rasterization",
+    "png": "PNG image support",
+    "zlib": "Compression",
+    "brotli": "Font dependency compression",
+    "bz2": "Font dependency compression",
+    "harfbuzz": "Font shaping dependency",
+    "graphite2": "Font shaping dependency",
+    "tinyxml2": "MSDF font tooling dependency",
+    "pthread": "Windows pthread runtime",
+    "vulkan": "macOS Vulkan loader",
+    "moltenvk": "macOS Vulkan implementation"
+  },
+  "bundled_patterns": {
+    "elf": "lib(datoviz|shaderc_shared|spirv-tools(?:-opt)?|freetype|png16|brotlicommon|brotlidec|bz2|harfbuzz|graphite2)(?:-[0-9a-f]{8})?\\.so(?:\\.[0-9.]+)?",
+    "macho": "lib(datoviz|shaderc_shared|moltenvk|vulkan|freetype|png16|brotlicommon|brotlidec|tinyxml2)(?:\\.[0-9]+)*\\.dylib",
+    "pe": "(datoviz(?:_canvas|_core|_vk)?|spirv-tools-shared|freetype|libpng16|zlib1|brotlicommon|brotlidec|brotlienc|bz2|pthreadvc3|pthreadvce3|pthreadvse3)\\.dll"
+  },
+  "lazy_dependencies": {
+    "elf": {
+      "compiler": "datoviz/libshaderc_shared.so.1",
+      "vulkan": "libvulkan.so.1 (system driver installation)"
+    },
+    "macho": {
+      "compiler": "datoviz/libshaderc_shared.1.dylib",
+      "vulkan": "datoviz/libvulkan.1.dylib",
+      "driver": "datoviz/libMoltenVK.dylib"
+    },
+    "pe": {
+      "compiler": "statically linked shaderc; verified by installed shaderc execution",
+      "vulkan": "vulkan-1.dll (system driver installation)"
+    }
+  },
+  "validation": "Support retained; Release defaults off; Khronos layer runtime must not be bundled",
+  "third_party_build_configuration": "Binary metadata alone does not prove optimization flags; Debug symbols are reported, not rejected. Debug CRT imports and known Debug DLLs are forbidden."
+}

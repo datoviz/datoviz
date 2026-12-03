@@ -27,6 +27,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback.
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 STATE_SCHEMA = "datoviz.release-state.v1"
 CONFORMANCE_REPORT_SCHEMA = "datoviz.release-conformance-report.v1"
 DEFAULT_DIST_DIR = ROOT / "dist"
@@ -800,6 +801,7 @@ def conformance_campaign(
     state: dict[str, Any], artifacts: list[dict[str, Any]]
 ) -> dict[str, Any]:
     """Validate an accepted cross-platform conformance report against candidate wheels."""
+    from tools.datoviz_build_backend.runtime_audit import runtime_audit_identity
     reports = artifact_kinds(artifacts, "conformance-report")
     if not reports:
         return {"status": "missing", "detail": "no conformance campaign report recorded"}
@@ -810,6 +812,8 @@ def conformance_campaign(
         return {"status": "fail", "detail": f"unable to read conformance report: {exc}"}
 
     failures = []
+    if report.get("runtime_auditor_sha256") != runtime_audit_identity():
+        failures.append("runtime audit code changed or was not recorded; rerun the campaign")
     if report.get("schema") != CONFORMANCE_REPORT_SCHEMA:
         failures.append(f"unexpected schema {report.get('schema')!r}")
     if report.get("status") != "pass":
@@ -821,6 +825,9 @@ def conformance_campaign(
         failures.append("non-passing gates: " + ", ".join(sorted(failed_gates)))
     if report.get("missing_machines"):
         failures.append("required machines are missing")
+    for gate in ("wheel_runtime_relocation", "wheel_validation_policy"):
+        if report.get("gates", {}).get(gate) != "pass":
+            failures.append(f"required artifact policy gate is not passing: {gate}")
 
     expected_wheels = {
         (str(item.get("name", "")), str(item.get("sha256", "")))
@@ -866,6 +873,40 @@ def conformance_campaign(
     }
 
 
+def binary_audit_gate(artifacts: list[dict[str, Any]]) -> dict[str, str]:
+    """Require current audit code/policy and the exact candidate wheel set."""
+    from tools.datoviz_build_backend.binary_audit import audit_identity
+
+    entries = artifact_kinds(artifacts, "binary-audit")
+    wheels = artifact_kinds(artifacts, "wheel")
+    if not entries or not wheels:
+        return {"status": "missing", "detail": "record the final-wheel binary audit report"}
+    try:
+        entry = entries[-1]
+        path = ROOT / entry["path"]
+        if file_checksums(path)["sha256"] != entry["sha256"]:
+            raise ValueError("binary audit report checksum changed")
+        report = json.loads(path.read_text())
+        if report.get("schema") != "datoviz.wheel-binary-audit-report.v1" or report.get("status") != "pass":
+            raise ValueError("binary audit report is not passing")
+        for key, value in audit_identity().items():
+            if report.get(key) != value:
+                raise ValueError("binary audit code or policy changed; rerun the audit")
+        expected = {(w["name"], w["sha256"]) for w in wheels}
+        audited = report["wheels"]
+        found = {(w["wheel"]["name"], w["wheel"]["sha256"]) for w in audited}
+        if found != expected or len(found) != len(audited):
+            raise ValueError("binary audit wheel set or checksums differ from candidate artifacts")
+        for wheel in audited:
+            if wheel.get("status") != "pass" or wheel.get("errors") or not wheel.get("binaries") or not wheel.get("files"):
+                raise ValueError("incomplete or failed per-wheel binary audit")
+            if any(wheel.get(key) != value for key, value in audit_identity().items()):
+                raise ValueError("per-wheel audit code or policy does not match the report")
+        return {"status": "pass", "detail": "all candidate wheels match the current binary audit"}
+    except (OSError, KeyError, ValueError, TypeError) as exc:
+        return {"status": "fail", "detail": str(exc)}
+
+
 def gate_rows(analysis: dict[str, Any]) -> list[dict[str, str]]:
     state = analysis["state"]
     identity = state.get("identity", {})
@@ -882,6 +923,7 @@ def gate_rows(analysis: dict[str, Any]) -> list[dict[str, str]]:
     campaign = analysis["conformance_campaign"]
 
     rows = [
+        {"id": "wheel_binary_audit", **binary_audit_gate(artifacts)},
         {
             "id": "version_identity",
             "status": "pass" if identity.get("status") == "pass" else "manual",
@@ -1764,6 +1806,15 @@ def validation_pack(args: argparse.Namespace) -> int:
         Path("tools/datoviz_build_backend/repair.py"),
         Path("tools/datoviz_build_backend/tags.py"),
         Path("tools/datoviz_build_backend/validate.py"),
+        Path("tools/datoviz_build_backend/runtime_audit.py"),
+        Path("tools/datoviz_build_backend/runtime_inventory.py"),
+        Path("tools/datoviz_build_backend/native_formats.py"),
+        Path("tools/datoviz_build_backend/binary_audit.py"),
+        Path("tools/datoviz_build_backend/binary_policy.json"),
+        Path("tools/release_wheels/audit_wheel.py"),
+        Path("tools/release_wheels/audit_runtime.py"),
+        Path("tools/release_wheels/requirements-audit.txt"),
+        Path("tools/release_wheels/runtime_policy_probe.c"),
     ):
         copy_pack_file(ROOT / rel, pack_root, rel)
     copy_pack_file(ROOT / "pyproject.toml", pack_root)
@@ -2049,6 +2100,8 @@ def candidate(args: argparse.Namespace) -> int:
                 else ROOT / args.conformance_report
             )
             state["artifacts"].append(artifact_record(report_path, "conformance-report"))
+        if getattr(args, "binary_audit", None):
+            state["artifacts"].append(artifact_record(args.binary_audit, "binary-audit"))
         state["evidence"] = discover_evidence(version)
         state["updated_at_utc"] = utc_now()
         state["status"] = "fail" if failures else "candidate"
@@ -2853,6 +2906,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     candidate_parser.add_argument("--skip-source", action="store_true")
     candidate_parser.add_argument("--dist-dir", type=Path, default=DEFAULT_DIST_DIR)
     candidate_parser.add_argument("--artifact-dir", type=Path)
+    candidate_parser.add_argument("--binary-audit", type=Path, help="final-wheel binary audit report.json")
     candidate_parser.add_argument(
         "--conformance-report",
         type=Path,

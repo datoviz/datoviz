@@ -555,3 +555,27 @@ jobs:
           if (!$wheel) { throw "no wheel found in wheelhouse" }
           $wheelPath = $wheel.FullName.Replace('\', '/')
           python tools/release_wheels/check_wheel.py --wheel "$wheelPath" --release-build --precompiled-shaders --cmake-consumer --qt-probe optional
+
+  binary-audit:
+    name: Final wheel binary audit
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheel-*
+          path: audited-wheels
+      - name: Install binary readers
+        run: python -m pip install -r tools/release_wheels/requirements-audit.txt
+      - name: Audit every final repaired wheel
+        run: python tools/release_wheels/audit_wheel.py --wheel-dir audited-wheels --output-dir binary-audit --require-matrix
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: wheel-binary-audit
+          path: binary-audit
+          if-no-files-found: error
