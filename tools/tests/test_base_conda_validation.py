@@ -125,7 +125,14 @@ def test_hosted_validation_is_manual_and_uses_same_source_for_all_jobs():
     assert "$env:VIRTUAL_ENV/Scripts;$env:PATH" in build
     assert "Unexpected vcpkg CMake version" in build
     upload = next(step for step in vcpkg["steps"] if step.get("uses", "").startswith("actions/upload-artifact@"))
-    assert "C:/dvz-vcpkg/buildtrees/**/*.log" in upload["with"]["path"]
+    # upload-artifact cannot combine a D: checkout root with files on C:.
+    from pathlib import PureWindowsPath
+    assert "validation/vcpkg-logs/**/*.log" in upload["with"]["path"]
+    assert all(not PureWindowsPath(path.strip()).is_absolute() for path in upload["with"]["path"].splitlines())
+    stage = next(step for step in vcpkg["steps"] if step.get("name") == "Stage dependency logs inside the checkout")
+    assert stage["if"] == "always()"
+    assert "Copy-Item -LiteralPath" in stage["run"]
+    assert "Get-Content $_.FullName -Tail 160" in build
     assert build.index("$env:VCPKG_ROOT = $env:DVZ_VALIDATION_VCPKG_ROOT") < build.index("git clone")
     # The registry baseline bootstraps a vcpkg release that rejects --classic.
     install = next(line for line in build.splitlines() if 'vcpkg.exe" install' in line)

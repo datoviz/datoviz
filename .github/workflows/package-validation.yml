@@ -179,7 +179,13 @@ jobs:
           } finally {
             Pop-Location
           }
-          if ($installExit -ne 0) { exit $installExit }
+          if ($installExit -ne 0) {
+            Get-ChildItem "$env:VCPKG_ROOT/buildtrees/datoviz" -Filter '*out.log' -ErrorAction SilentlyContinue | ForEach-Object {
+              Write-Output "Datoviz build output: $($_.FullName)"
+              Get-Content $_.FullName -Tail 160
+            }
+            exit $installExit
+          }
           cmake -S examples/c/integration/cmake_package -B validation/consumer -GNinja "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows "-DVCPKG_INSTALLED_DIR=$installed" -DCMAKE_BUILD_TYPE=Release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build validation/consumer
@@ -189,6 +195,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $source = Get-Content release-source/build/release-source.json | ConvertFrom-Json
           @{status='pass'; source=$source; validator_commit=$env:GITHUB_SHA; vcpkg_commit=$baseline; triplet='x64-windows'; cmake_version=$cmakeVersion[0]; pkg_config=@{version=$pkgConfigVersion; sha256=$pkgConfigSha256}; render='not tested on hosted Windows'; registry_submission='not performed'} | ConvertTo-Json -Depth 6 | Set-Content validation/result.json
+      - name: Stage dependency logs inside the checkout
+        if: always()
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:DVZ_VALIDATION_VCPKG_ROOT 'buildtrees'
+          $destination = Join-Path $PWD 'validation/vcpkg-logs'
+          New-Item -ItemType Directory -Force $destination | Out-Null
+          if (Test-Path $source) {
+            Get-ChildItem $source -Recurse -File -Filter '*.log' | ForEach-Object {
+              $relative = [System.IO.Path]::GetRelativePath($source, $_.FullName)
+              $target = Join-Path $destination $relative
+              New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+              Copy-Item -LiteralPath $_.FullName -Destination $target
+            }
+          }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -197,6 +218,6 @@ jobs:
             validation/result.json
             release-source/build/release-source.json
             validation/consumer/CMakeCache.txt
-            C:/dvz-vcpkg/buildtrees/**/*.log
+            validation/vcpkg-logs/**/*.log
             validation/vcpkg-installed/vcpkg/issue_body.md
           retention-days: 30
