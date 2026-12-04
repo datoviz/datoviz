@@ -193,8 +193,18 @@ jobs:
           $env:PATH = "$installed/x64-windows/bin;$env:PATH"
           & ./validation/consumer/datoviz_cmake_package_example.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake -S tools/release_wheels/shaderc_consumer -B validation/shaderc-consumer -GNinja "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows "-DVCPKG_INSTALLED_DIR=$installed" -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build validation/shaderc-consumer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./validation/shaderc-consumer/datoviz_shaderc_consumer.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $overlayHashes = @{}
+          Get-ChildItem "$overlay/datoviz" -File | ForEach-Object {
+            $overlayHashes[$_.Name] = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          }
           $source = Get-Content release-source/build/release-source.json | ConvertFrom-Json
-          @{status='pass'; source=$source; validator_commit=$env:GITHUB_SHA; vcpkg_commit=$baseline; triplet='x64-windows'; cmake_version=$cmakeVersion[0]; pkg_config=@{version=$pkgConfigVersion; sha256=$pkgConfigSha256}; render='not tested on hosted Windows'; registry_submission='not performed'} | ConvertTo-Json -Depth 6 | Set-Content validation/result.json
+          @{status='pass'; source=$source; validator_commit=$env:GITHUB_SHA; vcpkg_commit=$baseline; overlay_sha256=$overlayHashes; triplet='x64-windows'; shaderc='pass'; cmake_version=$cmakeVersion[0]; pkg_config=@{version=$pkgConfigVersion; sha256=$pkgConfigSha256}; render='not tested on hosted Windows'; registry_submission='not performed'} | ConvertTo-Json -Depth 6 | Set-Content validation/result.json
       - name: Stage dependency logs inside the checkout
         if: always()
         shell: pwsh
@@ -218,6 +228,7 @@ jobs:
             validation/result.json
             release-source/build/release-source.json
             validation/consumer/CMakeCache.txt
+            validation/shaderc-consumer/CMakeCache.txt
             validation/vcpkg-logs/**/*.log
             validation/vcpkg-installed/vcpkg/issue_body.md
           retention-days: 30

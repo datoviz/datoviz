@@ -133,6 +133,8 @@ def test_hosted_validation_is_manual_and_uses_same_source_for_all_jobs():
     assert stage["if"] == "always()"
     assert "Copy-Item -LiteralPath" in stage["run"]
     assert "Get-Content $_.FullName -Tail 160" in build
+    assert "-S tools/release_wheels/shaderc_consumer" in build
+    assert "./validation/shaderc-consumer/datoviz_shaderc_consumer.exe" in build
     assert build.index("$env:VCPKG_ROOT = $env:DVZ_VALIDATION_VCPKG_ROOT") < build.index("git clone")
     # The registry baseline bootstraps a vcpkg release that rejects --classic.
     install = next(line for line in build.splitlines() if 'vcpkg.exe" install' in line)
@@ -144,3 +146,13 @@ def test_hosted_validation_is_manual_and_uses_same_source_for_all_jobs():
     assert build.index("Push-Location $classic.FullName") < build.index(install)
     assert build.index(install) < build.index("Pop-Location")
     assert '"--overlay-ports=$overlay"' in install and '"--x-install-root=$installed"' in install
+
+
+def test_windows_vcpkg_scene_has_a_required_shader_compiler():
+    port = ROOT / "vcpkg-overlay/ports/datoviz"
+    manifest = json.loads((port / "vcpkg.json").read_text())
+    assert {"name": "shaderc", "platform": "windows"} in manifest["dependencies"]
+    cmake = (port / "portfile.cmake").read_text()
+    assert "if(VCPKG_TARGET_IS_WINDOWS)" in cmake
+    assert "list(APPEND DATOVIZ_SHADERC_OPTIONS -DDVZ_ENABLE_SHADERC=ON)" in cmake
+    assert "${DATOVIZ_SHADERC_OPTIONS}" in cmake
