@@ -104,7 +104,7 @@ jobs:
     env:
       DVZ_VALIDATION_VCPKG_ROOT: C:/dvz-vcpkg
       VCPKG_BINARY_SOURCES: clear
-      VCPKG_KEEP_ENV_VARS: DATOVIZ_VCPKG_SOURCE_PATH;VIRTUAL_ENV
+      VCPKG_KEEP_ENV_VARS: DATOVIZ_VCPKG_SOURCE_PATH;VIRTUAL_ENV;PKG_CONFIG
       VCPKG_MAX_CONCURRENCY: "4"
     steps:
       - uses: actions/checkout@v7
@@ -128,12 +128,26 @@ jobs:
         run: |
           choco install cmake ninja -y
           python -m pip install pyyaml
+      - name: Install pkg-config build tool
+        id: pkgconf
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-pkgconf
       - name: Build the overlay and installed consumer
         shell: pwsh
+        env:
+          PKG_CONFIG: ${{ steps.pkgconf.outputs.msys2-location }}/ucrt64/bin/pkg-config.exe
         run: |
           $ErrorActionPreference = 'Stop'
           # MSVC setup exports its bundled vcpkg root; select the isolated checkout after setup.
           $env:VCPKG_ROOT = $env:DVZ_VALIDATION_VCPKG_ROOT
+          # Supply the build tool explicitly: the pinned registry's MSYS2 archive was removed upstream.
+          if (-not (Test-Path $env:PKG_CONFIG)) { throw 'pkg-config build tool is missing' }
+          $pkgConfigVersion = & $env:PKG_CONFIG --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $pkgConfigSha256 = (Get-FileHash $env:PKG_CONFIG -Algorithm SHA256).Hash.ToLowerInvariant()
           $baseline = (Get-Content vcpkg-configuration.json | ConvertFrom-Json).'default-registry'.baseline
           git clone --filter=blob:none https://github.com/microsoft/vcpkg.git "$env:VCPKG_ROOT"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -166,7 +180,7 @@ jobs:
           & ./validation/consumer/datoviz_cmake_package_example.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $source = Get-Content release-source/build/release-source.json | ConvertFrom-Json
-          @{status='pass'; source=$source; validator_commit=$env:GITHUB_SHA; vcpkg_commit=$baseline; triplet='x64-windows'; render='not tested on hosted Windows'; registry_submission='not performed'} | ConvertTo-Json -Depth 6 | Set-Content validation/result.json
+          @{status='pass'; source=$source; validator_commit=$env:GITHUB_SHA; vcpkg_commit=$baseline; triplet='x64-windows'; pkg_config=@{version=$pkgConfigVersion; sha256=$pkgConfigSha256}; render='not tested on hosted Windows'; registry_submission='not performed'} | ConvertTo-Json -Depth 6 | Set-Content validation/result.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:

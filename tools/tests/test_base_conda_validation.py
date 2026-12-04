@@ -111,6 +111,12 @@ def test_hosted_validation_is_manual_and_uses_same_source_for_all_jobs():
     vcpkg = workflow["jobs"]["windows-vcpkg"]
     assert vcpkg["env"]["VCPKG_BINARY_SOURCES"] == "clear"
     assert "DATOVIZ_VCPKG_SOURCE_PATH" in vcpkg["env"]["VCPKG_KEEP_ENV_VARS"]
+    assert "PKG_CONFIG" in vcpkg["env"]["VCPKG_KEEP_ENV_VARS"].split(";")
+    pkgconf = next(step for step in vcpkg["steps"] if step.get("id") == "pkgconf")
+    assert pkgconf["uses"] == "msys2/setup-msys2@v2"
+    assert pkgconf["with"] == {"msystem": "UCRT64", "update": "true", "install": "mingw-w64-ucrt-x86_64-pkgconf"}
+    build_step = next(step for step in vcpkg["steps"] if step.get("name") == "Build the overlay and installed consumer")
+    assert build_step["env"]["PKG_CONFIG"] == "${{ steps.pkgconf.outputs.msys2-location }}/ucrt64/bin/pkg-config.exe"
     # MSVC setup overwrites VCPKG_ROOT with Visual Studio's bundled directory.
     assert vcpkg["env"]["DVZ_VALIDATION_VCPKG_ROOT"] == "C:/dvz-vcpkg"
     build = next(step["run"] for step in vcpkg["steps"] if step.get("name") == "Build the overlay and installed consumer")
