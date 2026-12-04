@@ -12,6 +12,12 @@ on:
         description: "Full commit SHA recorded in that source artifact"
         required: true
         type: string
+      checks:
+        description: "Run the full matrix or retry only the Windows vcpkg check"
+        required: true
+        default: all
+        type: choice
+        options: [all, windows-vcpkg]
 
 permissions:
   contents: read
@@ -22,6 +28,7 @@ env:
 
 jobs:
   base-conda:
+    if: inputs.checks != 'windows-vcpkg'
     name: "Base conda / ${{ matrix.platform }}"
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
@@ -140,8 +147,9 @@ jobs:
           $env:DATOVIZ_VCPKG_SOURCE_PATH = "$PWD/release-source"
           $installed = "$PWD/validation/vcpkg-installed"
           $overlay = "$PWD/vcpkg-overlay/ports"
-          # The pinned vcpkg predates --classic; use an empty working directory without a manifest.
-          $classic = New-Item -ItemType Directory -Force validation/vcpkg-classic
+          # The pinned vcpkg predates --classic and searches parent directories for manifests.
+          # Keep its working directory outside the repository so it cannot inherit vcpkg.json.
+          $classic = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'datoviz-vcpkg-classic')
           Push-Location $classic.FullName
           try {
             & "$env:VCPKG_ROOT/vcpkg.exe" install datoviz:x64-windows "--overlay-ports=$overlay" "--x-install-root=$installed"

@@ -95,6 +95,10 @@ def test_hosted_validation_is_manual_and_uses_same_source_for_all_jobs():
     # BaseLoader preserves the GitHub Actions 'on' key rather than treating it as YAML 1.1 true.
     workflow = yaml.load((ROOT / ".github/workflows/package-validation.yml").read_text(), Loader=yaml.BaseLoader)
     assert set(workflow["on"]) == {"workflow_dispatch"}
+    checks = workflow["on"]["workflow_dispatch"]["inputs"]["checks"]
+    assert checks["default"] == "all"
+    assert checks["options"] == ["all", "windows-vcpkg"]
+    assert workflow["jobs"]["base-conda"]["if"] == "inputs.checks != 'windows-vcpkg'"
     assert workflow["permissions"] == {"contents": "read", "actions": "read"}
     for job in workflow["jobs"].values():
         steps = job["steps"]
@@ -114,6 +118,10 @@ def test_hosted_validation_is_manual_and_uses_same_source_for_all_jobs():
     # The registry baseline bootstraps a vcpkg release that rejects --classic.
     install = next(line for line in build.splitlines() if 'vcpkg.exe" install' in line)
     assert "--classic" not in install
+    # An empty child of the repository still inherits its manifest through parent discovery.
+    classic = next(line for line in build.splitlines() if "$classic =" in line)
+    assert "Join-Path $env:RUNNER_TEMP" in classic
+    assert "validation/vcpkg-classic" not in classic
     assert build.index("Push-Location $classic.FullName") < build.index(install)
     assert build.index(install) < build.index("Pop-Location")
     assert '"--overlay-ports=$overlay"' in install and '"--x-install-root=$installed"' in install
