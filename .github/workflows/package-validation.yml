@@ -106,6 +106,7 @@ jobs:
       VCPKG_BINARY_SOURCES: clear
       VCPKG_KEEP_ENV_VARS: DATOVIZ_VCPKG_SOURCE_PATH;VIRTUAL_ENV;PKG_CONFIG
       VCPKG_MAX_CONCURRENCY: "4"
+      VCPKG_FORCE_SYSTEM_BINARIES: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
@@ -126,7 +127,7 @@ jobs:
           arch: x64
       - name: Tools
         run: |
-          choco install cmake ninja -y
+          choco install ninja -y
           python -m pip install pyyaml
       - name: Install pkg-config build tool
         id: pkgconf
@@ -158,6 +159,13 @@ jobs:
           python -m venv --system-site-packages validation/python
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:VIRTUAL_ENV = "$PWD/validation/python"
+          # The pinned ports include CMake 3.0 policy declarations rejected by CMake 4.
+          & "$env:VIRTUAL_ENV/Scripts/python.exe" -m pip install cmake==3.31.10
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PATH = "$env:VIRTUAL_ENV/Scripts;$env:PATH"
+          $cmakeVersion = @(& cmake --version)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($cmakeVersion[0] -ne 'cmake version 3.31.10') { throw 'Unexpected vcpkg CMake version' }
           $env:DATOVIZ_VCPKG_SOURCE_PATH = "$PWD/release-source"
           $installed = "$PWD/validation/vcpkg-installed"
           $overlay = "$PWD/vcpkg-overlay/ports"
@@ -180,7 +188,7 @@ jobs:
           & ./validation/consumer/datoviz_cmake_package_example.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $source = Get-Content release-source/build/release-source.json | ConvertFrom-Json
-          @{status='pass'; source=$source; validator_commit=$env:GITHUB_SHA; vcpkg_commit=$baseline; triplet='x64-windows'; pkg_config=@{version=$pkgConfigVersion; sha256=$pkgConfigSha256}; render='not tested on hosted Windows'; registry_submission='not performed'} | ConvertTo-Json -Depth 6 | Set-Content validation/result.json
+          @{status='pass'; source=$source; validator_commit=$env:GITHUB_SHA; vcpkg_commit=$baseline; triplet='x64-windows'; cmake_version=$cmakeVersion[0]; pkg_config=@{version=$pkgConfigVersion; sha256=$pkgConfigSha256}; render='not tested on hosted Windows'; registry_submission='not performed'} | ConvertTo-Json -Depth 6 | Set-Content validation/result.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -189,5 +197,6 @@ jobs:
             validation/result.json
             release-source/build/release-source.json
             validation/consumer/CMakeCache.txt
-            C:/dvz-vcpkg/buildtrees/datoviz/*.log
+            C:/dvz-vcpkg/buildtrees/**/*.log
+            validation/vcpkg-installed/vcpkg/issue_body.md
           retention-days: 30

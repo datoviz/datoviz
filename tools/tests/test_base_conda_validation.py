@@ -110,6 +110,7 @@ def test_hosted_validation_is_manual_and_uses_same_source_for_all_jobs():
         assert all("anaconda upload" not in step.get("run", "") for step in steps)
     vcpkg = workflow["jobs"]["windows-vcpkg"]
     assert vcpkg["env"]["VCPKG_BINARY_SOURCES"] == "clear"
+    assert vcpkg["env"]["VCPKG_FORCE_SYSTEM_BINARIES"] == "1"
     assert "DATOVIZ_VCPKG_SOURCE_PATH" in vcpkg["env"]["VCPKG_KEEP_ENV_VARS"]
     assert "PKG_CONFIG" in vcpkg["env"]["VCPKG_KEEP_ENV_VARS"].split(";")
     pkgconf = next(step for step in vcpkg["steps"] if step.get("id") == "pkgconf")
@@ -120,6 +121,11 @@ def test_hosted_validation_is_manual_and_uses_same_source_for_all_jobs():
     # MSVC setup overwrites VCPKG_ROOT with Visual Studio's bundled directory.
     assert vcpkg["env"]["DVZ_VALIDATION_VCPKG_ROOT"] == "C:/dvz-vcpkg"
     build = next(step["run"] for step in vcpkg["steps"] if step.get("name") == "Build the overlay and installed consumer")
+    assert "-m pip install cmake==3.31.10" in build
+    assert "$env:VIRTUAL_ENV/Scripts;$env:PATH" in build
+    assert "Unexpected vcpkg CMake version" in build
+    upload = next(step for step in vcpkg["steps"] if step.get("uses", "").startswith("actions/upload-artifact@"))
+    assert "C:/dvz-vcpkg/buildtrees/**/*.log" in upload["with"]["path"]
     assert build.index("$env:VCPKG_ROOT = $env:DVZ_VALIDATION_VCPKG_ROOT") < build.index("git clone")
     # The registry baseline bootstraps a vcpkg release that rejects --classic.
     install = next(line for line in build.splitlines() if 'vcpkg.exe" install' in line)
