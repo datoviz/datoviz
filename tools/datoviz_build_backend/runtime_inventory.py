@@ -2,9 +2,26 @@
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import os
 import sys
 from pathlib import Path
+
+
+def python_runtime_modules() -> dict:
+    """Snapshot VCRuntime files supplied by Python before importing wheel code."""
+    if sys.platform != 'win32':
+        return {}
+    base = Path(sys.base_prefix).resolve()
+    modules = []
+    loaded = {Path(p).resolve() for p in loaded_modules()}
+    for directory in (base, base / 'DLLs'):
+        for name in ('vcruntime140.dll', 'vcruntime140_1.dll'):
+            path = (directory / name).resolve()
+            if path.is_file() and path.parent in (base, base / 'DLLs'):
+                modules.append({'path': str(path), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+                                'preloaded': path in loaded})
+    return {'base_prefix': str(base), 'modules': modules}
 
 
 def loaded_modules() -> list[str]:

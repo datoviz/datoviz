@@ -65,3 +65,64 @@ def test_system_validation_layer_lookup_includes_multiarch_and_lib64(monkeypatch
     assert Path('/lib/x86_64-linux-gnu') / name in candidates
     absolute = Path('/sdk/lib/libVkLayer_khronos_validation.so')
     assert runtime_audit.validation_library_candidates(manifest, absolute) == [absolute]
+
+
+def test_only_unchanged_preexisting_python_vcruntime_can_override_packaged_copy(tmp_path, monkeypatch):
+    from tools.datoviz_build_backend import runtime_audit
+    monkeypatch.setattr(runtime_audit.sys, 'platform', 'win32')
+    root = tmp_path / 'wheel'
+    core = root / 'datoviz/datoviz.dll'
+    core.parent.mkdir(parents=True)
+    core.write_bytes(b'engine')
+    python = tmp_path / 'Python'
+    python.mkdir()
+    crt = python / 'vcruntime140.dll'
+    crt.write_bytes(b'Python runtime')
+    hashes = {'datoviz/datoviz.dll': hashlib.sha256(core.read_bytes()).hexdigest(),
+              'datoviz.libs/vcruntime140.dll': 'different packaged toolchain runtime'}
+    snapshot = {'base_prefix': str(python), 'modules': [
+        {'path': str(crt), 'sha256': hashlib.sha256(crt.read_bytes()).hexdigest()}]}
+    result = verify_modules([str(core), str(crt)], root, hashes, render=False, python_runtime=snapshot)
+    assert result['loaded_modules'][1]['class'] == 'python-runtime'
+    assert result['not_exercised'] == ['datoviz.libs/vcruntime140.dll']
+    for bad in ({}, {'base_prefix': str(python), 'modules': []},
+                {'base_prefix': str(tmp_path / 'different-prefix'), 'modules': snapshot['modules']}):
+        with pytest.raises(RuntimeError, match='outside its wheel'):
+            verify_modules([str(core), str(crt)], root, hashes, render=False, python_runtime=bad)
+    other = python / 'Lib/site-packages/other/vcruntime140.dll'
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b'package fallback')
+    with pytest.raises(RuntimeError, match='outside its wheel'):
+        verify_modules([str(core), str(other)], root, hashes, render=False, python_runtime={
+            'base_prefix': str(python), 'modules': [
+                {'path': str(other), 'sha256': hashlib.sha256(other.read_bytes()).hexdigest()}]})
+    crt.write_bytes(b'replaced runtime')
+    with pytest.raises(RuntimeError, match='outside its wheel'):
+        verify_modules([str(core), str(crt)], root, hashes, render=False, python_runtime=snapshot)
+
+
+def test_python_snapshot_covers_delayed_runtime_but_not_package_copies(tmp_path, monkeypatch):
+    from tools.datoviz_build_backend import runtime_inventory
+    monkeypatch.setattr(runtime_inventory.sys, 'platform', 'win32')
+    monkeypatch.setattr(runtime_inventory.sys, 'base_prefix', str(tmp_path))
+    first = tmp_path / 'vcruntime140.dll'
+    first.write_bytes(b'loaded Python runtime')
+    delayed = tmp_path / 'vcruntime140_1.dll'
+    delayed.write_bytes(b'Python runtime loaded only when C++ code needs it')
+    package = tmp_path / 'Lib/site-packages/other/vcruntime140.dll'
+    package.parent.mkdir(parents=True)
+    package.write_bytes(b'third-party runtime')
+    monkeypatch.setattr(runtime_inventory, 'loaded_modules', lambda: [str(first), str(package)])
+    snapshot = runtime_inventory.python_runtime_modules()
+    assert {r['path']: r['preloaded'] for r in snapshot['modules']} == {str(first): True, str(delayed): False}
+
+
+def test_elevated_windows_validation_fails_with_actionable_reason(tmp_path, monkeypatch):
+    import ctypes
+    from types import SimpleNamespace
+    from tools.datoviz_build_backend import runtime_audit
+    monkeypatch.setattr(runtime_audit.sys, 'platform', 'win32')
+    monkeypatch.setattr(ctypes, 'windll', SimpleNamespace(
+        shell32=SimpleNamespace(IsUserAnAdmin=lambda: True)), raising=False)
+    with pytest.raises(RuntimeError, match='without elevation'):
+        validation_environment(tmp_path / 'python.exe', tmp_path)

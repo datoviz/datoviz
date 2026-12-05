@@ -3,10 +3,40 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import re
 from pathlib import Path
 
 
 CRT_NAMES = {"msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"}
+SHARED_VCRUNTIME_NAMES = {"vcruntime140.dll", "vcruntime140_1.dll"}
+
+
+def verify_crt_payload(files: dict[str, bytes]) -> list[dict]:
+    """Require every packaged Microsoft CRT to retain its toolchain receipt bytes."""
+    manifest = json.loads(files.get("datoviz/_wheel_payload.json", b"{}"))
+    receipts = manifest.get("metadata", {}).get("windows_crt", [])
+    expected = {}
+    for receipt in receipts:
+        name = receipt["original_name"]
+        if name not in CRT_NAMES or name in expected:
+            raise RuntimeError(f"invalid or duplicate Microsoft CRT receipt: {name}")
+        expected[name] = receipt
+    observed = {}
+    for path, data in files.items():
+        name = Path(path).name.lower()
+        match = re.fullmatch(r"(msvcp140|vcruntime140(?:_1)?)(?:-[0-9a-f]{32})?\.dll", name)
+        if not match:
+            continue
+        original = match[1] + ".dll"
+        if original in observed or original not in expected:
+            raise RuntimeError(f"unreceipted or duplicate Microsoft CRT payload: {path}")
+        if hashlib.sha256(data).hexdigest() != expected[original]["source_sha256"]:
+            raise RuntimeError(f"Microsoft CRT bytes changed during repair: {path}")
+        observed[original] = {"wheel_path": path, **expected[original]}
+    if expected.keys() != observed.keys():
+        raise RuntimeError(f"missing receipted Microsoft CRT: {sorted(expected.keys() - observed.keys())}")
+    return list(observed.values())
 
 
 def prune_unused_dlls(files: dict[str, bytes]) -> list[str]:

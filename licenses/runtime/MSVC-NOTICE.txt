@@ -10,6 +10,9 @@ https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files
 Visual Studio license directory:
 https://visualstudio.microsoft.com/license-terms/
 
+Visual Studio 2026 and later distributable code list:
+https://learn.microsoft.com/visualstudio/releases/2026/redistribution
+
 Visual Studio 2022 distributable code list:
 https://learn.microsoft.com/visualstudio/releases/2022/redistribution
 

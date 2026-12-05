@@ -40,6 +40,11 @@ def validation_library_candidates(manifest: Path, name: Path) -> list[Path]:
 
 def validation_environment(python: Path, destination: Path) -> dict:
     """Use a copied manifest with an exact external layer path, without adding SDK search paths."""
+    if sys.platform == 'win32':
+        import ctypes
+        if ctypes.windll.shell32.IsUserAnAdmin():
+            raise RuntimeError('Vulkan ignores user layer paths in an elevated Windows process; '
+                               'run the validation control without elevation')
     env = isolated_environment(python)
     directories = []
     for key in ('VK_LAYER_PATH', 'VK_ADD_LAYER_PATH'):
@@ -84,14 +89,22 @@ def isolated_environment(python: Path) -> dict:
     return env
 
 
-def verify_modules(paths: list[str], relocation: Path, binary_hashes: dict[str, str], *, render: bool) -> dict:
+def verify_modules(paths: list[str], relocation: Path, binary_hashes: dict[str, str], *, render: bool,
+                   python_runtime: dict | None = None) -> dict:
     """Require packaged components to load from relocated, byte-identical wheel files."""
     by_name = {Path(p).name.lower(): (p, sha) for p, sha in binary_hashes.items()}
     loaded = []
     seen = set()
+    python_base = Path(python_runtime['base_prefix']).resolve() if python_runtime else None
     for text in paths:
         path = Path(text).resolve()
         basename = path.name.lower()
+        if (sys.platform == 'win32' and basename in {'vcruntime140.dll', 'vcruntime140_1.dll'} and
+                python_base and path.parent in (python_base, python_base / 'DLLs')):
+            receipt = next((r for r in python_runtime['modules'] if Path(r['path']).resolve() == path), None)
+            if receipt and hashlib.sha256(path.read_bytes()).hexdigest() == receipt['sha256']:
+                loaded.append({'path': text, 'sha256': receipt['sha256'], 'class': 'python-runtime'})
+                continue
         if basename in by_name:
             relative, sha = by_name[basename]
             expected = (relocation / relative).resolve()
@@ -143,6 +156,7 @@ def audit_runtime(python: Path, work: Path, wheel: Path, *, render: bool, valida
             raise RuntimeError(f'{name} failed ({p.returncode}); see {destination / (name + ".log")}')
         return p
     try:
+        positive_env = validation_environment(python, destination) if validation else None
         hashes = {}
         with zipfile.ZipFile(wheel) as archive:
             for name in archive.namelist():
@@ -178,24 +192,27 @@ def audit_runtime(python: Path, work: Path, wheel: Path, *, render: bool, valida
         script = destination / 'probe.py'
         inventory = Path(__file__).with_name('runtime_inventory.py').read_text()
         code = 'import sys,json,ctypes\nfrom pathlib import Path\nsys.path.insert(0,' + repr(str(relocation)) + ')\n'
+        # Snapshot Python's own CRT files before any wheel code can load additional libraries.
+        code += inventory.replace('from __future__ import annotations', '')
+        code += '\npython_runtime=python_runtime_modules()\n'
         code += 'import datoviz,datoviz.raw as d\nassert Path(datoviz.__file__).resolve().is_relative_to(Path(' + repr(str(relocation)) + '))\n'
         code += 'request=d.DvzShaderCompileRequest(stage=d.DVZ_SHADER_STAGE_VERTEX,profile=d.DVZ_SHADER_PROFILE_GRAPHICS,source=b"#version 450\\nvoid main(){gl_Position=vec4(0);}",source_size=0,source_name=b"audit.vert",entry_point=b"main")\nrequest.source_size=len(request.source)\nresult=d.DvzShaderCompileResult()\nassert d.dvz_shader_compile(ctypes.byref(request),ctypes.byref(result))==d.DVZ_SHADER_COMPILE_SUCCESS\nassert result.spirv_size>0\nd.dvz_shader_compile_result_destroy(ctypes.byref(result))\n'
         if render:
             code += _PYTHON_RENDER_EXAMPLE + '\n'
-        # Remove the future import when embedding the standalone inventory helper.
-        code += inventory.replace('from __future__ import annotations', '')
         code += '\nPath("loaded-modules.json").write_text(json.dumps(loaded_modules()))\n'
+        code += '\nPath("python-runtime.json").write_text(json.dumps(python_runtime))\n'
         script.write_text(code)
         run('relocated-runtime', [python, '-I', script], env)
         modules = json.loads((destination / 'loaded-modules.json').read_text())
-        result.update(verify_modules(modules, relocation, hashes, render=render))
+        python_runtime = json.loads((destination / 'python-runtime.json').read_text())
+        result['python_runtime'] = python_runtime
+        result.update(verify_modules(modules, relocation, hashes, render=render, python_runtime=python_runtime))
         result['gates']['relocation_and_loader_paths'] = 'pass'
         if render:
             if not (destination / 'python_render_example.png').is_file():
                 raise RuntimeError('required no-layer render did not produce a capture')
             result['gates']['render_without_layers'] = 'pass'
         if validation:
-            positive_env = validation_environment(python, destination)
             if os.name == 'nt':
                 positive_env['PATH'] = str(relocation / 'datoviz') + os.pathsep + positive_env['PATH']
             loader = str(relocation / 'datoviz/libvulkan.1.dylib') if sys.platform == 'darwin' else 'vulkan-1.dll' if os.name == 'nt' else 'libvulkan.so.1'

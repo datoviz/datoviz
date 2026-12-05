@@ -145,7 +145,7 @@ def _repair_linux(wheel: Path, *, platform_tag: str | None = None) -> Path:
 
 
 def _repair_windows(wheel: Path) -> Path:
-    from .windows_crt import prune_unused_dlls, resolve_crt
+    from .windows_crt import SHARED_VCRUNTIME_NAMES, prune_unused_dlls, resolve_crt, verify_crt_payload
 
     with zipfile.ZipFile(wheel) as archive:
         files = {info.filename: archive.read(info.filename) for info in archive.infolist()
@@ -180,10 +180,15 @@ def _repair_windows(wheel: Path) -> Path:
         shutil.rmtree(repaired_dir)
     repaired_dir.mkdir(parents=True)
     subprocess.run(
-        [sys.executable, "-m", "delvewheel", "repair", *options, "--with-mangle", "-w", str(repaired_dir), str(wheel)],
+        [sys.executable, "-m", "delvewheel", "repair", *options, "--with-mangle",
+         "--no-mangle", os.pathsep.join(sorted(SHARED_VCRUNTIME_NAMES)),
+         "-w", str(repaired_dir), str(wheel)],
         check=True,
     )
     repaired = _single_wheel(repaired_dir)
+    with zipfile.ZipFile(repaired) as archive:
+        verify_crt_payload({name: archive.read(name) for name in archive.namelist()
+                            if name.lower().endswith('.dll') or name == manifest_name})
     wheel.unlink()
     target = wheel.parent / repaired.name
     repaired.replace(target)

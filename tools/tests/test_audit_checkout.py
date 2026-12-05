@@ -13,7 +13,7 @@ def test_windows_checkout_preserves_audit_fingerprints(tmp_path, monkeypatch):
     names = (
         'runtime_audit.py', 'runtime_inventory.py', 'native_formats.py', 'validate.py',
         'binary_audit.py', 'manifest.py', 'tags.py', 'runtime_licenses.py',
-        'license_payload.py', 'binary_policy.json',
+        'license_payload.py', 'binary_policy.json', 'windows_crt.py',
     )
     paths = [Path('tools/datoviz_build_backend') / name for name in names]
     paths.extend((Path('tools/release_wheels/runtime_policy_probe.c'),

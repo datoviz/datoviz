@@ -1,6 +1,8 @@
 """MSVC runtime provenance, architecture and dependency closure controls."""
 
 from pathlib import Path
+import hashlib
+import json
 
 import pytest
 
@@ -80,3 +82,33 @@ def test_prune_preserves_transitive_and_lazy_dlls_and_removes_unused_import_libr
     assert 'datoviz/datoviz.lib' in files
     assert 'datoviz/SPIRV-Tools-shared.dll' in files
     assert 'datoviz/brotlicommon.dll' in files
+
+
+def crt_payload():
+    original = b'original signed Microsoft library'
+    receipt = {'original_name': 'msvcp140.dll', 'source_sha256': hashlib.sha256(original).hexdigest()}
+    return {'datoviz.libs/msvcp140-' + 'a' * 32 + '.dll': original,
+            'datoviz/_wheel_payload.json': json.dumps({'metadata': {'windows_crt': [receipt]}}).encode()}
+
+
+def test_repaired_crt_can_be_renamed_but_never_modified():
+    files = crt_payload()
+    assert len(windows_crt.verify_crt_payload(files)) == 1
+    dll = next(n for n in files if n.endswith('.dll'))
+    files[dll] += b'import-name rewrite'
+    with pytest.raises(RuntimeError, match='bytes changed during repair'):
+        windows_crt.verify_crt_payload(files)
+
+
+@pytest.mark.parametrize('bad', ['missing', 'duplicate', 'unreceipted'])
+def test_crt_receipts_cover_every_payload_exactly_once(bad):
+    files = crt_payload()
+    dll = next(n for n in files if n.endswith('.dll'))
+    if bad == 'missing':
+        del files[dll]
+    elif bad == 'duplicate':
+        files['datoviz/msvcp140.dll'] = files[dll]
+    else:
+        files['datoviz/_wheel_payload.json'] = b'{}'
+    with pytest.raises(RuntimeError, match='Microsoft CRT'):
+        windows_crt.verify_crt_payload(files)

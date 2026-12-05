@@ -554,7 +554,17 @@ jobs:
           $wheel = Get-ChildItem wheelhouse/*.whl | Select-Object -First 1
           if (!$wheel) { throw "no wheel found in wheelhouse" }
           $wheelPath = $wheel.FullName.Replace('\', '/')
-          python tools/release_wheels/check_wheel.py --wheel "$wheelPath" --release-build --precompiled-shaders --cmake-consumer --qt-probe optional
+          python tools/release_wheels/check_wheel.py --wheel "$wheelPath" --release-build --precompiled-shaders --shaderc --cmake-consumer --qt-probe optional --runtime-audit --work-dir validation/windows-python --keep
+
+      - name: Retain Windows Python runtime proof
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-python-runtime-${{ matrix.arch }}-${{ matrix.python }}
+          path: |
+            validation/windows-python/runtime-audit/*.json
+            validation/windows-python/runtime-audit/*.log
+          if-no-files-found: warn
 
   binary-audit:
     name: Final wheel binary audit

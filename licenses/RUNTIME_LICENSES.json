@@ -138,7 +138,7 @@
     },
     {
       "path": "licenses/runtime/MSVC-NOTICE.txt",
-      "sha256": "23bc86deba8d91332df756fe96122404e1304b0b9b161795cd4e6177ee7ca6c8",
+      "sha256": "2614e53cad427f217c494459a80713b1431728e01457e3435972926f5abede05",
       "source": "https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files",
       "notice_only": true
     },

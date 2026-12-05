@@ -28,7 +28,7 @@ def audit_identity() -> dict:
     """Bind evidence to the policy and the code that interpreted it."""
     files = [Path(__file__).with_name(name) for name in (
         'binary_audit.py', 'native_formats.py', 'validate.py', 'manifest.py', 'tags.py',
-        'runtime_licenses.py', 'license_payload.py')]
+        'runtime_licenses.py', 'license_payload.py', 'windows_crt.py')]
     files.append(ROOT / 'licenses/RUNTIME_LICENSES.json')
     return {'policy_sha256': digest(POLICY_PATH.read_bytes()),
             'auditor_sha256': digest(b''.join(p.read_bytes() for p in files))}
@@ -207,6 +207,14 @@ def audit_wheel(wheel: Path) -> dict:
                     archive, result['binaries'], tag, policy)
             except Exception as exc:
                 result['errors'].append(f'runtime license coverage: {exc}')
+            if tag.startswith('win_'):
+                from .windows_crt import verify_crt_payload
+                try:
+                    result['windows_crt'] = verify_crt_payload({
+                        name: archive.read(name) for name in names
+                        if name.lower().endswith('.dll') or name == 'datoviz/_wheel_payload.json'})
+                except Exception as exc:
+                    result['errors'].append(f'Microsoft runtime byte preservation: {exc}')
         result['errors'].extend(audit_graph(result['binaries'], tag, policy))
     except Exception as exc:
         result['errors'].append(f'{type(exc).__name__}: {exc}')
