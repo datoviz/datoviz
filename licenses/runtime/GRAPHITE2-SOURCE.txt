@@ -1,0 +1,28 @@
+Graphite2 corresponding source
+
+The Linux wheels bundle Graphite2 from AlmaLinux package 1.3.14-9.el9.
+Its source RPM contains graphite2-1.3.14.tgz, the provider build recipe
+graphite2.spec, and both provider patches:
+
+  graphite-arm-nodefaultlibs.patch
+  graphite2-1.2.0-cmakepath.patch
+
+The complete source RPM is available at:
+https://vault.almalinux.org/9/BaseOS/Source/Packages/graphite2-1.3.14-9.el9.src.rpm
+
+SHA256:
+3abd95dc60985cbdf5a9702df077f16391e37c881a061897c2dbb6b24b2a2f46
+
+To extract the source RPM on a system with rpm2cpio and cpio:
+
+  mkdir graphite2-source
+  cd graphite2-source
+  rpm2cpio ../graphite2-1.3.14-9.el9.src.rpm | cpio -idmv
+
+The source archive includes COPYING and LICENSE. Those files are also
+included in the wheel as graphite2-rpm-COPYING and graphite2-rpm-LICENSE.
+Datoviz's MIT license does not replace Graphite2's license terms.
+
+Wheel repair changes ELF library names and dependency search paths; it does
+not rebuild Graphite2. The release source packet retains the provider source
+RPM and identifies the provider build IDs used to check the bundled libraries.

@@ -211,6 +211,11 @@
       "path": "external/volk/LICENSE.md",
       "sha256": "33c831f76b79501665e66c23ac8f876020457c216d44526a8f747da897999b35",
       "source": "Vendored source authority retained at external/volk/LICENSE.md"
+    },
+    {
+      "path": "licenses/runtime/GRAPHITE2-SOURCE.txt",
+      "sha256": "bfd5bee1f398d06a004fc843ec85a2cc53ba14ee2efa32167ca9a7169912a722",
+      "source": "Verified AlmaLinux graphite2-1.3.14-9.el9 source RPM and provider build IDs"
     }
   ],
   "components": {
@@ -267,7 +272,8 @@
     ],
     "graphite2": [
       "licenses/runtime/graphite2-rpm-COPYING",
-      "licenses/runtime/graphite2-rpm-LICENSE"
+      "licenses/runtime/graphite2-rpm-LICENSE",
+      "licenses/runtime/GRAPHITE2-SOURCE.txt"
     ],
     "tinyxml2": [
       "licenses/runtime/tinyxml2-vcpkg.txt",

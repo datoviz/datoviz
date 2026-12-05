@@ -35,6 +35,7 @@ licenses/runtime/bzip2-rpm-LICENSE
 licenses/runtime/harfbuzz-rpm-COPYING
 licenses/runtime/graphite2-rpm-COPYING
 licenses/runtime/graphite2-rpm-LICENSE
+licenses/runtime/GRAPHITE2-SOURCE.txt
 licenses/runtime/freetype-homebrew.txt
 licenses/runtime/libpng-homebrew.txt
 licenses/runtime/brotli-homebrew.txt
