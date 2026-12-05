@@ -4,6 +4,16 @@ Status: active post-RC2 work toward RC3, then RC4 and final v0.4.0, with RC5 con
 
 Keep this file current and short. Durable behavior belongs in `spec/`; completed campaign detail belongs in Git history, release assets, and tagged documentation.
 
+## Distribution Candidate Validation, 2026-12-05
+
+Candidate source `7f138c97332c86d9f6cf9e1d09072522c57c1175` passes Wheels `47501417961` (all 34 jobs), general Test `47501421177`, six-platform hosted conformance `47502842305`, and full base-package validation `47502866887`. All six wheel builders use the same hosted source archive. Independent final-wheel auditing passes all six wheels and 59 native binaries; all five Microsoft CRT payloads match their toolchain receipts. Current Linux wheel build IDs match the signed Graphite2 provider binaries and corresponding source packet. Linux base-conda package, installed-consumer, rendering and native-window checks also pass.
+
+Fresh exact-wheel checks pass on physical Linux, Mac arm64 and Windows AMD64: installed C/Python rendering, native windows, GLSL compilation, CMake consumers, runtime isolation and validation controls. All 16 installed course programs pass on each machine with verified payload bytes and reproducible captures. The combined nine-profile conformance report passes every automated gate; human interaction remains pending. Temporary Windows validation tasks are removed. Documentation API and fenced C/Python snippet checks pass; earlier full-site and WebGPU evidence retains its recorded unchanged-source scope.
+
+An isolated test found that the exported validation bundle omitted backend helpers and license authorities required by its binary auditor. The local correction exports those files and adds a regression that runs outside the source checkout. The corrected standalone bundle audits all six candidate wheels successfully; 518 tooling tests and 570 subtests pass. This follow-up still needs exact push approval and fresh candidate CI before final source selection. It changes release tooling, with no native API or runtime changes.
+
+The review package is under `build/rc3-preparation/2026-12-05-distribution-preparation/`. Graphite2 source-access arrangements, Microsoft distribution terms, checksum/signing disposition, attended acceptance and final candidate selection remain for maintainer review. No freeze, tag, release, source-packet upload or package-index publication has occurred. Humanizer review covers this section and the revised dispatch. Earlier checkpoints below retain their original identities and scope.
+
 ## Final Freeze Validation, 2026-12-04
 
 The current wheel archive is `c6e9671a2362a47a85cdede9860e84ffb29252d1`, from successful Wheels run `47190475740`. Corrected conformance run `47225682041` passes all six profiles and aggregate enforcement with validator `bed30a9ac`. Exact-wheel runtime controls pass on physical Linux, Windows NVIDIA and Mac M1 Pro. General Test run `47410824169` passes Linux, macOS and Windows. Evidence remains bound to those recorded source, validator and package hashes.

@@ -1801,22 +1801,21 @@ def validation_pack(args: argparse.Namespace) -> int:
     for rel in (
         Path("tools/release_wheels/check_wheel.py"),
         Path("tools/release_wheels/inspect_wheel.py"),
-        Path("tools/datoviz_build_backend/config.py"),
-        Path("tools/datoviz_build_backend/manifest.py"),
-        Path("tools/datoviz_build_backend/repair.py"),
-        Path("tools/datoviz_build_backend/tags.py"),
-        Path("tools/datoviz_build_backend/validate.py"),
-        Path("tools/datoviz_build_backend/runtime_audit.py"),
-        Path("tools/datoviz_build_backend/runtime_inventory.py"),
-        Path("tools/datoviz_build_backend/native_formats.py"),
-        Path("tools/datoviz_build_backend/binary_audit.py"),
-        Path("tools/datoviz_build_backend/binary_policy.json"),
         Path("tools/release_wheels/audit_wheel.py"),
         Path("tools/release_wheels/audit_runtime.py"),
         Path("tools/release_wheels/requirements-audit.txt"),
         Path("tools/release_wheels/runtime_policy_probe.c"),
     ):
         copy_pack_file(ROOT / rel, pack_root, rel)
+    # Export the complete backend import closure as new audit helpers are added.
+    backend = ROOT / "tools/datoviz_build_backend"
+    for path in sorted(backend.iterdir()):
+        if path.is_file() and path.suffix in {".py", ".json"}:
+            copy_pack_file(path, pack_root, path.relative_to(ROOT))
+    from tools.datoviz_build_backend.license_payload import package_license_paths
+
+    for source, relative in package_license_paths(ROOT):
+        copy_pack_file(source, pack_root, relative)
     copy_pack_file(ROOT / "pyproject.toml", pack_root)
 
     pack_manifest = {

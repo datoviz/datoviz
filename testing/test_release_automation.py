@@ -3,6 +3,7 @@
 import datetime as dt
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,6 +20,37 @@ def _load_release_automation():
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def test_exported_validation_pack_audits_without_source_checkout(tmp_path, monkeypatch):
+    """The portable auditor must carry its module closure and exact license authorities."""
+    tool = _load_release_automation()
+    monkeypatch.setattr(tool, "state_or_new", lambda version: {"artifacts": []})
+    monkeypatch.setattr(tool, "save_state", lambda version, state: None)
+    wheel = tmp_path / "datoviz-0.4.0rc3-py3-none-manylinux_2_34_x86_64.whl"
+    wheel.write_bytes(b"inventory-only fixture; no native execution")
+    args = SimpleNamespace(version="0.4.0rc3", wheel=[wheel], output_dir=tmp_path / "packs", dry_run=False)
+    assert tool.validation_pack(args) == 0
+    pack = args.output_dir / "datoviz-0.4.0rc3-validation"
+    code = """import json,sys
+from pathlib import Path
+source,pack=map(Path,sys.argv[1:])
+sys.path=[p for p in sys.path if Path(p).resolve()!=source.resolve()]
+sys.path.insert(0,str(pack))
+from tools.datoviz_build_backend.binary_audit import audit_identity
+from tools.datoviz_build_backend.runtime_licenses import license_inventory
+for name,module in tuple(sys.modules.items()):
+    if name.startswith('tools.datoviz_build_backend.'):
+        assert Path(module.__file__).resolve().is_relative_to(pack),name
+print(json.dumps({'identity':audit_identity(),'components':len(license_inventory()['components'])}))
+"""
+    result = subprocess.run([sys.executable, "-I", "-c", code, str(ROOT_DIR), str(pack)],
+                            cwd=tmp_path, check=True, capture_output=True, text=True)
+    from tools.datoviz_build_backend.binary_audit import audit_identity
+    from tools.datoviz_build_backend.runtime_licenses import license_inventory
+    exported = json.loads(result.stdout)
+    assert exported["identity"] == audit_identity()
+    assert exported["components"] == len(license_inventory()["components"])
 
 
 def test_utc_now_is_python_310_compatible_utc_timestamp() -> None:
