@@ -4,6 +4,14 @@ Status: active post-RC2 work toward RC3, then RC4 and final v0.4.0, with RC5 con
 
 Keep this file current and short. Durable behavior belongs in `spec/`; completed campaign detail belongs in Git history, release assets, and tagged documentation.
 
+## Linux Attended Picking Finding, 2026-12-05
+
+The maintainer completed the Linux batch against wheel source `82631312d`: all observations pass except picking. A quick click selects briefly and immediately deselects; a roughly 500 ms press/release works. The retained picking log contains paired toggles for the same item. The Linux coordinator records picking as failed and the other seven manual observations as passed; the candidate’s Linux manual gate is rejected. Mac and Windows observations remain pending.
+
+The Python picking, pixel-selection, sphere-selection and instanced-mesh demos handle both pointer press and the synthesized logical click, causing two toggles for a short click. The 250 ms click threshold explains why a longer hold produces one toggle. Their canonical C/WebGPU scenarios already select on logical clicks. The local correction makes the four Python handlers match that contract and limits background clearing to left logical clicks. All 16 new callback regressions fail before the correction and pass afterward; 42 focused tests pass. All four corrected demos produce nonblank diagnostic captures through the unchanged, byte-verified installed Linux wheel, and their four existing WebGPU routes pass focused browser checks.
+
+The correction changes demo sources and adds tests; it changes no native API, bindings or wheel binaries. The pinned source archive and prepared operators remain untouched. Corrected-source validation is diagnostic until a new source candidate is selected and its required checks and attended picking replay pass. Do not mark the original candidate accepted or transfer its failed observation to a different source. No push, tag, freeze or package-index publication is authorized by the feedback. Humanizer review covers this section and the revised dispatch.
+
 ## Interactive Release Operators, 2026-12-05
 
 The selected artifact source remains `82631312d6ffdba9a34a09f82faa58c7f8ae72d2`. Wheels `47512151103`, general Test `47512154247`, hosted conformance `47513523048` and full base-package validation `47513585994` pass at that source. Fresh installed controls and all 16 course steps pass on Linux, Mac arm64 and Windows AMD64. Final wheel auditing covers 59 native binaries and preserves all five Microsoft CRT payloads. The current review also retains 92 fresh WebGPU routes, 100 lifecycle executions, 120,000 sustained frames and 11 passing sanitizer cases without skips.

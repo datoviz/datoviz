@@ -149,7 +149,6 @@ def main() -> None:
     def on_pointer(event) -> None:
         if event.type not in (
             dvz.DVZ_POINTER_EVENT_MOVE,
-            dvz.DVZ_POINTER_EVENT_PRESS,
             dvz.DVZ_POINTER_EVENT_CLICK,
         ):
             return
@@ -160,7 +159,10 @@ def main() -> None:
             if state["has_hover_query"]:
                 dvz.dvz_hover_clear(hover)
                 state["has_hover_query"] = False
-            if event.type in (dvz.DVZ_POINTER_EVENT_PRESS, dvz.DVZ_POINTER_EVENT_CLICK):
+            if (
+                event.type == dvz.DVZ_POINTER_EVENT_CLICK
+                and event.button == dvz.DVZ_POINTER_BUTTON_LEFT
+            ):
                 dvz.dvz_selection_clear(selection)
             return
 
