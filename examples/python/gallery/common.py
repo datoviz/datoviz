@@ -406,40 +406,28 @@ def manual_camera(panel):
 
 
 def add_cube_mesh(scene, panel, size: float = 1.25):
-    h = 0.5 * size
-    positions = np.array(
-        [
-            [-h, -h, -h],
-            [+h, -h, -h],
-            [+h, +h, -h],
-            [-h, +h, -h],
-            [-h, -h, +h],
-            [+h, -h, +h],
-            [+h, +h, +h],
-            [-h, +h, +h],
-        ],
-        dtype=np.float32,
-    )
-    colors = color_array(CYAN, GREEN, YELLOW, RED, BLUE, CYAN, GREEN, WHITE)
-    indices = np.array(
-        [
-            0, 1, 2, 2, 3, 0,
-            4, 6, 5, 6, 4, 7,
-            0, 4, 5, 5, 1, 0,
-            1, 5, 6, 6, 2, 1,
-            2, 6, 7, 7, 3, 2,
-            3, 7, 4, 4, 0, 3,
-        ],
-        dtype=np.uint32,
-    )
+    face_colors = (dvz.DvzColor * 6)(CYAN, GREEN, YELLOW, RED, TEXT, BLUE)
+    desc = dvz.dvz_geometry_cube_desc()
+    desc.size = size
+    desc.face_colors = face_colors
+    desc.face_color_count = len(face_colors)
+    geometry = dvz.dvz_geometry_cube(ctypes.byref(desc))
+    if not geometry:
+        raise RuntimeError("dvz_geometry_cube() failed")
 
-    mesh = dvz.dvz_mesh(scene, 0)
-    if not mesh:
-        raise RuntimeError("dvz_mesh() failed")
-    if dvz.dvz_visual_set_data_many(mesh, {"position": positions, "color": colors}) != 0:
-        raise RuntimeError("dvz_visual_set_data_many() failed")
-    if dvz.dvz_visual_set_index_data(mesh, indices) != 0:
-        raise RuntimeError("dvz_visual_set_index_data() failed")
+    try:
+        mesh = dvz.dvz_mesh(scene, 0)
+        if not mesh:
+            raise RuntimeError("dvz_mesh() failed")
+        if dvz.dvz_mesh_set_geometry(mesh, geometry) != 0:
+            raise RuntimeError("dvz_mesh_set_geometry() failed")
+    finally:
+        dvz.dvz_geometry_destroy(geometry)
+
+    material = dvz.dvz_material_desc()
+    material.model = dvz.DVZ_MATERIAL_MODEL_UNLIT
+    if dvz.dvz_visual_set_material(mesh, ctypes.byref(material)) != 0:
+        raise RuntimeError("dvz_visual_set_material() failed")
     add_visual(panel, mesh)
     return mesh
 
