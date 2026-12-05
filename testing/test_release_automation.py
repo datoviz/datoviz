@@ -39,6 +39,8 @@ sys.path=[p for p in sys.path if Path(p).resolve()!=source.resolve()]
 sys.path.insert(0,str(pack))
 from tools.datoviz_build_backend.binary_audit import audit_identity
 from tools.datoviz_build_backend.runtime_licenses import license_inventory
+from tools.release_wheels import operators
+assert Path(operators.__file__).resolve().is_relative_to(pack)
 for name,module in tuple(sys.modules.items()):
     if name.startswith('tools.datoviz_build_backend.'):
         assert Path(module.__file__).resolve().is_relative_to(pack),name

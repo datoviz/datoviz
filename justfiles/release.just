@@ -163,6 +163,11 @@ release-test-physical wheel_run_id version *args:
     @python3 tools/release_wheels/conformance.py physical --wheel-run-id "{{wheel_run_id}}" --version "{{version}}" {{args}}
 #
 
+[positional-arguments]
+release-interactive *args:
+    @python3 tools/release_wheels/operators.py "$@"
+#
+
 release-test-submit *args:
     @python3 tools/release_wheels/conformance.py submit {{args}}
 #

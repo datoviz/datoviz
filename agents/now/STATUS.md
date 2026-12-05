@@ -4,6 +4,14 @@ Status: active post-RC2 work toward RC3, then RC4 and final v0.4.0, with RC5 con
 
 Keep this file current and short. Durable behavior belongs in `spec/`; completed campaign detail belongs in Git history, release assets, and tagged documentation.
 
+## Interactive Release Operators, 2026-12-05
+
+The selected artifact source remains `82631312d6ffdba9a34a09f82faa58c7f8ae72d2`. Wheels `47512151103`, general Test `47512154247`, hosted conformance `47513523048` and full base-package validation `47513585994` pass at that source. Fresh installed controls and all 16 course steps pass on Linux, Mac arm64 and Windows AMD64. Final wheel auditing covers 59 native binaries and preserves all five Microsoft CRT payloads. The current review also retains 92 fresh WebGPU routes, 100 lifecycle executions, 120,000 sustained frames and 11 passing sanitizer cases without skips.
+
+A local tooling follow-up adds centrally supervised interactive batches to the normal release process. The Linux coordinator prepares local and SSH operators, pins demo sources to the selected source archive, verifies installed wheel bytes, collects logs and stores owner feedback. All three prepared operators pass seven offscreen scene runs each, with 21 captures; no attended batch has started and all observations remain pending. The initial Windows receipt-path failure is corrected with portable source paths. The old owned Windows task was removed; the current manual-only task is limited, has no triggers and has not run. Machine routing and interpreter paths remain in ignored local configuration.
+
+Use [the interactive release procedure](DISTRIBUTION_RELEASE_CHECKLIST.md#interactive-pass-from-the-linux-coordinator). The local follow-up changes release tooling and instructions; it does not change the selected RC3 wheel bytes or claim CI evidence for a new artifact source. Maintainer interaction acceptance, Graphite2 source access, Microsoft distribution terms, signing disposition and final selection remain open. No freeze, tag, release or package-index publication has occurred. Humanizer review covers this section, the revised dispatch and the interactive checklist instructions. Earlier checkpoints below retain their original scope.
+
 ## Distribution Candidate Validation, 2026-12-05
 
 Candidate source `7f138c97332c86d9f6cf9e1d09072522c57c1175` passes Wheels `47501417961` (all 34 jobs), general Test `47501421177`, six-platform hosted conformance `47502842305`, and full base-package validation `47502866887`. All six wheel builders use the same hosted source archive. Independent final-wheel auditing passes all six wheels and 59 native binaries; all five Microsoft CRT payloads match their toolchain receipts. Current Linux wheel build IDs match the signed Graphite2 provider binaries and corresponding source packet. Linux base-conda package, installed-consumer, rendering and native-window checks also pass.

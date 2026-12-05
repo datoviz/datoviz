@@ -1804,6 +1804,11 @@ def validation_pack(args: argparse.Namespace) -> int:
         Path("tools/release_wheels/audit_wheel.py"),
         Path("tools/release_wheels/audit_runtime.py"),
         Path("tools/release_wheels/requirements-audit.txt"),
+        Path("tools/release_wheels/interactive.py"),
+        Path("tools/release_wheels/operators.py"),
+        Path("tools/release_wheels/operator_worker.py"),
+        Path("tools/release_wheels/stage_source.py"),
+        Path("tools/release_wheels/conformance.py"),
         Path("tools/release_wheels/runtime_policy_probe.c"),
     ):
         copy_pack_file(ROOT / rel, pack_root, rel)
