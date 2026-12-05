@@ -282,6 +282,19 @@ RC5 is a contingency only if substantial scientific-profile gaps or RC4 feedback
 
 The Windows/NVIDIA CUDA/Vulkan external-memory port is a planned non-blocking RC4 engineering lane with a durable task record in [../../docs/tasks/2026-08-02-windows-cuda-vulkan-interop/STATUS.md](../../docs/tasks/2026-08-02-windows-cuda-vulkan-interop/STATUS.md). It does not become an RC4 release gate unless the maintainer explicitly promotes it.
 
+### RC4 CI Performance Follow-up, 2026-12-05
+
+At the start of RC4, the release-tooling lane owns a bounded CI performance pass, starting with Windows and then measuring Linux and macOS. This is a follow-up task, not an additional release gate. Keep the current RC3 validation intact.
+
+Two successful clean Windows vcpkg runs took [14.8 minutes](https://github.com/datoviz/datoviz/actions/runs/47502866887) and [20.3 minutes](https://github.com/datoviz/datoviz/actions/runs/47513585994). In the latter, SPIRV-Tools took about 11 minutes, Datoviz 2.5 minutes, glslang 1.3 minutes and shaderc 35 seconds. The workflow explicitly disables binary caching. Recent Windows conda jobs took 6.7–9.2 minutes. In [Wheels run 47528046124](https://github.com/datoviz/datoviz/actions/runs/47528046124), Windows ARM64 Python smoke jobs spent roughly three minutes installing dependencies and 30 seconds checking the installed wheel.
+
+- Record phase timings, queue time, critical-path duration, runner minutes and cache hits. Separate vcpkg checkout/bootstrap, dependency compilation, Datoviz compilation and consumer checks.
+- Evaluate cached third-party dependencies for routine validation, keyed by registry baseline, compiler, triplet and features. Always build Datoviz from the exact selected source; retain cold dependency builds for release candidates and dependency/recipe changes.
+- Reduce repeated Windows ARM64 setup while preserving every supported Python-version installation and consumer check. Benchmark build concurrency against the runner's actual CPU and memory.
+- Measure Linux and macOS before choosing optimizations; investigate repeated environment setup, dependency downloads/builds and duplicated work where timings justify it.
+
+Complete the pass with before/after timings and unchanged supported-platform coverage, artifact identities, dependency audits, loader/validation controls and evidence integrity. Cache inputs or dependencies; do not transfer passing evidence across changed artifacts. Humanizer review covers this subsection only.
+
 ## Final Gate
 
 Final v0.4.0 accepts the required scientific 3D profile based on documented capability and validation evidence, resolves or records RC4 feedback, regenerates final media, passes reproducible artifact and documentation gates, records physical-validation proof or exceptions, completes Zenodo/citation metadata, submits or defers JOSS, publishes the release, and resets the active queue. Do not rush major new features into final; if substantial profile gaps or RC4 feedback require another implementation cycle, use an RC5 contingency before final acceptance.
