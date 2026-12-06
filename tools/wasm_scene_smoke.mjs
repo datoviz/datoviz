@@ -1004,7 +1004,8 @@ function expect2DSceneStreamShape(stream, label) {
     { stepMode: "vertex", formats: ["unorm8x4"] },
     { stepMode: "vertex", formats: ["float32"] },
     { stepMode: "vertex", formats: ["uint32"] },
-    { stepMode: "vertex", formats: ["float32"] },
+    // Path distance plus the two endpoint-gap records (exclusion disks) share one buffer.
+    { stepMode: "vertex", formats: ["float32", "float32x4", "float32x4"] },
   ];
   const expectedPathAttributesWithJoin = [
     { stepMode: "vertex", formats: ["float32x3"] },
@@ -1014,7 +1015,8 @@ function expect2DSceneStreamShape(stream, label) {
     { stepMode: "vertex", formats: ["unorm8x4"] },
     { stepMode: "vertex", formats: ["float32"] },
     { stepMode: "vertex", formats: ["uint32"] },
-    { stepMode: "vertex", formats: ["float32"] },
+    // Path distance plus the two endpoint-gap records (exclusion disks) share one buffer.
+    { stepMode: "vertex", formats: ["float32", "float32x4", "float32x4"] },
   ];
   requireOk(
     JSON.stringify(pathAttributes) === JSON.stringify(expectedPathAttributes) ||
