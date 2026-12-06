@@ -97,7 +97,7 @@ These independent applications and research tools use Datoviz as their rendering
 <section>
 <h3>Python + NumPy</h3>
 <p>Install the published package, pass NumPy arrays directly to Datoviz, and open your first interactive scene.</p>
-<pre><code>python -m pip install --pre datoviz==0.4.0rc2</code></pre>
+<pre><code>python -m pip install --pre datoviz==0.4.0rc3</code></pre>
 <p class="dvz-text-links"><a href="start/quickstart/">Python Quickstart →</a> <a href="start/install/">Installation details</a></p>
 </section>
 <section>

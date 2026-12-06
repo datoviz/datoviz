@@ -12,7 +12,7 @@ Follow these steps to build and run your first Datoviz program. Check the result
 
 In this chapter you will:
 
-1. choose your operating system, then install Datoviz from source or from a package;
+1. choose your operating system, then install the RC3 package or build Datoviz from source;
 2. create a course project of your own, outside any Datoviz checkout;
 3. write a `main.c` that prints the Datoviz version, and a `CMakeLists.txt` that finds Datoviz and links it;
 4. configure, build, and run: the loop you will repeat in every chapter.
@@ -76,15 +76,28 @@ Select your system below. When you pick a tab, every tab with the same label on 
 
 ## Step 2: Install Datoviz
 
-Datoviz reaches your machine by one of two routes. **From source** is the route that works for this course today. **From a package** is shorter, but only once a package newer than RC2 is published:
+Install **Datoviz 0.4.0rc3 from a package** for the shortest setup. The wheel includes the C library, headers, CMake package, Vulkan loader and shader compiler. Building from source is also supported.
 
-!!! warning "This course needs a build newer than v0.4.0rc2"
+!!! note "RC3 or newer is required"
 
-    The course uses functions added after the RC2 package, such as `dvz_canvas_configure_gpu_ctx()`, so chapter 2 will not compile against `datoviz==0.4.0rc2`; build from source until a newer package is published. A source build of `main` still prints `0.4.0rc2`, so trust a successful chapter 2 build, not the printed version.
+    This course uses functions added after RC2, including `dvz_canvas_configure_gpu_ctx()`. The commands below install the tested RC3 package explicitly.
 
 Under your system, select the route. The route tabs are linked and remembered in the same way as the system tabs.
 
 === "Linux"
+
+    === "From a package"
+
+        Create a Python virtual environment in your home directory, activate it, and install Datoviz into it:
+
+        ```sh
+        python3 -m venv "$HOME/datoviz-course-env"
+        source "$HOME/datoviz-course-env/bin/activate"
+        python -m pip install --upgrade pip
+        python -m pip install --pre datoviz==0.4.0rc3
+        ```
+
+        The Python package also contains the C library, the headers, the CMake package, and the `datoviz-config` helper, together with its own Vulkan loader and shader compiler. The environment lives at a fixed place in your home directory, not in the directory you are working in, so the same `source` line activates it from any directory, including the course project you create in step 3. Keep the environment activated whenever you build or run the course project; in a new terminal, run the `source` line again. `--pre` permits release candidates; the version pin selects RC3.
 
     === "From source"
 
@@ -99,9 +112,10 @@ Under your system, select the route. The route tabs are linked and remembered in
 
         A source install has no Vulkan loader of its own: it uses the loader and driver from your system or Vulkan SDK environment. Keep the environment you built Datoviz in active whenever you configure and run the course project. CMake must find Vulkan, and chapter 4 onward also needs the shaderc runtime library to compile GLSL.
 
-    === "From a package"
 
-        **Use this route only once a package newer than 0.4.0rc2 is published.** With RC2, this chapter works but chapter 2 does not compile.
+=== "macOS"
+
+    === "From a package"
 
         Create a Python virtual environment in your home directory, activate it, and install Datoviz into it:
 
@@ -109,12 +123,10 @@ Under your system, select the route. The route tabs are linked and remembered in
         python3 -m venv "$HOME/datoviz-course-env"
         source "$HOME/datoviz-course-env/bin/activate"
         python -m pip install --upgrade pip
-        python -m pip install --pre datoviz
+        python -m pip install --pre datoviz==0.4.0rc3
         ```
 
-        The Python package also contains the C library, the headers, the CMake package, and the `datoviz-config` helper, together with its own Vulkan loader and shader compiler. The environment lives at a fixed place in your home directory, not in the directory you are working in, so the same `source` line activates it from any directory, including the course project you create in step 3. Keep the environment activated whenever you build or run the course project; in a new terminal, run the `source` line again. `--pre` lets pip select a release candidate; it does not make RC2 compatible with this course.
-
-=== "macOS"
+        The Python package also contains the C library, the headers, the CMake package, and the `datoviz-config` helper, together with its own Vulkan loader, MoltenVK, and shader compiler. The environment lives at a fixed place in your home directory, not in the directory you are working in, so the same `source` line activates it from any directory, including the course project you create in step 3. Keep the environment activated whenever you build or run the course project; in a new terminal, run the `source` line again. `--pre` permits release candidates; the version pin selects RC3.
 
     === "From source"
 
@@ -129,22 +141,23 @@ Under your system, select the route. The route tabs are linked and remembered in
 
         A source install has no Vulkan loader of its own: it uses the loader and MoltenVK from your Vulkan SDK environment. Keep the environment you built Datoviz in active whenever you configure and run the course project. CMake must find Vulkan, and chapter 4 onward also needs the shaderc runtime library to compile GLSL.
 
-    === "From a package"
-
-        **Use this route only once a package newer than 0.4.0rc2 is published.** With RC2, this chapter works but chapter 2 does not compile.
-
-        Create a Python virtual environment in your home directory, activate it, and install Datoviz into it:
-
-        ```sh
-        python3 -m venv "$HOME/datoviz-course-env"
-        source "$HOME/datoviz-course-env/bin/activate"
-        python -m pip install --upgrade pip
-        python -m pip install --pre datoviz
-        ```
-
-        The Python package also contains the C library, the headers, the CMake package, and the `datoviz-config` helper, together with its own Vulkan loader, MoltenVK, and shader compiler. The environment lives at a fixed place in your home directory, not in the directory you are working in, so the same `source` line activates it from any directory, including the course project you create in step 3. Keep the environment activated whenever you build or run the course project; in a new terminal, run the `source` line again. `--pre` lets pip select a release candidate; it does not make RC2 compatible with this course.
 
 === "Windows"
+
+    === "From a package"
+
+        In the Developer PowerShell, create a Python virtual environment in your home directory, activate it, install Datoviz into it, and add the package directory to `PATH`:
+
+        ```powershell
+        py -m venv "$HOME/datoviz-course-env"
+        & "$HOME/datoviz-course-env/Scripts/Activate.ps1"
+        python -m pip install --upgrade pip
+        python -m pip install --pre datoviz==0.4.0rc3
+        $coursePackage = datoviz-config --prefix
+        $env:PATH = "$coursePackage;$env:PATH"
+        ```
+
+        The Python package also contains the C library, the headers, the CMake package, and the `datoviz-config` helper, together with its own Vulkan loader and shader compiler. The environment lives at a fixed place in your home directory, not in the directory you are working in, so the same activation line works from any directory, including the course project you create in step 3. Activating the environment does not tell Windows where the Datoviz DLL is; the last two lines add the package directory to `PATH`, the DLL search path your C program uses. In each new terminal, run the activation line and the two `PATH` lines again. `--pre` permits release candidates; the version pin selects RC3.
 
     === "From source"
 
@@ -166,22 +179,6 @@ Under your system, select the route. The route tabs are linked and remembered in
 
         A source install has no Vulkan loader of its own: it uses the loader and driver from your system or Vulkan SDK environment. Keep the environment you built Datoviz in active whenever you configure and run the course project. CMake must find Vulkan, and chapter 4 onward also needs the shaderc runtime library to compile GLSL.
 
-    === "From a package"
-
-        **Use this route only once a package newer than 0.4.0rc2 is published.** With RC2, this chapter works but chapter 2 does not compile.
-
-        In the Developer PowerShell, create a Python virtual environment in your home directory, activate it, install Datoviz into it, and add the package directory to `PATH`:
-
-        ```powershell
-        py -m venv "$HOME/datoviz-course-env"
-        & "$HOME/datoviz-course-env/Scripts/Activate.ps1"
-        python -m pip install --upgrade pip
-        python -m pip install --pre datoviz
-        $coursePackage = datoviz-config --prefix
-        $env:PATH = "$coursePackage;$env:PATH"
-        ```
-
-        The Python package also contains the C library, the headers, the CMake package, and the `datoviz-config` helper, together with its own Vulkan loader and shader compiler. The environment lives at a fixed place in your home directory, not in the directory you are working in, so the same activation line works from any directory, including the course project you create in step 3. Activating the environment does not tell Windows where the Datoviz DLL is; the last two lines add the package directory to `PATH`, the DLL search path your C program uses. In each new terminal, run the activation line and the two `PATH` lines again. `--pre` lets pip select a release candidate; it does not make RC2 compatible with this course.
 
 Both routes give CMake what it needs: `DatovizConfig.cmake`, the `datoviz/` headers, and the library. Later chapters do not depend on the route.
 
@@ -241,48 +238,48 @@ Configuring means letting CMake read `CMakeLists.txt`, find the Datoviz package,
 
 === "Linux"
 
-    === "From source"
-
-        ```sh
-        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/datoviz-prefix"
-        ```
-
     === "From a package"
 
         ```sh
         cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -Ddatoviz_DIR="$(datoviz-config --cmake-dir)"
+        ```
+
+    === "From source"
+
+        ```sh
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/datoviz-prefix"
         ```
 
     CMake uses a single-configuration generator here, such as Make or Ninja, which builds one configuration per build directory. `-DCMAKE_BUILD_TYPE=Release` chooses that configuration now, to match the installed Release library.
 
 === "macOS"
 
-    === "From source"
-
-        ```sh
-        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/datoviz-prefix"
-        ```
-
     === "From a package"
 
         ```sh
         cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -Ddatoviz_DIR="$(datoviz-config --cmake-dir)"
         ```
 
+    === "From source"
+
+        ```sh
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/datoviz-prefix"
+        ```
+
     CMake uses a single-configuration generator here, such as Make or Ninja, which builds one configuration per build directory. `-DCMAKE_BUILD_TYPE=Release` chooses that configuration now, to match the installed Release library.
 
 === "Windows"
-
-    === "From source"
-
-        ```powershell
-        cmake -S . -B build -G "Visual Studio 17 2022" -DCMAKE_PREFIX_PATH="$HOME/datoviz-prefix"
-        ```
 
     === "From a package"
 
         ```powershell
         cmake -S . -B build -G "Visual Studio 17 2022" -Ddatoviz_DIR="$(datoviz-config --cmake-dir)"
+        ```
+
+    === "From source"
+
+        ```powershell
+        cmake -S . -B build -G "Visual Studio 17 2022" -DCMAKE_PREFIX_PATH="$HOME/datoviz-prefix"
         ```
 
     `-G "Visual Studio 17 2022"` names the generator explicitly, so the build uses the Visual Studio 2022 toolchain from step 1 whatever CMake would otherwise pick. The Visual Studio generator is multi-configuration: it keeps every configuration in the same build directory, and you select Release in the build command of step 7, so the configure command needs no `-DCMAKE_BUILD_TYPE`.
@@ -316,13 +313,13 @@ Building compiles `main.c` and links it with Datoviz; running it proves the syst
 
     The Visual Studio generator puts each configuration in its own directory; keep `--config Release` and that executable path in later chapters.
 
-A source build prints:
+With the RC3 package, the program prints:
 
 ```
-Datoviz 0.4.0rc2
+Datoviz 0.4.0rc3
 ```
 
-A package prints its own version. The important check is that the program prints one, without a `(DEBUG)` suffix: a suffix, or a version you did not expect, means the program loaded another Datoviz build than the one you installed. "When it goes wrong" below shows how to find which one.
+A source build prints the version of its checkout. The important check is that the program prints one, without a `(DEBUG)` suffix: a suffix, or a version you did not expect, means the program loaded another Datoviz build than the one you installed. "When it goes wrong" below shows how to find which one.
 
 ??? tip "Optional: compile without CMake"
 
@@ -365,21 +362,21 @@ A package prints its own version. The important check is that the program prints
         | Symptom | Cause and fix |
         | --- | --- |
         | Links fine, then `error while loading shared libraries` at startup | The dynamic loader cannot find the library at run time. Keep the environment from step 2 activated. |
-        | `Datoviz 0.4.0rc2 (DEBUG)` or an unexpected version | Another Datoviz build is on the library path. Run `ldd ./build/vkcourse`, find the `libdatoviz` line, and fix `LD_LIBRARY_PATH`. |
+        | `Datoviz 0.4.0rc3 (DEBUG)` or an unexpected version | Another Datoviz build is on the library path. Run `ldd ./build/vkcourse`, find the `libdatoviz` line, and fix `LD_LIBRARY_PATH`. |
 
     === "macOS"
 
         | Symptom | Cause and fix |
         | --- | --- |
         | Links fine, then `Library not loaded` or `image not found` at startup | The dynamic loader cannot find the library at run time. Keep the environment from step 2 activated. |
-        | `Datoviz 0.4.0rc2 (DEBUG)` or an unexpected version | Another Datoviz build is on the library path. Run `otool -L ./build/vkcourse` to see which `libdatoviz` the program was linked against, often as an `@rpath/` name; check that no inherited `DYLD_LIBRARY_PATH` points at another build, and reconfigure with the intended prefix rather than adding `DYLD_*` overrides. |
+        | `Datoviz 0.4.0rc3 (DEBUG)` or an unexpected version | Another Datoviz build is on the library path. Run `otool -L ./build/vkcourse` to see which `libdatoviz` the program was linked against, often as an `@rpath/` name; check that no inherited `DYLD_LIBRARY_PATH` points at another build, and reconfigure with the intended prefix rather than adding `DYLD_*` overrides. |
 
     === "Windows"
 
         | Symptom | Cause and fix |
         | --- | --- |
         | Links fine, then reports a missing DLL or exits at startup without printing | Windows cannot find a DLL at run time. Run the `PATH` lines from step 2 again in this terminal: the package directory for a package install, or the prefix's `bin` directory and the vcpkg `bin` directory for a source install. |
-        | `Datoviz 0.4.0rc2 (DEBUG)` or an unexpected version | Another Datoviz DLL comes first on `PATH`. Open a new terminal and run only the `PATH` lines from step 2 for the installation you want, which put it first. |
+        | `Datoviz 0.4.0rc3 (DEBUG)` or an unexpected version | Another Datoviz DLL comes first on `PATH`. Open a new terminal and run only the `PATH` lines from step 2 for the installation you want, which put it first. |
 
     This program never touches the GPU, so it needs no Vulkan driver yet. If a later chapter prints `no Vulkan loader could be loaded`, Datoviz could not find the Vulkan *loader* at run time. Packages include one; source installs rely on your system or SDK. Check the loader, the installed driver (ICD), and `VULKAN_SDK`. [No Vulkan loader found](../how-to/diagnose-platform.md#no-vulkan-loader-found) lists every location Datoviz checks.
 
