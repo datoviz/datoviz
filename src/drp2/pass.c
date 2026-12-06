@@ -1374,6 +1374,9 @@ DvzDrp2ValidationResult _vklite_draw(
     if (pass == NULL || pass->kind != DRP2_OBJECT_RENDER_PASS || pass->commands == NULL)
         return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
 
+    /* An empty draw (e.g. a valid empty item range) records nothing, as in Vulkan/WebGPU. */
+    if (command->u.draw.vertex_count == 0 || command->u.draw.instance_count == 0)
+        return _drp2_ok();
     dvz_cmd_draw(
         pass->commands, command->u.draw.first_vertex, command->u.draw.vertex_count,
         command->u.draw.first_instance, command->u.draw.instance_count);
@@ -1398,6 +1401,8 @@ DvzDrp2ValidationResult _vklite_draw_indexed(
     if (pass == NULL || pass->kind != DRP2_OBJECT_RENDER_PASS || pass->commands == NULL)
         return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
 
+    if (command->u.draw_indexed.index_count == 0 || command->u.draw_indexed.instance_count == 0)
+        return _drp2_ok();
     dvz_cmd_draw_indexed(
         pass->commands, command->u.draw_indexed.first_index, command->u.draw_indexed.base_vertex,
         command->u.draw_indexed.index_count, command->u.draw_indexed.first_instance,
