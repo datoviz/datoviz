@@ -478,6 +478,18 @@ if(DVZ_GLSLC_EXECUTABLE)
             DEPENDS ${GLSL_INCLUDES}
         )
         list(APPEND SPIRV_OUTPUTS "${spv_out}")
+        # Match the runtime GLSL color-pipeline define without compiling on first frame.
+        set(legacy_spv_out "${SPIRV_DIR}/${shader_name}.legacy.spv")
+        dvz_compile_glsl(
+            SOURCE "${glsl_src}"
+            OUTPUT "${legacy_spv_out}"
+            STAGE "${shader_stage}"
+            PROFILE "${shader_profile}"
+            INCLUDE_DIRS "${GLSL_SOURCE_DIR}"
+            DEFINES DVZ_LEGACY_SRGB_BLEND=1
+            DEPENDS ${GLSL_INCLUDES}
+        )
+        list(APPEND SPIRV_OUTPUTS "${legacy_spv_out}")
     endforeach()
 
     add_custom_target(datoviz_shaders_spirv DEPENDS ${SPIRV_OUTPUTS})

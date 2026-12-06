@@ -15,6 +15,7 @@
 /*************************************************************************************************/
 
 #include "common.h"
+#include "datoviz/fileio/fileio.h"
 
 
 
@@ -237,7 +238,7 @@ int test_scene_external_unorm_target_legacy_srgb_blend(TstContext* suite, const 
     bool found_intermediate = false;
     bool found_scene_pass_on_final = false;
     bool found_encode_shader = false;
-    bool found_legacy_define = false;
+    uint32_t legacy_shader_count = 0;
 
     for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
     {
@@ -254,15 +255,35 @@ int test_scene_external_unorm_target_legacy_srgb_blend(TstContext* suite, const 
                 (cmd->u.create_texture.usage & DVZ_DRP2_TEXTURE_USAGE_TEXTURE_BINDING) != 0)
                 found_intermediate = true;
         }
-        else if (
-            cmd->type == DVZ_DRP2_COMMAND_CREATE_SHADER_MODULE &&
-            cmd->u.create_shader_module.code != NULL)
+        else if (cmd->type == DVZ_DRP2_COMMAND_CREATE_SHADER_MODULE)
         {
-            if (strstr(cmd->u.create_shader_module.code, "linearToSrgb") != NULL ||
-                strstr(cmd->u.create_shader_module.code, "linear_to_srgb") != NULL)
-                found_encode_shader = true;
-            if (strstr(cmd->u.create_shader_module.code, "DVZ_LEGACY_SRGB_BLEND") != NULL)
-                found_legacy_define = true;
+            if (cmd->u.create_shader_module.code != NULL)
+            {
+                if (strstr(cmd->u.create_shader_module.code, "linearToSrgb") != NULL ||
+                    strstr(cmd->u.create_shader_module.code, "linear_to_srgb") != NULL)
+                    found_encode_shader = true;
+            }
+            if (strcmp(cmd->u.create_shader_module.builtin_family, "scene.point") == 0)
+            {
+                const char* key = strcmp(cmd->u.create_shader_module.stage, "VERTEX") == 0 ?
+                                      "point_vert_legacy" : "point_frag_legacy";
+                DvzSize expected_size = 0;
+                const unsigned char* expected = dvz_resource_shader(key, &expected_size);
+                if (expected != NULL && expected_size > 0)
+                {
+                    AT(strcmp(cmd->u.create_shader_module.format, "spirv") == 0);
+                    AT(cmd->u.create_shader_module.spirv_size == expected_size);
+                    AT(memcmp(cmd->u.create_shader_module.spirv, expected, expected_size) == 0);
+                }
+                else
+                {
+                    AT(strcmp(cmd->u.create_shader_module.format, "glsl") == 0);
+                    AT(cmd->u.create_shader_module.code != NULL);
+                    AT(strstr(cmd->u.create_shader_module.code,
+                              "#define DVZ_LEGACY_SRGB_BLEND 1") != NULL);
+                }
+                legacy_shader_count++;
+            }
         }
         else if (cmd->type == DVZ_DRP2_COMMAND_BEGIN_RENDER_PASS)
         {
@@ -278,7 +299,7 @@ int test_scene_external_unorm_target_legacy_srgb_blend(TstContext* suite, const 
     AT(!found_intermediate);
     AT(found_scene_pass_on_final);
     AT(!found_encode_shader);
-    AT(found_legacy_define);
+    AT(legacy_shader_count == 2);
 
     _test_scene_stream_destroy(stream);
     dvz_scene_destroy(scene);
