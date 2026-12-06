@@ -18,6 +18,8 @@ void _scene_prepare_colorbar_visuals(DvzFigure* figure, DvzDiagnosticReport* rep
 
 void _scene_prepare_legend_visuals(DvzFigure* figure, DvzDiagnosticReport* report);
 
+bool _scene_annotation_prepare_visual(DvzFigure* figure, DvzAnnotation* annotation);
+
 void _scene_prepare_text_visuals(DvzFigure* figure);
 
 void _scene_prepare_guide_visuals(DvzFigure* figure);

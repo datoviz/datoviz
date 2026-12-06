@@ -709,7 +709,16 @@ typedef enum
     DVZ_ANNOTATION_SCALEBAR,
     DVZ_ANNOTATION_DIMENSION,
     DVZ_ANNOTATION_PINNED_READOUT,
+    DVZ_ANNOTATION_PANEL_TITLE,
 } DvzAnnotationKind;
+
+
+typedef enum
+{
+    DVZ_PANEL_TITLE_NONE = 0,
+    DVZ_PANEL_TITLE_HIDDEN = 1u << 0,
+} DvzPanelTitleFlags;
+
 
 
 typedef enum

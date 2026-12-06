@@ -1595,3 +1595,6 @@ int test_scene_mesh_fragment_clip_shader_matrix(TstContext* suite, const TstCase
 int test_scene_mesh_fragment_clip_queries(TstContext* suite, const TstCase* item);
 
 int test_scene_mesh_fragment_clip_consumers_retry(TstContext* suite, const TstCase* item);
+
+int test_scene_panel_title_lifecycle(TstContext* suite, const TstCase* item);
+int test_scene_panel_title_emission(TstContext* suite, const TstCase* item);

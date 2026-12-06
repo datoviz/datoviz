@@ -52,6 +52,8 @@ int test_scene_graph(TstSuite* suite)
     TST_CASE(test_scene_indexed_item_state_buffer_copies_and_updates_atomically);
     TST_CASE(test_scene_indexed_item_state_buffer_rejects_invalid_cardinality);
     TST_CASE(test_scene_indexed_item_state_mesh_binding_copies_and_unbinds);
+    TST_CASE(test_scene_panel_title_lifecycle);
+    TST_CASE(test_scene_panel_title_emission);
     TST_CASE(test_scene_sphere_mode);
     TST_CASE(test_scene_sphere_analytic_shader_contract);
     TST_CASE(test_scene_segment_caps);

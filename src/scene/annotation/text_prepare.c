@@ -42,7 +42,7 @@
  * @param annotation the annotation object
  * @return whether preparation succeeded
  */
-static bool _annotation_prepare_visual(DvzFigure* figure, DvzAnnotation* annotation)
+bool _scene_annotation_prepare_visual(DvzFigure* figure, DvzAnnotation* annotation)
 {
     ANN(figure);
     ANN(annotation);
@@ -51,7 +51,15 @@ static bool _annotation_prepare_visual(DvzFigure* figure, DvzAnnotation* annotat
         return true;
     if (annotation->kind == DVZ_ANNOTATION_SCALEBAR)
         return _scalebar_prepare_visual(figure, annotation);
-    if (annotation->kind != DVZ_ANNOTATION_LABEL)
+    if (annotation->kind == DVZ_ANNOTATION_PANEL_TITLE &&
+        (!annotation->title_visible || annotation->text[0] == '\0'))
+    {
+        if (annotation->visual != NULL)
+            dvz_visual_set_visible(annotation->visual, false);
+        return true;
+    }
+    if (annotation->kind != DVZ_ANNOTATION_LABEL &&
+        annotation->kind != DVZ_ANNOTATION_PANEL_TITLE)
     {
         if (annotation->visual != NULL)
             dvz_visual_set_visible(annotation->visual, false);
@@ -127,7 +135,7 @@ void _scene_prepare_text_visuals(DvzFigure* figure)
         }
         for (uint32_t i = 0; i < scene->annotation_count; i++)
         {
-            if (!_annotation_prepare_visual(figure, &scene->annotations[i]))
+            if (!_scene_annotation_prepare_visual(figure, &scene->annotations[i]))
                 log_error("failed to prepare retained annotation visual %u", i);
         }
         for (uint32_t i = 0; i < scene->text_count; i++)

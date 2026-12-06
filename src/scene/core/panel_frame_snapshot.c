@@ -22,6 +22,7 @@
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_scene.h"
+#include "annotation/prepare_internal.h"
 #include "datoviz/math/_cglm.h"
 #include "datoviz/scene.h"
 
@@ -701,6 +702,49 @@ static void _snapshot_collect_legends(DvzPanelFrameSnapshot* snapshot, const Dvz
 }
 
 
+/**
+ * Append the visible title's logical guide box and realized text contribution.
+ *
+ * @param snapshot frame snapshot under construction
+ * @param panel owning panel
+ */
+static void _snapshot_collect_panel_title(DvzPanelFrameSnapshot* snapshot, const DvzPanel* panel)
+{
+    const DvzPanelTitle* title = panel->title;
+    if (title == NULL || title->scene == NULL || !title->title_visible || title->text[0] == '\0')
+        return;
+    float size = title->style.size_px > 0.0f ? title->style.size_px : 18.0f;
+    float width = title->metrics.layout_bounds[2] - title->metrics.layout_bounds[0];
+    float height = title->metrics.layout_bounds[3] - title->metrics.layout_bounds[1];
+    if (!isfinite(width) || width <= 0.0f)
+        width = (float)strlen(title->text) * size * PANEL_FRAME_TEXT_WIDTH_FACTOR;
+    if (!isfinite(height) || height <= 0.0f)
+        height = size * 1.2f;
+    const DvzRect panel_rect = snapshot->info.panel_rect_px;
+    const float anchor_x = panel_rect.x + 0.5f * panel_rect.width;
+    const float anchor_y = panel_rect.y + title->title_gap_px;
+    DvzRect box = {anchor_x - 0.5f * width, anchor_y, width, height};
+    // The title is clipped to its owning panel, including for overlong strings.
+    float x0 = fmaxf(box.x, panel_rect.x);
+    float y0 = fmaxf(box.y, panel_rect.y);
+    float x1 = fminf(box.x + box.width, panel_rect.x + panel_rect.width);
+    float y1 = fminf(box.y + box.height, panel_rect.y + panel_rect.height);
+    box = (DvzRect){x0, y0, fmaxf(0.0f, x1 - x0), fmaxf(0.0f, y1 - y0)};
+    DvzGuideLayout* guide = _snapshot_push_guide(
+        snapshot, title->id, DVZ_GUIDE_KIND_PANEL_TEXT, DVZ_GUIDE_ROLE_PANEL_TITLE,
+        DVZ_GUIDE_PART_TEXT, box, title->text);
+    if (guide == NULL)
+        return;
+    guide->anchor_px[0] = anchor_x;
+    guide->anchor_px[1] = anchor_y;
+    if (title->visual != NULL)
+        _snapshot_push_contribution(snapshot, title->id, dvz_visual_id(title->visual),
+                                    DVZ_GUIDE_ROLE_PANEL_TITLE, DVZ_GUIDE_PART_TEXT, box,
+                                    title->text);
+}
+
+
+
 static void _snapshot_collect_guides(DvzPanelFrameSnapshot* snapshot, const DvzPanel* panel)
 {
     ANN(snapshot);
@@ -711,12 +755,16 @@ static void _snapshot_collect_guides(DvzPanelFrameSnapshot* snapshot, const DvzP
     _snapshot_collect_guide_spans(snapshot, panel);
     _snapshot_collect_colorbars(snapshot, panel);
     _snapshot_collect_legends(snapshot, panel);
+    _snapshot_collect_panel_title(snapshot, panel);
 }
 
 
 DvzPanelFrameSnapshot* dvz_panel_resolve_frame(DvzPanel* panel)
 {
     if (panel == NULL || panel->figure == NULL || panel->figure->scene == NULL)
+        return NULL;
+    // Refresh the title's text metrics before reporting its current guide geometry.
+    if (panel->title != NULL && !_scene_annotation_prepare_visual(panel->figure, panel->title))
         return NULL;
     DvzPanelFrameResolved resolved = {0};
     if (!_scene_panel_frame_snapshot(panel, &resolved))

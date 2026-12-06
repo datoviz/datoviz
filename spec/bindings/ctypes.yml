@@ -164,6 +164,7 @@ layout_records:
     - DvzMaterialDesc
     - DvzDepthCueDesc
     - DvzScaleBarDesc
+    - DvzPanelTitleDesc
     - DvzReferenceGridDesc
     - DvzPanelBackgroundGradient
     - DvzPanelBackgroundImage
@@ -636,6 +637,10 @@ skipped_functions:
       reason: >
         User-facing polygon descriptor default is safe to return by value now that DvzPolygonRing
         and DvzPolygonDesc layouts are generated.
+    dvz_panel_title_desc:
+      disposition: emit
+      reason: >
+        DvzPanelTitleDesc is a generated ctypes layout with an ABI prologue.
     dvz_scale_bar_desc:
       disposition: emit
       reason: >

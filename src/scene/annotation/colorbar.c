@@ -333,7 +333,7 @@ static void _colorbar_reserve_add(
  * Return non-colorbar reserve contributions already present on one panel.
  *
  * @param panel panel
- * @return existing base, axis, and legend reserves
+ * @return existing base, axis, legend, and title reserves
  */
 static DvzPanelReserve _colorbar_existing_outer_reserve(const DvzPanel* panel)
 {
@@ -341,6 +341,7 @@ static DvzPanelReserve _colorbar_existing_outer_reserve(const DvzPanel* panel)
     DvzPanelReserve reserve = panel->base_reserve;
     _colorbar_reserve_add(&reserve, &panel->axis_reserve);
     _colorbar_reserve_add(&reserve, &panel->legend_reserve);
+    _colorbar_reserve_add(&reserve, &panel->title_reserve);
     return reserve;
 }
 

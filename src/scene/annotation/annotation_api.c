@@ -26,6 +26,7 @@
 #include "_scale_ticks.h"
 #include "_scene.h"
 #include "core/scene_notify_internal.h"
+#include "core/panel_layout_internal.h"
 #include "core/format_state_internal.h"
 #include "datoviz/scene.h"
 #include "text_internal.h"
@@ -108,6 +109,11 @@ DvzAnnotation* dvz_annotation(DvzPanel* panel, const DvzAnnotationDesc* desc)
         return NULL;
     if (panel->figure == NULL || panel->figure->scene == NULL)
         return NULL;
+    if (desc->kind == DVZ_ANNOTATION_PANEL_TITLE)
+    {
+        log_error("use dvz_panel_title() to create a retained title");
+        return NULL;
+    }
     DvzScene* scene = panel->figure->scene;
     if (scene->annotation_count >= DVZ_SCENE_MAX_ANNOTATIONS)
     {
@@ -171,10 +177,18 @@ DvzResult dvz_annotation_set_style(DvzAnnotation* annotation, const DvzTextStyle
                                 (DvzTextStyle){DVZ_STRUCT_INIT_FIELDS(DvzTextStyle)};
     if (resolved.font != NULL && resolved.font->scene != annotation->scene)
         return -1;
+    if (annotation->kind == DVZ_ANNOTATION_PANEL_TITLE &&
+        !_scene_panel_title_style_valid(annotation, &resolved))
+        return DVZ_ERROR;
     annotation->style = resolved;
     annotation->dirty_flags |= DVZ_TEXT_DIRTY_STYLE | DVZ_TEXT_DIRTY_LAYOUT | DVZ_TEXT_DIRTY_RENDER;
     annotation->version++;
     _scene_notify_request_frame(annotation->panel != NULL ? annotation->panel->figure : NULL);
+    if (annotation->kind == DVZ_ANNOTATION_PANEL_TITLE)
+    {
+        _scene_panel_refresh_title_reserve(annotation->panel);
+        _panel_mark_layout_changed(annotation->panel);
+    }
     return 0;
 }
 
@@ -184,6 +198,8 @@ DvzResult dvz_annotation_set_placement(
 {
     if (annotation == NULL || annotation->scene == NULL)
         return -1;
+    if (annotation->kind == DVZ_ANNOTATION_PANEL_TITLE)
+        return DVZ_ERROR;
     if (placement != NULL && !_text_placement_validate(placement))
         return -1;
     annotation->placement = placement != NULL ?
@@ -212,6 +228,14 @@ void dvz_annotation_destroy(DvzAnnotation* annotation)
     if (annotation->scalebar_visual != NULL)
         dvz_visual_set_visible(annotation->scalebar_visual, false);
     _scene_notify_request_frame(annotation->panel != NULL ? annotation->panel->figure : NULL);
+    if (annotation->kind == DVZ_ANNOTATION_PANEL_TITLE && annotation->panel != NULL &&
+        annotation->panel->title == annotation)
+    {
+        DvzPanel* panel = annotation->panel;
+        panel->title = NULL;
+        _scene_panel_refresh_title_reserve(panel);
+        _panel_mark_layout_changed(panel);
+    }
     annotation->scene = NULL;
     annotation->panel = NULL;
     annotation->has_format = false;

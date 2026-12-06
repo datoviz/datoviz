@@ -306,6 +306,7 @@ static DvzPanelReserve _panel_resolve_reserve(const DvzPanel* panel)
     _panel_reserve_add(&reserve, &panel->axis_reserve);
     _panel_reserve_add(&reserve, &panel->colorbar_reserve);
     _panel_reserve_add(&reserve, &panel->legend_reserve);
+    _panel_reserve_add(&reserve, &panel->title_reserve);
     if (!_panel_reserve_valid(panel, &reserve))
     {
         if (_panel_reserve_valid(panel, &panel->base_reserve))
@@ -414,6 +415,27 @@ void _scene_panel_set_colorbar_reserve(DvzPanel* panel, const DvzPanelReserve* r
 
 
 /**
+ * Set a retained panel title's independent reserve contribution.
+ *
+ * @param panel owning panel
+ * @param reserve title reserve, or NULL for zero
+ */
+void _scene_panel_set_title_reserve(DvzPanel* panel, const DvzPanelReserve* reserve)
+{
+    if (panel == NULL)
+        return;
+    DvzPanelReserve next = reserve != NULL ? *reserve : (DvzPanelReserve){0};
+    if (!_panel_reserve_valid(panel, &next) && !_panel_reserve_equal(&next, &(DvzPanelReserve){0}))
+        next = (DvzPanelReserve){0};
+    if (_panel_reserve_equal(&panel->title_reserve, &next))
+        return;
+    panel->title_reserve = next;
+    _panel_update_reserve(panel);
+}
+
+
+
+/**
  * Set one panel's aggregate legend reserve contribution.
  *
  * @param panel the panel
@@ -490,6 +512,7 @@ DvzResult dvz_panel_set_padding(DvzPanel* panel, const DvzPanelReserve* padding)
     _panel_reserve_add(&reserve, &panel->axis_reserve);
     _panel_reserve_add(&reserve, &panel->colorbar_reserve);
     _panel_reserve_add(&reserve, &panel->legend_reserve);
+    _panel_reserve_add(&reserve, &panel->title_reserve);
     if (!_panel_reserve_valid_for_padding(panel, &reserve, &next))
         return DVZ_ERROR;
     if (_panel_reserve_equal(&panel->padding, &next))

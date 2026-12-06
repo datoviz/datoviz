@@ -53,6 +53,86 @@ DVZ_EXPORT DvzScaleBarDesc dvz_scale_bar_desc(void);
 
 
 /**
+ * Return a visible title descriptor with automatic reserve and a six-pixel gap.
+ *
+ * @return default title descriptor
+ */
+DVZ_EXPORT DvzPanelTitleDesc dvz_panel_title_desc(void);
+
+
+/**
+ * Create the panel's single retained, top-centered title.
+ *
+ * Text is copied and must fit the annotation text limit without line breaks. Zero reserve
+ * selects a font-size-aware default. The title is fixed to the panel and never depth-tested.
+ *
+ * @param panel owning panel
+ * @param desc title descriptor, or NULL for defaults
+ * @return scene-owned title, or NULL on invalid input or an existing title
+ */
+DVZ_EXPORT DvzPanelTitle* dvz_panel_title(DvzPanel* panel, const DvzPanelTitleDesc* desc);
+
+
+/**
+ * Return a title's stable guide identity.
+ *
+ * @param title title handle
+ * @return guide identity, or DVZ_ID_NONE for an invalid or destroyed title
+ */
+DVZ_EXPORT DvzId dvz_panel_title_id(const DvzPanelTitle* title);
+
+
+/**
+ * Copy a replacement single-line title string without changing its identity.
+ *
+ * @param title title handle
+ * @param text new text, or NULL for an empty title
+ * @return DVZ_OK on success, DVZ_ERROR for invalid input
+ */
+DVZ_EXPORT DvzResult dvz_panel_title_set_text(DvzPanelTitle* title, const char* text);
+
+
+/**
+ * Replace title text style and refresh its automatic reserve.
+ *
+ * @param title title handle
+ * @param style same-scene text style, or NULL for the title defaults
+ * @return DVZ_OK on success, DVZ_ERROR for invalid input
+ */
+DVZ_EXPORT DvzResult dvz_panel_title_set_style(DvzPanelTitle* title, const DvzTextStyle* style);
+
+
+/**
+ * Replace the title's reserve lower bound and panel-edge gap.
+ *
+ * @param title title handle
+ * @param reserve_px nonnegative logical-pixel reserve; zero selects automatic sizing
+ * @param gap_px nonnegative logical-pixel top and bottom gap
+ * @return DVZ_OK on success, DVZ_ERROR for invalid input
+ */
+DVZ_EXPORT DvzResult
+dvz_panel_title_set_layout(DvzPanelTitle* title, float reserve_px, float gap_px);
+
+
+/**
+ * Show or hide a title while retaining its layout reserve.
+ *
+ * @param title title handle
+ * @param visible whether the title is rendered and queryable
+ * @return DVZ_OK on success, DVZ_ERROR for an invalid title
+ */
+DVZ_EXPORT DvzResult dvz_panel_title_set_visible(DvzPanelTitle* title, bool visible);
+
+
+/**
+ * Remove a title, its generated text and its reserve contribution.
+ *
+ * @param title title handle, or NULL
+ */
+DVZ_EXPORT void dvz_panel_title_destroy(DvzPanelTitle* title);
+
+
+/**
  * Create a retained annotation object attached to a panel.
  *
  * @param panel the panel
