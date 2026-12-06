@@ -4,7 +4,7 @@
 
 <nav class="dvz-example-nav dvz-example-nav--top" aria-label="Example navigation">
 <div class="dvz-example-nav__siblings">
-<span class="dvz-example-nav__previous"><a href="../technique-depth-test/">← Previous: Depth Test Toggle</a></span>
+<span class="dvz-example-nav__previous"><a href="../scientific-3d-mix/">← Previous: Scientific 3D Mix</a></span>
 <span class="dvz-example-nav__next"><a href="../selection-pixel/">Next: Pixel Selection →</a></span>
 </div>
 </nav>
@@ -81,7 +81,7 @@ The marker grid uploads position, color, diameter_px, angle, and shape arrays, i
 
 <nav class="dvz-example-nav dvz-example-nav--bottom" aria-label="Example navigation">
 <div class="dvz-example-nav__siblings">
-<span class="dvz-example-nav__previous"><a href="../technique-depth-test/">← Previous: Depth Test Toggle</a></span>
+<span class="dvz-example-nav__previous"><a href="../scientific-3d-mix/">← Previous: Scientific 3D Mix</a></span>
 <span class="dvz-example-nav__next"><a href="../selection-pixel/">Next: Pixel Selection →</a></span>
 </div>
 </nav>

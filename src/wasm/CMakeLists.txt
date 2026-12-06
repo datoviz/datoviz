@@ -53,6 +53,8 @@ add_executable(datoviz_wasm_scene
     ${PROJECT_SOURCE_DIR}/examples/c/features/mesh_texture.c
     ${PROJECT_SOURCE_DIR}/examples/c/features/sampled_planes.c
     ${PROJECT_SOURCE_DIR}/examples/c/features/scientific_wboit.c
+    ${PROJECT_SOURCE_DIR}/examples/c/features/scientific_3d_mix.c
+    ${PROJECT_SOURCE_DIR}/examples/c/features/scientific_linked_views.c
     ${PROJECT_SOURCE_DIR}/examples/c/features/obj_loading.c
     ${PROJECT_SOURCE_DIR}/examples/c/features/orientation_gizmo.c
     ${PROJECT_SOURCE_DIR}/examples/c/features/overlay_card.c

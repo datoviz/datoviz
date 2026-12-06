@@ -2965,6 +2965,8 @@ try {
     "features_sampled_planes",
     "features_scientific_wboit",
     "features_indexed_item_state",
+    "features_scientific_3d_mix",
+    "features_scientific_linked_views",
   ];
   for (let i = 0; i < expectedScenarioIds.length; i++) {
     const ptr = Module._dvz_wasm_api_scenario_id(i);
@@ -2976,7 +2978,9 @@ try {
       id === "features_probe_labels" ||
       id === "features_selection_sphere" ||
       id === "features_selection_mesh_instances" ||
-      id === "features_image_probe"
+      id === "features_image_probe" ||
+      id === "features_scientific_3d_mix" ||
+      id === "features_scientific_linked_views"
     ) {
       requireOk(
         (Module._dvz_wasm_api_scenario_requirements(i) & (1 << 8)) !== 0,

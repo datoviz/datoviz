@@ -2,11 +2,11 @@
   "schema": "datoviz.public-examples.v1",
   "source": "examples/c/MANIFEST.yaml",
   "generated_by": "tools/build_examples_manifest.py",
-  "count": 122,
+  "count": 124,
   "categories": {
     "advanced": 6,
     "composite": 2,
-    "feature": 74,
+    "feature": 76,
     "runtime": 5,
     "showcase": 18,
     "start": 1,
@@ -16,7 +16,7 @@
     "diagnostic": 1,
     "experimental": 19,
     "prototype": 1,
-    "supported": 101
+    "supported": 103
   },
   "examples": [
     {
@@ -2042,6 +2042,145 @@
       "primary_feature": "histogram",
       "python_source": "examples/python/gallery/features/histogram.py",
       "python_source_url": "https://github.com/datoviz/datoviz/blob/main/examples/python/gallery/features/histogram.py",
+      "python_status": "direct-engine"
+    },
+    {
+      "id": "features_scientific_3d_mix",
+      "title": "Scientific 3D Mix",
+      "category": "feature",
+      "lane": "features",
+      "stage": "v0.4_required",
+      "status": "supported",
+      "source": "examples/c/features/scientific_3d_mix.c",
+      "source_url": "https://github.com/datoviz/datoviz/blob/main/examples/c/features/scientific_3d_mix.c",
+      "page": "features/scientific-3d-mix.md",
+      "summary": "This example mixes opaque, masked and translucent scientific 3D content in one arcball panel.",
+      "validation": "smoke+interaction+screenshot",
+      "build_command": "just example-c features/scientific_3d_mix",
+      "smoke_command": "./build/examples/c/features/scientific_3d_mix --png",
+      "tags": [
+        "scientific-3d",
+        "transparency",
+        "wboit",
+        "alpha-mask",
+        "picking"
+      ],
+      "data": {
+        "kind": "synthetic"
+      },
+      "data_kind": "synthetic",
+      "media": {
+        "screenshot": {
+          "expected": true,
+          "status": "available",
+          "source": "data/gallery/v0.4/features/features_scientific_3d_mix.png",
+          "site_asset": "/assets/gallery/v0.4/features/features_scientific_3d_mix.webp"
+        }
+      },
+      "webgpu_status": "webgpu-live",
+      "webgpu_status_label": "Live in browser",
+      "webgpu_requirements": [
+        "sphere",
+        "path",
+        "mesh",
+        "point",
+        "texture",
+        "wboit",
+        "alpha-mask",
+        "query-readback",
+        "arcball"
+      ],
+      "webgpu": {
+        "status": "webgpu-live",
+        "route": "examples/webgpu/live.html?id=features_scientific_3d_mix",
+        "requirements": [
+          "sphere",
+          "path",
+          "mesh",
+          "point",
+          "texture",
+          "wboit",
+          "alpha-mask",
+          "query-readback",
+          "arcball"
+        ],
+        "rendering_effects": [
+          {
+            "effect": "wboit",
+            "status": "supported"
+          }
+        ]
+      },
+      "webgpu_route": "examples/webgpu/live.html?id=features_scientific_3d_mix",
+      "webgpu_site_route": "/examples/webgpu/live.html?id=features_scientific_3d_mix",
+      "primary_feature": "scientific-3d-mix",
+      "python_source": "examples/python/gallery/features/scientific_3d_mix.py",
+      "python_source_url": "https://github.com/datoviz/datoviz/blob/main/examples/python/gallery/features/scientific_3d_mix.py",
+      "python_status": "direct-engine"
+    },
+    {
+      "id": "features_scientific_linked_views",
+      "title": "Scientific Linked Views",
+      "category": "feature",
+      "lane": "features",
+      "stage": "v0.4_required",
+      "status": "supported",
+      "source": "examples/c/features/scientific_linked_views.c",
+      "source_url": "https://github.com/datoviz/datoviz/blob/main/examples/c/features/scientific_linked_views.c",
+      "page": "features/scientific-linked-views.md",
+      "summary": "This example links a 3D view of scattered sites with a 2D view of one slice through them.",
+      "validation": "smoke+interaction+screenshot",
+      "build_command": "just example-c features/scientific_linked_views",
+      "smoke_command": "./build/examples/c/features/scientific_linked_views --png",
+      "tags": [
+        "scientific-3d",
+        "linked-views",
+        "selection",
+        "picking"
+      ],
+      "data": {
+        "kind": "synthetic"
+      },
+      "data_kind": "synthetic",
+      "media": {
+        "screenshot": {
+          "expected": true,
+          "status": "available",
+          "source": "data/gallery/v0.4/features/features_scientific_linked_views.png",
+          "site_asset": "/assets/gallery/v0.4/features/features_scientific_linked_views.webp"
+        }
+      },
+      "webgpu_status": "webgpu-live",
+      "webgpu_status_label": "Live in browser",
+      "webgpu_requirements": [
+        "sphere",
+        "mesh",
+        "texture",
+        "image",
+        "alpha-mask",
+        "query-readback",
+        "arcball",
+        "panzoom"
+      ],
+      "webgpu": {
+        "status": "webgpu-live",
+        "route": "examples/webgpu/live.html?id=features_scientific_linked_views",
+        "requirements": [
+          "sphere",
+          "mesh",
+          "texture",
+          "image",
+          "alpha-mask",
+          "query-readback",
+          "arcball",
+          "panzoom"
+        ]
+      },
+      "webgpu_route": "examples/webgpu/live.html?id=features_scientific_linked_views",
+      "webgpu_site_route": "/examples/webgpu/live.html?id=features_scientific_linked_views",
+      "primary_feature": "scientific-linked-views",
+      "python_source": "examples/python/gallery/features/scientific_linked_views.py",
+      "python_source_url": "https://github.com/datoviz/datoviz/blob/main/examples/python/gallery/features/scientific_linked_views.py",
       "python_status": "direct-engine"
     },
     {

@@ -5,7 +5,7 @@
 <nav class="dvz-example-nav dvz-example-nav--top" aria-label="Example navigation">
 <div class="dvz-example-nav__siblings">
 <span class="dvz-example-nav__previous"><a href="../alpha-blending/">← Previous: Alpha Blending</a></span>
-<span class="dvz-example-nav__next"><a href="../picking/">Next: Picking →</a></span>
+<span class="dvz-example-nav__next"><a href="../scientific-3d-mix/">Next: Scientific 3D Mix →</a></span>
 </div>
 </nav>
 
@@ -88,6 +88,6 @@ Both panels upload the same eight large point sprites at the corners of a small 
 <nav class="dvz-example-nav dvz-example-nav--bottom" aria-label="Example navigation">
 <div class="dvz-example-nav__siblings">
 <span class="dvz-example-nav__previous"><a href="../alpha-blending/">← Previous: Alpha Blending</a></span>
-<span class="dvz-example-nav__next"><a href="../picking/">Next: Picking →</a></span>
+<span class="dvz-example-nav__next"><a href="../scientific-3d-mix/">Next: Scientific 3D Mix →</a></span>
 </div>
 </nav>

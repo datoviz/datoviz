@@ -162,6 +162,7 @@ sections:
           - features_scientific_wboit
           - features_alpha_blending
           - features_technique_depth_test
+          - features_scientific_3d_mix
       - title: Interaction & Selection
         examples:
           - features_picking
@@ -169,6 +170,7 @@ sections:
           - features_selection_sphere
           - features_indexed_item_state
           - features_selection_mesh_instances
+          - features_scientific_linked_views
       - title: Animation & Updates
         examples:
           - features_animation_tracks

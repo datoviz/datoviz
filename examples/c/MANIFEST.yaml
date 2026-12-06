@@ -301,6 +301,10 @@ batches:
     - advanced_gui_implot
     - advanced_qt_hosting
 
+  review-23-scientific-3d:
+    - features_scientific_3d_mix
+    - features_scientific_linked_views
+
 examples:
   - id: features_basic_scene
     title: Basic Scene
@@ -1369,6 +1373,79 @@ examples:
       - statistics
       - axes
       - panzoom
+
+  - id: features_scientific_3d_mix
+    title: Scientific 3D Mix
+    stage: v0.4_required
+    category: feature
+    primary_feature: scientific-3d-mix
+    lane: features
+    source: examples/c/features/scientific_3d_mix.c
+    python:
+      source: examples/python/gallery/features/scientific_3d_mix.py
+      status: direct-engine
+    validation: smoke+interaction+screenshot
+    media: *rotation_preview
+    data:
+      kind: synthetic
+    portability: portable-scenario
+    webgpu:
+      status: webgpu-live
+      route: examples/webgpu/live.html?id=features_scientific_3d_mix
+      requirements:
+        - sphere
+        - path
+        - mesh
+        - point
+        - texture
+        - wboit
+        - alpha-mask
+        - query-readback
+        - arcball
+      rendering_effects:
+        - effect: wboit
+          status: supported
+    agent_copy_safe: true
+    tags:
+      - scientific-3d
+      - transparency
+      - wboit
+      - alpha-mask
+      - picking
+
+  - id: features_scientific_linked_views
+    title: Scientific Linked Views
+    stage: v0.4_required
+    category: feature
+    primary_feature: scientific-linked-views
+    lane: features
+    source: examples/c/features/scientific_linked_views.c
+    python:
+      source: examples/python/gallery/features/scientific_linked_views.py
+      status: direct-engine
+    validation: smoke+interaction+screenshot
+    media: *rotation_preview
+    data:
+      kind: synthetic
+    portability: portable-scenario
+    webgpu:
+      status: webgpu-live
+      route: examples/webgpu/live.html?id=features_scientific_linked_views
+      requirements:
+        - sphere
+        - mesh
+        - texture
+        - image
+        - alpha-mask
+        - query-readback
+        - arcball
+        - panzoom
+    agent_copy_safe: true
+    tags:
+      - scientific-3d
+      - linked-views
+      - selection
+      - picking
 
   - id: runtime_app_glfw
     title: GLFW App

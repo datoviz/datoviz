@@ -1230,6 +1230,12 @@ async function main() {
         ['features_sampled_planes', { label: 'Sampled Planes' }],
         ['features_indexed_item_state', { label: 'Indexed Item State', kind: 'animated' }],
         ['features_scientific_wboit', { label: 'Scientific 3D Transparency', kind: 'animated' }],
+        ['features_scientific_3d_mix', { label: 'Scientific 3D Mix', kind: 'query' }],
+        [
+          'features_scientific_linked_views',
+          // The figure centre is the gutter between the two panels; aim at a projected 2D site.
+          { label: 'Scientific Linked Views', kind: 'query', pointerX: 0.716, pointerY: 0.574 },
+        ],
         ['features_reference_grid', { label: 'Reference Grid' }],
         ['features_bounds_overlay', { label: 'Bounds Overlay' }],
         ['composites_graph', { label: 'Graph Composite' }],
@@ -1625,6 +1631,18 @@ async function main() {
       ['features_sampled_planes', 'Sampled Planes', 'webgpu_live_sampled_planes.png', 'sampled-planes'],
       ['features_indexed_item_state', 'Indexed Item State', 'webgpu_live_indexed_item_state.png', 'indexed-item-state'],
       ['features_scientific_wboit', 'Scientific 3D Transparency', 'webgpu_live_scientific_wboit.png', 'scientific-wboit'],
+      [
+        'features_scientific_3d_mix',
+        'Scientific 3D Mix',
+        'webgpu_live_scientific_3d_mix.png',
+        'scientific-3d-mix',
+      ],
+      [
+        'features_scientific_linked_views',
+        'Scientific Linked Views',
+        'webgpu_live_scientific_linked_views.png',
+        'scientific-linked-views',
+      ],
       ['features_reference_grid', 'Reference Grid', 'webgpu_live_reference_grid.png', 'reference-grid'],
       ['features_bounds_overlay', 'Bounds Overlay', 'webgpu_live_bounds_overlay.png', 'bounds-overlay'],
       ['features_panel_multi', 'Multiple Panels', 'webgpu_live_panel_multi.png', 'multi-panel'],

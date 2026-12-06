@@ -4,7 +4,7 @@
 
 <nav class="dvz-example-nav dvz-example-nav--top" aria-label="Example navigation">
 <div class="dvz-example-nav__siblings">
-<span class="dvz-example-nav__previous"><a href="../selection-mesh-instances/">← Previous: Mesh Instance Selection</a></span>
+<span class="dvz-example-nav__previous"><a href="../scientific-linked-views/">← Previous: Scientific Linked Views</a></span>
 <span class="dvz-example-nav__next"><a href="../timer-animation/">Next: Timer Animation →</a></span>
 </div>
 </nav>
@@ -87,7 +87,7 @@ The cube keeps its mesh geometry and material, while a rotation track updates it
 
 <nav class="dvz-example-nav dvz-example-nav--bottom" aria-label="Example navigation">
 <div class="dvz-example-nav__siblings">
-<span class="dvz-example-nav__previous"><a href="../selection-mesh-instances/">← Previous: Mesh Instance Selection</a></span>
+<span class="dvz-example-nav__previous"><a href="../scientific-linked-views/">← Previous: Scientific Linked Views</a></span>
 <span class="dvz-example-nav__next"><a href="../timer-animation/">Next: Timer Animation →</a></span>
 </div>
 </nav>

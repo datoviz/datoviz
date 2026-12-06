@@ -861,6 +861,25 @@ This example compares overlapping 3D points with depth testing enabled and disab
 
 </div>
 
+<div class="card" markdown="1">
+
+### [Scientific 3D Mix](features/scientific-3d-mix.md)
+
+<div class="dvz-gallery-media dvz-gallery-media--video" data-gallery-lazy="video">
+  <a class="dvz-gallery-media-target" href="scientific-3d-mix/" aria-label="Scientific 3D Mix"></a>
+  <img class="dvz-gallery-poster" src="../../assets/gallery/v0.4/features/features_scientific_3d_mix.poster.webp" alt="Scientific 3D Mix" loading="lazy">
+  <video class="dvz-gallery-video" muted loop playsinline preload="none"
+         poster="../../assets/gallery/v0.4/features/features_scientific_3d_mix.poster.webp" aria-label="Scientific 3D Mix preview">
+    <source data-src="../../assets/gallery/v0.4/features/features_scientific_3d_mix.mp4" type="video/mp4">
+  </video>
+</div>
+
+`features`<br><span>`scientific-3d`, `transparency`, `wboit`, `alpha-mask`, `picking`</span>
+
+This example mixes opaque, masked and translucent scientific 3D content in one arcball panel.
+
+</div>
+
 </div>
 
 ## Interaction & Selection { #interaction-selection }
@@ -924,6 +943,25 @@ This example styles complementary clipped halves through one copied state bank.
 `features`
 
 This example queries and selects individual instances of one mesh visual.
+
+</div>
+
+<div class="card" markdown="1">
+
+### [Scientific Linked Views](features/scientific-linked-views.md)
+
+<div class="dvz-gallery-media dvz-gallery-media--video" data-gallery-lazy="video">
+  <a class="dvz-gallery-media-target" href="scientific-linked-views/" aria-label="Scientific Linked Views"></a>
+  <img class="dvz-gallery-poster" src="../../assets/gallery/v0.4/features/features_scientific_linked_views.poster.webp" alt="Scientific Linked Views" loading="lazy">
+  <video class="dvz-gallery-video" muted loop playsinline preload="none"
+         poster="../../assets/gallery/v0.4/features/features_scientific_linked_views.poster.webp" aria-label="Scientific Linked Views preview">
+    <source data-src="../../assets/gallery/v0.4/features/features_scientific_linked_views.mp4" type="video/mp4">
+  </video>
+</div>
+
+`features`<br><span>`scientific-3d`, `linked-views`, `selection`, `picking`</span>
+
+This example links a 3D view of scattered sites with a 2D view of one slice through them.
 
 </div>
 

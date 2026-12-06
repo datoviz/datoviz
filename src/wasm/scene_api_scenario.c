@@ -62,6 +62,8 @@ DvzScenarioSpec dvz_example_marker_symbols_scenario(void);
 DvzScenarioSpec dvz_example_mesh_texture_scenario(void);
 DvzScenarioSpec dvz_example_sampled_planes_scenario(void);
 DvzScenarioSpec dvz_example_scientific_wboit_scenario(void);
+DvzScenarioSpec dvz_example_scientific_3d_mix_scenario(void);
+DvzScenarioSpec dvz_example_scientific_linked_views_scenario(void);
 DvzScenarioSpec dvz_example_obj_loading_scenario(void);
 DvzScenarioSpec dvz_example_orientation_gizmo_scenario(void);
 DvzScenarioSpec dvz_example_overlay_card_scenario(void);
@@ -312,6 +314,10 @@ static DvzScenarioSpec _scenario_spec(uint32_t index)
         return dvz_example_scientific_wboit_scenario();
     case 94:
         return dvz_example_indexed_item_state_scenario();
+    case 95:
+        return dvz_example_scientific_3d_mix_scenario();
+    case 96:
+        return dvz_example_scientific_linked_views_scenario();
     default:
         return (DvzScenarioSpec){0};
     }

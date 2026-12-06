@@ -500,6 +500,16 @@ export const LIVE_EXAMPLES = [
     animate: true,
   },
   {
+    id: "features_scientific_3d_mix",
+    label: "Scientific 3D Mix",
+    scenarioId: "features_scientific_3d_mix",
+  },
+  {
+    id: "features_scientific_linked_views",
+    label: "Scientific Linked Views",
+    scenarioId: "features_scientific_linked_views",
+  },
+  {
     id: "features_mesh_texture",
     label: "Textured Mesh",
     scenarioId: "features_mesh_texture",

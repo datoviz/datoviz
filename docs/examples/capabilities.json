@@ -3,11 +3,11 @@
   "source": "examples/c/MANIFEST.yaml",
   "generated_by": "tools/build_capabilities.py",
   "example_manifest": "docs/examples/examples.json",
-  "example_count": 122,
+  "example_count": 124,
   "categories": {
     "advanced": 6,
     "composite": 2,
-    "feature": 74,
+    "feature": 76,
     "runtime": 5,
     "showcase": 18,
     "start": 1,
@@ -17,7 +17,7 @@
     "diagnostic": 1,
     "experimental": 19,
     "prototype": 1,
-    "supported": 101
+    "supported": 103
   },
   "capabilities": {
     "composites": {
@@ -182,7 +182,7 @@
         ]
       },
       "synthetic": {
-        "count": 108,
+        "count": 110,
         "examples": [
           {
             "id": "features_basic_scene",
@@ -495,6 +495,22 @@
             "status": "supported",
             "source": "examples/c/features/histogram.c",
             "page": "features/histogram.md"
+          },
+          {
+            "id": "features_scientific_3d_mix",
+            "title": "Scientific 3D Mix",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_3d_mix.c",
+            "page": "features/scientific-3d-mix.md"
+          },
+          {
+            "id": "features_scientific_linked_views",
+            "title": "Scientific Linked Views",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_linked_views.c",
+            "page": "features/scientific-linked-views.md"
           },
           {
             "id": "runtime_app_glfw",
@@ -1845,6 +1861,32 @@
           }
         ]
       },
+      "scientific-3d-mix": {
+        "count": 1,
+        "examples": [
+          {
+            "id": "features_scientific_3d_mix",
+            "title": "Scientific 3D Mix",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_3d_mix.c",
+            "page": "features/scientific-3d-mix.md"
+          }
+        ]
+      },
+      "scientific-linked-views": {
+        "count": 1,
+        "examples": [
+          {
+            "id": "features_scientific_linked_views",
+            "title": "Scientific Linked Views",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_linked_views.c",
+            "page": "features/scientific-linked-views.md"
+          }
+        ]
+      },
       "scientific-wboit": {
         "count": 1,
         "examples": [
@@ -2193,6 +2235,19 @@
             "status": "experimental",
             "source": "examples/c/showcases/gpu_particle_smoke.c",
             "page": "showcases/gpu-particle-smoke.md"
+          }
+        ]
+      },
+      "alpha-mask": {
+        "count": 1,
+        "examples": [
+          {
+            "id": "features_scientific_3d_mix",
+            "title": "Scientific 3D Mix",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_3d_mix.c",
+            "page": "features/scientific-3d-mix.md"
           }
         ]
       },
@@ -3480,6 +3535,19 @@
           }
         ]
       },
+      "linked-views": {
+        "count": 1,
+        "examples": [
+          {
+            "id": "features_scientific_linked_views",
+            "title": "Scientific Linked Views",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_linked_views.c",
+            "page": "features/scientific-linked-views.md"
+          }
+        ]
+      },
       "lorenz": {
         "count": 1,
         "examples": [
@@ -4062,6 +4130,27 @@
           }
         ]
       },
+      "picking": {
+        "count": 2,
+        "examples": [
+          {
+            "id": "features_scientific_3d_mix",
+            "title": "Scientific 3D Mix",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_3d_mix.c",
+            "page": "features/scientific-3d-mix.md"
+          },
+          {
+            "id": "features_scientific_linked_views",
+            "title": "Scientific Linked Views",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_linked_views.c",
+            "page": "features/scientific-linked-views.md"
+          }
+        ]
+      },
       "pixel": {
         "count": 2,
         "examples": [
@@ -4567,6 +4656,27 @@
           }
         ]
       },
+      "scientific-3d": {
+        "count": 2,
+        "examples": [
+          {
+            "id": "features_scientific_3d_mix",
+            "title": "Scientific 3D Mix",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_3d_mix.c",
+            "page": "features/scientific-3d-mix.md"
+          },
+          {
+            "id": "features_scientific_linked_views",
+            "title": "Scientific Linked Views",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_linked_views.c",
+            "page": "features/scientific-linked-views.md"
+          }
+        ]
+      },
       "sdf": {
         "count": 1,
         "examples": [
@@ -4590,6 +4700,19 @@
             "status": "supported",
             "source": "examples/c/visuals/segment.c",
             "page": "visuals/segment.md"
+          }
+        ]
+      },
+      "selection": {
+        "count": 1,
+        "examples": [
+          {
+            "id": "features_scientific_linked_views",
+            "title": "Scientific Linked Views",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_linked_views.c",
+            "page": "features/scientific-linked-views.md"
           }
         ]
       },
@@ -4965,7 +5088,7 @@
         ]
       },
       "transparency": {
-        "count": 1,
+        "count": 2,
         "examples": [
           {
             "id": "features_scientific_wboit",
@@ -4974,6 +5097,14 @@
             "status": "supported",
             "source": "examples/c/features/scientific_wboit.c",
             "page": "features/scientific-wboit.md"
+          },
+          {
+            "id": "features_scientific_3d_mix",
+            "title": "Scientific 3D Mix",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_3d_mix.c",
+            "page": "features/scientific-3d-mix.md"
           }
         ]
       },
@@ -5120,6 +5251,19 @@
             "status": "prototype",
             "source": "examples/c/showcases/brain_volume.c",
             "page": "showcases/brain-volume.md"
+          }
+        ]
+      },
+      "wboit": {
+        "count": 1,
+        "examples": [
+          {
+            "id": "features_scientific_3d_mix",
+            "title": "Scientific 3D Mix",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_3d_mix.c",
+            "page": "features/scientific-3d-mix.md"
           }
         ]
       },

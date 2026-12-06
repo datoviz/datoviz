@@ -8,8 +8,8 @@ generated in Vulkan-capable environments and should not be committed accidentall
 
 ## Evidence Counts
 
-- Reviewed public C examples generated for the website: 122
-- Examples declaring screenshot validation: 110
+- Reviewed public C examples generated for the website: 124
+- Examples declaring screenshot validation: 112
 - Examples that should have video or motion evidence: 10
 
 ## Commands
@@ -69,6 +69,8 @@ and should be committed through that submodule, not copied into the main reposit
 | [Guide Spans](features/guide-spans.md) | [`examples/c/features/guide_spans.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/guide_spans.c) | `supported` | `smoke+screenshot` |
 | [Bars And Bands](features/bars-bands.md) | [`examples/c/features/bars_bands.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/bars_bands.c) | `supported` | `smoke+screenshot` |
 | [Histogram](features/histogram.md) | [`examples/c/features/histogram.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/histogram.c) | `supported` | `smoke+screenshot` |
+| [Scientific 3D Mix](features/scientific-3d-mix.md) | [`examples/c/features/scientific_3d_mix.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/scientific_3d_mix.c) | `supported` | `smoke+interaction+screenshot` |
+| [Scientific Linked Views](features/scientific-linked-views.md) | [`examples/c/features/scientific_linked_views.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/scientific_linked_views.c) | `supported` | `smoke+interaction+screenshot` |
 | [Offscreen Capture](runtime/offscreen-capture.md) | [`examples/c/runtime/offscreen_capture.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/runtime/offscreen_capture.c) | `supported` | `smoke+screenshot` |
 | [Visual Transform](features/visual-transform.md) | [`examples/c/features/visual_transform.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/visual_transform.c) | `supported` | `smoke+screenshot` |
 | [Panel View 2D](features/panel-view2d.md) | [`examples/c/features/panel_view2d.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/panel_view2d.c) | `supported` | `smoke+animation+screenshot` |
