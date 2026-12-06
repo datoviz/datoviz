@@ -220,11 +220,9 @@ _add_projected(LinkedViewsState* state, DvzLinkChannel* channel, const uint64_t*
     DvzVisual* visual = dvz_point(state->scene, 0);
     if (visual == NULL)
         return NULL;
+    // Plain discs: GPU queries do not evaluate styled point coverage, so a point style would
+    // make hover and click in this view fail closed.
     dvz_visual_set_query_capabilities(visual, DVZ_QUERY_CAPABILITY_ITEM);
-    DvzPointStyleDesc style = dvz_point_style_desc();
-    style.aspect = DVZ_SHAPE_ASPECT_OUTLINE;
-    style.stroke_width_px = 1.5f;
-    style.edge_color = example_graphite_cyan_color(EXAMPLE_STYLE_COLOR_PANEL_BG);
     DvzVisualDataUpdate updates[] = {
         {.attr_name = "position", .data = positions, .item_count = SITE_COUNT},
         {.attr_name = "color", .data = colors, .item_count = SITE_COUNT},
@@ -234,7 +232,6 @@ _add_projected(LinkedViewsState* state, DvzLinkChannel* channel, const uint64_t*
     DvzVisualAttachDesc attach = dvz_visual_attach_desc();
     attach.z_layer = 1;
     if (dvz_visual_set_data_many(visual, updates, 3) != 0 ||
-        dvz_point_set_style(visual, &style) != 0 ||
         dvz_visual_set_depth_test(visual, false) != 0 ||
         dvz_visual_set_alpha_mode(visual, DVZ_ALPHA_BLENDED) != 0 ||
         dvz_visual_set_link_keys(visual, channel, keys, SITE_COUNT) != 0 ||

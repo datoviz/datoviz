@@ -45,8 +45,6 @@
 /*  Typedefs                                                                                     */
 /*************************************************************************************************/
 
-typedef struct DvzQueryIdentitySlot DvzQueryIdentitySlot;
-
 struct DvzQueryIdentitySlot
 {
     DvzVisual* visual;
@@ -434,30 +432,25 @@ bool _dvz_scene_query_material_contributes(const DvzVisual* visual)
 
 
 /**
- * Arbitrate one item or face query across several world visuals with one GPU identity pass.
+ * Select the visuals of a multi-visual identity pass.
  *
- * @param figure the figure
- * @param runtime the DRP2 runtime
- * @param executor retained request executor
- * @param caps capability snapshot
- * @param pending pending query request
- * @param request_ndc panel-local request NDC
+ * @param figure parent figure
+ * @param pending pending request, copied into the pass
  * @param profile selected query profile
- * @param out_result output result
- * @return true when the identity pass produced a terminal result, false to use the legacy route
+ * @param out_result terminal result when the selection fails closed
+ * @param out_pass pass receiving the selected participants and blockers
+ * @return DECLINED for the per-family route, ANSWERED for a terminal result, READY to build
  */
-bool _dvz_scene_query_identity_process(
-    DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
-    const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
-    const vec2 request_ndc, DvzQueryProfile profile, DvzQueryResult* out_result)
+DvzSceneQueryIdentityStep _dvz_scene_query_identity_select(
+    DvzFigure* figure, const DvzPendingQueryRequest* pending, DvzQueryProfile profile,
+    DvzQueryResult* out_result, DvzSceneQueryIdentityPass* out_pass)
 {
     ANN(figure);
-    ANN(executor);
-    ANN(caps);
     ANN(pending);
     ANN(pending->panel);
-    ANN(request_ndc);
     ANN(out_result);
+    ANN(out_pass);
+    *out_pass = (DvzSceneQueryIdentityPass){0};
 
     const DvzPanel* panel = pending->panel;
     uint32_t capability = _dvz_scene_query_target_capability(pending->request.target);
@@ -467,16 +460,14 @@ bool _dvz_scene_query_identity_process(
         (capability == 0 && !pending->navigation_depth) ||
         !_identity_target_supported(pending->request.target) || panel->visual_count < 2)
     {
-        return false;
+        return DVZ_SCENE_QUERY_IDENTITY_DECLINED;
     }
-    const uint32_t payload_format = with_depth ? DVZ_FORMAT_R32G32_UINT : DVZ_FORMAT_R32_UINT;
-    const uint32_t payload_size = with_depth ? 2 * sizeof(uint32_t) : sizeof(uint32_t);
 
     DvzQueryIdentitySlot* slots = NULL;
     if (!_dvz_scene_query_alloc(
             "identity", (void**)&slots, panel->visual_count, sizeof(DvzQueryIdentitySlot)))
     {
-        return false;
+        return DVZ_SCENE_QUERY_IDENTITY_DECLINED;
     }
     uint32_t count = 0;
     uint32_t selectable_count = 0;
@@ -492,12 +483,12 @@ bool _dvz_scene_query_identity_process(
         out_result->hit = false;
         if (collect_visual != NULL)
             out_result->visual_id = _scene_visual_public_id(figure->scene, collect_visual);
-        return true;
+        return DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
     }
     if (!collected || selectable_count == 0 || count < 2)
     {
         dvz_free(slots);
-        return false;
+        return DVZ_SCENE_QUERY_IDENTITY_DECLINED;
     }
     /* Only the frontmost visible identity is arbitrated on depth; other hit policies would
      * need every covered identity, which one shared target cannot return. */
@@ -505,44 +496,64 @@ bool _dvz_scene_query_identity_process(
     {
         out_result->status = DVZ_QUERY_STATUS_UNSUPPORTED_TARGET;
         dvz_free(slots);
-        return true;
-    }
-    if (runtime == NULL)
-    {
-        out_result->status = DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
-        dvz_free(slots);
-        return true;
+        return DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
     }
 
-    uint32_t target_width = 0;
-    uint32_t target_height = 0;
-    if (!_dvz_scene_query_target_extent(figure, panel, &target_width, &target_height))
-    {
-        dvz_free(slots);
-        return false;
-    }
-    /* Retained DRP2 objects of a per-family plan, or of an identity pass with another payload,
-     * have another plan shape and format; rebuild them for this pass. */
-    if (!executor->active_query_composed || executor->active_query_profile != profile)
-        _scene_request_executor_destroy(executor);
-    if (!_scene_request_executor_prepare(executor, runtime))
-    {
-        out_result->status = DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
-        dvz_free(slots);
-        return true;
-    }
-    executor->active_query_composed = true;
-    executor->active_query_family = DVZ_SCENE_VISUAL_FAMILY_NONE;
-    executor->active_query_target = pending->request.target;
-    executor->active_query_profile = profile;
+    out_pass->figure = figure;
+    out_pass->pending = *pending;
+    out_pass->profile = profile;
+    out_pass->slots = slots;
+    out_pass->count = count;
+    out_pass->payload_format = with_depth ? DVZ_FORMAT_R32G32_UINT : DVZ_FORMAT_R32_UINT;
+    out_pass->payload_size = with_depth ? 2 * sizeof(uint32_t) : sizeof(uint32_t);
+    return DVZ_SCENE_QUERY_IDENTITY_READY;
+}
 
+
+
+/**
+ * Build the shared identity plan of a selected pass.
+ *
+ * On ANSWERED the pass is destroyed. On READY `pass->plan` holds one render node, one identity
+ * target and the readback of its one-texel payload.
+ *
+ * @param pass selected pass
+ * @param executor request executor providing timing counters
+ * @param caps capability snapshot used by family builds
+ * @param request_ndc request position in panel NDC
+ * @param out_result terminal result when the build ends the request
+ * @return DECLINED, ANSWERED or READY
+ */
+DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
+    DvzSceneQueryIdentityPass* pass, DvzSceneRequestExecutor* executor,
+    const DvzCapabilitySnapshot* caps, const vec2 request_ndc, DvzQueryResult* out_result)
+{
+    ANN(pass);
+    ANN(pass->figure);
+    ANN(pass->slots);
+    ANN(executor);
+    ANN(caps);
+    ANN(request_ndc);
+    ANN(out_result);
+    DvzFigure* figure = pass->figure;
+    const DvzPendingQueryRequest* pending = &pass->pending;
+    DvzQueryIdentitySlot* slots = pass->slots;
+    const uint32_t count = pass->count;
+
+    if (!_dvz_scene_query_target_extent(
+            figure, pending->panel, &pass->target_width, &pass->target_height))
+    {
+        _dvz_scene_query_identity_pass_destroy(pass);
+        return DVZ_SCENE_QUERY_IDENTITY_DECLINED;
+    }
     DvzFramePlan* plan = dvz_frame_plan("figure.query.identity", pending->request.request_id);
     if (plan == NULL)
     {
         out_result->status = DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
-        dvz_free(slots);
-        return true;
+        _dvz_scene_query_identity_pass_destroy(pass);
+        return DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
     }
+    pass->plan = plan;
 
     /* Build every contribution in draw order with a frozen, compact token range. */
     uint64_t phase_start = executor->timing_enabled ? dvz_time_monotonic_ns() : 0;
@@ -575,7 +586,7 @@ bool _dvz_scene_query_identity_process(
             .executor = executor,
             .pending = &slot->pending,
             .caps = caps,
-            .profile = profile,
+            .profile = pass->profile,
             .identity = &slot->identity,
         };
         slot->build.request_ndc[0] = request_ndc[0];
@@ -609,20 +620,17 @@ bool _dvz_scene_query_identity_process(
             "scene query request %" PRIu64 " identity token range exceeds 32 bits",
             pending->request.request_id);
         out_result->status = DVZ_QUERY_STATUS_DECODE_FAILED;
-        dvz_frame_plan_destroy(plan);
-        _identity_slots_destroy(slots, count);
-        return true;
+        _dvz_scene_query_identity_pass_destroy(pass);
+        return DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
     }
     if (contributed == 0)
     {
         const uint32_t none[2] = {0, 0};
-        _identity_decode(figure, pending, slots, count, none, payload_size, out_result);
-        dvz_frame_plan_destroy(plan);
-        _identity_slots_destroy(slots, count);
-        return true;
+        _dvz_scene_query_identity_finish(pass, none, pass->payload_size, out_result);
+        return DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
     }
 
-    /* One render node, one r32uint target and its transient depth buffer for all visuals. */
+    /* One render node, one identity target and its transient depth buffer for all visuals. */
     bool ok = dvz_frame_plan_render_panel(
         plan, "panel.query", "target.query", true,
         (DvzPanelDesc){.x = 0, .y = 0, .width = 1, .height = 1});
@@ -642,40 +650,138 @@ bool _dvz_scene_query_identity_process(
                           (slot->blocker ? DVZ_SCENE_QUERY_TOKEN_BLOCKER_BIT : 0u);
         }
         _dvz_scene_query_apply_identity_state(
-            plan, pending->panel, slot->visual, slot->node_slot, request_ndc, target_width,
-            target_height, token_flags);
+            plan, pending->panel, slot->visual, slot->node_slot, request_ndc, pass->target_width,
+            pass->target_height, token_flags);
     }
     ok = ok && _dvz_scene_query_plan_append_readback_format(
-                   plan, pending->request.request_id, payload_format);
+                   plan, pending->request.request_id, pass->payload_format);
     if (!ok || !dvz_frame_plan_render_metadata_complete(plan))
     {
         log_error(
             "scene query request %" PRIu64 " failed to assemble the identity readback plan",
             pending->request.request_id);
         out_result->status = DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
-        dvz_frame_plan_destroy(plan);
-        _identity_slots_destroy(slots, count);
+        _dvz_scene_query_identity_pass_destroy(pass);
+        return DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
+    }
+    return DVZ_SCENE_QUERY_IDENTITY_READY;
+}
+
+
+
+/**
+ * Decode the identity or identity/depth payload of a built pass, then destroy the pass.
+ *
+ * @param pass built pass
+ * @param payload payload words, at least `pass->payload_size` bytes
+ * @param payload_size payload byte size
+ * @param out_result output result
+ */
+void _dvz_scene_query_identity_finish(
+    DvzSceneQueryIdentityPass* pass, const uint32_t* payload, uint32_t payload_size,
+    DvzQueryResult* out_result)
+{
+    ANN(pass);
+    ANN(payload);
+    ANN(out_result);
+    const uint32_t words[2] = {
+        payload[0], payload_size >= 2 * sizeof(uint32_t) ? payload[1] : 0u};
+    _identity_decode(
+        pass->figure, &pass->pending, pass->slots, pass->count, words, payload_size, out_result);
+    _dvz_scene_query_identity_pass_destroy(pass);
+}
+
+
+
+/**
+ * Release the plan and per-visual scratch of an identity pass.
+ *
+ * @param pass pass, reset to empty
+ */
+void _dvz_scene_query_identity_pass_destroy(DvzSceneQueryIdentityPass* pass)
+{
+    if (pass == NULL)
+        return;
+    if (pass->plan != NULL)
+        dvz_frame_plan_destroy(pass->plan);
+    if (pass->slots != NULL)
+        _identity_slots_destroy(pass->slots, pass->count);
+    *pass = (DvzSceneQueryIdentityPass){0};
+}
+
+
+
+/**
+ * Answer a multi-visual request with one native identity pass.
+ *
+ * @param figure parent figure
+ * @param runtime native DRP2 runtime
+ * @param executor request executor owning retained query objects
+ * @param caps capability snapshot
+ * @param pending pending request
+ * @param request_ndc request position in panel NDC
+ * @param profile selected query profile
+ * @param out_result output result
+ * @return false when the per-family route must answer
+ */
+bool _dvz_scene_query_identity_process(
+    DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
+    const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
+    const vec2 request_ndc, DvzQueryProfile profile, DvzQueryResult* out_result)
+{
+    ANN(figure);
+    ANN(executor);
+    ANN(caps);
+    ANN(pending);
+    ANN(request_ndc);
+    ANN(out_result);
+
+    DvzSceneQueryIdentityPass pass = {0};
+    DvzSceneQueryIdentityStep step =
+        _dvz_scene_query_identity_select(figure, pending, profile, out_result, &pass);
+    if (step != DVZ_SCENE_QUERY_IDENTITY_READY)
+        return step == DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
+    if (runtime == NULL)
+    {
+        out_result->status = DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
+        _dvz_scene_query_identity_pass_destroy(&pass);
         return true;
     }
+    /* Retained DRP2 objects of a per-family plan, or of an identity pass with another payload,
+     * have another plan shape and format; rebuild them for this pass. */
+    if (!executor->active_query_composed || executor->active_query_profile != profile)
+        _scene_request_executor_destroy(executor);
+    if (!_scene_request_executor_prepare(executor, runtime))
+    {
+        out_result->status = DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
+        _dvz_scene_query_identity_pass_destroy(&pass);
+        return true;
+    }
+    executor->active_query_composed = true;
+    executor->active_query_family = DVZ_SCENE_VISUAL_FAMILY_NONE;
+    executor->active_query_target = pending->request.target;
+    executor->active_query_profile = profile;
+
+    step = _dvz_scene_query_identity_build(&pass, executor, caps, request_ndc, out_result);
+    if (step != DVZ_SCENE_QUERY_IDENTITY_READY)
+        return step == DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
 
     uint32_t payload[2] = {0, 0};
     bool executed = false;
-    ok = _dvz_scene_query_execute_readback(
-        figure->scene, executor, caps, plan, target_width, target_height, payload_format,
-        (uint8_t*)payload, payload_size, &executed);
-    dvz_frame_plan_destroy(plan);
+    bool ok = _dvz_scene_query_execute_readback(
+        figure->scene, executor, caps, pass.plan, pass.target_width, pass.target_height,
+        pass.payload_format, (uint8_t*)payload, pass.payload_size, &executed);
     if (!ok)
     {
         out_result->status =
             executed ? DVZ_QUERY_STATUS_READBACK_FAILED : DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
-        _identity_slots_destroy(slots, count);
+        _dvz_scene_query_identity_pass_destroy(&pass);
         return true;
     }
 
-    phase_start = executor->timing_enabled ? dvz_time_monotonic_ns() : 0;
-    _identity_decode(figure, pending, slots, count, payload, payload_size, out_result);
+    uint64_t phase_start = executor->timing_enabled ? dvz_time_monotonic_ns() : 0;
+    _dvz_scene_query_identity_finish(&pass, payload, pass.payload_size, out_result);
     if (executor->timing_enabled)
         executor->last_timing.decode_ns += dvz_time_monotonic_ns() - phase_start;
-    _identity_slots_destroy(slots, count);
     return true;
 }

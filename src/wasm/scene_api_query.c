@@ -176,7 +176,36 @@ static bool _query_emit_result(
         return false;
     }
 
-    // Browser packets currently execute one family's plan, without cross-visual depth.
+    // Several eligible visuals share one depth-tested identity pass, as in the native runtime.
+    DvzSceneQueryIdentityPass pass = {0};
+    DvzSceneQueryIdentityStep step = _dvz_scene_query_identity_select(
+        figure, pending, out_result->profile, out_result, &pass);
+    if (step == DVZ_SCENE_QUERY_IDENTITY_READY)
+    {
+        step = _dvz_scene_query_identity_build(
+            &pass, &scene->scene->query_executor, &scene->caps, request_ndc, out_result);
+    }
+    if (step == DVZ_SCENE_QUERY_IDENTITY_ANSWERED)
+        return false;
+    if (step == DVZ_SCENE_QUERY_IDENTITY_READY)
+    {
+        scene->query_pending = *pending;
+        scene->query_input_revision = figure->query_input_revision;
+        scene->query_identity = pass;
+        scene->query_composed = true;
+        scene->query_plan = (DvzSceneQueryPlan){
+            .target_width = pass.target_width,
+            .target_height = pass.target_height,
+            .format = pass.payload_format,
+            .byte_size = pass.payload_size,
+        };
+        scene->query_result = *out_result;
+        scene->query_panel = pending->panel;
+        scene->query_active = true;
+        return true;
+    }
+
+    // Requests the identity pass declines keep one family's plan, without cross-visual depth.
     DvzSceneTargetKind target = pending->request.target;
     if (target == DVZ_SCENE_TARGET_NONE || target == DVZ_SCENE_TARGET_OBJECT ||
         target == DVZ_SCENE_TARGET_ITEM || target == DVZ_SCENE_TARGET_FACE)
@@ -436,8 +465,10 @@ int dvz_wasm_api_emit_query_packets(uint32_t scene_handle, uint32_t figure_handl
             return _fail(scene, "WASM query emitter creation failed");
     }
 
+    DvzFramePlan* query_frame_plan =
+        scene->query_composed ? scene->query_identity.plan : scene->query_plan.scratch.plan;
     DvzDrp2CommandStream* query_stream = dvz_frame_plan_emitter_emit_drp2(
-        executor->emitter, scene->query_plan.scratch.plan, &query_caps, &scene->report, &emit_cfg);
+        executor->emitter, query_frame_plan, &query_caps, &scene->report, &emit_cfg);
     if (query_stream == NULL)
     {
         DvzQueryResult result = scene->query_result;
@@ -491,6 +522,20 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
         _clear_query(scene);
         if (!_scene_query_push_result_stamped(
                 scene->scene, stamp_panel, stale_serial, &stamp, &result))
+            return _fail(scene, "WASM query result queue push failed");
+        return 0;
+    }
+    if (scene->query_composed)
+    {
+        uint32_t payload[2] = {0, 0};
+        dvz_memcpy(payload, sizeof(payload), bytes, scene->query_plan.byte_size);
+        _dvz_scene_query_identity_finish(
+            &scene->query_identity, payload, scene->query_plan.byte_size, &result);
+        DvzPanel* panel = scene->query_panel;
+        const uint64_t freshness_serial = scene->query_pending.freshness_serial;
+        _clear_query(scene);
+        if (!_scene_query_push_result_stamped(
+                scene->scene, panel, freshness_serial, &stamp, &result))
             return _fail(scene, "WASM query result queue push failed");
         return 0;
     }

@@ -55,6 +55,8 @@ void _clear_query(DvzWasmApiScene* scene)
         return;
     if (scene->query_active)
         _scene_query_scratch_destroy(&scene->query_plan.scratch);
+    _dvz_scene_query_identity_pass_destroy(&scene->query_identity);
+    scene->query_composed = false;
     if (scene->frame_artifact != NULL)
         dvz_scene_frame_artifact_destroy(scene->frame_artifact);
     scene->frame_artifact = NULL;

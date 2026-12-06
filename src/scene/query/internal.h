@@ -366,6 +366,46 @@ bool _dvz_scene_query_encode_draw_index(const DvzSceneQueryBuildContext* ctx, ui
 
 bool _dvz_scene_query_identity_always(const DvzVisual* visual);
 
+typedef struct DvzQueryIdentitySlot DvzQueryIdentitySlot;
+
+/* Outcome of one identity-pass phase. */
+typedef enum
+{
+    DVZ_SCENE_QUERY_IDENTITY_DECLINED = 0, // the per-family route must answer
+    DVZ_SCENE_QUERY_IDENTITY_ANSWERED,     // the result is terminal; no GPU work is needed
+    DVZ_SCENE_QUERY_IDENTITY_READY,        // the next phase can run
+} DvzSceneQueryIdentityStep;
+
+/* One multi-visual identity pass, from selection to decode. Backend-neutral: the native executor
+ * runs its plan synchronously, browser packets run it asynchronously. */
+typedef struct DvzSceneQueryIdentityPass
+{
+    DvzFigure* figure;
+    DvzPendingQueryRequest pending;
+    DvzQueryProfile profile;
+    DvzQueryIdentitySlot* slots;
+    uint32_t count;
+    uint32_t payload_format;
+    uint32_t payload_size;
+    uint32_t target_width;
+    uint32_t target_height;
+    DvzFramePlan* plan;
+} DvzSceneQueryIdentityPass;
+
+DvzSceneQueryIdentityStep _dvz_scene_query_identity_select(
+    DvzFigure* figure, const DvzPendingQueryRequest* pending, DvzQueryProfile profile,
+    DvzQueryResult* out_result, DvzSceneQueryIdentityPass* out_pass);
+
+DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
+    DvzSceneQueryIdentityPass* pass, DvzSceneRequestExecutor* executor,
+    const DvzCapabilitySnapshot* caps, const vec2 request_ndc, DvzQueryResult* out_result);
+
+void _dvz_scene_query_identity_finish(
+    DvzSceneQueryIdentityPass* pass, const uint32_t* payload, uint32_t payload_size,
+    DvzQueryResult* out_result);
+
+void _dvz_scene_query_identity_pass_destroy(DvzSceneQueryIdentityPass* pass);
+
 bool _dvz_scene_query_identity_process(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
     const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,

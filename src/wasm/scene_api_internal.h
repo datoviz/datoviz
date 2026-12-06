@@ -161,6 +161,8 @@ struct DvzWasmApiScene
     DvzSceneVisualFamily query_family;
     DvzPanel* query_panel;
     DvzSceneQueryStamp query_stamp; /* scene state the in-flight query was emitted against */
+    DvzSceneQueryIdentityPass query_identity; /* multi-visual identity pass, when composed */
+    bool query_composed;
     bool query_active;
     void* wrappers[DVZ_WASM_API_MAX_WRAPPERS];
     uint32_t wrapper_count;

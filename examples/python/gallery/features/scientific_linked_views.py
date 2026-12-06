@@ -99,17 +99,14 @@ def _add_projected(scene, panel, sites, channel, keys):
     point = dvz.dvz_point(scene, 0)
     if not point:
         raise RuntimeError("dvz_point() failed")
+    # Plain discs: GPU queries do not evaluate styled point coverage, so a point style would
+    # make hover and click in this view fail closed.
     dvz.dvz_visual_set_query_capabilities(point, dvz.DVZ_QUERY_CAPABILITY_ITEM)
-    style = dvz.dvz_point_style_desc()
-    style.aspect = dvz.DVZ_SHAPE_ASPECT_OUTLINE
-    style.stroke_width_px = 1.5
-    style.edge_color = dvz.DvzColor(*PANEL_BG, 255)
     if (
         dvz.dvz_visual_set_data_many(
             point, {"position": positions, "color": _site_colors(sites), "diameter_px": sizes}
         )
         != 0
-        or dvz.dvz_point_set_style(point, ctypes.byref(style)) != 0
         or dvz.dvz_visual_set_depth_test(point, False) != 0
         or dvz.dvz_visual_set_link_keys(point, channel, keys) != 0
         # Blended points on a higher z-layer draw after the blended image.
