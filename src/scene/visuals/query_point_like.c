@@ -71,19 +71,95 @@ static bool _query_point_like_upload_bytes(
 
 
 /**
- * Apply the request-centered MVP and viewport to a query render node.
+ * Return the alpha factor of one item-state style row, mirroring `applyOneItemStateColor()`.
  *
- * @param plan frame plan
- * @param panel panel receiving the query
- * @param request_ndc request coordinate in panel-local NDC
- * @param target_width offscreen target width
- * @param target_height offscreen target height
+ * @param style packed style row `{flags, alpha, tint_mix, scale}`
+ * @return alpha multiplier
  */
-static void _query_point_like_apply_render_state(
-    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual,
-    const vec2 request_ndc, uint32_t target_width, uint32_t target_height)
+static float _query_item_style_alpha(const float style[4])
 {
-    _dvz_scene_query_apply_render_state(plan, panel, visual, request_ndc, target_width, target_height);
+    ANN(style);
+    uint32_t flags = style[0] > 0.0f ? (uint32_t)(style[0] + 0.5f) : 0u;
+    if ((flags & DVZ_ITEM_STATE_VISUAL_ALPHA) == 0)
+        return 1.0f;
+    float alpha = style[1];
+    if (!(alpha > 0.0f))
+        return 0.0f;
+    return alpha > 1.0f ? 1.0f : alpha;
+}
+
+
+
+/**
+ * Return the source vertex index of one draw-order vertex, honouring a bound index buffer.
+ *
+ * @param visual retained visual
+ * @param draw_index draw-order vertex index
+ * @param out_index output source vertex index
+ * @return true when the index is readable
+ */
+static bool _query_source_index(const DvzVisual* visual, uint64_t draw_index, uint64_t* out_index)
+{
+    ANN(visual);
+    ANN(out_index);
+    const DvzSceneBuffer* buffer = _visual_family_state(visual)->buffer;
+    if (buffer == NULL || buffer->data == NULL || buffer->desc.byte_size == 0)
+    {
+        *out_index = draw_index;
+        return true;
+    }
+    uint32_t stride = buffer->desc.stride;
+    uint64_t offset = 0;
+    if ((stride != sizeof(uint16_t) && stride != sizeof(uint32_t)) ||
+        _dvz_mul_u64_overflows(draw_index, stride, &offset) ||
+        offset > buffer->desc.byte_size || stride > buffer->desc.byte_size - offset)
+    {
+        return false;
+    }
+    const uint8_t* data = (const uint8_t*)buffer->data + offset;
+    if (stride == sizeof(uint16_t))
+    {
+        uint16_t index = 0;
+        dvz_memcpy(&index, sizeof(index), data, sizeof(index));
+        *out_index = index;
+    }
+    else
+    {
+        uint32_t index = 0;
+        dvz_memcpy(&index, sizeof(index), data, sizeof(index));
+        *out_index = index;
+    }
+    return true;
+}
+
+
+
+/**
+ * Return the draw-order index of one vertex of one primitive in the retained topology.
+ *
+ * @param topology retained primitive topology
+ * @param primitive primitive index
+ * @param vertex vertex index within the primitive
+ * @return draw-order vertex index
+ */
+static uint64_t _query_primitive_draw_index(
+    DvzPrimitiveTopology topology, uint64_t primitive, uint32_t vertex)
+{
+    switch (topology)
+    {
+    case DVZ_PRIMITIVE_TOPOLOGY_POINT_LIST:
+        return primitive;
+    case DVZ_PRIMITIVE_TOPOLOGY_LINE_LIST:
+        return 2 * primitive + vertex;
+    case DVZ_PRIMITIVE_TOPOLOGY_LINE_STRIP:
+    case DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP:
+        return primitive + vertex;
+    case DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN:
+        return vertex == 0 ? 0 : primitive + vertex;
+    case DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST:
+    default:
+        return 3 * primitive + vertex;
+    }
 }
 
 
@@ -117,7 +193,6 @@ bool _scene_query_point_like_build_ex(
     DvzPanel* panel = ctx->panel;
     DvzVisual* visual = ctx->visual;
     const DvzPendingQueryRequest* pending = ctx->pending;
-    vec2 request_ndc = {ctx->request_ndc[0], ctx->request_ndc[1]};
 
     const DvzVisualAttr* pos_attr = NULL;
     const DvzVisualAttr* color_attr = NULL;
@@ -140,26 +215,39 @@ bool _scene_query_point_like_build_ex(
     uint64_t size_bytes = 0;
     if (_dvz_mul_u64_overflows(pos_attr->item_count, pos_attr->item_size, &position_bytes) ||
         _dvz_mul_u64_overflows(
-            color_attr->item_count, sizeof(DvzSceneQueryIdentity), &color_bytes) ||
+            color_attr->item_count, sizeof(DvzSceneQueryIdPayload), &color_bytes) ||
         _dvz_mul_u64_overflows(size_attr->item_count, size_attr->item_size, &size_bytes))
     {
         log_error("%s query request buffer size overflow", label);
         return false;
     }
 
-    if (pos_attr->item_count > UINT32_MAX - ctx->identity_base)
+    if (pos_attr->item_count >= UINT32_MAX)
         return false;
     if (!_scene_query_color_alpha(
             visual, pos_attr->item_count, false, &out_plan->scratch.query_alpha))
         return false;
     out_plan->scratch.query_identity =
-        dvz_calloc(pos_attr->item_count, sizeof(DvzSceneQueryIdentity));
+        dvz_calloc(pos_attr->item_count, sizeof(DvzSceneQueryIdPayload));
     if (out_plan->scratch.query_identity == NULL)
+    {
+        _scene_query_scratch_destroy(&out_plan->scratch);
         return false;
+    }
     for (uint32_t i = 0; i < pos_attr->item_count; i++)
     {
-        out_plan->scratch.query_identity[i].id = ctx->identity_base + i + 1u;
-        out_plan->scratch.query_identity[i].alpha = out_plan->scratch.query_alpha[i];
+        out_plan->scratch.query_identity[i].id = i + 1u;
+        /* Items hidden by item state render nothing, so they carry neither identity nor depth. */
+        out_plan->scratch.query_identity[i].alpha =
+            _scene_query_item_state_alpha(visual, i) > 0.0f ? out_plan->scratch.query_alpha[i]
+                                                            : 0.0f;
+    }
+    if (!_dvz_scene_query_encode_payload_ids(
+            ctx, out_plan->scratch.query_identity, pos_attr->item_count))
+    {
+        log_error("%s query identity token range overflow", label);
+        _scene_query_scratch_destroy(&out_plan->scratch);
+        return false;
     }
 
     uint32_t target_width = 0;
@@ -167,20 +255,27 @@ bool _scene_query_point_like_build_ex(
     if (!_dvz_scene_query_target_extent(figure, panel, &target_width, &target_height))
         return false;
 
-    DvzFramePlan* plan = dvz_frame_plan(plan_id, pending->request.request_id);
+
+    char position_id[DVZ_SCENE_LABEL_SIZE];
+    char color_id[DVZ_SCENE_LABEL_SIZE];
+    char size_id[DVZ_SCENE_LABEL_SIZE];
+    _dvz_scene_query_resource_id(ctx, "position", position_id, sizeof(position_id));
+    _dvz_scene_query_resource_id(ctx, "color", color_id, sizeof(color_id));
+    _dvz_scene_query_resource_id(ctx, "size", size_id, sizeof(size_id));
+
+    bool owned = _dvz_scene_query_plan_owned(ctx);
+    DvzFramePlan* plan = _dvz_scene_query_plan_open(ctx, plan_id);
     bool ok = plan != NULL;
-    ok =
-        ok &&
-        _query_point_like_upload_bytes(
-            plan, "query0_position", position_bytes, "position", pos_attr->data,
-            DVZ_FRAME_PLAN_RESOURCE_ROLE_POSITION, metadata_visual_type, pos_attr->item_count,
-            0) &&
-        _query_point_like_upload_bytes(
-            plan, "query0_color", color_bytes, "query_id", out_plan->scratch.query_identity,
-            DVZ_FRAME_PLAN_RESOURCE_ROLE_COLOR, metadata_visual_type, color_attr->item_count, 1) &&
-        _query_point_like_upload_bytes(
-            plan, "query0_size", size_bytes, "size", size_attr->data,
-            DVZ_FRAME_PLAN_RESOURCE_ROLE_SIZE, metadata_visual_type, size_attr->item_count, 2);
+    ok = ok &&
+         _query_point_like_upload_bytes(
+             plan, position_id, position_bytes, "position", pos_attr->data,
+             DVZ_FRAME_PLAN_RESOURCE_ROLE_POSITION, metadata_visual_type, pos_attr->item_count, 0) &&
+         _query_point_like_upload_bytes(
+             plan, color_id, color_bytes, "query_id", out_plan->scratch.query_identity,
+             DVZ_FRAME_PLAN_RESOURCE_ROLE_COLOR, metadata_visual_type, color_attr->item_count, 1) &&
+         _query_point_like_upload_bytes(
+             plan, size_id, size_bytes, "size", size_attr->data,
+             DVZ_FRAME_PLAN_RESOURCE_ROLE_SIZE, metadata_visual_type, size_attr->item_count, 2);
 
     DvzFramePlanVisualMeta metadata = {0};
     metadata.has_metadata = true;
@@ -197,45 +292,23 @@ bool _scene_query_point_like_build_ex(
     metadata.has_item_range = visual->has_item_range;
     metadata.item_range_first = visual->item_range_first;
     metadata.item_range_count = visual->item_range_count;
-    dvz_strlcpy(metadata.position_id, "query0_position", sizeof(metadata.position_id));
-    dvz_strlcpy(metadata.color_id, "query0_color", sizeof(metadata.color_id));
-    dvz_strlcpy(metadata.size_id, "query0_size", sizeof(metadata.size_id));
+    dvz_strlcpy(metadata.position_id, position_id, sizeof(metadata.position_id));
+    dvz_strlcpy(metadata.color_id, color_id, sizeof(metadata.color_id));
+    dvz_strlcpy(metadata.size_id, size_id, sizeof(metadata.size_id));
 
-    ok = ok && dvz_frame_plan_render_panel(
-                   plan, "panel.query", "target.query", true,
-                   (DvzPanelDesc){.x = 0, .y = 0, .width = 1, .height = 1}) &&
-         dvz_frame_plan_render_visual(plan, "query0") &&
-         dvz_frame_plan_render_visual_metadata(plan, &metadata);
-    if (ok)
-    {
-        _query_point_like_apply_render_state(
-            plan, panel, visual, request_ndc, target_width, target_height);
-    }
-
-    DvzFramePlanCopyDesc copy = dvz_frame_plan_copy_desc();
-    copy.src_resource_id = "target.query";
-    copy.dst_resource_id = "buf.query";
-    copy.extent[0] = 1;
-    copy.extent[1] = 1;
-    copy.extent[2] = 1;
-    copy.format = DVZ_FORMAT_R32_UINT;
-    copy.bytes_per_texel = sizeof(uint32_t);
-    copy.bytes_per_row = sizeof(uint32_t);
-    copy.rows_per_image = 1;
-    copy.byte_size = sizeof(uint32_t);
-    copy.request_id = pending->request.request_id;
-    ok = ok && dvz_frame_plan_copy_ex(plan, &copy) &&
-         dvz_frame_plan_readback(plan, "buf.query", "request.query");
+    ok = ok && _dvz_scene_query_plan_close(ctx, plan, &metadata, target_width, target_height);
     if (!ok)
     {
         log_error(
             "%s query request %" PRIu64 " failed to assemble the GPU readback plan",
             label, pending->request.request_id);
-        dvz_frame_plan_destroy(plan);
+        if (owned)
+            dvz_frame_plan_destroy(plan);
+        _scene_query_scratch_destroy(&out_plan->scratch);
         return false;
     }
 
-    out_plan->scratch.plan = plan;
+    out_plan->scratch.plan = owned ? plan : NULL;
     out_plan->target_width = target_width;
     out_plan->target_height = target_height;
     out_plan->format = DVZ_FORMAT_R32_UINT;
@@ -282,27 +355,179 @@ bool _scene_query_point_like_readout(
 }
 
 
+
+/*************************************************************************************************/
+/*  Shared query validity                                                                        */
+/*************************************************************************************************/
+
 /**
- * Count dense point-like identities for bounded composed-query token ranges.
+ * Return whether a visual carries a dense per-item state attribute.
  *
- * @param ctx family build context
- * @param out_count identity count
- * @return whether the count is representable
+ * @param visual retained visual
+ * @return true when `item_state` is present
  */
-bool _dvz_scene_query_dense_identity_count(
-    const DvzSceneQueryBuildContext* ctx, uint32_t* out_count)
+bool _scene_query_has_item_state(const DvzVisual* visual)
 {
-    const DvzVisualAttr* positions = NULL;
-    if (!_dvz_scene_query_dense_attr(ctx->visual, "position", sizeof(vec3), &positions))
+    ANN(visual);
+    const DvzVisualAttr* state = NULL;
+    return _dvz_scene_query_dense_attr(visual, "item_state", sizeof(uint32_t), &state) &&
+           state->item_count > 0;
+}
+
+
+
+/**
+ * Return the item-state alpha multiplier of one item, mirroring `applyItemStateColor()`.
+ *
+ * Hidden items (alpha zero) contribute neither identity nor depth to queries (D03/D04).
+ *
+ * @param visual retained visual
+ * @param item_index item index
+ * @return alpha multiplier in [0, 1], 1 when the visual has no item state
+ */
+float _scene_query_item_state_alpha(const DvzVisual* visual, uint64_t item_index)
+{
+    ANN(visual);
+    const DvzVisualAttr* state_attr = NULL;
+    if (!_dvz_scene_query_dense_attr(visual, "item_state", sizeof(uint32_t), &state_attr) ||
+        item_index >= state_attr->item_count)
     {
-        int position = _attr_index(ctx->visual, "position");
-        if (position >= 0 && ctx->visual->attrs[position].item_count > 0)
-            return false;
-        *out_count = 0;
-        return true;
+        return 1.0f;
     }
-    if (positions->item_count > UINT32_MAX)
+    uint32_t state = ((const uint32_t*)state_attr->data)[item_index];
+    const DvzSceneItemStateStyleParams* params =
+        &_visual_family_state(visual)->item_state_style_params;
+    bool selected = (state & DVZ_ITEM_STATE_SELECTED) != 0;
+    bool hovered = (state & DVZ_ITEM_STATE_HOVERED) != 0;
+    float alpha = 1.0f;
+    if (!selected)
+        alpha *= _query_item_style_alpha(params->unselected);
+    if (selected)
+        alpha *= _query_item_style_alpha(params->selected);
+    if (hovered)
+        alpha *= _query_item_style_alpha(params->hovered);
+    return alpha;
+}
+
+
+
+/**
+ * Return the per-item colors uploaded to point-like and sphere query shaders.
+ *
+ * The query shaders drop fragments whose color alpha is zero. Item-state alpha is folded into
+ * the uploaded alpha so hidden items are dropped by the same test; no hit is decided here.
+ *
+ * @param label diagnostic family label
+ * @param visual retained visual
+ * @param color_attr dense color attribute
+ * @param scratch scratch storage owning derived colors
+ * @param out_data output color data pointer
+ * @return true on success
+ */
+bool _scene_query_effective_colors(
+    const char* label, const DvzVisual* visual, const DvzVisualAttr* color_attr,
+    DvzSceneQueryScratch* scratch, const void** out_data)
+{
+    ANN(label);
+    ANN(visual);
+    ANN(color_attr);
+    ANN(scratch);
+    ANN(out_data);
+    *out_data = color_attr->data;
+    if (!_scene_query_has_item_state(visual))
+        return true;
+    DvzColor* colors = NULL;
+    if (!_dvz_scene_query_alloc(label, (void**)&colors, color_attr->item_count, sizeof(DvzColor)))
         return false;
-    *out_count = (uint32_t)positions->item_count;
+    const DvzColor* source = (const DvzColor*)color_attr->data;
+    for (uint64_t i = 0; i < color_attr->item_count; i++)
+    {
+        colors[i] = source[i];
+        if (!(_scene_query_item_state_alpha(visual, i) > 0.0f))
+            colors[i].a = 0;
+    }
+    dvz_free(scratch->query_colors);
+    scratch->query_colors = colors;
+    *out_data = colors;
     return true;
+}
+
+
+
+/**
+ * Clear the one-based IDs of expanded primitives that render no covered fragment.
+ *
+ * A primitive is dropped when its item is hidden by item state or when every source vertex has
+ * zero color alpha (the interpolated alpha is then zero everywhere, matching the render shader's
+ * discard). The query shader discards ID zero, so dropped primitives contribute neither identity
+ * nor depth.
+ *
+ * @param visual retained mesh or primitive visual
+ * @param base_vertex_count expanded vertex count of one instance
+ * @param draw_topology expanded draw topology (point, line or triangle list)
+ * @param ids expanded one-based IDs
+ * @param vertex_count total expanded vertex count
+ */
+void _scene_query_primitive_validity(
+    const DvzVisual* visual, uint64_t base_vertex_count, uint32_t draw_topology, uint32_t* ids,
+    uint64_t vertex_count)
+{
+    ANN(visual);
+    if (ids == NULL || base_vertex_count == 0 || vertex_count % base_vertex_count != 0)
+        return;
+    uint32_t prim_vertex_count = draw_topology == DVZ_PRIMITIVE_TOPOLOGY_POINT_LIST  ? 1u
+                                 : draw_topology == DVZ_PRIMITIVE_TOPOLOGY_LINE_LIST ? 2u
+                                                                                      : 3u;
+    if (base_vertex_count % prim_vertex_count != 0)
+        return;
+
+    const DvzVisualAttr* pos_attr = NULL;
+    const DvzVisualAttr* color_attr = NULL;
+    if (!_dvz_scene_query_dense_attr(visual, "position", sizeof(vec3), &pos_attr))
+        return;
+    bool has_colors =
+        _dvz_scene_query_dense_attr(visual, "color", sizeof(DvzColor), &color_attr) &&
+        color_attr->item_count == pos_attr->item_count;
+    bool any_transparent = false;
+    if (has_colors)
+    {
+        const DvzColor* colors = (const DvzColor*)color_attr->data;
+        for (uint64_t i = 0; i < color_attr->item_count && !any_transparent; i++)
+            any_transparent = colors[i].a == 0;
+    }
+    bool has_state = _scene_query_has_item_state(visual);
+    if (!any_transparent && !has_state)
+        return;
+
+    const DvzColor* colors = has_colors ? (const DvzColor*)color_attr->data : NULL;
+    DvzPrimitiveTopology topology = _visual_family_state(visual)->topology;
+    uint64_t instance_count = vertex_count / base_vertex_count;
+    uint64_t primitive_count = base_vertex_count / prim_vertex_count;
+    for (uint64_t inst = 0; inst < instance_count; inst++)
+    {
+        bool hidden = has_state && !(_scene_query_item_state_alpha(visual, inst) > 0.0f);
+        for (uint64_t prim = 0; prim < primitive_count; prim++)
+        {
+            bool covered = !hidden;
+            if (covered && any_transparent)
+            {
+                covered = false;
+                for (uint32_t j = 0; j < prim_vertex_count && !covered; j++)
+                {
+                    uint64_t source = 0;
+                    if (!_query_source_index(
+                            visual, _query_primitive_draw_index(topology, prim, j), &source) ||
+                        source >= color_attr->item_count || colors[source].a > 0)
+                    {
+                        covered = true;
+                    }
+                }
+            }
+            if (covered)
+                continue;
+            uint64_t first = inst * base_vertex_count + prim * prim_vertex_count;
+            for (uint32_t j = 0; j < prim_vertex_count; j++)
+                ids[first + j] = 0;
+        }
+    }
 }

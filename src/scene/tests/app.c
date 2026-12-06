@@ -11585,6 +11585,8 @@ int test_scene_app(TstSuite* suite)
     _test_scientific_oit_register(suite, tags);
     _test_scientific_points_register(suite, tags);
     _test_scientific_planes_register(suite, tags);
+    _test_scientific_queries_register(suite, tags);
+    _test_scientific_freshness_register(suite, tags);
 #endif
 
     return 0;

@@ -1067,6 +1067,16 @@ struct DvzHover
 };
 
 
+/* Freshness snapshot of the scene state that one query result depends on. */
+typedef struct DvzSceneQueryStamp
+{
+    uint64_t content;  /* panel query-content fingerprint mixed with the scene content generation */
+    uint64_t view;     /* panel view, camera and layout fingerprint */
+    uint64_t identity; /* scene identity generation (link keys, channels, visual destruction) */
+    bool valid;
+} DvzSceneQueryStamp;
+
+
 struct DvzItemInteraction
 {
     DvzScene* scene;
@@ -1084,6 +1094,8 @@ struct DvzItemInteraction
     double hover_figure_position[2];
     uint64_t hover_query_input_revision;
     bool active;
+    double pointer_pos[2];          /* last panel-local pointer position */
+    DvzSceneQueryStamp hover_stamp; /* freshness of the last applied hover result */
 };
 
 
@@ -1457,6 +1469,7 @@ struct DvzQueuedQueryResult
     DvzPanel* panel;
     uint64_t query_input_revision;
     uint64_t freshness_serial;
+    DvzSceneQueryStamp stamp;
     DvzQueryResult result;
 };
 
@@ -2457,6 +2470,8 @@ struct DvzScene
     uint64_t next_request_serial;
     uint32_t query_scope_count;
     DvzRequestFreshnessScope query_scopes[DVZ_SCENE_MAX_REQUEST_SCOPES];
+    uint64_t query_content_generation;  /* explicit content invalidations (destroy, capabilities) */
+    uint64_t query_identity_generation; /* link-key, channel and visual identity invalidations */
     DvzSampledField* text_bitmap_atlas;
     DvzSceneRequestFrameSubscription
         request_frame_subscriptions[DVZ_SCENE_MAX_REQUEST_FRAME_SUBSCRIPTIONS];
@@ -2466,6 +2481,27 @@ struct DvzScene
         bool force_readback_download_failure;
     } test;
 };
+
+
+/* Query freshness (src/scene/query/result.c, src/scene/interaction/core.c). */
+
+bool _scene_query_stamp_capture(const DvzPanel* panel, DvzSceneQueryStamp* out);
+
+/* Visual-module helper (src/scene/visuals/families.c); excludes item_state styling. */
+uint64_t _scene_visual_query_fingerprint(uint64_t hash, const DvzVisual* visual);
+
+bool _scene_query_stamp_current(const DvzPanel* panel, const DvzSceneQueryStamp* stamp);
+
+bool _scene_query_push_result_stamped(
+    DvzScene* scene, DvzPanel* panel, uint64_t freshness_serial, const DvzSceneQueryStamp* stamp,
+    const DvzQueryResult* result);
+
+bool _scene_item_interaction_apply_query_result_stamped(
+    DvzItemInteraction* interaction, uint32_t query_kind, const DvzQueryResult* query,
+    const DvzSceneQueryStamp* stamp);
+
+bool _scene_item_interaction_refresh_hover(DvzItemInteraction* interaction);
+
 
 
 void _scene_lights_init(DvzScene* scene);

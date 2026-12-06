@@ -224,6 +224,8 @@ static const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bo
         return fragment ? "mesh_textured_frag" : "mesh_textured_vert";
     case DVZ_SCENE_BUILTIN_SHADER_MESH_TEXTURED_WBOIT:
         return fragment ? "mesh_textured_wboit_frag" : "mesh_textured_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_MESH_TEXTURED_QUERY_U32:
+        return fragment ? "mesh_textured_query_u32_frag" : "mesh_textured_query_u32_vert";
     case DVZ_SCENE_BUILTIN_SHADER_GBUFFER_NORMAL:
         return fragment ? "gbuffer_normal_frag" : "primitive_lit_vert";
     case DVZ_SCENE_BUILTIN_SHADER_SURFACE_RESOLVE:

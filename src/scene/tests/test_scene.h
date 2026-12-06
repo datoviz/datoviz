@@ -459,6 +459,8 @@ int test_scene_vector_emit_glsl(TstContext* suite, const TstCase* item);
 
 int test_scene_vector_curved_emit_glsl(TstContext* suite, const TstCase* item);
 
+int test_scene_stroke_query_emit_wgsl(TstContext* suite, const TstCase* item);
+
 int test_scene_path_stroke_style(TstContext* suite, const TstCase* item);
 
 int test_scene_point_like_lowering_policy(TstContext* suite, const TstCase* item);

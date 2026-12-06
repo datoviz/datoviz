@@ -119,6 +119,10 @@ static void _scene_card_panel_size_px(const DvzFigure* figure, const DvzPanel* p
 
 static void _scene_card_hide(DvzSceneCard* card);
 
+static void _scene_card_panel_detach_visual(DvzPanel* panel, DvzVisual* visual);
+
+static int _scene_card_move_to_panel(DvzSceneCard* card, DvzPanel* panel);
+
 static bool _scene_card_realize(DvzFigure* figure, DvzSceneCard* card);
 
 static bool _scene_card_renderer_supported(DvzTextRenderer renderer);
@@ -937,8 +941,15 @@ static void _selection_card_update_from_query(DvzSelection* selection, const Dvz
         return;
     }
     if (selection->card.panel == NULL)
+    {
         _scene_card_init(&selection->card, panel);
-    selection->card.panel = panel;
+    }
+    else if (_scene_card_move_to_panel(&selection->card, panel) != 0)
+    {
+        log_error("failed to move the selection card to the queried panel");
+        _selection_card_hide(selection);
+        return;
+    }
     selection->card_panel = panel;
     selection->card_query = *query;
     selection->card.visible = true;
@@ -1259,6 +1270,83 @@ static void _scene_card_hide(DvzSceneCard* card)
         if (_visual_family_state(card->text_visual)->text.glyph_visual != NULL)
             dvz_visual_set_visible(_visual_family_state(card->text_visual)->text.glyph_visual, false);
     }
+}
+
+
+
+/**
+ * Detach one generated card visual from a panel without releasing the scene visual slot.
+ *
+ * @param panel the panel, or NULL
+ * @param visual the generated visual, or NULL
+ */
+static void _scene_card_panel_detach_visual(DvzPanel* panel, DvzVisual* visual)
+{
+    if (panel == NULL || visual == NULL)
+        return;
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+    {
+        if (panel->visuals[i].visual != visual)
+            continue;
+        for (uint32_t j = i + 1; j < panel->visual_count; j++)
+            panel->visuals[j - 1] = panel->visuals[j];
+        panel->visual_count--;
+        dvz_memset(
+            &panel->visuals[panel->visual_count], sizeof(DvzPanelAttach), 0,
+            sizeof(DvzPanelAttach));
+        for (uint32_t j = 0; j < panel->visual_count; j++)
+            panel->visuals[j].insertion_index = j;
+        return;
+    }
+}
+
+
+
+/**
+ * Move a reusable internal card and its generated visuals to another panel.
+ *
+ * The card keeps its style and its scene visual slots. The background and text visuals are
+ * detached from the previous panel and attached to the new one; the generated glyph visual is
+ * detached here and reattached to the text visual's panel by text preparation. The card is hidden
+ * and marked dirty so that the next realization recomputes its geometry in the new panel.
+ *
+ * @param card the card
+ * @param panel the new owning panel
+ * @return 0 on success, -1 when a generated visual cannot be attached to the new panel
+ */
+static int _scene_card_move_to_panel(DvzSceneCard* card, DvzPanel* panel)
+{
+    ANN(card);
+    ANN(panel);
+    DvzPanel* previous = card->panel;
+    if (previous == panel)
+        return 0;
+
+    _scene_card_hide(card);
+    DvzVisual* glyph_visual = card->text_visual != NULL
+                                  ? _visual_family_state(card->text_visual)->text.glyph_visual
+                                  : NULL;
+    _scene_card_panel_detach_visual(previous, card->background_visual);
+    _scene_card_panel_detach_visual(previous, card->text_visual);
+    _scene_card_panel_detach_visual(previous, glyph_visual);
+    if (previous != NULL && previous->figure != NULL)
+        _scene_notify_request_frame(previous->figure);
+
+    card->panel = panel;
+    card->figure_width = 0;
+    card->figure_height = 0;
+    card->realized_text[0] = '\0';
+    card->dirty = true;
+    if (card->background_visual != NULL &&
+        _scene_panel_add_generated_visual(
+            panel, card->background_visual, DVZ_GENERATED_VISUAL_OVERLAY_CARD, 0) != 0)
+        return -1;
+    if (card->text_visual != NULL &&
+        _scene_panel_add_generated_visual(
+            panel, card->text_visual, DVZ_GENERATED_VISUAL_OVERLAY_TEXT, 0) != 0)
+        return -1;
+    _scene_notify_request_frame(panel->figure);
+    return 0;
 }
 
 
@@ -1826,6 +1914,7 @@ void dvz_link_channel_destroy(DvzLinkChannel* channel)
                     panel->hover.link_channel = NULL;
             }
         }
+        scene->query_identity_generation++;
         (void)_scene_item_state_sync(scene, "destroy link channel item_state");
     }
     channel->scene = NULL;
@@ -2451,6 +2540,9 @@ void dvz_item_interaction_destroy(DvzItemInteraction* interaction)
     interaction->selection = NULL;
     interaction->owns_hover = false;
     interaction->owns_selection = false;
+    interaction->hover_pointer_valid = false;
+    interaction->hover_needs_refresh = false;
+    interaction->hover_stamp = (DvzSceneQueryStamp){0};
     interaction->active = false;
 }
 
@@ -2545,6 +2637,74 @@ void _scene_item_interaction_refresh_queries(DvzFigure* figure)
 
 
 /**
+ * Return whether this controller already has an unresolved hover query.
+ *
+ * @param interaction the item interaction
+ * @return whether a hover query is queued
+ */
+static bool _item_interaction_hover_queued(const DvzItemInteraction* interaction)
+{
+    ANN(interaction);
+    const DvzScene* scene = interaction->scene;
+    if (scene == NULL)
+        return false;
+    for (uint32_t i = 0; i < scene->pending_query_count; i++)
+    {
+        const DvzPendingQueryRequest* pending = &scene->pending_queries[i];
+        if (pending->item_interaction == interaction &&
+            pending->item_interaction_kind == DVZ_ITEM_INTERACTION_QUERY_HOVER)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+
+
+/**
+ * Return whether hover may currently issue queries for a stationary pointer.
+ *
+ * @param interaction the item interaction
+ * @return whether hover is enabled, the pointer is inside and no gesture owns it
+ */
+static bool _item_interaction_hover_idle(const DvzItemInteraction* interaction)
+{
+    ANN(interaction);
+    return interaction->active && interaction->desc.hover_enabled && interaction->hover != NULL &&
+           interaction->hover_pointer_valid && interaction->hover_buttons == 0 &&
+           !interaction->hover_dragging;
+}
+
+
+
+/**
+ * Queue one fresh hover query at the last pointer position and resume hover.
+ *
+ * @param interaction the item interaction
+ * @return whether the query was queued
+ */
+static bool _item_interaction_requery_hover(DvzItemInteraction* interaction)
+{
+    ANN(interaction);
+    // Map the last figure position into the current panel layout, as stationary refreshes do.
+    const DvzFigure* figure = interaction->panel->figure;
+    if (_item_interaction_queue_query(
+            interaction,
+            interaction->hover_figure_position[0] - interaction->panel->desc.x * figure->width,
+            interaction->hover_figure_position[1] - interaction->panel->desc.y * figure->height,
+            DVZ_ITEM_INTERACTION_QUERY_HOVER) != 0)
+    {
+        return false;
+    }
+    interaction->hover_suspended = false;
+    interaction->hover_needs_refresh = false;
+    return true;
+}
+
+
+
+/**
  * Apply a panel-local pointer event to an item interaction controller.
  *
  * @param interaction the item interaction
@@ -2579,6 +2739,10 @@ bool _scene_item_interaction_pointer(DvzItemInteraction* interaction, const DvzP
         ev->button >= DVZ_POINTER_BUTTON_LEFT && ev->button <= DVZ_POINTER_BUTTON_RIGHT
             ? 1u << ev->button
             : 0;
+    interaction->pointer_pos[0] = ev->pos[0];
+    interaction->pointer_pos[1] = ev->pos[1];
+
+    bool gesture_end = false;
     if (ev->type == DVZ_POINTER_EVENT_PRESS)
     {
         interaction->hover_buttons |= button;
@@ -2590,9 +2754,20 @@ bool _scene_item_interaction_pointer(DvzItemInteraction* interaction, const DvzP
         _item_interaction_suspend_hover(interaction);
     }
     else if (ev->type == DVZ_POINTER_EVENT_RELEASE)
+    {
         interaction->hover_buttons &= ~button;
+        gesture_end = true;
+    }
     else if (ev->type == DVZ_POINTER_EVENT_DRAG_STOP)
+    {
         interaction->hover_dragging = false;
+        gesture_end = true;
+    }
+
+    // Ending an owned gesture over the panel requeries hover once at the release position; a
+    // pre-gesture result was discarded at suspension and is never restored.
+    if (gesture_end && interaction->hover_suspended && _item_interaction_hover_idle(interaction))
+        return _item_interaction_requery_hover(interaction);
 
     if ((ev->type == DVZ_POINTER_EVENT_RELEASE || ev->type == DVZ_POINTER_EVENT_DRAG_STOP) &&
         interaction->hover_buttons == 0 && !interaction->hover_dragging &&
@@ -2609,6 +2784,7 @@ bool _scene_item_interaction_pointer(DvzItemInteraction* interaction, const DvzP
             return false;
         // Resume only on fresh motion, never by accepting a pre-gesture result after release.
         interaction->hover_suspended = false;
+        interaction->hover_needs_refresh = false;
         return _item_interaction_queue_query(
                    interaction, ev->pos[0], ev->pos[1], DVZ_ITEM_INTERACTION_QUERY_HOVER) == 0;
     }
@@ -2631,23 +2807,76 @@ bool _scene_item_interaction_pointer(DvzItemInteraction* interaction, const DvzP
  */
 void _scene_item_interaction_pointer_leave(DvzItemInteraction* interaction)
 {
-    if (interaction != NULL && interaction->active)
-    {
-        interaction->hover_pointer_valid = false;
-        interaction->hover_suspended = true;
-    }
-    if (interaction == NULL || !interaction->active || !interaction->desc.clear_hover_on_miss ||
-        interaction->hover == NULL)
-    {
+    if (interaction == NULL || !interaction->active)
         return;
-    }
+    interaction->hover_pointer_valid = false;
+    interaction->hover_suspended = true;
+    interaction->hover_needs_refresh = false;
+    if (!interaction->desc.clear_hover_on_miss || interaction->hover == NULL)
+        return;
     dvz_hover_clear(interaction->hover);
 }
 
 
 
 /**
- * Apply one resolved interaction-owned query result.
+ * Apply one resolved interaction-owned query result after a freshness check.
+ *
+ * A result whose execution-time stamp no longer matches the panel is dropped without styling.
+ * A dropped hover result owes one stationary requery. A NULL stamp means the result was computed
+ * against the current state.
+ *
+ * @param interaction the item interaction
+ * @param query_kind internal query kind
+ * @param query the query result
+ * @param stamp execution-time freshness stamp, or NULL for a synchronous current result
+ * @return whether the result was applied
+ */
+bool _scene_item_interaction_apply_query_result_stamped(
+    DvzItemInteraction* interaction, uint32_t query_kind, const DvzQueryResult* query,
+    const DvzSceneQueryStamp* stamp)
+{
+    if (interaction == NULL || !interaction->active || query == NULL)
+        return false;
+
+    if (stamp != NULL && !_scene_query_stamp_current(interaction->panel, stamp))
+    {
+        if (query_kind == DVZ_ITEM_INTERACTION_QUERY_HOVER)
+            interaction->hover_needs_refresh = true;
+        return false;
+    }
+
+    bool hit = query->hit && query->resolved_target != DVZ_SCENE_TARGET_NONE;
+    if (query_kind == DVZ_ITEM_INTERACTION_QUERY_HOVER)
+    {
+        if (interaction->hover == NULL || !interaction->desc.hover_enabled ||
+            interaction->hover_suspended)
+            return false;
+        if (stamp != NULL)
+            interaction->hover_stamp = *stamp;
+        else
+            (void)_scene_query_stamp_capture(interaction->panel, &interaction->hover_stamp);
+        if (hit || interaction->desc.clear_hover_on_miss)
+            (void)dvz_hover_apply_query(interaction->hover, query);
+        return true;
+    }
+    if (query_kind == DVZ_ITEM_INTERACTION_QUERY_SELECTION)
+    {
+        if (interaction->selection == NULL || !interaction->desc.selection_enabled)
+            return false;
+        if (hit)
+            (void)dvz_selection_apply_query(interaction->selection, query);
+        else if (interaction->desc.clear_selection_on_miss)
+            dvz_selection_clear(interaction->selection);
+        return true;
+    }
+    return false;
+}
+
+
+
+/**
+ * Apply one resolved interaction-owned query result computed against the current state.
  *
  * @param interaction the item interaction
  * @param query_kind internal query kind
@@ -2656,27 +2885,35 @@ void _scene_item_interaction_pointer_leave(DvzItemInteraction* interaction)
 void _scene_item_interaction_apply_query_result(
     DvzItemInteraction* interaction, uint32_t query_kind, const DvzQueryResult* query)
 {
-    if (interaction == NULL || !interaction->active || query == NULL)
-        return;
+    (void)_scene_item_interaction_apply_query_result_stamped(
+        interaction, query_kind, query, NULL);
+}
 
-    bool hit = query->hit && query->resolved_target != DVZ_SCENE_TARGET_NONE;
-    if (query_kind == DVZ_ITEM_INTERACTION_QUERY_HOVER)
-    {
-        if (interaction->hover == NULL || !interaction->desc.hover_enabled ||
-            interaction->hover_suspended)
-            return;
-        if (hit || interaction->desc.clear_hover_on_miss)
-            (void)dvz_hover_apply_query(interaction->hover, query);
-    }
-    else if (query_kind == DVZ_ITEM_INTERACTION_QUERY_SELECTION)
-    {
-        if (interaction->selection == NULL || !interaction->desc.selection_enabled)
-            return;
-        if (hit)
-            (void)dvz_selection_apply_query(interaction->selection, query);
-        else if (interaction->desc.clear_selection_on_miss)
-            dvz_selection_clear(interaction->selection);
-    }
+
+
+/**
+ * Queue one hover query for a stationary pointer when the hovered scene state changed.
+ *
+ * Requeries at most once per call, only while hover is idle (enabled, pointer inside the panel,
+ * no pressed button or drag) and no hover query is already queued. It fires when a hover result
+ * was dropped as stale or when the content, view or identity stamp of the last applied hover
+ * result no longer matches the panel. Hover and selection styling do not move the stamp.
+ *
+ * @param interaction the item interaction
+ * @return whether a hover query was queued
+ */
+bool _scene_item_interaction_refresh_hover(DvzItemInteraction* interaction)
+{
+    if (interaction == NULL || !_item_interaction_hover_idle(interaction))
+        return false;
+    if (_item_interaction_hover_queued(interaction))
+        return false;
+    bool refresh = interaction->hover_needs_refresh;
+    if (!refresh && interaction->hover_stamp.valid)
+        refresh = !_scene_query_stamp_current(interaction->panel, &interaction->hover_stamp);
+    if (!refresh)
+        return false;
+    return _item_interaction_requery_hover(interaction);
 }
 
 

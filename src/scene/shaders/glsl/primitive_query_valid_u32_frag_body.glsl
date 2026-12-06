@@ -7,7 +7,7 @@ layout(location = 1) in float fragAlpha;
 void main()
 {
     applyFragmentClip();
-    if (!(fragAlpha > 0.0) || isinf(fragAlpha))
+    if (!(fragAlpha > 0.0) || isinf(fragAlpha) || fragId == 0u)
         discard;
     outId = fragId;
 }

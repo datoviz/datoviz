@@ -16,6 +16,7 @@
 
 #include "_assertions.h"
 #include "_alloc.h"
+#include "_compat.h"
 #include "_log.h"
 #include "_overflow.h"
 #include "datoviz/math/_cglm.h"
@@ -154,25 +155,23 @@ bool _dvz_scene_query_target_extent(
 
 
 /**
- * Apply the request-centered MVP and viewport to a query render node.
+ * Resolve the request-centred MVP of one visual attachment.
  *
- * @param plan frame plan
  * @param panel panel receiving the query
+ * @param visual attached visual, or NULL for the panel MVP
  * @param request_ndc request coordinate in panel-local NDC
  * @param target_width offscreen target width
  * @param target_height offscreen target height
+ * @param token_flags identity token bits stored above the MVP flag mask
+ * @param out output MVP
  */
-void _dvz_scene_query_apply_render_state(
-    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual, const vec2 request_ndc,
-    uint32_t target_width, uint32_t target_height)
+static void _query_request_mvp(
+    const DvzPanel* panel, const DvzVisual* visual, const vec2 request_ndc,
+    uint32_t target_width, uint32_t target_height, uint32_t token_flags, DvzMVP* out)
 {
-    ANN(plan);
     ANN(panel);
     ANN(request_ndc);
-    DvzFramePlanNode* render = dvz_frame_plan_last_render_node(plan);
-    if (render == NULL || render->u.render.visual_count == 0)
-        return;
-
+    ANN(out);
     const DvzPanelAttach* attach = NULL;
     if (visual != NULL)
     {
@@ -194,10 +193,368 @@ void _dvz_scene_query_apply_render_state(
     };
     vec2 delta = {request_ndc[0] - target_ndc[0], request_ndc[1] - target_ndc[1]};
     _query_recenter_mvp(&mvp, delta);
+    mvp.flags = (mvp.flags & DVZ_SCENE_QUERY_TOKEN_FLAGS_MASK) | token_flags;
+    *out = mvp;
+}
+
+
+
+/**
+ * Apply the request-centered MVP and viewport to a query render node.
+ *
+ * @param plan frame plan
+ * @param panel panel receiving the query
+ * @param visual queried visual, or NULL for the panel MVP
+ * @param request_ndc request coordinate in panel-local NDC
+ * @param target_width offscreen target width
+ * @param target_height offscreen target height
+ */
+void _dvz_scene_query_apply_render_state(
+    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual, const vec2 request_ndc,
+    uint32_t target_width, uint32_t target_height)
+{
+    ANN(plan);
+    ANN(panel);
+    ANN(request_ndc);
+    DvzFramePlanNode* render = dvz_frame_plan_last_render_node(plan);
+    if (render == NULL || render->u.render.visual_count == 0)
+        return;
+
+    DvzMVP mvp = {0};
+    _query_request_mvp(panel, visual, request_ndc, target_width, target_height, 0, &mvp);
     render->u.render.has_mvp = true;
     render->u.render.apply_mvp = mvp;
     render->u.render.has_viewport = true;
     render->u.render.viewport =
         (DvzSceneViewportUniform){0.0f, 0.0f, (float)target_width, (float)target_height};
     render->u.render.controller_modes[0] = DVZ_CONTROLLER_APPLY;
+}
+
+
+
+/**
+ * Apply one visual's request-centred MVP and identity token bits inside a shared identity node.
+ *
+ * @param plan frame plan whose last node is the identity render node
+ * @param panel panel receiving the query
+ * @param visual contributing visual
+ * @param slot render-node visual slot of the contribution
+ * @param request_ndc request coordinate in panel-local NDC
+ * @param target_width offscreen target width
+ * @param target_height offscreen target height
+ * @param token_flags identity token bits for draw-index families, zero otherwise
+ */
+void _dvz_scene_query_apply_identity_state(
+    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual, uint32_t slot,
+    const vec2 request_ndc, uint32_t target_width, uint32_t target_height, uint32_t token_flags)
+{
+    ANN(plan);
+    ANN(panel);
+    ANN(visual);
+    ANN(request_ndc);
+    DvzFramePlanNode* render = dvz_frame_plan_last_render_node(plan);
+    if (render == NULL || slot >= render->u.render.visual_count)
+        return;
+
+    DvzMVP panel_mvp = {0};
+    _query_request_mvp(panel, NULL, request_ndc, target_width, target_height, 0, &panel_mvp);
+    DvzMVP mvp = {0};
+    _query_request_mvp(
+        panel, visual, request_ndc, target_width, target_height, token_flags, &mvp);
+    render->u.render.has_mvp = true;
+    render->u.render.apply_mvp = panel_mvp;
+    render->u.render.has_viewport = true;
+    render->u.render.viewport =
+        (DvzSceneViewportUniform){0.0f, 0.0f, (float)target_width, (float)target_height};
+    render->u.render.controller_modes[slot] = DVZ_CONTROLLER_APPLY;
+    render->u.render.visual_mvp[slot] = mvp;
+    render->u.render.visual_has_mvp[slot] = true;
+}
+
+
+
+/**
+ * Return whether a family build owns its frame plan rather than contributing to a shared one.
+ *
+ * @param ctx build context
+ * @return true outside identity passes
+ */
+bool _dvz_scene_query_plan_owned(const DvzSceneQueryBuildContext* ctx)
+{
+    ANN(ctx);
+    return ctx->identity == NULL;
+}
+
+
+
+/**
+ * Write the query resource id for one family resource suffix.
+ *
+ * Standalone family plans keep the historical `query0_` prefix. Identity contributions use the
+ * per-slot prefix so several visuals can share one plan and render node.
+ *
+ * @param ctx build context
+ * @param suffix resource suffix such as `position`
+ * @param out output buffer
+ * @param out_size output buffer size
+ */
+void _dvz_scene_query_resource_id(
+    const DvzSceneQueryBuildContext* ctx, const char* suffix, char* out, size_t out_size)
+{
+    ANN(ctx);
+    ANN(suffix);
+    ANN(out);
+    if (ctx->identity == NULL)
+        dvz_snprintf(out, out_size, "query0_%s", suffix);
+    else
+        dvz_snprintf(out, out_size, "%s_%s", ctx->identity->prefix, suffix);
+}
+
+
+
+/**
+ * Return the plan receiving a family's query uploads.
+ *
+ * @param ctx build context
+ * @param plan_id standalone plan id
+ * @return a new owned plan, or the borrowed shared identity plan
+ */
+DvzFramePlan* _dvz_scene_query_plan_open(
+    const DvzSceneQueryBuildContext* ctx, const char* plan_id)
+{
+    ANN(ctx);
+    ANN(plan_id);
+    ANN(ctx->pending);
+    if (ctx->identity != NULL)
+        return ctx->identity->plan;
+    return dvz_frame_plan(plan_id, ctx->pending->request.request_id);
+}
+
+
+
+/**
+ * Append the one-texel r32uint copy and readback used by every u32 query plan.
+ *
+ * @param plan frame plan
+ * @param request_id query request id
+ * @return true when both nodes were appended
+ */
+bool _dvz_scene_query_plan_append_readback(DvzFramePlan* plan, uint64_t request_id)
+{
+    return _dvz_scene_query_plan_append_readback_format(plan, request_id, DVZ_FORMAT_R32_UINT);
+}
+
+
+
+/**
+ * Append the one-texel copy and readback of an identity or identity/depth target.
+ *
+ * @param plan frame plan
+ * @param request_id readback correlation identity
+ * @param format DVZ_FORMAT_R32_UINT identity or DVZ_FORMAT_R32G32_UINT identity/depth pair
+ * @return whether the copy and readback were appended
+ */
+bool _dvz_scene_query_plan_append_readback_format(
+    DvzFramePlan* plan, uint64_t request_id, uint32_t format)
+{
+    ANN(plan);
+    const uint32_t payload_size =
+        format == DVZ_FORMAT_R32G32_UINT ? 2 * sizeof(uint32_t) : sizeof(uint32_t);
+    DvzFramePlanCopyDesc copy = dvz_frame_plan_copy_desc();
+    copy.src_resource_id = "target.query";
+    copy.dst_resource_id = "buf.query";
+    copy.extent[0] = 1;
+    copy.extent[1] = 1;
+    copy.extent[2] = 1;
+    copy.format = format;
+    copy.bytes_per_texel = payload_size;
+    copy.bytes_per_row = payload_size;
+    copy.rows_per_image = 1;
+    copy.byte_size = payload_size;
+    copy.request_id = request_id;
+    return dvz_frame_plan_copy_ex(plan, &copy) &&
+           dvz_frame_plan_readback(plan, "buf.query", "request.query");
+}
+
+
+
+/**
+ * Finish one family query plan.
+ *
+ * A standalone plan receives its render node, request-centred state, copy and readback. An
+ * identity contribution only returns its render metadata; the identity pass owns the node.
+ *
+ * @param ctx build context
+ * @param plan plan returned by `_dvz_scene_query_plan_open()`
+ * @param metadata family render metadata
+ * @param target_width offscreen target width
+ * @param target_height offscreen target height
+ * @return true on success
+ */
+bool _dvz_scene_query_plan_close(
+    const DvzSceneQueryBuildContext* ctx, DvzFramePlan* plan,
+    const DvzFramePlanVisualMeta* metadata, uint32_t target_width, uint32_t target_height)
+{
+    return _dvz_scene_query_plan_close_format(
+        ctx, plan, metadata, target_width, target_height, DVZ_FORMAT_R32_UINT);
+}
+
+
+
+/**
+ * Finish one family query plan with an explicit readback payload format.
+ *
+ * Inside an identity pass the pass owns the render node and readback, so the format only
+ * matters for standalone plans.
+ *
+ * @param ctx build context
+ * @param plan plan returned by _dvz_scene_query_plan_open()
+ * @param metadata render metadata of the family draw
+ * @param target_width query target width
+ * @param target_height query target height
+ * @param format readback payload format
+ * @return whether the plan was finished
+ */
+bool _dvz_scene_query_plan_close_format(
+    const DvzSceneQueryBuildContext* ctx, DvzFramePlan* plan,
+    const DvzFramePlanVisualMeta* metadata, uint32_t target_width, uint32_t target_height,
+    uint32_t format)
+{
+    ANN(ctx);
+    ANN(metadata);
+    if (plan == NULL)
+        return false;
+    if (ctx->identity != NULL)
+    {
+        ANN(ctx->identity->metadata);
+        *ctx->identity->metadata = *metadata;
+        ctx->identity->metadata->has_metadata = true;
+        ctx->identity->contributed = true;
+        return true;
+    }
+    bool ok = dvz_frame_plan_render_panel(
+                  plan, "panel.query", "target.query", true,
+                  (DvzPanelDesc){.x = 0, .y = 0, .width = 1, .height = 1}) &&
+              dvz_frame_plan_render_visual(plan, "query0") &&
+              dvz_frame_plan_render_visual_metadata(plan, metadata);
+    if (ok)
+        _dvz_scene_query_apply_render_state(
+            plan, ctx->panel, ctx->visual, ctx->request_ndc, target_width, target_height);
+    return ok && _dvz_scene_query_plan_append_readback_format(
+                     plan, ctx->pending->request.request_id, format);
+}
+
+
+
+/**
+ * Encode explicit one-based family IDs as identity-pass tokens in place.
+ *
+ * Zero stays zero (no identity, the query shader discards it). Outside an identity pass the IDs
+ * are left unchanged.
+ *
+ * @param ctx build context
+ * @param ids one-based IDs, zero for invalid content
+ * @param count ID count
+ * @return false when a token would overflow the u32 token range
+ */
+bool _dvz_scene_query_encode_ids(
+    const DvzSceneQueryBuildContext* ctx, uint32_t* ids, uint64_t count)
+{
+    ANN(ctx);
+    DvzSceneQueryIdentity* identity = ctx->identity;
+    if (identity == NULL)
+        return true;
+    if (count > 0)
+        ANN(ids);
+    uint64_t max_id = 0;
+    for (uint64_t i = 0; i < count; i++)
+        max_id = ids[i] > max_id ? ids[i] : max_id;
+    uint64_t token_count = identity->blocker ? (max_id > 0 ? 1u : 0u) : max_id;
+    if (identity->token_base == 0 ||
+        (token_count > 0 && (uint64_t)identity->token_base + token_count - 1u > UINT32_MAX))
+    {
+        identity->overflow = true;
+        return false;
+    }
+    for (uint64_t i = 0; i < count; i++)
+    {
+        if (ids[i] == 0)
+            continue;
+        ids[i] = identity->blocker ? identity->token_base : identity->token_base + ids[i] - 1u;
+    }
+    identity->token_count = token_count;
+    identity->draw_index_tokens = false;
+    return true;
+}
+
+
+
+/**
+ * Encode the one-based IDs of explicit identity payloads as identity-pass tokens in place.
+ *
+ * Same contract as _dvz_scene_query_encode_ids() for families that upload an ID with its
+ * effective coverage alpha.
+ *
+ * @param ctx build context
+ * @param payloads explicit identity payloads, ID zero for invalid content
+ * @param count payload count
+ * @return false when a token would overflow the u32 token range
+ */
+bool _dvz_scene_query_encode_payload_ids(
+    const DvzSceneQueryBuildContext* ctx, DvzSceneQueryIdPayload* payloads, uint64_t count)
+{
+    ANN(ctx);
+    DvzSceneQueryIdentity* identity = ctx->identity;
+    if (identity == NULL)
+        return true;
+    if (count > 0)
+        ANN(payloads);
+    uint64_t max_id = 0;
+    for (uint64_t i = 0; i < count; i++)
+        max_id = payloads[i].id > max_id ? payloads[i].id : max_id;
+    uint64_t token_count = identity->blocker ? (max_id > 0 ? 1u : 0u) : max_id;
+    if (identity->token_base == 0 ||
+        (token_count > 0 && (uint64_t)identity->token_base + token_count - 1u > UINT32_MAX))
+    {
+        identity->overflow = true;
+        return false;
+    }
+    for (uint64_t i = 0; i < count; i++)
+    {
+        if (payloads[i].id == 0)
+            continue;
+        payloads[i].id = identity->blocker ? identity->token_base
+                                           : identity->token_base + payloads[i].id - 1u;
+    }
+    identity->token_count = token_count;
+    identity->draw_index_tokens = false;
+    return true;
+}
+
+
+
+/**
+ * Reserve identity-pass tokens for a family deriving IDs from the draw index in its shader.
+ *
+ * @param ctx build context
+ * @param count number of draw-index identities
+ * @return false when the range does not fit the shader offset or the u32 token range
+ */
+bool _dvz_scene_query_encode_draw_index(const DvzSceneQueryBuildContext* ctx, uint64_t count)
+{
+    ANN(ctx);
+    DvzSceneQueryIdentity* identity = ctx->identity;
+    if (identity == NULL)
+        return true;
+    uint64_t token_count = identity->blocker ? (count > 0 ? 1u : 0u) : count;
+    if (identity->token_base == 0 ||
+        (uint64_t)identity->token_base - 1u > DVZ_SCENE_QUERY_TOKEN_MAX_OFFSET ||
+        (token_count > 0 && (uint64_t)identity->token_base + token_count - 1u > UINT32_MAX))
+    {
+        identity->overflow = true;
+        return false;
+    }
+    identity->token_count = token_count;
+    identity->draw_index_tokens = true;
+    return true;
 }

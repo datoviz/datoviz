@@ -124,6 +124,7 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_segment_ops(void)
         .build = _segment_query_build,
         .decode = _segment_query_decode,
         .readout = _stroke_query_readout,
+        .identity_supported = _dvz_scene_query_identity_always,
     };
     return &ops;
 }

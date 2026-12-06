@@ -379,46 +379,77 @@ bool _stroke_query_build(
         return false;
     }
 
-    DvzFramePlan* plan = dvz_frame_plan(desc->plan_id, ctx->pending->request.request_id);
-    out_plan->scratch.plan = plan;
+    if (!_dvz_scene_query_encode_ids(ctx, out_plan->scratch.query_ids, vertex_count))
+    {
+        log_error("%s query identity token range overflow", desc->label);
+        _scene_query_scratch_destroy(&out_plan->scratch);
+        return false;
+    }
+
+    char position_start_id[DVZ_SCENE_LABEL_SIZE];
+    char position_id[DVZ_SCENE_LABEL_SIZE];
+    char position_end_id[DVZ_SCENE_LABEL_SIZE];
+    char position_next_id[DVZ_SCENE_LABEL_SIZE];
+    char id_id[DVZ_SCENE_LABEL_SIZE];
+    char line_width_id[DVZ_SCENE_LABEL_SIZE];
+    char path_flags_id[DVZ_SCENE_LABEL_SIZE];
+    char path_distance_id[DVZ_SCENE_LABEL_SIZE];
+    char index_id[DVZ_SCENE_LABEL_SIZE];
+    char material_id[DVZ_SCENE_LABEL_SIZE];
+    _dvz_scene_query_resource_id(
+        ctx, "position_start", position_start_id, sizeof(position_start_id));
+    _dvz_scene_query_resource_id(ctx, "position", position_id, sizeof(position_id));
+    _dvz_scene_query_resource_id(ctx, "position_end", position_end_id, sizeof(position_end_id));
+    _dvz_scene_query_resource_id(
+        ctx, "position_next", position_next_id, sizeof(position_next_id));
+    _dvz_scene_query_resource_id(ctx, "id", id_id, sizeof(id_id));
+    _dvz_scene_query_resource_id(ctx, "line_width", line_width_id, sizeof(line_width_id));
+    _dvz_scene_query_resource_id(ctx, "path_flags", path_flags_id, sizeof(path_flags_id));
+    _dvz_scene_query_resource_id(
+        ctx, "path_distance", path_distance_id, sizeof(path_distance_id));
+    _dvz_scene_query_resource_id(ctx, "index", index_id, sizeof(index_id));
+    _dvz_scene_query_resource_id(ctx, "material", material_id, sizeof(material_id));
+
+    bool owned = _dvz_scene_query_plan_owned(ctx);
+    DvzFramePlan* plan = _dvz_scene_query_plan_open(ctx, desc->plan_id);
+    out_plan->scratch.plan = owned ? plan : NULL;
     bool ok = plan != NULL;
     ok = ok && dvz_frame_plan_upload_bytes(
-                   plan, "query0_position_start", 0, position_bytes, "position_start",
+                   plan, position_start_id, 0, position_bytes, "position_start",
                    out_plan->scratch.query_position_start);
     if (desc->path_stroke)
     {
         ok = ok && dvz_frame_plan_upload_bytes(
-                       plan, "query0_position", 0, position_bytes, "position",
+                       plan, position_id, 0, position_bytes, "position",
                        out_plan->scratch.query_position_curr);
     }
     ok = ok && dvz_frame_plan_upload_bytes(
-                   plan, "query0_position_end", 0, position_bytes, "position_end",
+                   plan, position_end_id, 0, position_bytes, "position_end",
                    out_plan->scratch.query_position_end) &&
          (!desc->path_stroke ||
           dvz_frame_plan_upload_bytes(
-              plan, "query0_position_next", 0, position_bytes, "position_next",
+              plan, position_next_id, 0, position_bytes, "position_next",
               out_plan->scratch.query_position_next)) &&
          dvz_frame_plan_upload_bytes(
-             plan, "query0_id", 0, id_bytes, "query_id", out_plan->scratch.query_ids) &&
+             plan, id_id, 0, id_bytes, "query_id", out_plan->scratch.query_ids) &&
          dvz_frame_plan_upload_bytes(
-             plan, "query0_line_width", 0, width_bytes, "line_width",
+             plan, line_width_id, 0, width_bytes, "line_width",
              out_plan->scratch.query_line_width);
     if (desc->path_stroke)
     {
         ok = ok && dvz_frame_plan_upload_bytes(
-                       plan, "query0_path_flags", 0, flags_bytes, "path_flags",
+                       plan, path_flags_id, 0, flags_bytes, "path_flags",
                        out_plan->scratch.query_path_flags) &&
              dvz_frame_plan_upload_bytes(
-                 plan, "query0_path_distance", 0, distance_bytes, "path_distance",
+                 plan, path_distance_id, 0, distance_bytes, "path_distance",
                  out_plan->scratch.query_path_distance);
     }
     ok = ok && dvz_frame_plan_upload_bytes(
-                   plan, "query0_index", 0, index_bytes, "index",
-                   out_plan->scratch.query_indices);
+                   plan, index_id, 0, index_bytes, "index", out_plan->scratch.query_indices);
     if (ok)
         _stroke_query_mark_last_upload_index(plan, sizeof(uint32_t));
     ok = ok && dvz_frame_plan_upload_bytes(
-                   plan, "query0_material", 0, sizeof(DvzSceneMaterialParams), "material_params",
+                   plan, material_id, 0, sizeof(DvzSceneMaterialParams), "material_params",
                    &_visual_family_state(ctx->visual)->material_params);
     if (ok)
         _stroke_query_mark_last_upload_uniform(plan);
@@ -433,50 +464,24 @@ bool _stroke_query_build(
     metadata.depth_compare_op = ctx->visual->depth_compare_op;
     metadata.vertex_count = (uint32_t)vertex_count;
     metadata.index_count = (uint32_t)index_count;
-    dvz_strlcpy(
-        metadata.position_start_id, "query0_position_start", sizeof(metadata.position_start_id));
+    dvz_strlcpy(metadata.position_start_id, position_start_id, sizeof(metadata.position_start_id));
     if (desc->path_stroke)
-        dvz_strlcpy(metadata.position_id, "query0_position", sizeof(metadata.position_id));
-    dvz_strlcpy(metadata.position_end_id, "query0_position_end", sizeof(metadata.position_end_id));
+        dvz_strlcpy(metadata.position_id, position_id, sizeof(metadata.position_id));
+    dvz_strlcpy(metadata.position_end_id, position_end_id, sizeof(metadata.position_end_id));
     if (desc->path_stroke)
-        dvz_strlcpy(
-            metadata.position_next_id, "query0_position_next",
-            sizeof(metadata.position_next_id));
-    dvz_strlcpy(metadata.color_id, "query0_id", sizeof(metadata.color_id));
-    dvz_strlcpy(metadata.line_width_id, "query0_line_width", sizeof(metadata.line_width_id));
-    dvz_strlcpy(metadata.index_id, "query0_index", sizeof(metadata.index_id));
-    dvz_strlcpy(metadata.material_id, "query0_material", sizeof(metadata.material_id));
+        dvz_strlcpy(metadata.position_next_id, position_next_id, sizeof(metadata.position_next_id));
+    dvz_strlcpy(metadata.color_id, id_id, sizeof(metadata.color_id));
+    dvz_strlcpy(metadata.line_width_id, line_width_id, sizeof(metadata.line_width_id));
+    dvz_strlcpy(metadata.index_id, index_id, sizeof(metadata.index_id));
+    dvz_strlcpy(metadata.material_id, material_id, sizeof(metadata.material_id));
     if (desc->path_stroke)
     {
-        dvz_strlcpy(metadata.path_flags_id, "query0_path_flags", sizeof(metadata.path_flags_id));
+        dvz_strlcpy(metadata.path_flags_id, path_flags_id, sizeof(metadata.path_flags_id));
         dvz_strlcpy(
-            metadata.path_distance_id, "query0_path_distance",
-            sizeof(metadata.path_distance_id));
+            metadata.path_distance_id, path_distance_id, sizeof(metadata.path_distance_id));
     }
 
-    ok = ok && dvz_frame_plan_render_panel(
-                   plan, "panel.query", "target.query", true,
-                   (DvzPanelDesc){.x = 0, .y = 0, .width = 1, .height = 1}) &&
-         dvz_frame_plan_render_visual(plan, "query0") &&
-         dvz_frame_plan_render_visual_metadata(plan, &metadata);
-    if (ok)
-        _stroke_query_apply_render_state(
-            plan, ctx->panel, ctx->visual, ctx->request_ndc, target_width, target_height);
-
-    DvzFramePlanCopyDesc copy = dvz_frame_plan_copy_desc();
-    copy.src_resource_id = "target.query";
-    copy.dst_resource_id = "buf.query";
-    copy.extent[0] = 1;
-    copy.extent[1] = 1;
-    copy.extent[2] = 1;
-    copy.format = DVZ_FORMAT_R32_UINT;
-    copy.bytes_per_texel = sizeof(uint32_t);
-    copy.bytes_per_row = sizeof(uint32_t);
-    copy.rows_per_image = 1;
-    copy.byte_size = sizeof(uint32_t);
-    copy.request_id = ctx->pending->request.request_id;
-    ok = ok && dvz_frame_plan_copy_ex(plan, &copy) &&
-         dvz_frame_plan_readback(plan, "buf.query", "request.query");
+    ok = ok && _dvz_scene_query_plan_close(ctx, plan, &metadata, target_width, target_height);
     if (!ok)
     {
         log_error(
@@ -746,6 +751,12 @@ bool _path_stroke_query_geometry(
 
     const float* position = (const float*)pos_attr->data;
     const float* line_width = (const float*)width_attr->data;
+    const DvzVisualAttr* color_attr = NULL;
+    const DvzColor* colors =
+        _stroke_query_attr(visual, "color", sizeof(DvzColor), &color_attr) &&
+                color_attr->item_count == point_count
+            ? (const DvzColor*)color_attr->data
+            : NULL;
     uint64_t segment = 0;
     uint64_t authored_segment = 0;
     uint64_t offset = 0;
@@ -774,6 +785,8 @@ bool _path_stroke_query_geometry(
             uint64_t next_idx = _path_query_next_index(position, i1, offset, length, closed);
             bool has_prev = prev_idx != i0;
             bool has_next = next_idx != i1;
+            /* A segment whose two endpoint colors are fully transparent renders nothing. */
+            bool covered = colors == NULL || colors[i0].a > 0 || colors[i1].a > 0;
             for (uint32_t j = 0; j < 4; j++)
             {
                 bool endpoint_end = j >= 2;
@@ -800,7 +813,7 @@ bool _path_stroke_query_geometry(
                 dvz_memcpy(
                     &scratch->query_position_next[3 * dst], 3 * sizeof(float),
                     &position[3 * next_idx], 3 * sizeof(float));
-                scratch->query_ids[dst] = (uint32_t)segment_id + 1u;
+                scratch->query_ids[dst] = covered ? (uint32_t)segment_id + 1u : 0u;
                 scratch->query_line_width[dst] = line_width[point_idx];
                 scratch->query_path_flags[dst] = _path_query_vertex_flags(
                     side_negative, endpoint_end, has_prev, has_next, subpath_start, subpath_end);

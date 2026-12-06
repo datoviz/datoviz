@@ -201,6 +201,7 @@ modules:
     headers:
       - include/datoviz/window.h
       - include/datoviz/window/size.h
+      - include/datoviz/window/input.h
       - include/datoviz/window/types.h
     tier: advanced
     umbrella: advanced

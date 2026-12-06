@@ -72,24 +72,6 @@ static bool _sphere_query_target_extent(
 
 
 /**
- * Apply the request-centered MVP and viewport to a query render node.
- *
- * @param plan frame plan
- * @param panel panel receiving the query
- * @param request_ndc request coordinate in panel-local NDC
- * @param target_width offscreen target width
- * @param target_height offscreen target height
- */
-static void _sphere_query_apply_render_state(
-    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual,
-    const vec2 request_ndc, uint32_t target_width, uint32_t target_height)
-{
-    _dvz_scene_query_apply_render_state(plan, panel, visual, request_ndc, target_width, target_height);
-}
-
-
-
-/**
  * Return whether a sphere visual can answer one query request.
  *
  * @param panel the panel
@@ -131,17 +113,15 @@ static bool _sphere_query_reject_coverage(
 }
 
 /**
- * Count supported sphere identities before allocating composed-query token ranges.
+ * Return whether the current sphere coverage can contribute to a shared identity pass.
  *
- * @param ctx family build context
- * @param count output identity count
- * @return whether the current geometry and coverage are supported
+ * @param visual retained visual
+ * @return whether coverage is supported
  */
-static bool _sphere_query_identity_count(const DvzSceneQueryBuildContext* ctx, uint32_t* count)
+static bool _sphere_query_identity_supported(const DvzVisual* visual)
 {
     DvzQueryStatus status = DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY;
-    return !_sphere_query_reject_coverage(ctx->visual, &ctx->pending->request, &status) &&
-           _dvz_scene_query_dense_identity_count(ctx, count);
+    return !_sphere_query_reject_coverage(visual, NULL, &status);
 }
 
 
@@ -187,26 +167,40 @@ static bool _sphere_query_build(
     uint64_t size_bytes = 0;
     if (_dvz_mul_u64_overflows(pos_attr->item_count, pos_attr->item_size, &position_bytes) ||
         _dvz_mul_u64_overflows(
-            color_attr->item_count, sizeof(DvzSceneQueryIdentity), &color_bytes) ||
+            color_attr->item_count, sizeof(DvzSceneQueryIdPayload), &color_bytes) ||
         _dvz_mul_u64_overflows(size_attr->item_count, size_attr->item_size, &size_bytes))
     {
         log_error("sphere query request buffer size overflow");
         return false;
     }
 
-    if (pos_attr->item_count > UINT32_MAX - ctx->identity_base)
+    if (pos_attr->item_count >= UINT32_MAX)
         return false;
     if (!_scene_query_color_alpha(
             ctx->visual, pos_attr->item_count, true, &out_plan->scratch.query_alpha))
         return false;
     out_plan->scratch.query_identity =
-        dvz_calloc(pos_attr->item_count, sizeof(DvzSceneQueryIdentity));
+        dvz_calloc(pos_attr->item_count, sizeof(DvzSceneQueryIdPayload));
     if (out_plan->scratch.query_identity == NULL)
+    {
+        _scene_query_scratch_destroy(&out_plan->scratch);
         return false;
+    }
     for (uint32_t i = 0; i < pos_attr->item_count; i++)
     {
-        out_plan->scratch.query_identity[i].id = ctx->identity_base + i + 1u;
-        out_plan->scratch.query_identity[i].alpha = out_plan->scratch.query_alpha[i];
+        out_plan->scratch.query_identity[i].id = i + 1u;
+        /* Items hidden by item state render nothing, so they carry neither identity nor depth. */
+        out_plan->scratch.query_identity[i].alpha =
+            _scene_query_item_state_alpha(ctx->visual, i) > 0.0f
+                ? out_plan->scratch.query_alpha[i]
+                : 0.0f;
+    }
+    if (!_dvz_scene_query_encode_payload_ids(
+            ctx, out_plan->scratch.query_identity, pos_attr->item_count))
+    {
+        log_error("sphere query identity token range overflow");
+        _scene_query_scratch_destroy(&out_plan->scratch);
+        return false;
     }
 
     uint32_t target_width = 0;
@@ -214,14 +208,23 @@ static bool _sphere_query_build(
     if (!_sphere_query_target_extent(ctx->figure, ctx->panel, &target_width, &target_height))
         return false;
 
-    DvzFramePlan* plan = dvz_frame_plan("figure.query.sphere", ctx->pending->request.request_id);
+
+    char position_id[DVZ_SCENE_LABEL_SIZE];
+    char color_id[DVZ_SCENE_LABEL_SIZE];
+    char size_id[DVZ_SCENE_LABEL_SIZE];
+    _dvz_scene_query_resource_id(ctx, "position", position_id, sizeof(position_id));
+    _dvz_scene_query_resource_id(ctx, "color", color_id, sizeof(color_id));
+    _dvz_scene_query_resource_id(ctx, "size", size_id, sizeof(size_id));
+
+    bool owned = _dvz_scene_query_plan_owned(ctx);
+    DvzFramePlan* plan = _dvz_scene_query_plan_open(ctx, "figure.query.sphere");
     bool ok = plan != NULL;
     ok = ok &&
          dvz_frame_plan_upload_bytes(
-             plan, "query0_position", 0, position_bytes, "position", pos_attr->data) &&
+             plan, position_id, 0, position_bytes, "position", pos_attr->data) &&
          dvz_frame_plan_upload_bytes(
-             plan, "query0_color", 0, color_bytes, "query_id", out_plan->scratch.query_identity) &&
-         dvz_frame_plan_upload_bytes(plan, "query0_size", 0, size_bytes, "size", size_attr->data);
+             plan, color_id, 0, color_bytes, "query_id", out_plan->scratch.query_identity) &&
+         dvz_frame_plan_upload_bytes(plan, size_id, 0, size_bytes, "size", size_attr->data);
 
     DvzFramePlanVisualMeta metadata = {0};
     metadata.has_metadata = true;
@@ -236,43 +239,23 @@ static bool _sphere_query_build(
     metadata.item_range_count = ctx->visual->item_range_count;
     metadata.depth_test_enabled = ctx->visual->depth_test_enabled;
     metadata.depth_compare_op = ctx->visual->depth_compare_op;
-    dvz_strlcpy(metadata.position_id, "query0_position", sizeof(metadata.position_id));
-    dvz_strlcpy(metadata.color_id, "query0_color", sizeof(metadata.color_id));
-    dvz_strlcpy(metadata.size_id, "query0_size", sizeof(metadata.size_id));
+    dvz_strlcpy(metadata.position_id, position_id, sizeof(metadata.position_id));
+    dvz_strlcpy(metadata.color_id, color_id, sizeof(metadata.color_id));
+    dvz_strlcpy(metadata.size_id, size_id, sizeof(metadata.size_id));
 
-    ok = ok && dvz_frame_plan_render_panel(
-                   plan, "panel.query", "target.query", true,
-                   (DvzPanelDesc){.x = 0, .y = 0, .width = 1, .height = 1}) &&
-         dvz_frame_plan_render_visual(plan, "query0") &&
-         dvz_frame_plan_render_visual_metadata(plan, &metadata);
-    if (ok)
-        _sphere_query_apply_render_state(
-            plan, ctx->panel, ctx->visual, ctx->request_ndc, target_width, target_height);
-
-    DvzFramePlanCopyDesc copy = dvz_frame_plan_copy_desc();
-    copy.src_resource_id = "target.query";
-    copy.dst_resource_id = "buf.query";
-    copy.extent[0] = 1;
-    copy.extent[1] = 1;
-    copy.extent[2] = 1;
-    copy.format = DVZ_FORMAT_R32_UINT;
-    copy.bytes_per_texel = sizeof(uint32_t);
-    copy.bytes_per_row = sizeof(uint32_t);
-    copy.rows_per_image = 1;
-    copy.byte_size = sizeof(uint32_t);
-    copy.request_id = ctx->pending->request.request_id;
-    ok = ok && dvz_frame_plan_copy_ex(plan, &copy) &&
-         dvz_frame_plan_readback(plan, "buf.query", "request.query");
+    ok = ok && _dvz_scene_query_plan_close(ctx, plan, &metadata, target_width, target_height);
     if (!ok)
     {
         log_error(
             "sphere query request %" PRIu64 " failed to assemble the GPU readback plan",
             ctx->pending->request.request_id);
-        dvz_frame_plan_destroy(plan);
+        if (owned)
+            dvz_frame_plan_destroy(plan);
+        _scene_query_scratch_destroy(&out_plan->scratch);
         return false;
     }
 
-    out_plan->scratch.plan = plan;
+    out_plan->scratch.plan = owned ? plan : NULL;
     out_plan->target_width = target_width;
     out_plan->target_height = target_height;
     out_plan->format = DVZ_FORMAT_R32_UINT;
@@ -318,25 +301,6 @@ static bool _sphere_query_readout(
 
 
 
-/**
- * Append this family's integer identity uploads to a composed query.
- *
- * @param ctx family build context with an allocated identity range
- * @param plan composed destination plan
- * @param slot bounded visual resource slot
- * @param retained retained source plan and scratch lifetime
- * @param out normalized draw packet
- * @return whether the packet was appended
- */
-static bool _sphere_query_append_identity(
-    const DvzSceneQueryBuildContext* ctx, DvzFramePlan* plan, uint32_t slot,
-    DvzSceneQueryPlan* retained, DvzSceneQueryAppend* out)
-{
-    return _sphere_query_build(ctx, retained) &&
-           _dvz_scene_query_append_identity_uploads(plan, slot, retained, out);
-}
-
-
 
 /*************************************************************************************************/
 /*  Functions                                                                                    */
@@ -354,11 +318,10 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_sphere_ops(void)
         .family = DVZ_SCENE_VISUAL_FAMILY_SPHERE,
         .eligible = _sphere_query_eligible,
         .build = _sphere_query_build,
-        .identity_count = _sphere_query_identity_count,
-        .append_identity = _sphere_query_append_identity,
         .decode = _sphere_query_decode,
         .reject_unsupported = _sphere_query_reject_coverage,
         .readout = _sphere_query_readout,
+        .identity_supported = _sphere_query_identity_supported,
     };
     return &ops;
 }

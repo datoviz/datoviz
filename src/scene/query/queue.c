@@ -359,6 +359,18 @@ uint32_t dvz_figure_process_queries(
     if (!_scene_figure_resolve_layouts(figure))
         return 0;
 
+    // A stationary pointer gets one fresh hover query after a settled content, view or identity
+    // change; this runs once per processed frame and never while a gesture owns the pointer.
+    for (uint32_t i = 0; i < scene->item_interaction_count; i++)
+    {
+        DvzItemInteraction* interaction = &scene->item_interactions[i];
+        if (interaction->active && interaction->panel != NULL &&
+            interaction->panel->figure == figure)
+        {
+            (void)_scene_item_interaction_refresh_hover(interaction);
+        }
+    }
+
     uint32_t processed = 0;
     executor->last_timing.coalesced_count = _query_coalesce_pending_requests(scene, figure);
 
@@ -379,6 +391,10 @@ uint32_t dvz_figure_process_queries(
             continue;
         }
 
+        // Native queries execute synchronously, so the pre-execution snapshot is the state the
+        // result describes.
+        DvzSceneQueryStamp stamp = {0};
+        (void)_scene_query_stamp_capture(pending.panel, &stamp);
         DvzQueryResult result = {0};
         bool completed =
             _dvz_scene_query_process_pending(figure, runtime, executor, caps, &pending, &result);
@@ -388,10 +404,10 @@ uint32_t dvz_figure_process_queries(
             _scene_arcball_pan_anchor_finish(&pending, completed ? &result : NULL);
         else if (completed)
         {
-            _scene_item_interaction_apply_query_result(
-                pending.item_interaction, pending.item_interaction_kind, &result);
-            (void)_dvz_scene_query_push_result(
-                scene, pending.panel, pending.freshness_serial, &result);
+            (void)_scene_item_interaction_apply_query_result_stamped(
+                pending.item_interaction, pending.item_interaction_kind, &result, &stamp);
+            (void)_scene_query_push_result_stamped(
+                scene, pending.panel, pending.freshness_serial, &stamp, &result);
         }
         if (completed)
         {

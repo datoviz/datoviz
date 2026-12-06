@@ -86,6 +86,9 @@ void _scene_mark_field_region_dirty(DvzSampledField* field, DvzFieldRegion regio
 
 void _scene_visual_texture_mark_clean(DvzVisual* visual);
 
+bool _scene_visual_texture_facts(
+    const DvzVisual* visual, uint64_t* out_version, uint32_t* out_width, uint32_t* out_height);
+
 void _scene_visual_texture_mark_dirty(DvzVisual* visual);
 
 void _scene_visual_texture_mark_full_dirty(

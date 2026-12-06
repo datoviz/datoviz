@@ -49,15 +49,7 @@ static bool _query_paint_contributes(const DvzVisual* visual)
         if (!has_span)
             return false;
     }
-    DvzVisualLowering lowering = {0};
-    const DvzVisualFamilyOps* ops = _scene_visual_family_ops(visual->type);
-    if (ops != NULL && ops->supports_material &&
-        _scene_visual_lowering_resolve(visual, &lowering) && lowering.needs_material_params &&
-        (visual->material.opacity <= 0 || visual->material.base_color_factor[3] <= 0))
-    {
-        return false;
-    }
-    return true;
+    return _dvz_scene_query_material_contributes(visual);
 }
 
 
@@ -217,14 +209,20 @@ bool _dvz_scene_query_process_pending(
         return true;
     }
 
-    if (_dvz_scene_query_process_composed(
-            figure, runtime, executor, caps, pending, request_ndc, out_result))
+    /* Several world visuals answering an item or face target, or a navigation-depth request,
+     * are arbitrated on GPU depth by one request-centred identity pass, with foreground
+     * nonselectable content as blockers. */
+    if (_dvz_scene_query_identity_process(
+            figure, runtime, executor, caps, pending, request_ndc, out_result->profile,
+            out_result))
+    {
+        out_result->freshness_serial = pending->freshness_serial;
         return true;
+    }
 
-    /* Requests declined by the composed identity pass (for example TRIANGLE
-     * targets) still have no comparable depth across visuals. Executing one
-     * query per visual and returning the first hit would make the answer
-     * depend on attachment order rather than rendered visibility; fail closed. */
+    /* The identity pass declined the request, for instance because an eligible visual has no
+     * shared identity contribution. Per-visual FACE results carry no comparable depth, so
+     * returning the first hit would depend on attachment order; fail closed instead. */
     if (pending->request.target == DVZ_SCENE_TARGET_FACE ||
         pending->request.target == DVZ_SCENE_TARGET_TRIANGLE)
     {
@@ -237,7 +235,8 @@ bool _dvz_scene_query_process_pending(
             DvzVisual* visual = attach->visual;
             if (visual == NULL || !visual->visible || visual->paint ||
                 attach->controller_mode == DVZ_CONTROLLER_FIXED ||
-                (visual->query_capabilities & capability) == 0)
+                (visual->query_capabilities & capability) == 0 ||
+                !_dvz_scene_query_material_contributes(visual))
                 continue;
             const DvzSceneQueryFamilyOps* ops =
                 _dvz_scene_query_family_ops_for_visual(pending->panel, visual, &pending->request);
@@ -265,6 +264,12 @@ bool _dvz_scene_query_process_pending(
             continue;
         if (!pending->navigation_depth && (visual->query_capabilities & capability) == 0)
             continue;
+        /* Zero effective material alpha renders nothing and answers a miss (D03). */
+        if (!_dvz_scene_query_material_contributes(visual))
+        {
+            native_attempted = true;
+            continue;
+        }
         const DvzSceneQueryFamilyOps* ops = pending->navigation_depth
             ? _dvz_scene_query_family_ops_for_navigation_depth(
                   pending->panel, visual, &pending->request)
@@ -373,20 +378,6 @@ bool _dvz_scene_query_execute_family(
         out_result->status = DVZ_QUERY_STATUS_UNSUPPORTED_QUERY_PROFILE;
         return true;
     }
-    if (ops->identity_count != NULL)
-    {
-        uint32_t count = 0;
-        if (!ops->identity_count(&build, &count))
-        {
-            out_result->status = DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY;
-            return true;
-        }
-        if (count == 0)
-        {
-            out_result->status = DVZ_QUERY_STATUS_MISS;
-            return true;
-        }
-    }
     if (runtime == NULL)
     {
         out_result->status = DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
@@ -407,11 +398,6 @@ bool _dvz_scene_query_execute_family(
     if (!ops->build(&build, &plan))
     {
         _scene_query_scratch_destroy(&plan.scratch);
-        if (ops->identity_count != NULL)
-        {
-            out_result->status = DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
-            return true;
-        }
         return false;
     }
     if (executor->timing_enabled)

@@ -191,6 +191,16 @@ void _scene_visual_pipeline_desc_apply_query_pick(
         pipeline->strides[1] = sizeof(uint32_t);
         pipeline->formats[1] = DVZ_FORMAT_R32_UINT;
     }
+    else if (visual->kind == DVZ_SCENE_VISUAL_DESC_TEXTURED_MESH && pipeline->attr_count > 3)
+    {
+        /* Textured-mesh query layout: the color slot carries u32 identity tokens and the normal
+         * slot packs the normal with the vertex color alpha (vec4) so coverage matches rendering;
+         * position and texcoords keep their render formats. */
+        pipeline->strides[1] = sizeof(uint32_t);
+        pipeline->formats[1] = DVZ_FORMAT_R32_UINT;
+        pipeline->strides[2] = 4 * sizeof(float);
+        pipeline->formats[2] = DVZ_FORMAT_R32G32B32A32_SFLOAT;
+    }
 }
 
 

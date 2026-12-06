@@ -81,17 +81,15 @@ static bool _point_query_reject_coverage(
 
 
 /**
- * Count supported point identities before allocating composed-query token ranges.
+ * Return whether the current point coverage can contribute to a shared identity pass.
  *
- * @param ctx family build context
- * @param count output identity count
- * @return whether the current geometry and coverage are supported
+ * @param visual retained visual
+ * @return whether coverage is supported
  */
-static bool _point_query_identity_count(const DvzSceneQueryBuildContext* ctx, uint32_t* count)
+static bool _point_query_identity_supported(const DvzVisual* visual)
 {
     DvzQueryStatus status = DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY;
-    return !_point_query_reject_coverage(ctx->visual, &ctx->pending->request, &status) &&
-           _dvz_scene_query_dense_identity_count(ctx, count);
+    return !_point_query_reject_coverage(visual, NULL, &status);
 }
 
 
@@ -128,25 +126,6 @@ bool _point_query_decode(
 
 
 
-/**
- * Append this family's integer identity uploads to a composed query.
- *
- * @param ctx family build context with an allocated identity range
- * @param plan composed destination plan
- * @param slot bounded visual resource slot
- * @param retained retained source plan and scratch lifetime
- * @param out normalized draw packet
- * @return whether the packet was appended
- */
-static bool _point_query_append_identity(
-    const DvzSceneQueryBuildContext* ctx, DvzFramePlan* plan, uint32_t slot,
-    DvzSceneQueryPlan* retained, DvzSceneQueryAppend* out)
-{
-    return _point_query_build(ctx, retained) &&
-           _dvz_scene_query_append_identity_uploads(plan, slot, retained, out);
-}
-
-
 
 /*************************************************************************************************/
 /*  Functions                                                                                    */
@@ -164,11 +143,10 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_point_ops(void)
         .family = DVZ_SCENE_VISUAL_FAMILY_POINT,
         .eligible = _point_query_eligible,
         .build = _point_query_build,
-        .identity_count = _point_query_identity_count,
-        .append_identity = _point_query_append_identity,
         .decode = _point_query_decode,
         .reject_unsupported = _point_query_reject_coverage,
         .readout = _scene_query_point_like_readout,
+        .identity_supported = _point_query_identity_supported,
     };
     return &ops;
 }

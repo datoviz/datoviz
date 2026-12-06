@@ -1349,6 +1349,8 @@ bool _scene_panel_refresh_border(DvzPanel* panel)
 DvzResult dvz_visual_set_query_capabilities(DvzVisual* visual, uint32_t capabilities)
 {
     ANN(visual);
+    if (visual->query_capabilities != capabilities && visual->scene != NULL)
+        visual->scene->query_content_generation++;
     visual->query_capabilities = capabilities;
     _scene_notify_visual_changed(visual);
     return DVZ_OK;
@@ -1426,6 +1428,8 @@ DvzResult dvz_visual_set_target_link_keys(
     *keys = replacement;
     *link_channel = target_count > 0 ? channel : NULL;
     *key_count = target_count;
+    // Results decoded with the previous keys or channel no longer describe the current mapping.
+    visual->scene->query_identity_generation++;
     DvzResult result = _scene_item_state_sync(visual->scene, "rebind visual link keys");
     _scene_notify_visual_changed(visual);
     return result;
@@ -1451,6 +1455,123 @@ DvzResult dvz_visual_set_link_keys(
 
 
 
+/*************************************************************************************************/
+/*  Query freshness fingerprint                                                                  */
+/*************************************************************************************************/
+
+/**
+ * Mix raw bytes into a 64-bit FNV-1a fingerprint.
+ *
+ * @param hash current fingerprint
+ * @param data bytes to mix
+ * @param size byte count
+ * @return updated fingerprint
+ */
+static uint64_t _fingerprint_mix(uint64_t hash, const void* data, size_t size)
+{
+    const uint8_t* bytes = (const uint8_t*)data;
+    for (size_t i = 0; i < size; i++)
+    {
+        hash ^= (uint64_t)bytes[i];
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
+
+
+/**
+ * Mix one unsigned integer into a fingerprint.
+ *
+ * @param hash current fingerprint
+ * @param value value to mix
+ * @return updated fingerprint
+ */
+static uint64_t _fingerprint_mix_u64(uint64_t hash, uint64_t value)
+{
+    return _fingerprint_mix(hash, &value, sizeof(value));
+}
+
+
+
+/**
+ * Mix the query-relevant retained state of one visual into a query-freshness fingerprint.
+ *
+ * The `item_state` attribute is written by hover and selection styling and is excluded so that
+ * applying a query result never invalidates it.
+ *
+ * @param hash current fingerprint
+ * @param visual visual
+ * @return updated fingerprint
+ */
+uint64_t _scene_visual_query_fingerprint(uint64_t hash, const DvzVisual* visual)
+{
+    ANN(visual);
+    if (visual->scene == NULL)
+        return _fingerprint_mix_u64(hash, UINT64_MAX);
+
+    hash = _fingerprint_mix_u64(hash, visual->id);
+    hash = _fingerprint_mix_u64(hash, (uint64_t)visual->type);
+    hash = _fingerprint_mix_u64(hash, visual->visible ? 1u : 0u);
+    hash = _fingerprint_mix_u64(hash, (uint64_t)visual->alpha_mode);
+    hash = _fingerprint_mix_u64(hash, visual->depth_test_enabled ? 1u : 0u);
+    hash = _fingerprint_mix_u64(hash, (uint64_t)visual->depth_compare_op);
+    hash = _fingerprint_mix_u64(hash, visual->query_capabilities);
+    hash = _fingerprint_mix_u64(hash, visual->has_local_transform ? 1u : 0u);
+    hash = _fingerprint_mix_u64(hash, visual->local_transform_version);
+    hash = _fingerprint_mix_u64(hash, visual->has_item_range ? 1u : 0u);
+    hash = _fingerprint_mix_u64(hash, visual->item_range_first);
+    hash = _fingerprint_mix_u64(hash, visual->item_range_count);
+    hash = _fingerprint_mix_u64(hash, (uint64_t)visual->material.alpha_mode);
+    hash = _fingerprint_mix(
+        hash, &visual->material.alpha_cutoff, sizeof(visual->material.alpha_cutoff));
+    hash = _fingerprint_mix(hash, &visual->material.opacity, sizeof(visual->material.opacity));
+    hash = _fingerprint_mix(
+        hash, visual->material.base_color_factor, sizeof(visual->material.base_color_factor));
+
+    uint64_t texture_version = 0;
+    uint32_t texture_width = 0;
+    uint32_t texture_height = 0;
+    if (_scene_visual_texture_facts(visual, &texture_version, &texture_width, &texture_height))
+    {
+        hash = _fingerprint_mix_u64(hash, texture_version);
+        hash = _fingerprint_mix_u64(hash, texture_width);
+        hash = _fingerprint_mix_u64(hash, texture_height);
+    }
+
+    // Binding, unbinding or destroying an indexed state bank changes which words hide and style
+    // items, so the bound bank identity and lifecycle are query inputs. Bank word content is not:
+    // hover writes words, and word updates do not invalidate query inputs.
+    const DvzItemStateBuffer* bank = _visual_family_state(visual)->item_state_bank;
+    const DvzSceneBuffer* bank_words = bank != NULL ? bank->words : NULL;
+    const DvzSceneBuffer* bank_style = bank != NULL ? bank->style : NULL;
+    hash = _fingerprint_mix_u64(hash, bank_words != NULL ? bank_words->id : 0);
+    hash = _fingerprint_mix_u64(hash, bank_words != NULL ? bank_words->lifecycle_revision : 0);
+    hash = _fingerprint_mix_u64(hash, bank_style != NULL ? bank_style->id : 0);
+    hash = _fingerprint_mix_u64(hash, bank_style != NULL ? bank_style->lifecycle_revision : 0);
+
+    for (uint32_t i = 0; i < visual->attr_count && i < DVZ_SCENE_MAX_ITEM_ATTRS; i++)
+    {
+        const DvzVisualAttr* attr = &visual->attrs[i];
+        if (strcmp(attr->name, "item_state") == 0)
+            continue;
+        hash = _fingerprint_mix_u64(hash, i);
+        hash = _fingerprint_mix_u64(hash, attr->version);
+        hash = _fingerprint_mix_u64(hash, attr->item_count);
+        hash = _fingerprint_mix_u64(hash, (uint64_t)(uintptr_t)attr->buffer);
+        hash = _fingerprint_mix_u64(hash, attr->buffer_byte_offset);
+        if (attr->buffer != NULL)
+        {
+            hash = _fingerprint_mix_u64(hash, attr->buffer->content_revision);
+            hash = _fingerprint_mix_u64(hash, attr->buffer->extent_revision);
+            hash = _fingerprint_mix_u64(hash, attr->buffer->lifecycle_revision);
+        }
+    }
+    return hash;
+}
+
+
+
 /**
  * Destroy one scene-owned visual slot.
  *
@@ -1462,8 +1583,15 @@ void dvz_visual_destroy(DvzVisual* visual)
         return;
     if (!_scene_visual_mutation_allowed(visual->scene, "destroy scene-owned visual data"))
         return;
+    DvzScene* scene = visual->scene;
     _scene_notify_visual_changed(visual);
     _scene_visual_reset(visual, true);
+    // Results naming the destroyed visual are stale for every panel.
+    if (scene != NULL)
+    {
+        scene->query_content_generation++;
+        scene->query_identity_generation++;
+    }
 }
 
 

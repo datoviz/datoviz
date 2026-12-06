@@ -35,7 +35,8 @@ void main()
             fragLineWidth);
     }
 
-    if (alpha <= 0.0)
+    // ID zero marks content that renders nothing (transparent); it never occludes.
+    if (alpha <= 0.0 || fragId == 0u)
         discard;
     outId = fragId;
 }

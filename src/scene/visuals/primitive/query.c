@@ -56,24 +56,6 @@ static bool _primitive_query_target_extent(
 
 
 /**
- * Apply the request-centered MVP and viewport to a query render node.
- *
- * @param plan frame plan
- * @param panel panel receiving the query
- * @param request_ndc request coordinate in panel-local NDC
- * @param target_width offscreen target width
- * @param target_height offscreen target height
- */
-static void _primitive_query_apply_render_state(
-    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual,
-    const vec2 request_ndc, uint32_t target_width, uint32_t target_height)
-{
-    _dvz_scene_query_apply_render_state(plan, panel, visual, request_ndc, target_width, target_height);
-}
-
-
-
-/**
  * Return whether a primitive visual can answer one query request.
  *
  * @param panel the panel
@@ -135,18 +117,33 @@ static bool _primitive_query_build(
         return false;
     }
 
-    DvzFramePlan* plan = dvz_frame_plan("figure.query.primitive", ctx->pending->request.request_id);
-    out_plan->scratch.plan = plan;
+    _scene_query_primitive_validity(
+        ctx->visual, vertex_count, topology, out_plan->scratch.query_ids, vertex_count);
+    if (!_dvz_scene_query_encode_ids(ctx, out_plan->scratch.query_ids, vertex_count))
+    {
+        log_error("primitive query identity token range overflow");
+        _scene_query_scratch_destroy(&out_plan->scratch);
+        return false;
+    }
+
+    char position_id[DVZ_SCENE_LABEL_SIZE];
+    char id_id[DVZ_SCENE_LABEL_SIZE];
+    _dvz_scene_query_resource_id(ctx, "position", position_id, sizeof(position_id));
+    _dvz_scene_query_resource_id(ctx, "id", id_id, sizeof(id_id));
+
+    bool owned = _dvz_scene_query_plan_owned(ctx);
+    DvzFramePlan* plan = _dvz_scene_query_plan_open(ctx, "figure.query.primitive");
+    out_plan->scratch.plan = owned ? plan : NULL;
     bool ok = plan != NULL;
     DvzFramePlanUploadDesc position_upload = dvz_frame_plan_upload_desc();
-    position_upload.resource_id = "query0_position";
+    position_upload.resource_id = position_id;
     position_upload.byte_size = position_bytes;
     position_upload.data_tag = "position";
     position_upload.data = out_plan->scratch.query_positions;
     position_upload.topology = topology;
     ok = ok && dvz_frame_plan_upload_ex(plan, &position_upload);
     ok = ok && dvz_frame_plan_upload_bytes(
-                   plan, "query0_id", 0, id_bytes, "query_id", out_plan->scratch.query_ids);
+                   plan, id_id, 0, id_bytes, "query_id", out_plan->scratch.query_ids);
 
     DvzFramePlanVisualMeta metadata = {0};
     metadata.has_metadata = true;
@@ -158,32 +155,10 @@ static bool _primitive_query_build(
     metadata.depth_test_enabled = ctx->visual->depth_test_enabled;
     metadata.depth_compare_op = ctx->visual->depth_compare_op;
     metadata.vertex_count = (uint32_t)vertex_count;
-    dvz_strlcpy(metadata.position_id, "query0_position", sizeof(metadata.position_id));
-    dvz_strlcpy(metadata.color_id, "query0_id", sizeof(metadata.color_id));
+    dvz_strlcpy(metadata.position_id, position_id, sizeof(metadata.position_id));
+    dvz_strlcpy(metadata.color_id, id_id, sizeof(metadata.color_id));
 
-    ok = ok && dvz_frame_plan_render_panel(
-                   plan, "panel.query", "target.query", true,
-                   (DvzPanelDesc){.x = 0, .y = 0, .width = 1, .height = 1}) &&
-         dvz_frame_plan_render_visual(plan, "query0") &&
-         dvz_frame_plan_render_visual_metadata(plan, &metadata);
-    if (ok)
-        _primitive_query_apply_render_state(
-            plan, ctx->panel, ctx->visual, ctx->request_ndc, target_width, target_height);
-
-    DvzFramePlanCopyDesc copy = dvz_frame_plan_copy_desc();
-    copy.src_resource_id = "target.query";
-    copy.dst_resource_id = "buf.query";
-    copy.extent[0] = 1;
-    copy.extent[1] = 1;
-    copy.extent[2] = 1;
-    copy.format = DVZ_FORMAT_R32_UINT;
-    copy.bytes_per_texel = sizeof(uint32_t);
-    copy.bytes_per_row = sizeof(uint32_t);
-    copy.rows_per_image = 1;
-    copy.byte_size = sizeof(uint32_t);
-    copy.request_id = ctx->pending->request.request_id;
-    ok = ok && dvz_frame_plan_copy_ex(plan, &copy) &&
-         dvz_frame_plan_readback(plan, "buf.query", "request.query");
+    ok = ok && _dvz_scene_query_plan_close(ctx, plan, &metadata, target_width, target_height);
     if (!ok)
     {
         log_error(
@@ -253,6 +228,7 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_primitive_ops(void)
         .build = _primitive_query_build,
         .decode = _primitive_query_decode,
         .readout = _primitive_query_readout,
+        .identity_supported = _dvz_scene_query_identity_always,
     };
     return &ops;
 }

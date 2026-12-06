@@ -14,16 +14,149 @@
 /*  Includes                                                                                     */
 /*************************************************************************************************/
 
+#include <string.h>
+
 #include "internal.h"
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_compat.h"
 #include "_log.h"
+#include "datoviz/controller/panzoom.h"
 
 
 
 /*************************************************************************************************/
-/*  Helpers                                                                                      */
+/*  Constants                                                                                    */
+/*************************************************************************************************/
+
+#define QUERY_STAMP_FNV_OFFSET 14695981039346656037ull
+#define QUERY_STAMP_FNV_PRIME  1099511628211ull
+
+
+
+/*************************************************************************************************/
+/*  Freshness stamp helpers                                                                      */
+/*************************************************************************************************/
+
+/**
+ * Mix raw bytes into a 64-bit FNV-1a fingerprint.
+ *
+ * @param hash current fingerprint
+ * @param data bytes to mix
+ * @param size byte count
+ * @return updated fingerprint
+ */
+static uint64_t _query_stamp_mix(uint64_t hash, const void* data, size_t size)
+{
+    const uint8_t* bytes = (const uint8_t*)data;
+    for (size_t i = 0; i < size; i++)
+    {
+        hash ^= (uint64_t)bytes[i];
+        hash *= QUERY_STAMP_FNV_PRIME;
+    }
+    return hash;
+}
+
+
+
+/**
+ * Mix one unsigned integer into a fingerprint.
+ *
+ * @param hash current fingerprint
+ * @param value value to mix
+ * @return updated fingerprint
+ */
+static uint64_t _query_stamp_mix_u64(uint64_t hash, uint64_t value)
+{
+    return _query_stamp_mix(hash, &value, sizeof(value));
+}
+
+
+
+/**
+ * Return whether one panel attachment can contribute to world queries.
+ *
+ * Generated overlays (axes, cards, legends) and fixed-controller attachments are skipped by
+ * query execution, so their per-frame realization must not invalidate query results.
+ *
+ * @param attach panel attachment
+ * @return whether the attachment is query-relevant
+ */
+static bool _query_stamp_attach_relevant(const DvzPanelAttach* attach)
+{
+    ANN(attach);
+    return attach->visual != NULL && !attach->has_generated_role &&
+           attach->controller_mode != DVZ_CONTROLLER_FIXED;
+}
+
+
+
+/**
+ * Compute the query-content fingerprint of one panel.
+ *
+ * @param panel the panel
+ * @return content fingerprint
+ */
+static uint64_t _query_stamp_content(const DvzPanel* panel)
+{
+    ANN(panel);
+    ANN(panel->figure);
+    ANN(panel->figure->scene);
+    uint64_t hash = QUERY_STAMP_FNV_OFFSET;
+    hash = _query_stamp_mix_u64(hash, panel->figure->scene->query_content_generation);
+    uint32_t count = panel->visual_count < DVZ_SCENE_MAX_VISUALS ? panel->visual_count
+                                                                 : DVZ_SCENE_MAX_VISUALS;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        const DvzPanelAttach* attach = &panel->visuals[i];
+        if (!_query_stamp_attach_relevant(attach))
+            continue;
+        hash = _query_stamp_mix_u64(hash, (uint64_t)(uintptr_t)attach->visual);
+        hash = _query_stamp_mix_u64(hash, (uint64_t)(int64_t)attach->z_layer);
+        hash = _query_stamp_mix_u64(hash, (uint64_t)attach->controller_mode);
+        hash = _query_stamp_mix_u64(hash, (uint64_t)attach->coord_space);
+        hash = _query_stamp_mix_u64(hash, attach->insertion_index);
+        hash = _scene_visual_query_fingerprint(hash, attach->visual);
+    }
+    return hash;
+}
+
+
+
+/**
+ * Compute the view, camera and layout fingerprint of one panel.
+ *
+ * @param panel the panel
+ * @return view fingerprint
+ */
+static uint64_t _query_stamp_view(const DvzPanel* panel)
+{
+    ANN(panel);
+    ANN(panel->figure);
+    uint64_t hash = QUERY_STAMP_FNV_OFFSET;
+    DvzMVP mvp = {0};
+    _scene_panel_apply_mvp(panel, &mvp);
+    hash = _query_stamp_mix(hash, mvp.model, sizeof(mvp.model));
+    hash = _query_stamp_mix(hash, mvp.view, sizeof(mvp.view));
+    hash = _query_stamp_mix(hash, mvp.proj, sizeof(mvp.proj));
+
+    float rect[4] = {0};
+    _scene_panel_pixel_rect(panel, &rect[0], &rect[1], &rect[2], &rect[3]);
+    hash = _query_stamp_mix(hash, rect, sizeof(rect));
+
+    const DvzFigure* figure = panel->figure;
+    float scales[3] = {figure->device_scale_x, figure->device_scale_y, figure->render_scale};
+    hash = _query_stamp_mix(hash, scales, sizeof(scales));
+    hash = _query_stamp_mix_u64(hash, panel->view2d_revision);
+    hash = _query_stamp_mix_u64(hash, panel->view3d_revision);
+    hash = _query_stamp_mix_u64(hash, (uint64_t)panel->active_view_kind);
+    return hash;
+}
+
+
+
+/*************************************************************************************************/
+/*  Request scope helpers                                                                        */
 /*************************************************************************************************/
 
 /**
@@ -92,9 +225,88 @@ static bool _query_result_is_current(
 
 
 
+/**
+ * Build the stale replacement of a result computed against superseded scene state.
+ *
+ * Request metadata is preserved; hit identity, values and keys are cleared so that a stale result
+ * can never be applied or reported as a current hit.
+ *
+ * @param result the stale result
+ * @param out output result with status DVZ_QUERY_STATUS_STALE_DROPPED
+ */
+static void _query_result_mark_stale(const DvzQueryResult* result, DvzQueryResult* out)
+{
+    ANN(result);
+    ANN(out);
+    DvzQueryResult stale = {0};
+    stale.request_id = result->request_id;
+    stale.freshness_serial = result->freshness_serial;
+    stale.scene_id = result->scene_id;
+    stale.figure_id = result->figure_id;
+    stale.panel_id = result->panel_id;
+    stale.panel_position[0] = result->panel_position[0];
+    stale.panel_position[1] = result->panel_position[1];
+    stale.framebuffer_position[0] = result->framebuffer_position[0];
+    stale.framebuffer_position[1] = result->framebuffer_position[1];
+    stale.profile = result->profile;
+    stale.status = DVZ_QUERY_STATUS_STALE_DROPPED;
+    stale.hit = false;
+    stale.raw_target = DVZ_SCENE_TARGET_NONE;
+    stale.resolved_target = DVZ_SCENE_TARGET_NONE;
+    stale.value_kind = DVZ_QUERY_VALUE_NONE;
+    *out = stale;
+}
+
+
+
 /*************************************************************************************************/
 /*  Functions                                                                                    */
 /*************************************************************************************************/
+
+/**
+ * Snapshot the content, view and identity state a panel query depends on.
+ *
+ * @param panel the panel
+ * @param out output stamp, marked invalid when the panel is detached
+ * @return true when a valid stamp was captured
+ */
+bool _scene_query_stamp_capture(const DvzPanel* panel, DvzSceneQueryStamp* out)
+{
+    ANN(out);
+    *out = (DvzSceneQueryStamp){0};
+    if (panel == NULL || panel->figure == NULL || panel->figure->scene == NULL)
+        return false;
+    out->content = _query_stamp_content(panel);
+    out->view = _query_stamp_view(panel);
+    out->identity = panel->figure->scene->query_identity_generation;
+    out->valid = true;
+    return true;
+}
+
+
+
+/**
+ * Return whether a captured stamp still matches the current panel state.
+ *
+ * A missing or invalid stamp is treated as current, which keeps unstamped synchronous callers
+ * unchanged. A valid stamp is stale when its panel is detached or any generation moved.
+ *
+ * @param panel the panel
+ * @param stamp captured stamp, or NULL
+ * @return true when the stamp is current
+ */
+bool _scene_query_stamp_current(const DvzPanel* panel, const DvzSceneQueryStamp* stamp)
+{
+    if (stamp == NULL || !stamp->valid)
+        return true;
+    DvzSceneQueryStamp now = {0};
+    if (!_scene_query_stamp_capture(panel, &now))
+        return false;
+    return now.content == stamp->content && now.view == stamp->view &&
+           now.identity == stamp->identity;
+}
+
+
 
 /**
  * Drop queued query results superseded by a newer panel query.
@@ -138,16 +350,18 @@ void _dvz_scene_query_drop_superseded_results(
 
 
 /**
- * Push one native query result.
+ * Push one query result with the freshness stamp captured when it executed.
  *
  * @param scene the scene
  * @param panel the panel
  * @param freshness_serial the originating freshness serial
+ * @param stamp execution-time freshness stamp, or NULL when the result is unstamped
  * @param result the result
  * @return true on success
  */
-bool _dvz_scene_query_push_result(
-    DvzScene* scene, DvzPanel* panel, uint64_t freshness_serial, const DvzQueryResult* result)
+bool _scene_query_push_result_stamped(
+    DvzScene* scene, DvzPanel* panel, uint64_t freshness_serial, const DvzSceneQueryStamp* stamp,
+    const DvzQueryResult* result)
 {
     ANN(scene);
     ANN(result);
@@ -167,9 +381,29 @@ bool _dvz_scene_query_push_result(
     scene->query_results[index].query_input_revision =
         panel != NULL && panel->figure != NULL ? panel->figure->query_input_revision : 0;
     scene->query_results[index].freshness_serial = freshness_serial;
+    scene->query_results[index].stamp = stamp != NULL ? *stamp : (DvzSceneQueryStamp){0};
     scene->query_results[index].result = *result;
     scene->query_result_count++;
     return true;
+}
+
+
+
+/**
+ * Push one native query result computed against the current scene state.
+ *
+ * @param scene the scene
+ * @param panel the panel
+ * @param freshness_serial the originating freshness serial
+ * @param result the result
+ * @return true on success
+ */
+bool _dvz_scene_query_push_result(
+    DvzScene* scene, DvzPanel* panel, uint64_t freshness_serial, const DvzQueryResult* result)
+{
+    DvzSceneQueryStamp stamp = {0};
+    (void)_scene_query_stamp_capture(panel, &stamp);
+    return _scene_query_push_result_stamped(scene, panel, freshness_serial, &stamp, result);
 }
 
 
@@ -272,17 +506,22 @@ bool dvz_scene_poll_query(DvzScene* scene, DvzQueryResult* out_result)
     while (scene->query_result_count > 0)
     {
         uint32_t index = scene->query_result_head;
-        DvzQueuedQueryResult queued = scene->query_results[index];
+        const DvzQueuedQueryResult* queued = &scene->query_results[index];
+        // Results describe the state captured before execution; a moved query-input revision or
+        // stamp means the scene changed since, so the result polls as stale without a hit.
+        bool stale = queued->panel != NULL &&
+                     (queued->panel->figure == NULL ||
+                      queued->query_input_revision != queued->panel->figure->query_input_revision ||
+                      !_scene_query_stamp_current(queued->panel, &queued->stamp));
+        if (stale)
+            _query_result_mark_stale(&queued->result, out_result);
+        else
+            *out_result = queued->result;
         dvz_memset(
             &scene->query_results[index], sizeof(DvzQueuedQueryResult), 0,
             sizeof(DvzQueuedQueryResult));
         scene->query_result_head = (index + 1) % DVZ_SCENE_MAX_QUERY_RESULTS;
         scene->query_result_count--;
-        if (queued.panel != NULL &&
-            (queued.panel->figure == NULL ||
-             queued.query_input_revision != queued.panel->figure->query_input_revision))
-            continue;
-        *out_result = queued.result;
         return true;
     }
 

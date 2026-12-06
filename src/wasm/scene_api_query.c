@@ -254,22 +254,23 @@ static bool _query_emit_result(
             return false;
         }
 
-        if (ops->identity_count != NULL)
+        if (ops->identity_supported != NULL && !ops->identity_supported(visual))
         {
-            uint32_t count = 0;
-            bool counted = ops->identity_count(&build, &count);
-            if (!counted || count == 0)
-            {
-                out_result->visual_id = visual_id;
-                out_result->visual_family = family;
-                out_result->status = counted ? DVZ_QUERY_STATUS_MISS
-                                            : DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY;
-                if (!counted)
-                    _query_setup_diagnostic(
-                        scene, "unsupported identity coverage or input range", ops, visual->type,
-                        visual_id, pending->request.target, out_result->profile);
-                return false;
-            }
+            out_result->visual_id = visual_id;
+            out_result->visual_family = family;
+            out_result->status = DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY;
+            _query_setup_diagnostic(
+                scene, "unsupported identity coverage or input range", ops, visual->type,
+                visual_id, pending->request.target, out_result->profile);
+            return false;
+        }
+        // Empty or emptied geometry renders nothing and answers a miss, not a build failure.
+        if (_scene_query_geometry_empty(visual))
+        {
+            out_result->visual_id = visual_id;
+            out_result->visual_family = family;
+            out_result->status = DVZ_QUERY_STATUS_MISS;
+            return false;
         }
         DvzSceneQueryPlan plan = {0};
         bool built = ops->build(&build, &plan);
@@ -407,6 +408,8 @@ int dvz_wasm_api_emit_query_packets(uint32_t scene_handle, uint32_t figure_handl
 
     DvzQueryResult immediate = {0};
     bool needs_gpu = _query_emit_result(scene, target, &pending, &immediate);
+    // Snapshot the content, view and identity state this readback will describe.
+    (void)_scene_query_stamp_capture(pending.panel, &scene->query_stamp);
     if (!needs_gpu)
     {
         _remove_pending_query_at(owner, pending_index);
@@ -478,6 +481,19 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
     }
 
     DvzQueryResult result = scene->query_result;
+    DvzPanel* stamp_panel = scene->query_panel;
+    const DvzSceneQueryStamp stamp = scene->query_stamp;
+    if (!_scene_query_stamp_current(stamp_panel, &stamp))
+    {
+        // The scene changed while the readback was in flight: never decode against mutated or
+        // destroyed visuals, and never report the old hit as current.
+        const uint64_t stale_serial = scene->query_pending.freshness_serial;
+        _clear_query(scene);
+        if (!_scene_query_push_result_stamped(
+                scene->scene, stamp_panel, stale_serial, &stamp, &result))
+            return _fail(scene, "WASM query result queue push failed");
+        return 0;
+    }
     DvzSceneQueryDecodeContext decode = {
         .build = &scene->query_build,
         .plan = &scene->query_plan,
@@ -506,7 +522,7 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
     DvzPanel* panel = scene->query_panel;
     const uint64_t freshness_serial = scene->query_pending.freshness_serial;
     _clear_query(scene);
-    if (!_push_immediate_query_result(scene, panel, freshness_serial, &result))
+    if (!_scene_query_push_result_stamped(scene->scene, panel, freshness_serial, &stamp, &result))
         return _fail(scene, "WASM query result queue push failed");
     return 0;
 }

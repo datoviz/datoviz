@@ -102,7 +102,8 @@ void main()
         alpha = dvz_stroke_alpha(distance, fragLineWidth);
     }
     alpha *= dvz_path_endpoint_coverage(fragGapStart, fragGapEnd);
-    if (alpha <= 0.0)
+    // ID zero marks content that renders nothing (transparent); it never occludes.
+    if (alpha <= 0.0 || fragId == 0u)
         discard;
     outId = fragId;
 }

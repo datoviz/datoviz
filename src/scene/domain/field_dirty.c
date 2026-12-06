@@ -62,6 +62,33 @@ void _scene_visual_texture_mark_clean(DvzVisual* visual)
 
 
 /**
+ * Return the retained texture version and size of one visual, for freshness fingerprints.
+ *
+ * @param visual the visual
+ * @param[out] out_version texture payload version
+ * @param[out] out_width texture width
+ * @param[out] out_height texture height
+ * @return whether the visual has retained family state
+ */
+bool _scene_visual_texture_facts(
+    const DvzVisual* visual, uint64_t* out_version, uint32_t* out_width, uint32_t* out_height)
+{
+    ANN(visual);
+    ANN(out_version);
+    ANN(out_width);
+    ANN(out_height);
+    const DvzVisualFamilyState* state = _visual_family_state(visual);
+    if (state == NULL)
+        return false;
+    *out_version = state->texture.version;
+    *out_width = state->texture.width;
+    *out_height = state->texture.height;
+    return true;
+}
+
+
+
+/**
  * Mark one visual texture state as requiring an upload refresh.
  *
  * @param visual the visual

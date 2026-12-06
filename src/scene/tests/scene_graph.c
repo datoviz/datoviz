@@ -62,6 +62,7 @@ int test_scene_graph(TstSuite* suite)
     TST_CASE(test_scene_segment_emit_glsl);
     TST_CASE(test_scene_vector_emit_glsl);
     TST_CASE(test_scene_vector_curved_emit_glsl);
+    TST_CASE(test_scene_stroke_query_emit_wgsl);
     TST_CASE(test_scene_point_like_lowering_policy);
     TST_CASE(test_scene_splat_api_and_attrs);
     TST_CASE(test_scene_splat_emit_instanced_quads);

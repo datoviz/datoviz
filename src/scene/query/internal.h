@@ -17,6 +17,7 @@
 /*************************************************************************************************/
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "_scene.h"
@@ -30,6 +31,15 @@
 
 #define DVZ_SCENE_QUERY_PAYLOAD_WORDS 4
 
+/* Identity-pass token offset carried in the query MVP `flags` uniform for families whose query
+ * shaders derive identity from the draw index (point, sphere). Bits 0..6 keep their MVP meaning,
+ * bit 7 marks a blocker contribution (every covered fragment writes one reserved token) and bits
+ * 8..31 hold `token_base - 1`. Families uploading explicit IDs encode tokens on the CPU instead. */
+#define DVZ_SCENE_QUERY_TOKEN_FLAGS_MASK  0x7Fu
+#define DVZ_SCENE_QUERY_TOKEN_BLOCKER_BIT 0x80u
+#define DVZ_SCENE_QUERY_TOKEN_SHIFT       8u
+#define DVZ_SCENE_QUERY_TOKEN_MAX_OFFSET  0x00FFFFFFu
+
 
 
 /*************************************************************************************************/
@@ -37,6 +47,7 @@
 /*************************************************************************************************/
 
 typedef struct DvzSceneQueryFamilyOps DvzSceneQueryFamilyOps;
+typedef struct DvzSceneQueryIdentity DvzSceneQueryIdentity;
 typedef struct DvzSceneQueryBuildContext DvzSceneQueryBuildContext;
 typedef struct DvzSceneQueryDecodeContext DvzSceneQueryDecodeContext;
 typedef struct DvzSceneQueryReadoutContext DvzSceneQueryReadoutContext;
@@ -59,6 +70,7 @@ typedef bool (*DvzSceneQueryDecode)(
     const DvzSceneQueryDecodeContext* ctx, DvzQueryResult* out_result);
 typedef bool (*DvzSceneQueryReadout)(
     const DvzSceneQueryReadoutContext* ctx, DvzQueryResult* result);
+typedef bool (*DvzSceneQueryIdentitySupported)(const DvzVisual* visual);
 
 
 
@@ -94,6 +106,24 @@ struct DvzSceneQuerySchema
     DvzColorRole color_role;
 };
 
+/* One family contribution to a request-centred identity pass. When a build context carries this
+ * record, the family appends its uniquely prefixed uploads to the shared plan, encodes tokens in
+ * `[token_base, token_base + token_count)` and returns its render metadata instead of creating a
+ * plan, render node and readback of its own. */
+struct DvzSceneQueryIdentity
+{
+    DvzFramePlan* plan;
+    char prefix[DVZ_SCENE_LABEL_SIZE / 2];
+    uint32_t token_base;
+    bool blocker;
+    DvzFramePlanVisualMeta* metadata;
+    uint64_t token_count;
+    bool draw_index_tokens;
+    bool contributed;
+    bool overflow;
+};
+
+
 struct DvzSceneQueryBuildContext
 {
     DvzFigure* figure;
@@ -103,16 +133,19 @@ struct DvzSceneQueryBuildContext
     const DvzPendingQueryRequest* pending;
     const DvzCapabilitySnapshot* caps;
     DvzQueryProfile profile;
-    uint32_t identity_base;
     vec2 request_ndc;
+    DvzSceneQueryIdentity* identity;
 };
 
 
-typedef struct DvzSceneQueryIdentity
+/* Explicit query identity payload: one encoded token and the effective coverage alpha. Shaders
+ * discard fragments whose alpha is not positive, so hidden and transparent content contributes
+ * neither identity nor depth. */
+typedef struct DvzSceneQueryIdPayload
 {
     uint32_t id;
     float alpha;
-} DvzSceneQueryIdentity;
+} DvzSceneQueryIdPayload;
 
 
 
@@ -124,7 +157,7 @@ struct DvzSceneQueryScratch
     vec2* query_fragment_clip;
     DvzColor* query_colors;
     uint32_t* query_ids;
-    DvzSceneQueryIdentity* query_identity;
+    DvzSceneQueryIdPayload* query_identity;
     float* query_alpha;
     float* query_position_start;
     float* query_position_curr;
@@ -174,19 +207,6 @@ struct DvzSceneQueryReadoutContext
 };
 
 
-typedef struct DvzSceneQueryAppend
-{
-    DvzFramePlanVisualMeta metadata;
-    DvzMVP mvp;
-    DvzSceneViewportUniform viewport;
-} DvzSceneQueryAppend;
-
-typedef bool (*DvzSceneQueryIdentityCount)(
-    const DvzSceneQueryBuildContext* ctx, uint32_t* out_count);
-typedef bool (*DvzSceneQueryAppendIdentity)(
-    const DvzSceneQueryBuildContext* ctx, DvzFramePlan* plan, uint32_t slot,
-    DvzSceneQueryPlan* retained, DvzSceneQueryAppend* out);
-
 struct DvzSceneQueryFamilyOps
 {
     const char* name;
@@ -196,12 +216,13 @@ struct DvzSceneQueryFamilyOps
     DvzSceneQueryEligible navigation_depth_eligible;
     DvzSceneQuerySupportsProfile supports_profile;
     DvzSceneQueryBuild build;
-    DvzSceneQueryIdentityCount identity_count;
-    DvzSceneQueryAppendIdentity append_identity;
     DvzSceneQueryExecute execute;
     DvzSceneQueryRejectUnsupported reject_unsupported;
     DvzSceneQueryDecode decode;
     DvzSceneQueryReadout readout;
+    DvzSceneQueryIdentitySupported identity_supported;
+    // Optional: whether rendered fragments are scaled by material alpha (default true).
+    DvzSceneQueryIdentitySupported material_alpha_applies;
 };
 
 
@@ -309,6 +330,61 @@ void _dvz_scene_query_apply_render_state(
     DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual, const vec2 request_ndc,
     uint32_t target_width, uint32_t target_height);
 
+void _dvz_scene_query_apply_identity_state(
+    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual, uint32_t slot,
+    const vec2 request_ndc, uint32_t target_width, uint32_t target_height, uint32_t token_flags);
+
+void _dvz_scene_query_resource_id(
+    const DvzSceneQueryBuildContext* ctx, const char* suffix, char* out, size_t out_size);
+
+DvzFramePlan* _dvz_scene_query_plan_open(
+    const DvzSceneQueryBuildContext* ctx, const char* plan_id);
+
+bool _dvz_scene_query_plan_owned(const DvzSceneQueryBuildContext* ctx);
+
+bool _dvz_scene_query_plan_append_readback(DvzFramePlan* plan, uint64_t request_id);
+
+bool _dvz_scene_query_plan_append_readback_format(
+    DvzFramePlan* plan, uint64_t request_id, uint32_t format);
+
+bool _dvz_scene_query_plan_close(
+    const DvzSceneQueryBuildContext* ctx, DvzFramePlan* plan,
+    const DvzFramePlanVisualMeta* metadata, uint32_t target_width, uint32_t target_height);
+
+bool _dvz_scene_query_plan_close_format(
+    const DvzSceneQueryBuildContext* ctx, DvzFramePlan* plan,
+    const DvzFramePlanVisualMeta* metadata, uint32_t target_width, uint32_t target_height,
+    uint32_t format);
+
+bool _dvz_scene_query_encode_ids(
+    const DvzSceneQueryBuildContext* ctx, uint32_t* ids, uint64_t count);
+
+bool _dvz_scene_query_encode_payload_ids(
+    const DvzSceneQueryBuildContext* ctx, DvzSceneQueryIdPayload* payloads, uint64_t count);
+
+bool _dvz_scene_query_encode_draw_index(const DvzSceneQueryBuildContext* ctx, uint64_t count);
+
+bool _dvz_scene_query_identity_always(const DvzVisual* visual);
+
+bool _dvz_scene_query_identity_process(
+    DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
+    const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
+    const vec2 request_ndc, DvzQueryProfile profile, DvzQueryResult* out_result);
+
+bool _dvz_scene_query_material_contributes(const DvzVisual* visual);
+
+float _scene_query_item_state_alpha(const DvzVisual* visual, uint64_t item_index);
+
+bool _scene_query_has_item_state(const DvzVisual* visual);
+
+bool _scene_query_effective_colors(
+    const char* label, const DvzVisual* visual, const DvzVisualAttr* color_attr,
+    DvzSceneQueryScratch* scratch, const void** out_data);
+
+void _scene_query_primitive_validity(
+    const DvzVisual* visual, uint64_t base_vertex_count, uint32_t draw_topology,
+    uint32_t* ids, uint64_t vertex_count);
+
 const DvzSceneQueryFamilyOps* _dvz_scene_query_point_ops(void);
 
 bool _point_query_build(const DvzSceneQueryBuildContext* ctx, DvzSceneQueryPlan* out_plan);
@@ -341,19 +417,12 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_text_ops(void);
 
 const DvzSceneQueryFamilyOps* _dvz_scene_query_glyph_ops(void);
 
-bool _dvz_scene_query_append_identity_uploads(
-    DvzFramePlan* plan, uint32_t slot, const DvzSceneQueryPlan* source,
-    DvzSceneQueryAppend* out);
-bool _dvz_scene_query_dense_identity_count(
-    const DvzSceneQueryBuildContext* ctx, uint32_t* out_count);
-bool _dvz_scene_query_process_composed(
-    DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
-    const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
-    const vec2 request_ndc, DvzQueryResult* result);
-
 // Prepare retained color alpha; material factors apply only to material-shaded families.
 bool _scene_query_color_alpha(
     const DvzVisual* visual, uint64_t count, bool material, float** out_alpha);
+
+bool _scene_query_geometry_empty(const DvzVisual* visual);
+
 
 bool _scene_query_dense_inputs_supported(
     const DvzVisual* visual, const char* const* names, uint32_t count);

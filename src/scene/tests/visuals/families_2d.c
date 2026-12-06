@@ -16,6 +16,7 @@
 
 #include "common.h"
 #include "_visual_pipeline_internal.h"
+#include "query/internal.h"
 
 
 
@@ -897,6 +898,230 @@ int test_scene_vector_curved_emit_glsl(TstContext* suite, const TstCase* item)
     AT(found_wgsl_path_pipeline);
     AT(found_wgsl_gap_shader);
     _test_scene_stream_destroy(stream);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Shader-module and pipeline facts collected from one WGSL stroke query stream.
+ */
+typedef struct
+{
+    uint32_t module_count;
+    bool all_wgsl;
+    bool any_include;
+    const char* vertex_code;
+    const char* fragment_code;
+    bool found_gap_pipeline;
+} TestStrokeQueryWgsl;
+
+
+
+/**
+ * Build one stroke-family item query plan and emit it as a WGSL r32uint stream.
+ *
+ * @param figure figure owner
+ * @param panel queried panel
+ * @param visual stroke visual with item queries enabled
+ * @param plan output query plan, destroyed by the caller
+ * @return the emitted stream, or NULL on failure
+ */
+static DvzDrp2CommandStream* _test_stroke_query_emit_wgsl(
+    DvzFigure* figure, DvzPanel* panel, DvzVisual* visual, DvzSceneQueryPlan* plan)
+{
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.supports_readback = true;
+    caps.shader_format_wgsl = true;
+    caps.shader_format_glsl = false;
+    DvzPendingQueryRequest pending = {
+        .panel = panel,
+        .x = 32.0,
+        .y = 32.0,
+        .request =
+            {DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 1,
+             .target = DVZ_SCENE_TARGET_ITEM},
+    };
+    const DvzSceneQueryFamilyOps* ops =
+        _dvz_scene_query_family_ops_for_visual(panel, visual, &pending.request);
+    if (ops == NULL || ops->build == NULL)
+        return NULL;
+
+    DvzSceneQueryBuildContext ctx = {
+        .figure = figure,
+        .panel = panel,
+        .visual = visual,
+        .executor = &figure->scene->query_executor,
+        .pending = &pending,
+        .caps = &caps,
+        .profile = DVZ_QUERY_PROFILE_U32_R32,
+    };
+    if (!_scene_query_request_ndc(figure, panel, pending.x, pending.y, ctx.request_ndc) ||
+        !ops->build(&ctx, plan) || plan->scratch.plan == NULL)
+        return NULL;
+
+    DvzFramePlanEmitter* emitter = dvz_frame_plan_emitter();
+    if (emitter == NULL)
+        return NULL;
+    DvzDiagnosticReport report;
+    dvz_diagnostic_report_init(&report);
+    DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+    cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_WGSL;
+    cfg.target_width = plan->target_width;
+    cfg.target_height = plan->target_height;
+    cfg.color_target_format = DVZ_FORMAT_R32_UINT;
+    DvzDrp2CommandStream* stream =
+        dvz_frame_plan_emitter_emit_drp2(emitter, plan->scratch.plan, &caps, &report, &cfg);
+    for (uint32_t i = 0; i < dvz_diagnostic_report_count(&report); i++)
+        log_warn("stroke wgsl query diagnostic: %s", dvz_diagnostic_report_get(&report, i));
+    uint32_t diagnostics = dvz_diagnostic_report_count(&report);
+    dvz_frame_plan_emitter_destroy(emitter);
+    if (diagnostics != 0)
+    {
+        _test_scene_stream_destroy(stream);
+        return NULL;
+    }
+    return stream;
+}
+
+
+
+/**
+ * Collect WGSL shader modules and the path endpoint-data pipeline layout from one stream.
+ *
+ * @param stream emitted query stream
+ * @param family builtin shader family marker, such as "scene.path query_u32"
+ * @param out collected facts
+ */
+static void _test_stroke_query_scan(
+    const DvzDrp2CommandStream* stream, const char* family, TestStrokeQueryWgsl* out)
+{
+    char vertex_marker[64] = {0};
+    char fragment_marker[64] = {0};
+    dvz_snprintf(vertex_marker, sizeof(vertex_marker), "%s vertex", family);
+    dvz_snprintf(fragment_marker, sizeof(fragment_marker), "%s fragment", family);
+    *out = (TestStrokeQueryWgsl){.all_wgsl = true};
+    for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+    {
+        const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+        if (cmd->type == DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE &&
+            cmd->u.create_render_pipeline.attr_count == 10 &&
+            cmd->u.create_render_pipeline.binding_count == 8 &&
+            cmd->u.create_render_pipeline.binding_strides[7] == 9 * sizeof(float) &&
+            cmd->u.create_render_pipeline.attr_bindings[8] == 7 &&
+            cmd->u.create_render_pipeline.attr_bindings[9] == 7 &&
+            cmd->u.create_render_pipeline.attr_offsets[8] == sizeof(float) &&
+            cmd->u.create_render_pipeline.attr_offsets[9] == 5 * sizeof(float) &&
+            cmd->u.create_render_pipeline.attr_formats[4] == DVZ_FORMAT_R32_UINT)
+            out->found_gap_pipeline = true;
+        if (cmd->type != DVZ_DRP2_COMMAND_CREATE_SHADER_MODULE)
+            continue;
+        const char* code = cmd->u.create_shader_module.code;
+        out->module_count++;
+        out->all_wgsl = out->all_wgsl && code != NULL &&
+                        strcmp(cmd->u.create_shader_module.format, "wgsl") == 0;
+        if (code == NULL)
+            continue;
+        out->any_include = out->any_include || strstr(code, "#include") != NULL;
+        if (strstr(code, vertex_marker) != NULL)
+            out->vertex_code = code;
+        if (strstr(code, fragment_marker) != NULL)
+            out->fragment_code = code;
+    }
+}
+
+
+
+/**
+ * Verify path and segment item queries emit complete WGSL stages with endpoint gaps wired.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_stroke_query_emit_wgsl(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+
+    DvzVisual* path = dvz_path(scene, 0);
+    AT(path != NULL);
+    vec3 path_position[3] = {{-0.8f, 0.0f, 0.0f}, {0.0f, 0.2f, 0.0f}, {0.8f, 0.0f, 0.0f}};
+    DvzColor colors[3] = {{255, 64, 32, 255}, {255, 64, 32, 255}, {255, 64, 32, 255}};
+    float path_width[3] = {8.0f, 8.0f, 8.0f};
+    dvz_visual_set_query_capabilities(path, DVZ_QUERY_CAPABILITY_ITEM);
+    AT(dvz_visual_set_data(path, "position", path_position, 3) == DVZ_OK);
+    AT(dvz_visual_set_data(path, "color", colors, 3) == DVZ_OK);
+    AT(dvz_visual_set_data(path, "line_width", path_width, 3) == DVZ_OK);
+    AT(dvz_path_set_join(path, DVZ_PATH_JOIN_ROUND, 4.0f) == DVZ_OK);
+    AT(dvz_path_set_endpoint_gaps(path, 6.0f, 4.0f) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, path, NULL) == DVZ_OK);
+
+    DvzVisual* segment = dvz_segment(scene, 0);
+    AT(segment != NULL);
+    vec3 start[1] = {{-0.6f, -0.4f, 0.0f}};
+    vec3 end[1] = {{0.6f, -0.4f, 0.0f}};
+    float segment_width[1] = {6.0f};
+    dvz_visual_set_query_capabilities(segment, DVZ_QUERY_CAPABILITY_ITEM);
+    AT(dvz_visual_set_data(segment, "position_start", start, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(segment, "position_end", end, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(segment, "color", colors, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(segment, "line_width", segment_width, 1) == DVZ_OK);
+    AT(dvz_segment_set_caps(segment, DVZ_SEGMENT_CAP_ROUND, DVZ_SEGMENT_CAP_BUTT) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, segment, NULL) == DVZ_OK);
+
+    // Path: the query must feed the gap radii to the WGSL stages, which must consume them.
+    DvzSceneQueryPlan path_plan = {0};
+    DvzDrp2CommandStream* stream = _test_stroke_query_emit_wgsl(figure, panel, path, &path_plan);
+    ANN(stream);
+    AT(path_plan.format == DVZ_FORMAT_R32_UINT);
+    ANN(path_plan.scratch.query_path_distance);
+    AC(path_plan.scratch.query_path_distance[4], 6.0f, 1e-6);
+    AC(path_plan.scratch.query_path_distance[8], 4.0f, 1e-6);
+    TestStrokeQueryWgsl facts = {0};
+    _test_stroke_query_scan(stream, "scene.path query_u32", &facts);
+    AT(facts.module_count >= 2);
+    AT(facts.all_wgsl);
+    AT(!facts.any_include);
+    AT(facts.found_gap_pipeline);
+    ANN(facts.vertex_code);
+    ANN(facts.fragment_code);
+    AT(strstr(facts.vertex_code, "@location(8) endpoint_start: vec4f") != NULL);
+    AT(strstr(facts.vertex_code, "@location(9) endpoint_end: vec4f") != NULL);
+    AT(strstr(facts.vertex_code, "dvz_path_endpoint_delta(pixel, input.endpoint_start)") != NULL);
+    AT(strstr(facts.vertex_code, "fn dvz_stroke_clip_to_view") != NULL);
+    AT(strstr(facts.fragment_code, "@location(8) @interpolate(linear) gap_start: vec3f") != NULL);
+    AT(strstr(facts.fragment_code, "@location(9) @interpolate(linear) gap_end: vec3f") != NULL);
+    AT(strstr(
+           facts.fragment_code,
+           "dvz_path_endpoint_coverage(input.gap_start, input.gap_end)") != NULL);
+    AT(strstr(facts.fragment_code, "-> @location(0) u32") != NULL);
+    _test_scene_stream_destroy(stream);
+    _scene_query_scratch_destroy(&path_plan.scratch);
+
+    // Segment: both stages are WGSL and write the r32uint identity.
+    DvzSceneQueryPlan segment_plan = {0};
+    stream = _test_stroke_query_emit_wgsl(figure, panel, segment, &segment_plan);
+    ANN(stream);
+    AT(segment_plan.format == DVZ_FORMAT_R32_UINT);
+    _test_stroke_query_scan(stream, "scene.segment query_u32", &facts);
+    AT(facts.module_count >= 2);
+    AT(facts.all_wgsl);
+    AT(!facts.any_include);
+    ANN(facts.vertex_code);
+    ANN(facts.fragment_code);
+    AT(strstr(facts.vertex_code, "@location(2) id: u32") != NULL);
+    AT(strstr(facts.vertex_code, "fn dvz_stroke_clip_to_view") != NULL);
+    AT(strstr(facts.fragment_code, "dvz_stroke_cap_alpha(") != NULL);
+    AT(strstr(facts.fragment_code, "-> @location(0) u32") != NULL);
+    _test_scene_stream_destroy(stream);
+    _scene_query_scratch_destroy(&segment_plan.scratch);
 
     dvz_scene_destroy(scene);
     return 0;

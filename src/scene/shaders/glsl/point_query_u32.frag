@@ -16,7 +16,7 @@ layout(location = 2) in float fragAlpha;
 
 void main()
 {
-    if (!(fragAlpha > 0.0) || isinf(fragAlpha))
+    if (!(fragAlpha > 0.0) || isinf(fragAlpha) || fragId == 0u)
         discard;
     if (pointDiscDistance() > 0.0)
         discard;

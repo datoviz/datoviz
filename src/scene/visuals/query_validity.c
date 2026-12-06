@@ -90,3 +90,20 @@ bool _scene_query_dense_inputs_supported(
     }
     return true;
 }
+
+
+
+/**
+ * Return whether a visual currently has no query geometry.
+ *
+ * A bound but empty mesh index buffer builds zero-vertex query geometry and needs no check here.
+ *
+ * @param visual retained visual
+ * @return true when positions are absent or empty
+ */
+bool _scene_query_geometry_empty(const DvzVisual* visual)
+{
+    ANN(visual);
+    int position = _attr_index(visual, "position");
+    return position < 0 || visual->attrs[position].item_count == 0;
+}

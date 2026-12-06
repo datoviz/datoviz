@@ -129,6 +129,7 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_path_ops(void)
         .build = _path_query_build,
         .decode = _path_query_decode,
         .readout = _stroke_query_readout,
+        .identity_supported = _dvz_scene_query_identity_always,
     };
     return &ops;
 }

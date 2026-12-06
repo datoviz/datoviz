@@ -34,6 +34,7 @@
 #include "interaction/internal.h"
 #include "plot/internal.h"
 #include "query/internal.h"
+#include "scientific.h"
 #include "scene_emit/internal.h"
 #include "scene_emit/scene_emit.h"
 #include "core/units_internal.h"
@@ -2129,6 +2130,251 @@ int test_scene_selection_card_realizes_query_metadata(TstContext* suite, const T
     dvz_scene_destroy(scene);
     return 0;
 }
+
+
+/**
+ * Build one selection hit query located in a panel.
+ *
+ * @param figure the figure
+ * @param panel the queried panel
+ * @param request_id the query request id
+ * @param item_id the selected item id
+ * @return the query result
+ */
+static DvzQueryResult _selection_card_panel_query(
+    DvzFigure* figure, DvzPanel* panel, uint64_t request_id, uint64_t item_id)
+{
+    ANN(figure);
+    ANN(panel);
+    return (DvzQueryResult){
+        .request_id = request_id,
+        .scene_id = dvz_scene_id(figure->scene),
+        .status = DVZ_QUERY_STATUS_HIT,
+        .hit = true,
+        .panel_id = _scene_panel_public_id(figure, panel),
+        .visual_id = 7,
+        .item_id = item_id,
+        .resolved_target = DVZ_SCENE_TARGET_ITEM,
+        .resolved_id = item_id,
+        .panel_position = {20.0, 30.0},
+    };
+}
+
+
+/**
+ * Count the generated visuals of one selection card that are attached to a panel.
+ *
+ * @param panel the panel
+ * @param card the card
+ * @return 0 when none, 3 when the background, text and glyph visuals are attached
+ */
+static uint32_t _selection_card_attach_count(const DvzPanel* panel, const DvzSceneCard* card)
+{
+    ANN(panel);
+    ANN(card);
+    uint32_t count = 0;
+    if (card->background_visual != NULL &&
+        _interaction_panel_attach(panel, card->background_visual) != NULL)
+        count++;
+    if (card->text_visual != NULL && _interaction_panel_attach(panel, card->text_visual) != NULL)
+        count++;
+    DvzVisual* glyph = card->text_visual != NULL
+                           ? _visual_family_state(card->text_visual)->text.glyph_visual
+                           : NULL;
+    if (glyph != NULL && _interaction_panel_attach(panel, glyph) != NULL)
+        count++;
+    return count;
+}
+
+
+static int test_scene_selection_card_follows_query_panel(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    ANN(item);
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+    ANN(figure);
+    DvzPanel* panel_a =
+        dvz_panel(figure, &(DvzPanelDesc){.x = 0.0f, .y = 0.0f, .width = 0.5f, .height = 1.0f});
+    DvzPanel* panel_b =
+        dvz_panel(figure, &(DvzPanelDesc){.x = 0.5f, .y = 0.0f, .width = 0.5f, .height = 1.0f});
+    ANN(panel_a);
+    ANN(panel_b);
+    DvzSelection* selection = dvz_selection(scene, NULL);
+    ANN(selection);
+
+    // Select in panel A: the card is realized in A only.
+    DvzQueryResult query_a = _selection_card_panel_query(figure, panel_a, 1, 11);
+    AT(dvz_selection_apply_query(selection, &query_a) == 0);
+    _scene_prepare_text_visuals(figure);
+    AT(selection->card_panel == panel_a);
+    AT(selection->card.panel == panel_a);
+    AT(_selection_card_attach_count(panel_a, &selection->card) == 3);
+    AT(_selection_card_attach_count(panel_b, &selection->card) == 0);
+    DvzVisual* background = selection->card.background_visual;
+    DvzVisual* text = selection->card.text_visual;
+    DvzVisual* glyph = _visual_family_state(text)->text.glyph_visual;
+    ANN(background);
+    ANN(text);
+    ANN(glyph);
+    AT(strcmp(selection->card.text, "visual 7 item 11") == 0);
+    uint32_t base_a = panel_a->visual_count;
+    uint32_t base_b = panel_b->visual_count;
+    uint32_t base_scene = scene->visual_count;
+    AT(base_a == 3);
+    AT(base_b == 0);
+
+    // Select in panel B: the same card visuals move to B and leave A.
+    DvzQueryResult query_b = _selection_card_panel_query(figure, panel_b, 2, 22);
+    AT(dvz_selection_apply_query(selection, &query_b) == 0);
+    AT(selection->card_panel == panel_b);
+    AT(selection->card.panel == panel_b);
+    AT(_selection_card_attach_count(panel_a, &selection->card) == 0);
+    _scene_prepare_text_visuals(figure);
+    AT(_selection_card_attach_count(panel_a, &selection->card) == 0);
+    AT(_selection_card_attach_count(panel_b, &selection->card) == 3);
+    AT(selection->card.background_visual == background);
+    AT(selection->card.text_visual == text);
+    AT(_visual_family_state(text)->text.glyph_visual == glyph);
+    AT(background->visible);
+    AT(text->visible);
+    AT(glyph->visible);
+    AT(strcmp(selection->card.text, "visual 7 item 22") == 0);
+    const DvzPanelAttach* background_attach = _interaction_panel_attach(panel_b, background);
+    const DvzPanelAttach* glyph_attach = _interaction_panel_attach(panel_b, glyph);
+    ANN(background_attach);
+    ANN(glyph_attach);
+    AT(background_attach->has_generated_role);
+    AT(background_attach->generated_role == DVZ_GENERATED_VISUAL_OVERLAY_CARD);
+    AT(glyph_attach->has_generated_role);
+    AT(glyph_attach->generated_role == DVZ_GENERATED_VISUAL_OVERLAY_TEXT);
+    AT(panel_a->visual_count == 0);
+    AT(panel_b->visual_count == 3);
+
+    // Switching back and forth keeps generated and scene visual counts bounded.
+    for (uint32_t i = 0; i < 50; i++)
+    {
+        DvzPanel* target = (i % 2 == 0) ? panel_a : panel_b;
+        DvzPanel* other = (i % 2 == 0) ? panel_b : panel_a;
+        DvzQueryResult query = _selection_card_panel_query(figure, target, 10 + i, 100 + i);
+        AT(dvz_selection_apply_query(selection, &query) == 0);
+        _scene_prepare_text_visuals(figure);
+        AT(selection->card.panel == target);
+        AT(_selection_card_attach_count(target, &selection->card) == 3);
+        AT(_selection_card_attach_count(other, &selection->card) == 0);
+        AT(target->visual_count == 3);
+        AT(other->visual_count == 0);
+        AT(scene->visual_count == base_scene);
+    }
+    AT(selection->card.background_visual == background);
+    AT(selection->card.text_visual == text);
+    AT(_visual_family_state(text)->text.glyph_visual == glyph);
+
+    // Clearing hides the card; a later query in the other panel moves the hidden visuals.
+    AT(dvz_selection_clear(selection) == DVZ_OK);
+    AT(selection->card_panel == NULL);
+    AT(!selection->card.visible);
+    AT(!background->visible);
+    AT(!text->visible);
+    AT(!glyph->visible);
+    _scene_prepare_text_visuals(figure);
+    AT(!background->visible);
+    AT(!glyph->visible);
+    AT(dvz_selection_apply_query(selection, &query_a) == 0);
+    _scene_prepare_text_visuals(figure);
+    AT(_selection_card_attach_count(panel_a, &selection->card) == 3);
+    AT(_selection_card_attach_count(panel_b, &selection->card) == 0);
+    AT(background->visible);
+    AT(scene->visual_count == base_scene);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+#if defined(DVZ_HAS_APP) && DVZ_HAS_APP
+/**
+ * Return the maximum RGB channel of one captured pixel.
+ *
+ * @param capture the capture
+ * @param x column
+ * @param y row
+ * @return the brightest channel value
+ */
+static uint8_t
+_selection_card_pixel_max(const TstScientificCapture* capture, uint32_t x, uint32_t y)
+{
+    const uint8_t* px = _test_scientific_pixel(capture, x, y);
+    uint8_t value = px[0];
+    if (px[1] > value)
+        value = px[1];
+    if (px[2] > value)
+        value = px[2];
+    return value;
+}
+
+
+/**
+ * A selection made in panel A and then in panel B draws its card only in panel B.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return 0 on success
+ */
+static int test_scene_selection_card_linked_panels_pixels(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    const uint32_t width = 320;
+    const uint32_t height = 160;
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, width, height, 0);
+    ANN(figure);
+    DvzPanel* panel_a =
+        dvz_panel(figure, &(DvzPanelDesc){.x = 0.0f, .y = 0.0f, .width = 0.5f, .height = 1.0f});
+    DvzPanel* panel_b =
+        dvz_panel(figure, &(DvzPanelDesc){.x = 0.5f, .y = 0.0f, .width = 0.5f, .height = 1.0f});
+    ANN(panel_a);
+    ANN(panel_b);
+    dvz_panel_set_background_color(panel_a, dvz_color_rgb(255, 255, 255));
+    dvz_panel_set_background_color(panel_b, dvz_color_rgb(255, 255, 255));
+    DvzSelection* selection = dvz_selection(scene, NULL);
+    ANN(selection);
+
+    DvzQueryResult query_a = _selection_card_panel_query(figure, panel_a, 1, 11);
+    AT(dvz_selection_apply_query(selection, &query_a) == 0);
+    _scene_prepare_text_visuals(figure);
+    DvzQueryResult query_b = _selection_card_panel_query(figure, panel_b, 2, 22);
+    AT(dvz_selection_apply_query(selection, &query_b) == 0);
+
+    TstScientificCapture capture =
+        _test_scientific_capture(suite, scene, figure, width, height, 3);
+    if (capture.skipped)
+    {
+        dvz_scene_destroy(scene);
+        return 0;
+    }
+    ANN(capture.rgba);
+    AT(capture.width == width);
+    AT(capture.height == height);
+
+    // The card starts at the query anchor (20, 30) plus a 12 px offset; sample its left padding.
+    const uint32_t local_x = 35;
+    const uint32_t local_y = 54;
+    const uint32_t half = width / 2;
+    uint8_t in_a = _selection_card_pixel_max(&capture, local_x, local_y);
+    uint8_t in_b = _selection_card_pixel_max(&capture, half + local_x, local_y);
+    log_debug("selection card pixels: panel A %u, panel B %u", in_a, in_b);
+    AT(in_b < 160);
+    AT(in_a > 200);
+
+    _test_scientific_capture_release(&capture);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+#endif
 
 
 int test_scene_overlay_card_public_api(TstContext* suite, const TstCase* item)
@@ -5917,6 +6163,12 @@ int test_scene_interaction(TstSuite* suite)
     TST_CASE(test_scene_mesh_instance_hover_selection_item_state);
     TST_CASE(test_scene_selection_no_card_preserves_item_state);
     TST_CASE(test_scene_selection_card_realizes_query_metadata);
+    TST_CASE(test_scene_selection_card_follows_query_panel);
+#if defined(DVZ_HAS_APP) && DVZ_HAS_APP
+    _test_scientific_add_gpu_case(
+        suite, "test_scene_selection_card_linked_panels_pixels",
+        test_scene_selection_card_linked_panels_pixels, tags);
+#endif
     TST_CASE(test_scene_overlay_card_public_api);
     TST_CASE(test_scene_overlay_card_desc_defaults);
     TST_CASE(test_scene_overlay_card_rich_text_public_api);

@@ -20,6 +20,7 @@
 #include "../../drp2/_stream.h"
 #include "../query/internal.h"
 #include "../visuals/image/internal.h"
+#include "../visuals/mesh/internal.h"
 #include "_assertions.h"
 #include "_log.h"
 #include "visuals/stroke/internal.h"
@@ -3127,8 +3128,8 @@ int test_scene_mesh_query_resolves_item(TstContext* suite, const TstCase* item)
     DvzSceneQueryTiming timing = {0};
     AT(_dvz_scene_query_timing_get(scene, &timing));
     AT(timing.derived_vertex_count == 6);
-    AT(timing.static_upload_bytes == 6 * (sizeof(vec3) + sizeof(DvzSceneQueryIdentity)));
-    AT(timing.retained_resource_bytes == 6 * (sizeof(vec3) + sizeof(DvzSceneQueryIdentity)));
+    AT(timing.static_upload_bytes == 6 * (sizeof(vec3) + sizeof(DvzSceneQueryIdPayload)));
+    AT(timing.retained_resource_bytes == 6 * (sizeof(vec3) + sizeof(DvzSceneQueryIdPayload)));
     AT(timing.static_upload_count == 1);
     AT(timing.submitted_count == 1);
     AT(timing.completed_count == 1);
@@ -3155,8 +3156,8 @@ int test_scene_mesh_query_resolves_item(TstContext* suite, const TstCase* item)
     AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
     AT(_dvz_scene_query_timing_get(scene, &timing));
     AT(timing.derived_vertex_count == 6);
-    AT(timing.static_upload_bytes == 6 * (sizeof(vec3) + sizeof(DvzSceneQueryIdentity)));
-    AT(timing.retained_resource_bytes == 6 * (sizeof(vec3) + sizeof(DvzSceneQueryIdentity)));
+    AT(timing.static_upload_bytes == 6 * (sizeof(vec3) + sizeof(DvzSceneQueryIdPayload)));
+    AT(timing.retained_resource_bytes == 6 * (sizeof(vec3) + sizeof(DvzSceneQueryIdPayload)));
     AT(timing.static_upload_count == 1);
     AT(dvz_scene_poll_query(scene, &query));
     AT(query.hit);
@@ -3181,7 +3182,7 @@ int test_scene_mesh_query_resolves_item(TstContext* suite, const TstCase* item)
     AT(_dvz_scene_query_timing_get(scene, &timing));
     AT(timing.derived_vertex_count == 6);
     AT(timing.static_upload_bytes == 0);
-    AT(timing.retained_resource_bytes == 6 * (sizeof(vec3) + sizeof(DvzSceneQueryIdentity)));
+    AT(timing.retained_resource_bytes == 6 * (sizeof(vec3) + sizeof(DvzSceneQueryIdPayload)));
     AT(timing.static_upload_count == 0);
     AT(dvz_scene_poll_query(scene, &query));
     AT(query.hit);
@@ -3200,19 +3201,24 @@ int test_scene_mesh_query_resolves_item(TstContext* suite, const TstCase* item)
     AT(query.face_id == 1);
     AT(scene->query_executor.query_static_cache_upload_count == 2);
 
-    // Composed FACE queries select the nearest mesh independently of attachment order.
+    /* FACE identity across overlapping visuals is arbitrated on GPU depth: the nearer mesh
+     * wins regardless of attachment order. It has no ITEM capability, so an ITEM query at the
+     * same pixel reports it as a blocker instead of leaking the deeper mesh. */
     DvzVisual* overlapping_mesh = dvz_mesh(scene, 0);
     ANN(overlapping_mesh);
     dvz_visual_set_query_capabilities(overlapping_mesh, DVZ_QUERY_CAPABILITY_FACE);
-    vec3 nearer_positions[6];
-    memcpy(nearer_positions, mesh_pos, sizeof(nearer_positions));
+    vec3 near_pos[6] = {0};
     for (uint32_t i = 0; i < 6; i++)
-        nearer_positions[i][2] = -.2f;
-    DvzVisualDataUpdate nearer_updates[] = {
-        {.attr_name = "position", .data = nearer_positions, .item_count = 6},
+    {
+        near_pos[i][0] = mesh_pos[i][0];
+        near_pos[i][1] = mesh_pos[i][1];
+        near_pos[i][2] = -0.5f;
+    }
+    DvzVisualDataUpdate near_updates[] = {
+        {.attr_name = "position", .data = near_pos, .item_count = 6},
         {.attr_name = "normal", .data = mesh_normals, .item_count = 6},
     };
-    AT(dvz_visual_set_data_many(overlapping_mesh, nearer_updates, 2) == 0);
+    AT(dvz_visual_set_data_many(overlapping_mesh, near_updates, 2) == 0);
     AT(dvz_panel_add_visual(panel, overlapping_mesh, NULL) == 0);
     AT(dvz_panel_query_px(
            panel, 48.0, 32.0,
@@ -3226,6 +3232,19 @@ int test_scene_mesh_query_resolves_item(TstContext* suite, const TstCase* item)
     AT(query.status == DVZ_QUERY_STATUS_HIT);
     AT(query.visual_id == _scene_visual_public_id(scene, overlapping_mesh));
     AT(query.face_id == 1);
+    AT(query.link_key == 0);
+
+    AT(dvz_panel_query_px(
+           panel, 48.0, 32.0,
+           &(DvzQueryRequest){DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest),
+                              .request_id = 90,
+                              .target = DVZ_SCENE_TARGET_ITEM}) == 0);
+    AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+    AT(dvz_scene_poll_query(scene, &query));
+    AT(query.request_id == 90);
+    AT(!query.hit);
+    AT(query.status == DVZ_QUERY_STATUS_UNSUPPORTED_TARGET);
+    AT(query.visual_id == _scene_visual_public_id(scene, overlapping_mesh));
 
     AT(dvz_visual_set_target_link_keys(
            mesh, DVZ_SCENE_TARGET_FACE, channel, NULL, 0) == DVZ_OK);
@@ -4864,14 +4883,12 @@ static int test_scene_query_dense_inputs_no_phantom(TstContext* suite, const Tst
     AT(dvz_visual_set_data(point, "position", position, 1) == DVZ_OK);
     DvzPendingQueryRequest pending = {0};
     pending.request.target = DVZ_SCENE_TARGET_ITEM;
-    DvzSceneQueryBuildContext context = {.visual = point, .pending = &pending};
     const DvzSceneQueryFamilyOps* point_ops = _dvz_scene_query_point_ops();
-    uint32_t count = 0;
     DvzQueryStatus status = DVZ_QUERY_STATUS_MISS;
     DvzVisualAttr* positions = &point->attrs[_attr_index(point, "position")];
     void* payload = positions->data;
     positions->data = NULL;
-    AT(!point_ops->identity_count(&context, &count));
+    AT(!point_ops->identity_supported(point));
     AT(point_ops->reject_unsupported(point, &pending.request, &status));
     AT(status == DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY);
     positions->data = payload;
@@ -4884,25 +4901,25 @@ static int test_scene_query_dense_inputs_no_phantom(TstContext* suite, const Tst
     mat4 transform = GLM_MAT4_IDENTITY_INIT;
     AT(dvz_visual_set_data(mesh, "instance_transform", transform, 1) == DVZ_OK);
     const DvzSceneQueryFamilyOps* mesh_ops = _dvz_scene_query_mesh_ops();
-    context.visual = mesh;
     DvzVisualAttr* transforms = &mesh->attrs[_attr_index(mesh, "instance_transform")];
     transforms->item_count = (uint64_t)UINT32_MAX + 1;
-    AT(!mesh_ops->identity_count(&context, &count));
+    AT(!mesh_ops->identity_supported(mesh));
     pending.request.target = DVZ_SCENE_TARGET_FACE;
-    AT(!mesh_ops->identity_count(&context, &count));
+    AT(mesh_ops->reject_unsupported(mesh, &pending.request, &status));
     transforms->item_count = 1;
     DvzSceneBuffer* index = _visual_family_state(mesh)->buffer;
     payload = index->data;
     index->data = NULL;
-    AT(!mesh_ops->identity_count(&context, &count));
+    AT(!mesh_ops->identity_supported(mesh));
     AT(mesh_ops->reject_unsupported(mesh, &pending.request, &status));
     AT(status == DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY);
     index->data = payload;
     uint64_t size = index->desc.byte_size;
     index->desc.byte_size = 0;
-    AT(mesh_ops->identity_count(&context, &count) && count == 0);
-    pending.request.target = DVZ_SCENE_TARGET_ITEM;
-    AT(mesh_ops->identity_count(&context, &count) && count == 0);
+    // A bound but empty index buffer is supported empty geometry, not an unsupported input.
+    AT(mesh_ops->identity_supported(mesh));
+    uint32_t count = UINT32_MAX;
+    AT(_scene_mesh_visual_query_target_count(mesh, DVZ_SCENE_TARGET_FACE, &count) && count == 0);
     index->desc.byte_size = size;
     dvz_geometry_destroy(geometry);
     dvz_scene_destroy(scene);
@@ -5648,8 +5665,11 @@ static int test_scene_query_stationary_hover_updates(TstContext* suite, const Ts
     AT(dvz_panel_query_px(panel, 32, 32, &manual) == DVZ_OK);
     AT(dvz_figure_process_queries(figure, runtime, NULL) == 1);
     AT(dvz_visual_set_visible(point, false) == DVZ_OK);
-    // A completed request from old query inputs cannot become a current hit when polled later.
-    AT(!dvz_scene_poll_query(scene, &query));
+    // A completed request from old query inputs cannot become a current hit when polled later:
+    // it polls as stale, without a hit.
+    AT(dvz_scene_poll_query(scene, &query));
+    AT(query.request_id == 37);
+    AT(query.status == DVZ_QUERY_STATUS_STALE_DROPPED && !query.hit);
     AT(dvz_figure_process_queries(figure, runtime, NULL) == 1);
     AT(dvz_scene_poll_query(scene, &query));
     AT(!query.hit && !interaction->hover->has_item);

@@ -7,6 +7,6 @@ struct FragmentIn {
 
 @fragment
 fn main(input: FragmentIn) -> @location(0) u32 {
-    if (!(input.alpha > 0.0) || input.alpha > 3.402823466e38) { discard; }
+    if (!(input.alpha > 0.0) || input.alpha > 3.402823466e38 || input.id == 0u) { discard; }
     return input.id;
 }
