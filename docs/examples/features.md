@@ -674,6 +674,25 @@ This example maps an RGBA8 sampled field onto a UV sphere mesh.
 
 <div class="card" markdown="1">
 
+### [Sampled Planes](features/sampled-planes.md)
+
+<div class="dvz-gallery-media dvz-gallery-media--video" data-gallery-lazy="video">
+  <a class="dvz-gallery-media-target" href="sampled-planes/" aria-label="Sampled Planes"></a>
+  <img class="dvz-gallery-poster" src="../../assets/gallery/v0.4/features/features_sampled_planes.poster.webp" alt="Sampled Planes" loading="lazy">
+  <video class="dvz-gallery-video" muted loop playsinline preload="none"
+         poster="../../assets/gallery/v0.4/features/features_sampled_planes.poster.webp" aria-label="Sampled Planes preview">
+    <source data-src="../../assets/gallery/v0.4/features/features_sampled_planes.mp4" type="video/mp4">
+  </video>
+</div>
+
+`features`
+
+This example compares alpha cutout and WBOIT for indexed textured planes around an opaque cube.
+
+</div>
+
+<div class="card" markdown="1">
+
 ### [Mesh Materials](features/material-mesh.md)
 
 <div class="dvz-gallery-media dvz-gallery-media--video" data-gallery-lazy="video">
@@ -794,6 +813,25 @@ This example compares three transparency techniques on the same overlapping cube
 
 <div class="card" markdown="1">
 
+### [Scientific 3D Transparency](features/scientific-wboit.md)
+
+<div class="dvz-gallery-media dvz-gallery-media--video" data-gallery-lazy="video">
+  <a class="dvz-gallery-media-target" href="scientific-wboit/" aria-label="Scientific 3D Transparency"></a>
+  <img class="dvz-gallery-poster" src="../../assets/gallery/v0.4/features/features_scientific_wboit.poster.webp" alt="Scientific 3D Transparency" loading="lazy">
+  <video class="dvz-gallery-video" muted loop playsinline preload="none"
+         poster="../../assets/gallery/v0.4/features/features_scientific_wboit.poster.webp" aria-label="Scientific 3D Transparency preview">
+    <source data-src="../../assets/gallery/v0.4/features/features_scientific_wboit.mp4" type="video/mp4">
+  </video>
+</div>
+
+`features`<br><span>`scientific`, `transparency`, `sampled-plane`, `retained-updates`, `arcball`</span>
+
+This example compares meshes, RGBA points and a sampled plane with reversed transparent order.
+
+</div>
+
+<div class="card" markdown="1">
+
 ### [Alpha Blending](features/alpha-blending.md)
 
 [![Alpha Blending](../assets/gallery/v0.4/features/features_alpha_blending.webp)](features/alpha-blending.md)
@@ -862,6 +900,18 @@ This example queries and selects individual cells in a pixel grid.
 `features`
 
 This example queries and selects individual raycast spheres in a 3D cluster.
+
+</div>
+
+<div class="card" markdown="1">
+
+### [Indexed Item State](features/indexed-item-state.md)
+
+<div class="dvz-gallery-placeholder" role="note"><span>Canonical screenshot and motion media are pending. Use the live WebGPU preview or run this example.</span></div>
+
+`features`
+
+This example styles complementary clipped halves through one copied state bank.
 
 </div>
 

@@ -437,6 +437,59 @@ static void _scene_scalar_color_domain(
 
 
 /**
+ * Resolve a dense color range using the same scalar/colormap lowering as visual uploads.
+ *
+ * @param visual retained visual
+ * @param attr retained color attribute
+ * @param first first source item
+ * @param count number of source items
+ * @param colors output RGBA range
+ * @return whether the retained range was resolved
+ */
+bool _scene_visual_color_rgba(
+    const DvzVisual* visual, const DvzVisualAttr* attr, uint64_t first, uint64_t count,
+    DvzColor* colors)
+{
+    if (visual == NULL || attr == NULL || colors == NULL || attr->data == NULL ||
+        attr->item_size != sizeof(DvzColor) || count > SIZE_MAX / sizeof(DvzColor) ||
+        first > SIZE_MAX / sizeof(DvzColor) || first > attr->item_count ||
+        count > attr->item_count - first)
+        return false;
+    if (!_scene_attr_needs_scalar_color_upload(visual, attr))
+    {
+        if (attr->format != DVZ_VISUAL_ATTR_FORMAT_RGBA_U8)
+            return false;
+        dvz_memcpy(
+            colors, count * sizeof(DvzColor), (const DvzColor*)attr->data + first,
+            count * sizeof(DvzColor));
+        return true;
+    }
+    const DvzScale* scale = _visual_family_state(visual)->scale;
+    const DvzColormap* colormap = scale != NULL ? scale->colormap : NULL;
+    const float* scalars = (const float*)attr->data;
+    double domain_min = 0.0;
+    double domain_max = 1.0;
+    _scene_scalar_color_domain(scale, scalars, attr->item_count, &domain_min, &domain_max);
+    const double span = domain_max - domain_min;
+
+    for (uint64_t i = 0; i < count; i++)
+    {
+        const uint64_t item_idx = first + i;
+        const double value = (double)scalars[item_idx];
+        if (!isfinite(value))
+        {
+            colors[i] = dvz_color_rgba(0, 0, 0, 0);
+            continue;
+        }
+        const double t = span != 0.0 ? (value - domain_min) / span : 0.5;
+        dvz_colormap_sample(colormap, t, &colors[i]);
+    }
+
+    return true;
+}
+
+
+/**
  * Emit a derived RGBA upload for one scalar color attribute.
  *
  * @param figure the figure
@@ -475,25 +528,11 @@ static bool _scene_emit_scalar_color_upload(
     if (colors == NULL)
         return false;
 
-    const DvzScale* scale = _visual_family_state(visual)->scale;
-    const DvzColormap* colormap = scale != NULL ? scale->colormap : NULL;
-    const float* scalars = (const float*)attr->data;
-    double domain_min = 0.0;
-    double domain_max = 1.0;
-    _scene_scalar_color_domain(scale, scalars, attr->item_count, &domain_min, &domain_max);
-    const double span = domain_max - domain_min;
-
-    for (uint64_t i = 0; i < attr->dirty_item_count; i++)
+    if (!_scene_visual_color_rgba(
+            visual, attr, attr->dirty_first_item, attr->dirty_item_count, colors))
     {
-        const uint64_t item_idx = attr->dirty_first_item + i;
-        const double value = (double)scalars[item_idx];
-        if (!isfinite(value))
-        {
-            colors[i] = dvz_color_rgba(0, 0, 0, 0);
-            continue;
-        }
-        const double t = span != 0.0 ? (value - domain_min) / span : 0.5;
-        dvz_colormap_sample(colormap, t, &colors[i]);
+        dvz_free(colors);
+        return false;
     }
 
     const uint64_t byte_offset = attr->dirty_first_item * sizeof(DvzColor);
@@ -563,6 +602,8 @@ void _scene_emit_visual_dense_attr_uploads(
     for (uint32_t ai = 0; ai < visual->attr_count; ai++)
     {
         const DvzVisualAttr* attr = &visual->attrs[ai];
+        if ((strcmp(attr->name, "state_index") == 0 || strcmp(attr->name, "fragment_clip") == 0))
+            continue;
         if (attr->buffer != NULL)
         {
             uint32_t buffer_idx = _scene_buffer_index(figure->scene, attr->buffer);
@@ -645,7 +686,8 @@ void _scene_emit_visual_index_buffer_upload(
     ANN(visual);
     ANN(emitted_buffers);
     if (_visual_family_state(visual)->buffer == NULL ||
-        _visual_family_state(visual)->buffer->data == NULL)
+        _visual_family_state(visual)->buffer->data == NULL ||
+        _visual_family_state(visual)->buffer->desc.byte_size == 0)
         return;
 
     uint32_t buffer_idx = _scene_buffer_index(figure->scene, _visual_family_state(visual)->buffer);
@@ -718,6 +760,40 @@ void _scene_emit_visual_buffer_payloads(
             {
                 continue;
             }
+        }
+        else if (payload->screen_space_offset_count > 0)
+        {
+            if (byte_size > SIZE_MAX || payload->screen_space_offset_count > 2)
+                continue;
+            uint8_t* owned = dvz_malloc((size_t)byte_size);
+            if (owned == NULL)
+                continue;
+            dvz_memcpy(owned, (size_t)byte_size, payload->data, (size_t)byte_size);
+            bool valid = true;
+            for (uint32_t field = 0; field < payload->screen_space_offset_count; field++)
+            {
+                uint32_t offset = payload->screen_space_offsets[field];
+                if (offset > payload->item_size || sizeof(float) > payload->item_size - offset)
+                {
+                    valid = false;
+                    break;
+                }
+                for (uint64_t row = 0; row < payload->item_count; row++)
+                {
+                    float value = 0;
+                    uint8_t* ptr = owned + row * payload->item_size + offset;
+                    dvz_memcpy(&value, sizeof(value), ptr, sizeof(value));
+                    value *= _scene_screen_scale(figure);
+                    dvz_memcpy(ptr, sizeof(value), &value, sizeof(value));
+                }
+            }
+            if (!valid || !dvz_frame_plan_upload_bytes(
+                              plan, resource_id, 0, byte_size, payload->name, owned))
+            {
+                dvz_free(owned);
+                continue;
+            }
+            plan->nodes[plan->count - 1].u.upload.owned_data = owned;
         }
         else if (!_scene_frame_plan_upload_style_bytes(
                      figure, visual, plan, resource_id, 0, byte_size, payload->name,

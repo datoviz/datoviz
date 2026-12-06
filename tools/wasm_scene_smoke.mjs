@@ -6,6 +6,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { decodeDrp2Packet } from "../web/drp2/packet.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// Allow linked worktrees to reuse a read-only prepared fixture checkout.
+const fixtureRoot = resolve(process.env.DVZ_WASM_SMOKE_FIXTURE_ROOT || root);
 const modulePath = resolve(root, "build-wasm-scene/wasm/datoviz_wasm_scene.mjs");
 const browserWrapperPath = resolve(root, "web/wasm/scene.js");
 const browserSessionPath = resolve(root, "web/wasm/session.js");
@@ -63,7 +65,7 @@ async function mountOptionalHostFiles(Module, mappings) {
   const loaded = [];
   for (const [hostPath, virtualPath] of mappings) {
     try {
-      loaded.push([await readFile(resolve(root, hostPath)), virtualPath]);
+      loaded.push([await readFile(resolve(fixtureRoot, hostPath)), virtualPath]);
     } catch (error) {
       if (error?.code === "ENOENT") return false;
       throw error;
@@ -596,7 +598,8 @@ function expectPipelineMetadata(stream, label) {
     for (const target of pipeline.color_targets) {
       requireOk(
         target.format === "rgba8unorm" || target.format === "bgra8unorm" ||
-          target.format === "rgba16float" || target.format === "canvas",
+          target.format === "rgba16float" || target.format === "r16float" ||
+          target.format === "canvas",
         `${label}: render pipeline ${pipeline.id} has unexpected color target format ${target.format}`,
       );
     }
@@ -628,6 +631,36 @@ function expectDepthPipeline(pipeline, label, writeEnabled = true, compare = "le
   );
 }
 
+function expectSampledPlanesScenarioStreamShape(stream, label) {
+  expectAllShadersWgsl(stream, label);
+  expectPipelineMetadata(stream, label);
+  requireOk(commandsOf(stream, "DrawIndexed").length >= 9, `${label}: missing indexed planes/cubes`);
+  requireOk(commandsOf(stream, "WriteTexture").length >= 1, `${label}: missing RGBA field upload`);
+  const mask = expectPipeline(stream, `${label} masked plane`, (pipeline) =>
+    pipeline.builtin_pipeline === "scene.mesh" && pipeline.color_targets.length === 1);
+  expectDepthPipeline(mask, `${label} masked plane`);
+  const accum = expectPipeline(stream, `${label} accumulation`, (pipeline) =>
+    pipeline.builtin_pipeline === "scene.mesh" && pipeline.color_targets.length === 2);
+  expectDepthPipeline(accum, `${label} accumulation`, false);
+  requireOk(
+    accum.color_targets[0].format === "rgba16float" && accum.color_targets[1].format === "r16float",
+    `${label}: incorrect accumulation/transmittance formats`,
+  );
+  requireOk(accum.color_targets.every((target) =>
+    target.blend?.color?.src_factor === "one" && target.blend?.color?.dst_factor === "one"),
+  `${label}: WBOIT attachments must accumulate additively`);
+  const shaders = commandsOf(stream, "CreateShaderModule").map((shader) => shader.code).join("\n");
+  requireOk(shaders.includes("evaluate_mesh_surface") && shaders.includes("scene_alpha_valid"),
+    `${label}: sampled alpha/material evaluation is absent`);
+  requireOk(shaders.includes("scene_wboit_weight") && shaders.includes("1.0 - exp(-weight)"),
+    `${label}: logarithmic accumulation/resolve is absent`);
+  const passes = commandsOf(stream, "BeginRenderPass").filter((pass) =>
+    pass.color_attachments.length === 2);
+  requireOk(passes.length === 2, `${label}: expected two panel WBOIT passes`);
+  requireOk(passes.every((pass) => pass.depth_stencil_attachment?.depth_load_op === "load"),
+    `${label}: WBOIT must retain opaque depth`);
+}
+
 function expectSphereImpostorShaderContract(stream, pipeline, label) {
   const shaders = new Map(commandsOf(stream, "CreateShaderModule").map((shader) => [shader.id, shader]));
   const vertex = shaders.get(pipeline.vertex_shader_module_id);
@@ -647,6 +680,102 @@ function expectSphereImpostorShaderContract(stream, pipeline, label) {
       fragment.code.includes("evaluate_scene_material"),
     `${label}: sphere fragment shader should reconstruct and shade the impostor surface`,
   );
+}
+
+function expectIndexedItemStateScenarioStreamShape(stream, label) {
+  expectAllShadersWgsl(stream, label);
+  const pipeline = expectPipeline(stream, label, (pipeline) =>
+    pipeline.builtin_pipeline === "scene.primitive" && pipeline.vertex_buffer_slots === 5);
+  requireOk(pipeline.color_targets.length === 2, `${label}: WBOIT outputs missing`);
+  const shaders = commandsOf(stream, "CreateShaderModule");
+  const vertex = shaders.find((shader) => shader.id === pipeline.vertex_shader_module_id);
+  requireOk(vertex?.code.includes("var<storage, read> item_state_words: array<u32>") &&
+    vertex.code.includes("item_state_words[input.state_index]") &&
+    vertex.code.includes("apply_item_state_color"), `${label}: indexed state lookup absent`);
+  const fragment = shaders.find((shader) => shader.id === pipeline.fragment_shader_module_id);
+  requireOk(vertex.code.includes("@location(8) fragment_clip: vec2f") &&
+    vertex.code.includes("@location(6) @interpolate(flat) clip_include_zero: u32") &&
+    fragment?.code.includes("mesh_fragment_covered") &&
+    fragment.code.includes("distance == 0.0 && include_zero != 0u"),
+    `${label}: complementary half-open fragment clip missing`);
+  requireOk(commandsOf(stream, "CreateBindGroup").some((group) =>
+    group.entries.some((entry) => entry.binding === 2 &&
+      entry.binding_type === "storage_buffer" && entry.size === 4096 * 4)),
+    `${label}: typed state storage binding missing`);
+  const bank = commandsOf(stream, "CreateBuffer").find((buffer) => buffer.size === 4096 * 4);
+  requireOk(bank !== undefined, `${label}: state bank allocation missing`);
+  return bank.id;
+}
+
+function expectScientificWboitScenarioStreamShape(stream, label) {
+  expectAllShadersWgsl(stream, label);
+  expectPipelineMetadata(stream, label);
+  const point = expectPipeline(stream, `${label} point accumulation`, (pipeline) =>
+    pipeline.builtin_pipeline === "scene.point" && pipeline.color_targets.length === 2);
+  const mesh = expectPipeline(stream, `${label} mesh accumulation`, (pipeline) =>
+    pipeline.builtin_pipeline === "scene.primitive" &&
+      pipeline.color_targets.length === 2);
+  const plane = expectPipeline(stream, `${label} sampled plane accumulation`, (pipeline) =>
+    pipeline.builtin_pipeline === "scene.mesh" && pipeline.vertex_buffer_slots === 4 &&
+      pipeline.color_targets.length === 2);
+  for (const pipeline of [point, mesh, plane]) {
+    expectDepthPipeline(pipeline, label, false);
+    requireOk(pipeline.color_targets[0].format === "rgba16float" &&
+      pipeline.color_targets[1].format === "r16float", `${label}: wrong WBOIT formats`);
+    for (const target of pipeline.color_targets) {
+      requireOk(target.blend?.color.src_factor === "one" &&
+        target.blend.color.dst_factor === "one" && target.blend.color.operation === "add",
+        `${label}: expected additive logarithmic accumulation`);
+    }
+  }
+  const shaders = commandsOf(stream, "CreateShaderModule");
+  const fragment = shaders.find((shader) => shader.id === point.fragment_shader_module_id);
+  requireOk(fragment?.code.includes("point_disc_coverage") &&
+    fragment.code.includes("scene_wboit_weight"), `${label}: point coverage lost in OIT`);
+  const planeFragment = shaders.find((shader) => shader.id === plane.fragment_shader_module_id);
+  requireOk(planeFragment?.code.includes("evaluate_mesh_surface") &&
+    planeFragment.code.includes("scene_alpha_valid") &&
+    planeFragment.code.includes("textureSample(tex, samp, uv)") &&
+    planeFragment.code.includes("scene_wboit_weight"),
+    `${label}: sampled-plane texture/material alpha lost in OIT`);
+  requireOk(commandsOf(stream, "CreateBindGroup").some((group) =>
+    group.bind_group_layout_id === plane.bind_group_layout_ids[1] &&
+      group.entries.some((entry) => entry.binding_type === "sampled_texture") &&
+      group.entries.some((entry) => entry.binding_type === "sampler") &&
+      group.entries.some((entry) => entry.binding_type === "uniform_buffer")),
+    `${label}: sampled-plane material/texture bindings missing`);
+  const planeUploads = commandsOf(stream, "WriteTexture").filter((write) =>
+    write.size?.width === 32 && write.size?.height === 32);
+  requireOk(planeUploads.length === 2, `${label}: expected RGBA plane texture in each panel`);
+  for (const upload of planeUploads) {
+    const pixels = typeof upload.data === "string"
+      ? Buffer.from(upload.data, "base64") : upload.data;
+    const alpha = new Set(Array.from(pixels).filter((value, i) => i % 4 === 3));
+    requireOk(alpha.has(0) && alpha.has(144) && alpha.has(208),
+      `${label}: missing plane holes or positive RGBA alpha levels`);
+  }
+  requireOk(shaders.some((shader) => shader.code?.includes("1.0 - exp(-weight)")),
+    `${label}: missing logarithmic-weight resolve`);
+  const sphere = expectPipeline(stream, `${label} opaque sphere`, (pipeline) =>
+    pipeline.builtin_pipeline === "scene.sphere");
+  expectDepthPipeline(sphere, label);
+  expectSphereImpostorShaderContract(stream, sphere, label);
+  const path = expectPipeline(stream, `${label} opaque path`, (pipeline) =>
+    pipeline.builtin_pipeline === "scene.path");
+  expectDepthPipeline(path, label);
+  requireOk(commandsOf(stream, "Draw").filter((draw) =>
+    draw.vertex_count === 6 && draw.instance_count === 768).length === 2,
+    `${label}: expected 768 scientific points in each panel`);
+  requireOk(commandsOf(stream, "DrawIndexed").length >= 6,
+    `${label}: expected two indexed surfaces and sampled plane in both panels`);
+  const accumulationPasses = commandsOf(stream, "BeginRenderPass").filter((pass) =>
+    pass.color_attachments.length === 2);
+  requireOk(accumulationPasses.length === 2,
+    `${label}: expected one WBOIT accumulation pass per panel`);
+  requireOk(accumulationPasses.every((pass) =>
+    pass.depth_stencil_attachment?.depth_load_op === "load" &&
+      pass.depth_stencil_attachment.access === "read"),
+    `${label}: mixed WBOIT must read and preserve opaque depth`);
 }
 
 function expectCanvasRenderPass(
@@ -2427,7 +2556,7 @@ function setCapabilities(
   minTextureCopyBytesPerRowAlignment,
   maxSampleCount,
   label,
-  { supportsColorBlending = true } = {},
+  { supportsColorBlending = true, maxColorAttachments = 8, supportsFloatRenderTargets = true } = {},
 ) {
   expectStatus(
     Module._dvz_wasm_api_set_capabilities(
@@ -2439,6 +2568,8 @@ function setCapabilities(
       minTextureCopyBytesPerRowAlignment,
       maxSampleCount,
       supportsColorBlending ? 1 : 0,
+      maxColorAttachments,
+      supportsFloatRenderTargets ? 1 : 0,
     ),
     0,
     label,
@@ -2450,6 +2581,87 @@ const Module = await createModule({
   locateFile: (path) => join(dirname(modulePath), path),
 });
 const smokeSize = 64;
+
+// Focused synthetic scenarios need no prepared scientific data fixtures.
+const focusedScenarioId = process.env.DVZ_WASM_SMOKE_SCENARIO;
+const focusedScenarioChecks = new Map([
+  ["features_indexed_item_state", {
+    shape: expectIndexedItemStateScenarioStreamShape,
+    frameTime: 1.1,
+    sparseState: true,
+  }],
+  ["features_scientific_wboit", {
+    shape: expectScientificWboitScenarioStreamShape,
+    cameraStart: [280, 320],
+    cameraEnd: [320, 350],
+    minUniformUpdates: 2,
+    frameTime: 1.1,
+    minDataUpdates: 6,
+    minDataBytes: 768 * 4,
+  }],
+  ["features_sampled_planes", {
+    shape: expectSampledPlanesScenarioStreamShape,
+    cameraStart: [200, 300],
+    cameraEnd: [240, 330],
+    minUniformUpdates: 3,
+  }],
+]);
+if (focusedScenarioId) {
+  const check = focusedScenarioChecks.get(focusedScenarioId);
+  requireOk(check !== undefined, `unknown focused scenario ${focusedScenarioId}`);
+  const label = `focused ${focusedScenarioId}`;
+  const scene = Module._dvz_wasm_api_scene(1280, 720);
+  requireOk(scene !== 0, `${label}: scene creation failed`);
+  try {
+    setCapabilities(Module, scene, 4096, 4, 8, 256 * 1024 * 1024, 256, 8,
+      `${label} capabilities`);
+    expectStatus(Module._dvz_wasm_api_scenario_create(scene, scenarioIndex(Module, focusedScenarioId)),
+      0, `${label} create`);
+    const figure = Module._dvz_wasm_api_scenario_figure(scene);
+    const initial = emitStream(Module, scene, figure, `${label} initial`);
+    const stateBankId = check.shape(initial.stream, `${label} initial`);
+    if (check.cameraStart !== undefined) {
+    expectStatus(Module._dvz_wasm_api_scenario_pointer(
+      scene, DVZ_POINTER_EVENT_PRESS, ...check.cameraStart, DVZ_POINTER_BUTTON_LEFT, 0, 1, 100),
+    0, `${label} press`);
+    expectStatus(Module._dvz_wasm_api_scenario_pointer(
+      scene, DVZ_POINTER_EVENT_MOVE, ...check.cameraEnd, DVZ_POINTER_BUTTON_LEFT, 0, 1, 116),
+    0, `${label} move`);
+    expectStatus(Module._dvz_wasm_api_scenario_pointer(
+      scene, DVZ_POINTER_EVENT_RELEASE, ...check.cameraEnd, DVZ_POINTER_BUTTON_LEFT, 0, 1, 132),
+    0, `${label} release`);
+    const changed = emitIncrementalPacketStream(Module, scene, figure, `${label} camera`);
+    requireOk(changed.update.decoded.commands.filter((command) =>
+      command.cmd === "WriteBuffer").length >= check.minUniformUpdates,
+    `${label}: camera uniform updates missing`);
+    }
+    if (check.frameTime !== undefined) {
+      expectStatus(Module._dvz_wasm_api_scenario_frame(scene, check.frameTime, 1 / 60),
+        0, `${label} retained update frame`);
+      const animated = emitIncrementalPacketStream(Module, scene, figure, `${label} animation`);
+      if (check.sparseState) {
+        const writes = animated.update.decoded.commands.filter((command) =>
+          command.cmd === "WriteBuffer" && command.buffer_id === stateBankId);
+        requireOk(writes.length === 2 && writes.every((write) => write.size === 4),
+          `${label}: expected only two four-byte state writes: ${JSON.stringify(writes.map(w => ({size:w.size, offset:w.offset})))}`);
+        requireOk(new Set(writes.map((write) => write.offset)).has(11 * 4) &&
+          new Set(writes.map((write) => write.offset)).has(4000 * 4),
+          `${label}: distant state slots were not preserved`);
+        requireOk(!animated.update.decoded.commands.some((command) => command.cmd === "CreateBuffer"),
+          `${label}: warm state update allocated a GPU buffer`);
+      } else {
+      requireOk(animated.update.decoded.commands.filter((command) =>
+        command.cmd === "WriteBuffer" && command.size >= check.minDataBytes).length >= check.minDataUpdates,
+        `${label}: missing retained payload updates`);
+      }
+    }
+    expectNoDiagnostics(Module, scene, `${label} diagnostics`);
+    console.log(`PASS ${label}: packet shape, camera updates${check.frameTime !== undefined ? ", retained data updates" : ""}`);
+  } finally {
+    Module._dvz_wasm_api_scene_destroy(scene);
+  }
+  process.exit(0);
+}
 
 requireOk(
   await mountOptionalHostFiles(Module, [
@@ -2505,12 +2717,18 @@ try {
     );
     expectNoDiagnostics(Module, diagnosticScene, "successful format reset");
     expectStatus(
-      Module._dvz_wasm_api_set_capabilities(diagnosticScene, 0, 4, 8, 1024, 256, 1, 1),
+      Module._dvz_wasm_api_set_capabilities(diagnosticScene, 0, 4, 8, 1024, 256, 1, 1, 8, 1),
       -1,
       "invalid capabilities",
     );
     expectDiagnostics(
       Module, diagnosticScene, "invalid WASM capability snapshot", "invalid capabilities");
+    expectStatus(
+      Module._dvz_wasm_api_set_capabilities(diagnosticScene, 4096, 4, 8, 1024, 256, 1, 1, 0, 1),
+      -1,
+      "invalid color attachment limit",
+    );
+    expectDiagnostics(Module, diagnosticScene, "invalid WASM capability snapshot", "invalid attachment limit");
     setCapabilities(Module, diagnosticScene, 4096, 4, 8, 1024 * 1024, 256, 1, "reset capabilities");
     expectNoDiagnostics(Module, diagnosticScene, "successful capability reset");
 
@@ -2744,6 +2962,9 @@ try {
     "showcases_point_cloud",
     "features_panel_mixed_2d_3d",
     "features_histogram",
+    "features_sampled_planes",
+    "features_scientific_wboit",
+    "features_indexed_item_state",
   ];
   for (let i = 0; i < expectedScenarioIds.length; i++) {
     const ptr = Module._dvz_wasm_api_scenario_id(i);
@@ -2786,7 +3007,8 @@ try {
       id === "showcases_spherical_harmonics" ||
       id === "showcases_streaming_daq" ||
       id === "showcases_cortical_activity" ||
-      id === "showcases_galaxy"
+      id === "showcases_galaxy" ||
+      id === "features_scientific_wboit"
     ) {
       requireOk(
         (Module._dvz_wasm_api_scenario_requirements(i) & (1 << 9)) !== 0,
@@ -3688,6 +3910,11 @@ try {
       (stream, label) => expectHistogramScenarioStreamShape(stream, label),
     ],
     [
+      "features_scientific_wboit",
+      "scientific WBOIT",
+      (stream, label) => expectScientificWboitScenarioStreamShape(stream, label),
+    ],
+    [
       "features_controller_fly",
       "fly controller",
       (stream, label) => expectControllerMeshScenarioStreamShape(stream, label),
@@ -3765,6 +3992,11 @@ try {
         expectControllerMeshScenarioStreamShape(stream, label);
         requireOk(commandsOf(stream, "WriteTexture").length >= 1, `${label}: expected texture upload`);
       },
+    ],
+    [
+      "features_sampled_planes",
+      "sampled planes",
+      (stream, label) => expectSampledPlanesScenarioStreamShape(stream, label),
     ],
     [
       "features_reference_grid",
@@ -3978,6 +4210,22 @@ try {
       requireOk(figure !== 0, `${label} scenario has no figure`);
       const initial = emitStream(Module, scene, figure, `${label} initial`);
       expectShape(initial.stream, `${label} initial`);
+      if (id === "features_sampled_planes") {
+        expectStatus(Module._dvz_wasm_api_scenario_pointer(
+          scene, DVZ_POINTER_EVENT_PRESS, 200, 300, DVZ_POINTER_BUTTON_LEFT, 0, 1, 100),
+        0, `${label} arcball press`);
+        expectStatus(Module._dvz_wasm_api_scenario_pointer(
+          scene, DVZ_POINTER_EVENT_MOVE, 240, 330, DVZ_POINTER_BUTTON_LEFT, 0, 1, 116),
+        0, `${label} arcball move`);
+        expectStatus(Module._dvz_wasm_api_scenario_pointer(
+          scene, DVZ_POINTER_EVENT_RELEASE, 240, 330, DVZ_POINTER_BUTTON_LEFT, 0, 1, 132),
+        0, `${label} arcball release`);
+        const changed = emitIncrementalPacketStream(Module, scene, figure, `${label} camera`);
+        requireOk(changed.update.decoded.commands.filter((command) =>
+          command.cmd === "WriteBuffer").length >= 3,
+        `${label}: linked arcballs emitted insufficient panel uniform updates`);
+        expectNoDiagnostics(Module, scene, `${label} camera diagnostics`);
+      }
       if (id === "features_panel_mixed_2d_3d") {
         expectStatus(
           Module._dvz_wasm_api_scenario_pointer(
@@ -4035,7 +4283,8 @@ try {
         id === "showcases_spherical_harmonics" ||
         id === "showcases_streaming_daq" ||
         id === "showcases_galaxy" ||
-        id === "showcases_textured_planet"
+        id === "showcases_textured_planet" ||
+        id === "features_scientific_wboit"
       ) {
         expectStatus(
           Module._dvz_wasm_api_scenario_frame(scene, 1.1, 1 / 60),

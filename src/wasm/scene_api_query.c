@@ -176,6 +176,30 @@ static bool _query_emit_result(
         return false;
     }
 
+    // Browser packets currently execute one family's plan, without cross-visual depth.
+    DvzSceneTargetKind target = pending->request.target;
+    if (target == DVZ_SCENE_TARGET_NONE || target == DVZ_SCENE_TARGET_OBJECT ||
+        target == DVZ_SCENE_TARGET_ITEM || target == DVZ_SCENE_TARGET_FACE)
+    {
+        uint32_t count = 0;
+        for (uint32_t i = 0; i < pending->panel->visual_count; i++)
+        {
+            const DvzPanelAttach* attach = &pending->panel->visuals[i];
+            const DvzVisual* visual = attach->visual;
+            if (visual != NULL && visual->visible && attach->controller_mode != DVZ_CONTROLLER_FIXED &&
+                (visual->query_capabilities & capability) != 0)
+                count++;
+        }
+        if (count > 1)
+        {
+            out_result->status = DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY;
+            _query_setup_diagnostic(
+                scene, "composed identity queries require the native runtime", NULL, 0, 0,
+                target, out_result->profile);
+            return false;
+        }
+    }
+
     bool attempted = false;
     uint32_t order[DVZ_SCENE_MAX_VISUALS] = {0};
     _scene_panel_visual_order(pending->panel, order);
@@ -230,6 +254,23 @@ static bool _query_emit_result(
             return false;
         }
 
+        if (ops->identity_count != NULL)
+        {
+            uint32_t count = 0;
+            bool counted = ops->identity_count(&build, &count);
+            if (!counted || count == 0)
+            {
+                out_result->visual_id = visual_id;
+                out_result->visual_family = family;
+                out_result->status = counted ? DVZ_QUERY_STATUS_MISS
+                                            : DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY;
+                if (!counted)
+                    _query_setup_diagnostic(
+                        scene, "unsupported identity coverage or input range", ops, visual->type,
+                        visual_id, pending->request.target, out_result->profile);
+                return false;
+            }
+        }
         DvzSceneQueryPlan plan = {0};
         bool built = ops->build(&build, &plan);
         if (!built)
@@ -258,6 +299,7 @@ static bool _query_emit_result(
         out_result->visual_id = visual_id;
         out_result->visual_family = family;
         scene->query_pending = *pending;
+        scene->query_input_revision = figure->query_input_revision;
         scene->query_build = build;
         scene->query_build.pending = &scene->query_pending;
         scene->query_plan = plan;
@@ -427,6 +469,13 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
         return _fail(scene, "WASM query resolve requested without an active query");
     if (bytes == NULL || byte_size < scene->query_plan.byte_size)
         return _fail(scene, "WASM query readback payload is too small");
+
+    if (scene->query_panel == NULL || scene->query_panel->figure == NULL ||
+        scene->query_input_revision != scene->query_panel->figure->query_input_revision)
+    {
+        _clear_query(scene);
+        return 0;
+    }
 
     DvzQueryResult result = scene->query_result;
     DvzSceneQueryDecodeContext decode = {

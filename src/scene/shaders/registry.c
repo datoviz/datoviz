@@ -114,6 +114,14 @@ static const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bo
         return fragment ? "point_style_frag" : "point_style_vert";
     case DVZ_SCENE_BUILTIN_SHADER_POINT_STYLE_DEPTH_CUE:
         return fragment ? "point_cue_style_frag" : "point_cue_style_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_POINT_WBOIT:
+        return fragment ? "point_wboit_frag" : "point_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_POINT_DEPTH_CUE_WBOIT:
+        return fragment ? "point_cue_wboit_frag" : "point_cue_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_POINT_STYLE_WBOIT:
+        return fragment ? "point_style_wboit_frag" : "point_style_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_POINT_STYLE_DEPTH_CUE_WBOIT:
+        return fragment ? "point_cue_style_wboit_frag" : "point_cue_style_vert";
     case DVZ_SCENE_BUILTIN_SHADER_POINT_ITEM_STATE:
         return fragment ? "point_item_state_frag" : "point_item_state_vert";
     case DVZ_SCENE_BUILTIN_SHADER_PIXEL:
@@ -131,9 +139,9 @@ static const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bo
     case DVZ_SCENE_BUILTIN_SHADER_PIXEL_PICK:
         return fragment ? "pixel_pick_frag" : "pixel_pick_vert";
     case DVZ_SCENE_BUILTIN_SHADER_POINT_QUERY_U32:
-        return fragment ? "point_query_u32_frag" : "point_pick_vert";
+        return fragment ? "point_query_u32_frag" : "point_query_u32_vert";
     case DVZ_SCENE_BUILTIN_SHADER_PIXEL_QUERY_U32:
-        return fragment ? "pixel_query_u32_frag" : "pixel_pick_vert";
+        return fragment ? "pixel_query_u32_frag" : "pixel_query_u32_vert";
     case DVZ_SCENE_BUILTIN_SHADER_MARKER:
         return fragment ? "marker_frag" : "marker_vert";
     case DVZ_SCENE_BUILTIN_SHADER_MARKER_BITMAP:
@@ -166,8 +174,30 @@ static const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bo
         return fragment ? "sphere_a2c_frag" : "sphere_vert";
     case DVZ_SCENE_BUILTIN_SHADER_SPHERE_GBUFFER:
         return fragment ? "sphere_gbuffer_frag" : "sphere_gbuffer_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_CLIP:
+        return fragment ? "primitive_clip_frag" : "primitive_clip_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT_CLIP:
+        return fragment ? "primitive_lit_clip_frag" : "primitive_lit_clip_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_INDEXED_ITEM_STATE_CLIP:
+        return fragment ? "primitive_clip_frag" : "primitive_indexed_item_state_clip_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT_INDEXED_ITEM_STATE_CLIP:
+        return fragment ? "primitive_lit_clip_frag" : "primitive_lit_indexed_item_state_clip_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_WBOIT_ACCUM_CLIP:
+        return fragment ? "wboit_accum_clip_frag" : "primitive_clip_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_WBOIT_ACCUM_LIT_CLIP:
+        return fragment ? "wboit_accum_lit_clip_frag" : "primitive_lit_clip_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_VALID_U32_CLIP:
+        return fragment ? "primitive_query_valid_u32_clip_frag"
+                        : "primitive_query_valid_u32_clip_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_DEPTH_RG32_CLIP:
+        return fragment ? "primitive_query_depth_rg32_clip_frag"
+                        : "primitive_query_valid_u32_clip_vert";
     case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE:
         return fragment ? "primitive_frag" : "primitive_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_INDEXED_ITEM_STATE:
+        return fragment ? "primitive_frag" : "primitive_indexed_item_state_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT_INDEXED_ITEM_STATE:
+        return fragment ? "primitive_lit_frag" : "primitive_lit_indexed_item_state_vert";
     case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_ITEM_STATE:
         return fragment ? "primitive_frag" : "primitive_item_state_vert";
     case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_INSTANCED:
@@ -178,6 +208,10 @@ static const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bo
         return fragment ? "primitive_pick_frag" : "primitive_vert";
     case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_U32:
         return fragment ? "primitive_query_u32_frag" : "primitive_query_u32_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_VALID_U32:
+        return fragment ? "primitive_query_valid_u32_frag" : "primitive_query_valid_u32_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_DEPTH_RG32:
+        return fragment ? "primitive_query_depth_rg32_frag" : "primitive_query_valid_u32_vert";
     case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT:
         return fragment ? "primitive_lit_frag" : "primitive_lit_vert";
     case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT_ITEM_STATE:
@@ -188,6 +222,8 @@ static const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bo
         return fragment ? "primitive_lit_frag" : "primitive_lit_instanced_item_state_vert";
     case DVZ_SCENE_BUILTIN_SHADER_MESH_TEXTURED:
         return fragment ? "mesh_textured_frag" : "mesh_textured_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_MESH_TEXTURED_WBOIT:
+        return fragment ? "mesh_textured_wboit_frag" : "mesh_textured_vert";
     case DVZ_SCENE_BUILTIN_SHADER_GBUFFER_NORMAL:
         return fragment ? "gbuffer_normal_frag" : "primitive_lit_vert";
     case DVZ_SCENE_BUILTIN_SHADER_SURFACE_RESOLVE:

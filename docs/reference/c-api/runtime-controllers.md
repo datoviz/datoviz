@@ -175,7 +175,7 @@ void dvz_arcball_angles(
 | `arcball` | [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | the arcball controller; must not be NULL |
 | `out_angles` | [`vec3`](runtime-math.md#type-vec3) | output Euler angles in radians |
 
-_Declared in `include/datoviz/controller/arcball.h`:225._
+_Declared in `include/datoviz/controller/arcball.h`:240._
 
 #### `dvz_arcball_connect()` { #dvz_arcball_connect .dvz-api-function }
 
@@ -194,7 +194,7 @@ DvzResult dvz_arcball_connect(
 | `arcball` | [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | arcball controller |
 | `router` | [`DvzInputRouter`](app.md#type-dvzinputrouter) * | input router |
 
-_Declared in `include/datoviz/controller/arcball.h`:305._
+_Declared in `include/datoviz/controller/arcball.h`:320._
 
 #### `dvz_arcball_constrain()` { #dvz_arcball_constrain .dvz-api-function }
 
@@ -213,7 +213,7 @@ DvzResult dvz_arcball_constrain(
 | `arcball` | [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | arcball controller |
 | `axis` | [`vec3`](runtime-math.md#type-vec3) | rotation constraint axis |
 
-_Declared in `include/datoviz/controller/arcball.h`:215._
+_Declared in `include/datoviz/controller/arcball.h`:230._
 
 #### `dvz_arcball_create()` { #dvz_arcball_create .dvz-api-function }
 
@@ -232,13 +232,13 @@ DvzArcball * dvz_arcball_create(
 
 Related: [`dvz_arcball_destroy()`](#dvz_arcball_destroy).
 
-_Declared in `include/datoviz/controller/arcball.h`:109._
+_Declared in `include/datoviz/controller/arcball.h`:123._
 
 #### `dvz_arcball_desc()` { #dvz_arcball_desc .dvz-api-function }
 
 Return the default standalone arcball descriptor.
 
-The default viewport is 800 by 600 pixels and no controller flags are enabled.
+The default viewport is 800 by 600 pixels, wheel zoom speed is 2, and no controller flags are enabled.
 
 ```c
 DvzArcballDesc dvz_arcball_desc(void);
@@ -248,7 +248,7 @@ DvzArcballDesc dvz_arcball_desc(void);
 | --- | --- | --- |
 | return | [`DvzArcballDesc`](runtime-controllers.md#type-dvzarcballdesc) | a fully initialized descriptor that callers may modify |
 
-_Declared in `include/datoviz/controller/arcball.h`:99._
+_Declared in `include/datoviz/controller/arcball.h`:113._
 
 #### `dvz_arcball_destroy()` { #dvz_arcball_destroy .dvz-api-function }
 
@@ -268,7 +268,7 @@ void dvz_arcball_destroy(
 
 Related: [`dvz_arcball_create()`](#dvz_arcball_create).
 
-_Declared in `include/datoviz/controller/arcball.h`:327._
+_Declared in `include/datoviz/controller/arcball.h`:342._
 
 #### `dvz_arcball_disconnect()` { #dvz_arcball_disconnect .dvz-api-function }
 
@@ -287,7 +287,7 @@ DvzResult dvz_arcball_disconnect(
 | `arcball` | [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | arcball controller |
 | `router` | [`DvzInputRouter`](app.md#type-dvzinputrouter) * | input router |
 
-_Declared in `include/datoviz/controller/arcball.h`:316._
+_Declared in `include/datoviz/controller/arcball.h`:331._
 
 #### `dvz_arcball_end()` { #dvz_arcball_end .dvz-api-function }
 
@@ -304,7 +304,7 @@ DvzResult dvz_arcball_end(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK on success, DVZ_ERROR on validation error |
 | `arcball` | [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | arcball controller |
 
-_Declared in `include/datoviz/controller/arcball.h`:260._
+_Declared in `include/datoviz/controller/arcball.h`:275._
 
 #### `dvz_arcball_initial()` { #dvz_arcball_initial .dvz-api-function }
 
@@ -323,7 +323,7 @@ DvzResult dvz_arcball_initial(
 | `arcball` | [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | arcball controller |
 | `angles` | [`vec3`](runtime-math.md#type-vec3) | initial Euler angles |
 
-_Declared in `include/datoviz/controller/arcball.h`:120._
+_Declared in `include/datoviz/controller/arcball.h`:134._
 
 #### `dvz_arcball_is_interacting()` { #dvz_arcball_is_interacting .dvz-api-function }
 
@@ -340,7 +340,7 @@ _Bool dvz_arcball_is_interacting(
 | return | `_Bool` | true while a valid controller is handling a press or drag, otherwise false |
 | `arcball` | [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | the arcball controller, or NULL |
 
-_Declared in `include/datoviz/controller/arcball.h`:281._
+_Declared in `include/datoviz/controller/arcball.h`:296._
 
 #### `dvz_arcball_model()` { #dvz_arcball_model .dvz-api-function }
 
@@ -361,7 +361,7 @@ DvzResult dvz_arcball_model(
 | `arcball` | [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | arcball controller |
 | `model` | [`mat4`](runtime-math.md#type-mat4) | output model matrix |
 
-_Declared in `include/datoviz/controller/arcball.h`:250._
+_Declared in `include/datoviz/controller/arcball.h`:265._
 
 #### `dvz_arcball_mvp()` { #dvz_arcball_mvp .dvz-api-function }
 
@@ -381,11 +381,11 @@ void dvz_arcball_mvp(
 | `arcball` | [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | the arcball controller; must not be NULL |
 | `mvp` | [`DvzMVP`](runtime-controllers.md#type-dvzmvp) * | output MVP state; must not be NULL |
 
-_Declared in `include/datoviz/controller/arcball.h`:272._
+_Declared in `include/datoviz/controller/arcball.h`:287._
 
 #### `dvz_arcball_pan()` { #dvz_arcball_pan .dvz-api-function }
 
-Set the camera view-plane pan offset.
+Set the camera view-plane pan offset, or normalized clip offset with SCREEN_PAN.
 
 ```c
 DvzResult dvz_arcball_pan(
@@ -398,9 +398,9 @@ DvzResult dvz_arcball_pan(
 | --- | --- | --- |
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK on success, DVZ_ERROR on validation error |
 | `arcball` | [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | arcball controller |
-| `pan` | [`vec2`](runtime-math.md#type-vec2) | panel-plane pan offset |
+| `pan` | [`vec2`](runtime-math.md#type-vec2) | offset; SCREEN_PAN uses +X right, +Y up, 2 units per panel extent; PROJECTION_ZOOM expresses this offset before image magnification |
 
-_Declared in `include/datoviz/controller/arcball.h`:172._
+_Declared in `include/datoviz/controller/arcball.h`:187._
 
 #### `dvz_arcball_pan_shift()` { #dvz_arcball_pan_shift .dvz-api-function }
 
@@ -419,7 +419,7 @@ DvzResult dvz_arcball_pan_shift(
 | `arcball` | [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | arcball controller |
 | `shift_px` | [`vec2`](runtime-math.md#type-vec2) | shift in viewport pixels |
 
-_Declared in `include/datoviz/controller/arcball.h`:192._
+_Declared in `include/datoviz/controller/arcball.h`:207._
 
 #### `dvz_arcball_pointer()` { #dvz_arcball_pointer .dvz-api-function }
 
@@ -440,7 +440,7 @@ _Bool dvz_arcball_pointer(
 | `arcball` | [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | the arcball controller; must not be NULL |
 | `ev` | `const` [`DvzPointerEvent`](app.md#type-dvzpointerevent) * | the pointer event to process; must not be NULL |
 
-_Declared in `include/datoviz/controller/arcball.h`:294._
+_Declared in `include/datoviz/controller/arcball.h`:309._
 
 #### `dvz_arcball_reset()` { #dvz_arcball_reset .dvz-api-function }
 
@@ -457,7 +457,7 @@ DvzResult dvz_arcball_reset(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK on success, DVZ_ERROR on validation error |
 | `arcball` | [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | arcball controller |
 
-_Declared in `include/datoviz/controller/arcball.h`:130._
+_Declared in `include/datoviz/controller/arcball.h`:144._
 
 #### `dvz_arcball_resize()` { #dvz_arcball_resize .dvz-api-function }
 
@@ -478,7 +478,7 @@ DvzResult dvz_arcball_resize(
 | `width` | `float` | viewport width in pixels |
 | `height` | `float` | viewport height in pixels |
 
-_Declared in `include/datoviz/controller/arcball.h`:204._
+_Declared in `include/datoviz/controller/arcball.h`:219._
 
 #### `dvz_arcball_rotate()` { #dvz_arcball_rotate .dvz-api-function }
 
@@ -499,7 +499,7 @@ DvzResult dvz_arcball_rotate(
 | `cur_pos` | [`vec2`](runtime-math.md#type-vec2) | current pointer position in normalized device coordinates |
 | `last_pos` | [`vec2`](runtime-math.md#type-vec2) | previous pointer position in normalized device coordinates |
 
-_Declared in `include/datoviz/controller/arcball.h`:237._
+_Declared in `include/datoviz/controller/arcball.h`:252._
 
 #### `dvz_arcball_rotate_axis()` { #dvz_arcball_rotate_axis .dvz-api-function }
 
@@ -520,7 +520,7 @@ DvzResult dvz_arcball_rotate_axis(
 | `angle` | `float` | rotation angle in radians |
 | `axis` | [`vec3`](runtime-math.md#type-vec3) | rotation axis |
 
-_Declared in `include/datoviz/controller/arcball.h`:152._
+_Declared in `include/datoviz/controller/arcball.h`:166._
 
 #### `dvz_arcball_set()` { #dvz_arcball_set .dvz-api-function }
 
@@ -539,7 +539,7 @@ DvzResult dvz_arcball_set(
 | `arcball` | [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | arcball controller |
 | `angles` | [`vec3`](runtime-math.md#type-vec3) | Euler angles |
 
-_Declared in `include/datoviz/controller/arcball.h`:141._
+_Declared in `include/datoviz/controller/arcball.h`:155._
 
 #### `dvz_arcball_state()` { #dvz_arcball_state .dvz-api-function }
 
@@ -558,11 +558,11 @@ _Bool dvz_arcball_state(
 | `arcball` | `const` [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | arcball controller |
 | `out` | [`DvzArcballState`](runtime-controllers.md#type-dvzarcballstate) * | target state snapshot |
 
-_Declared in `include/datoviz/controller/arcball.h`:182._
+_Declared in `include/datoviz/controller/arcball.h`:197._
 
 #### `dvz_arcball_zoom()` { #dvz_arcball_zoom .dvz-api-function }
 
-Set the camera dolly factor.
+Set the camera dolly factor, or image magnification with PROJECTION_ZOOM.
 
 ```c
 DvzResult dvz_arcball_zoom(
@@ -577,7 +577,7 @@ DvzResult dvz_arcball_zoom(
 | `arcball` | [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | arcball controller |
 | `zoom` | `float` | uniform zoom factor |
 
-_Declared in `include/datoviz/controller/arcball.h`:162._
+_Declared in `include/datoviz/controller/arcball.h`:176._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -602,10 +602,13 @@ _Declared in `include/datoviz/controller/arcball.h`:162._
         float width;
         float height;
         uint32_t controller_flags;
+        float zoom_speed;
+        float orbit_zoom_start;
+        float orbit_zoom_end;
     };
     ```
 
-    _Declared in `include/datoviz/controller/arcball.h`:81._
+    _Declared in `include/datoviz/controller/arcball.h`:89._
 
 <a id="type-dvzarcballflags"></a>
 
@@ -615,6 +618,10 @@ _Declared in `include/datoviz/controller/arcball.h`:162._
     enum DvzArcballFlags {
         DVZ_ARCBALL_FLAGS_NONE = 0,
         DVZ_ARCBALL_FLAGS_CONSTRAIN = 1,
+        DVZ_ARCBALL_FLAGS_VIEWPORT_ORBIT = 2,
+        DVZ_ARCBALL_FLAGS_SCREEN_PAN = 4,
+        DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT = 8,
+        DVZ_ARCBALL_FLAGS_PROJECTION_ZOOM = 16,
     };
     ```
 
@@ -632,7 +639,7 @@ _Declared in `include/datoviz/controller/arcball.h`:162._
     };
     ```
 
-    _Declared in `include/datoviz/controller/arcball.h`:62._
+    _Declared in `include/datoviz/controller/arcball.h`:70._
 
 ## Camera { #camera }
 

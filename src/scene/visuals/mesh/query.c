@@ -15,6 +15,7 @@
 /*************************************************************************************************/
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -23,6 +24,7 @@
 #include "datoviz/math/_cglm.h"
 #include "frame_plan/frame_plan.h"
 #include "_visual_pipeline.h"
+#include "_visual_pipeline_internal.h"
 #include "query_geometry.h"
 #include "registry/registry.h"
 #include "mesh/internal.h"
@@ -99,6 +101,69 @@ static bool _mesh_query_eligible(
 
 
 /**
+ * Allow rendered mesh context to supply GPU navigation depth without enabling selection.
+ *
+ * @param panel panel receiving the navigation gesture
+ * @param visual retained visual
+ * @param request private face/depth request
+ * @return whether this is the mesh GPU navigation-depth path
+ */
+static bool _mesh_query_navigation_depth_eligible(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzQueryRequest* request)
+{
+    if (visual->type != DVZ_VISUAL_TYPE_MESH || request->target != DVZ_SCENE_TARGET_FACE ||
+        request->profile != DVZ_QUERY_PROFILE_U64_RG32)
+        return false;
+    // Panel/pixel overlays do not share the camera projection used to resolve the pan plane.
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+    {
+        const DvzPanelAttach* attach = &panel->visuals[i];
+        if (attach->visual == visual && attach->controller_mode != DVZ_CONTROLLER_FIXED &&
+            (attach->coord_space == DVZ_VISUAL_COORD_DATA ||
+             attach->coord_space == DVZ_VISUAL_COORD_VIEW))
+            return true;
+    }
+    return false;
+}
+
+
+
+/**
+ * Accept ordinary identity queries and GPU face identity/depth pairs.
+ *
+ * @param ctx query build context
+ * @param profile selected query payload profile
+ * @return whether the requested target has a supported payload schema
+ */
+static bool _mesh_query_supports_profile(
+    const DvzSceneQueryBuildContext* ctx, DvzQueryProfile profile)
+{
+    return profile == DVZ_QUERY_PROFILE_U32_R32 ||
+           (profile == DVZ_QUERY_PROFILE_U64_RG32 &&
+            ctx->pending->request.target == DVZ_SCENE_TARGET_FACE);
+}
+
+
+
+/**
+ * Return whether mesh query geometry and coverage have retained bounded input payloads.
+ *
+ * @param visual retained mesh visual
+ * @return whether the current coverage and geometry profile is supported
+ */
+static bool _mesh_query_inputs_supported(const DvzVisual* visual)
+{
+    const char* const inputs[] = {"position", "color", "instance_transform", "fragment_clip"};
+    const DvzSceneBuffer* index = _visual_family_state(visual)->buffer;
+    return _visual_family_state(visual)->field == NULL && visual->alpha_mode != DVZ_ALPHA_MASK &&
+           visual->material.model != DVZ_MATERIAL_MODEL_LIMB &&
+           _scene_query_dense_inputs_supported(visual, inputs, 4) &&
+           _scene_mesh_fragment_clip_error(visual) == NULL &&
+           (index == NULL || index->desc.byte_size == 0 || index->data != NULL);
+}
+
+
+/**
  * Return the retained geometry revisions which invalidate mesh query uploads.
  *
  * @param visual retained mesh visual
@@ -131,6 +196,15 @@ static bool _mesh_query_static_versions(
         out_versions[6] = visual->attrs[transform_idx].item_count;
     }
     out_versions[7] = (uint64_t)_visual_family_state(visual)->topology;
+    int color = _attr_index(visual, "color");
+    if (color >= 0)
+        out_versions[8] = visual->attrs[color].version;
+    out_versions[9] = visual->material.version;
+    // Primitive material shading is selected by normals; item-state parameters only style color.
+    out_versions[10] = _scene_visual_has_dense_attr(visual, "normal");
+    int clip = _attr_index(visual, "fragment_clip");
+    if (clip >= 0)
+        out_versions[11] = visual->attrs[clip].version;
     return true;
 }
 
@@ -187,6 +261,14 @@ static bool _mesh_query_build(
     DvzSceneTargetKind target = ctx->pending->request.target;
     if (target == DVZ_SCENE_TARGET_NONE || target == DVZ_SCENE_TARGET_OBJECT)
         target = DVZ_SCENE_TARGET_ITEM;
+    if (!_mesh_query_supports_profile(ctx, ctx->profile))
+        return false;
+    const bool with_depth = ctx->profile == DVZ_QUERY_PROFILE_U64_RG32;
+    const uint32_t payload_size = with_depth ? 2 * sizeof(uint32_t) : sizeof(uint32_t);
+    const uint32_t payload_format = with_depth ? DVZ_FORMAT_R32G32_UINT : DVZ_FORMAT_R32_UINT;
+
+    if (!_mesh_query_inputs_supported(ctx->visual))
+        return false;
 
     uint64_t versions[DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT] = {0};
     if (!_mesh_query_static_versions(ctx->visual, versions))
@@ -204,6 +286,13 @@ static bool _mesh_query_build(
     }
     if (include_static_uploads)
     {
+        const DvzVisualAttr* positions = NULL;
+        if (!_dvz_scene_query_dense_attr(ctx->visual, "position", sizeof(vec3), &positions) ||
+            !_scene_query_color_alpha(
+                ctx->visual, positions->item_count,
+                _scene_visual_has_dense_attr(ctx->visual, "normal"),
+                &out_plan->scratch.query_alpha))
+            return false;
         uint64_t uploaded_vertex_count = 0;
         uint32_t uploaded_topology = 0;
         if (
@@ -217,6 +306,21 @@ static bool _mesh_query_build(
         }
     }
 
+    if (include_static_uploads)
+    {
+        out_plan->scratch.query_identity = dvz_calloc(vertex_count, sizeof(DvzSceneQueryIdentity));
+        if (out_plan->scratch.query_identity == NULL)
+            return false;
+        for (uint64_t i = 0; i < vertex_count; i++)
+        {
+            if (out_plan->scratch.query_ids[i] > UINT32_MAX - ctx->identity_base)
+                return false;
+            out_plan->scratch.query_identity[i].id =
+                out_plan->scratch.query_ids[i] + ctx->identity_base;
+            out_plan->scratch.query_identity[i].alpha = out_plan->scratch.query_alpha[i];
+        }
+    }
+
     uint32_t target_width = 0;
     uint32_t target_height = 0;
     if (!_mesh_query_target_extent(ctx->figure, ctx->panel, &target_width, &target_height))
@@ -225,11 +329,12 @@ static bool _mesh_query_build(
         return false;
     }
 
+    bool clipped = _scene_visual_has_dense_attr(ctx->visual, "fragment_clip");
+    uint64_t clip_bytes = clipped ? vertex_count * sizeof(vec2) : 0;
     uint64_t position_bytes = 0;
     uint64_t id_bytes = 0;
-    if (
-        _dvz_mul_u64_overflows(vertex_count, sizeof(vec3), &position_bytes) ||
-        _dvz_mul_u64_overflows(vertex_count, sizeof(uint32_t), &id_bytes))
+    if (_dvz_mul_u64_overflows(vertex_count, sizeof(vec3), &position_bytes) ||
+        _dvz_mul_u64_overflows(vertex_count, sizeof(DvzSceneQueryIdentity), &id_bytes))
     {
         log_error("mesh query request buffer size overflow");
         _scene_query_scratch_destroy(&out_plan->scratch);
@@ -248,9 +353,13 @@ static bool _mesh_query_build(
         position_upload.data = out_plan->scratch.query_positions;
         position_upload.topology = topology;
         ok = ok && dvz_frame_plan_upload_ex(plan, &position_upload);
-        ok = ok && dvz_frame_plan_upload_bytes(
-                       plan, "query0_id", 0, id_bytes, "query_id",
-                       out_plan->scratch.query_ids);
+        ok = ok &&
+             dvz_frame_plan_upload_bytes(
+                 plan, "query0_id", 0, id_bytes, "query_id", out_plan->scratch.query_identity);
+        if (clipped)
+            ok = ok && dvz_frame_plan_upload_bytes(
+                           plan, "query0_fragment_clip", 0, clip_bytes, "fragment_clip",
+                           out_plan->scratch.query_fragment_clip);
         out_plan->mark_static_cache_uploaded = true;
         out_plan->static_cache_family = DVZ_SCENE_VISUAL_FAMILY_MESH;
         out_plan->static_cache_visual = ctx->visual;
@@ -266,11 +375,15 @@ static bool _mesh_query_build(
     metadata.desc_kind = (uint32_t)_scene_visual_family_desc_kind(DVZ_VISUAL_TYPE_PRIMITIVE);
     metadata.topology = topology;
     metadata.alpha_mode = DVZ_ALPHA_OPAQUE;
+    metadata.query_explicit_ids = true;
     metadata.depth_test_enabled = ctx->visual->depth_test_enabled;
     metadata.depth_compare_op = ctx->visual->depth_compare_op;
     metadata.vertex_count = (uint32_t)vertex_count;
     dvz_strlcpy(metadata.position_id, "query0_position", sizeof(metadata.position_id));
     dvz_strlcpy(metadata.color_id, "query0_id", sizeof(metadata.color_id));
+    if (clipped)
+        dvz_strlcpy(
+            metadata.fragment_clip_id, "query0_fragment_clip", sizeof(metadata.fragment_clip_id));
 
     ok = ok && dvz_frame_plan_render_panel(
                    plan, "panel.query", "target.query", true,
@@ -287,11 +400,11 @@ static bool _mesh_query_build(
     copy.extent[0] = 1;
     copy.extent[1] = 1;
     copy.extent[2] = 1;
-    copy.format = DVZ_FORMAT_R32_UINT;
-    copy.bytes_per_texel = sizeof(uint32_t);
-    copy.bytes_per_row = sizeof(uint32_t);
+    copy.format = payload_format;
+    copy.bytes_per_texel = payload_size;
+    copy.bytes_per_row = payload_size;
     copy.rows_per_image = 1;
-    copy.byte_size = sizeof(uint32_t);
+    copy.byte_size = payload_size;
     copy.request_id = ctx->pending->request.request_id;
     ok = ok && dvz_frame_plan_copy_ex(plan, &copy) &&
          dvz_frame_plan_readback(plan, "buf.query", "request.query");
@@ -306,11 +419,11 @@ static bool _mesh_query_build(
 
     out_plan->target_width = target_width;
     out_plan->target_height = target_height;
-    out_plan->format = DVZ_FORMAT_R32_UINT;
-    out_plan->byte_size = sizeof(uint32_t);
+    out_plan->format = payload_format;
+    out_plan->byte_size = payload_size;
     out_plan->derived_vertex_count = vertex_count;
-    out_plan->static_upload_bytes = include_static_uploads ? position_bytes + id_bytes : 0;
-    out_plan->retained_resource_bytes = position_bytes + id_bytes;
+    out_plan->static_upload_bytes = include_static_uploads ? position_bytes + id_bytes + clip_bytes : 0;
+    out_plan->retained_resource_bytes = position_bytes + id_bytes + clip_bytes;
     return true;
 }
 
@@ -329,8 +442,26 @@ static bool _mesh_query_decode(
     DvzSceneTargetKind target = ctx->build->pending->request.target;
     if (target == DVZ_SCENE_TARGET_NONE || target == DVZ_SCENE_TARGET_OBJECT)
         target = DVZ_SCENE_TARGET_ITEM;
-    return _dvz_scene_query_decode_target_id(
+    bool terminal = _dvz_scene_query_decode_target_id(
         ctx, DVZ_SCENE_VISUAL_FAMILY_MESH, target, out_result);
+    if (!terminal || !out_result->hit || ctx->build->profile != DVZ_QUERY_PROFILE_U64_RG32)
+        return terminal;
+    if (ctx->byte_size < 2 * sizeof(uint32_t))
+    {
+        out_result->status = DVZ_QUERY_STATUS_DECODE_FAILED;
+        return true;
+    }
+    float depth = 0;
+    dvz_memcpy(&depth, sizeof(depth), ctx->bytes + sizeof(uint32_t), sizeof(depth));
+    if (!isfinite(depth) || depth < 0.0f || depth > 1.0f)
+    {
+        out_result->status = DVZ_QUERY_STATUS_DECODE_FAILED;
+        return true;
+    }
+    // The second GPU word is normalized fragment depth, not eye-space distance.
+    out_result->has_depth = true;
+    out_result->depth = depth;
+    return true;
 }
 
 
@@ -349,6 +480,88 @@ static bool _mesh_query_readout(
     ANN(result);
     result->value_kind = DVZ_QUERY_VALUE_NONE;
     return true;
+}
+
+
+
+/**
+ * Count mesh identities without reconstructing rendered hits.
+ *
+ * @param ctx family build context
+ * @param out_count identity range length
+ * @return whether the target is supported
+ */
+static bool _mesh_query_identity_count(const DvzSceneQueryBuildContext* ctx, uint32_t* out_count)
+{
+    if (!_mesh_query_inputs_supported(ctx->visual))
+        return false;
+    if (ctx->pending->request.target == DVZ_SCENE_TARGET_FACE)
+        return _scene_mesh_visual_query_target_count(ctx->visual, DVZ_SCENE_TARGET_FACE, out_count);
+    const DvzVisualAttr* positions = NULL;
+    if (!_dvz_scene_query_dense_attr(ctx->visual, "position", sizeof(vec3), &positions))
+    {
+        int position = _attr_index(ctx->visual, "position");
+        if (position >= 0 && ctx->visual->attrs[position].item_count > 0)
+            return false;
+        *out_count = 0;
+        return true;
+    }
+    const DvzSceneBuffer* index = _visual_family_state(ctx->visual)->buffer;
+    if (index != NULL && index->desc.byte_size == 0)
+    {
+        *out_count = 0;
+        return true;
+    }
+    const DvzVisualAttr* transforms = NULL;
+    *out_count = 1;
+    if (_dvz_scene_query_dense_attr(
+            ctx->visual, "instance_transform", 16 * sizeof(float), &transforms))
+    {
+        if (transforms->item_count > UINT32_MAX)
+            return false;
+        *out_count = (uint32_t)transforms->item_count;
+    }
+    return true;
+}
+
+
+
+/**
+ * Diagnose mesh queries whose coverage or geometry inputs are unsupported.
+ *
+ * @param visual retained visual
+ * @param request query request
+ * @param out_status explicit failure status
+ * @return whether the request is unsupported
+ */
+static bool _mesh_query_reject_sampled(
+    const DvzVisual* visual, const DvzQueryRequest* request, DvzQueryStatus* out_status)
+{
+    (void)request;
+    if (_mesh_query_inputs_supported(visual))
+        return false;
+    *out_status = DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY;
+    return true;
+}
+
+
+
+/**
+ * Append this family's integer identity uploads to a composed query.
+ *
+ * @param ctx family build context with an allocated identity range
+ * @param plan composed destination plan
+ * @param slot bounded visual resource slot
+ * @param retained retained source plan and scratch lifetime
+ * @param out normalized draw packet
+ * @return whether the packet was appended
+ */
+static bool _mesh_query_append_identity(
+    const DvzSceneQueryBuildContext* ctx, DvzFramePlan* plan, uint32_t slot,
+    DvzSceneQueryPlan* retained, DvzSceneQueryAppend* out)
+{
+    return _mesh_query_build(ctx, retained) &&
+           _dvz_scene_query_append_identity_uploads(plan, slot, retained, out);
 }
 
 
@@ -378,6 +591,11 @@ bool _scene_mesh_visual_query_target_count(
 
     uint64_t element_count = 0;
     const DvzSceneBuffer* buffer = _visual_family_state(visual)->buffer;
+    if (buffer != NULL && buffer->desc.byte_size == 0)
+    {
+        *out_count = 0;
+        return true;
+    }
     if (buffer != NULL && buffer->data != NULL && buffer->desc.byte_size > 0)
     {
         uint32_t stride = buffer->desc.stride;
@@ -415,8 +633,13 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_mesh_ops(void)
         .name = "mesh",
         .family = DVZ_SCENE_VISUAL_FAMILY_MESH,
         .eligible = _mesh_query_eligible,
+        .navigation_depth_eligible = _mesh_query_navigation_depth_eligible,
+        .supports_profile = _mesh_query_supports_profile,
         .build = _mesh_query_build,
+        .identity_count = _mesh_query_identity_count,
+        .append_identity = _mesh_query_append_identity,
         .decode = _mesh_query_decode,
+        .reject_unsupported = _mesh_query_reject_sampled,
         .readout = _mesh_query_readout,
     };
     return &ops;

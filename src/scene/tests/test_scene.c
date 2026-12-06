@@ -30,6 +30,7 @@ int test_scene(TstSuite* suite)
 
     test_scene_animation(suite);
     test_scene_panzoom_arcball(suite);
+    test_scene_navigation_pan(suite);
     test_scene_frame_demand(suite);
     test_scene_axis(suite);
     test_scene_fly(suite);
@@ -45,6 +46,7 @@ int test_scene(TstSuite* suite)
     test_scene_text_atlas(suite);
     test_scene_polygon_paint(suite);
     test_scene_app(suite);
+    test_scene_panel_diagnostics(suite);
 
     return 0;
 }

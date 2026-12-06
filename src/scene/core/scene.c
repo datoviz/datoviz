@@ -36,6 +36,7 @@
 #include "../../drp2/_stream.h"
 #include "_scene.h"
 #include "core/scene_notify_internal.h"
+#include "core/panel_diagnostics.h"
 #include "_technique.h"
 #include "_visual_internal.h"
 #include "core/frame_trace_internal.h"
@@ -223,11 +224,14 @@ static void _scene_mark_visual_runtime_dirty(DvzVisual* visual)
     {
         state->item_state_style_params_dirty = true;
     }
-    state->segment.gpu.dirty = true;
-    state->path.gpu.dirty = true;
-    state->vector.stroke_gpu.dirty = true;
-    state->vector.path_gpu.dirty = true;
-    state->image_gpu.dirty = true;
+    // Only realized derived geometry needs cache invalidation. Dirty attributes above already
+    // rebuild new geometry; setting unrelated family caches dirty would leave permanent demand
+    // on visuals whose upload path never consumes those caches.
+    state->segment.gpu.dirty |= state->segment.gpu.vertex_count > 0;
+    state->path.gpu.dirty |= state->path.gpu.vertex_count > 0;
+    state->vector.stroke_gpu.dirty |= state->vector.stroke_gpu.vertex_count > 0;
+    state->vector.path_gpu.dirty |= state->vector.path_gpu.vertex_count > 0;
+    state->image_gpu.dirty |= state->image_gpu.vertex_count > 0;
     state->labels_realized_version = 0;
     state->volume_realized_version = 0;
     state->field_sampling_realized_version = 0;
@@ -265,6 +269,12 @@ static void _scene_mark_runtime_payloads_dirty(DvzScene* scene)
     for (uint32_t fi = 0; fi < scene->figure_count; fi++)
     {
         DvzFigure* figure = &scene->figures[fi];
+        dvz_memset(
+            figure->item_state_consumed, sizeof(figure->item_state_consumed), 0,
+            sizeof(figure->item_state_consumed));
+        dvz_memset(
+            figure->typed_attr_consumed, sizeof(figure->typed_attr_consumed), 0,
+            sizeof(figure->typed_attr_consumed));
         if (figure->scene != scene)
             continue;
         for (uint32_t pi = 0; pi < figure->panel_count; pi++)
@@ -453,6 +463,8 @@ void dvz_scene_destroy(DvzScene* scene)
     for (uint32_t i = 0; i < DVZ_SCENE_MAX_FIELDS; i++)
         _scene_field_reset(&scene->fields[i]);
     for (uint32_t i = 0; i < DVZ_SCENE_MAX_BUFFERS; i++)
+        dvz_free(scene->item_state_banks[i].slot_revisions);
+    for (uint32_t i = 0; i < DVZ_SCENE_MAX_BUFFERS; i++)
         _scene_buffer_reset(&scene->buffers[i]);
     for (uint32_t i = 0; i < DVZ_SCENE_MAX_COMPUTES; i++)
         _scene_compute_reset(&scene->computes[i]);
@@ -521,6 +533,7 @@ DvzFigure* dvz_figure(DvzScene* scene, uint32_t width, uint32_t height, uint32_t
     fig->render_scale = 1.0f;
     fig->user_scale = 1.0f;
     fig->frame_revision = 1;
+    fig->panel_diagnostics_enabled = _scene_panel_diagnostics_env_enabled();
     fig->color_pipeline = DVZ_COLOR_PIPELINE_LINEAR_SRGB;
     return fig;
 }
@@ -560,6 +573,7 @@ static void _scene_panel_reset(DvzPanel* panel, bool detach_grid)
         return;
     if (detach_grid && panel->grid != NULL)
         (void)_scene_grid_detach_panel(panel->grid, panel);
+    panel->composition_ns = 0;
     _scene_panel_lights_detach(panel);
     (void)dvz_panel_connect_input(panel, NULL);
     panel->panzoom = NULL;
@@ -619,7 +633,7 @@ DvzResult dvz_figure_resize(DvzFigure* figure, uint32_t width, uint32_t height)
             dvz_camera_resize(panel->camera, panel_width, panel_height);
         }
     }
-    _scene_notify_request_frame(figure);
+    _scene_notify_query_input_changed(figure);
     return DVZ_OK;
 }
 
@@ -659,7 +673,7 @@ DvzResult dvz_figure_set_reserve(DvzFigure* figure, const DvzPanelReserve* reser
     figure->reserve = next;
     (void)_scene_figure_resolve_layouts(figure);
     (void)_scene_figure_resolve_panel_descs(figure);
-    _scene_notify_request_frame(figure);
+    _scene_notify_query_input_changed(figure);
     return DVZ_OK;
 }
 

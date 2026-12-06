@@ -29,8 +29,11 @@
 int test_scene_polygon_paint(TstSuite* suite);
 
 int test_scene_panzoom_arcball(TstSuite* suite);
+int test_scene_navigation_pan(TstSuite* suite);
 
 int test_scene_frame_demand(TstSuite* suite);
+
+int test_scene_panel_diagnostics(TstSuite* suite);
 
 int test_figure_frame_demand_panzoom(TstContext* suite, const TstCase* item);
 
@@ -232,10 +235,37 @@ int test_arcball_camera_view_preserves_drag_anchor(TstContext* suite, const TstC
 int test_arcball_zoom_wheel(TstContext* suite, const TstCase* item);
 
 int test_arcball_pan_right_drag(TstContext* suite, const TstCase* item);
+int test_arcball_pan_depth_plane_tracks_surface(TstContext* suite, const TstCase* item);
+int test_arcball_pan_tracks_pixels_at_camera_depth(TstContext* suite, const TstCase* item);
+int test_arcball_screen_pan_tracks_pixels_at_all_depths(TstContext* suite, const TstCase* item);
+int test_arcball_screen_pan_rejects_viewport_orbit(TstContext* suite, const TstCase* item);
+int test_arcball_screen_pan_link_units(TstContext* suite, const TstCase* item);
+int test_arcball_screen_pan_zoom_follows_viewport_center(TstContext* suite, const TstCase* item);
+int test_arcball_default_zoom_preserves_view_plane(TstContext* suite, const TstCase* item);
+int test_arcball_screen_pan_zoom_link_offsets(TstContext* suite, const TstCase* item);
+int test_arcball_screen_pan_zoom_off_axis_projection(TstContext* suite, const TstCase* item);
+int test_arcball_adaptive_orbit_transition(TstContext* suite, const TstCase* item);
+int test_arcball_adaptive_orbit_depth_and_history(TstContext* suite, const TstCase* item);
+int test_arcball_adaptive_orbit_preserves_legacy_mapping(TstContext* suite, const TstCase* item);
+int test_arcball_adaptive_orbit_validation(TstContext* suite, const TstCase* item);
+int test_arcball_adaptive_pan_link_keeps_target_policy(TstContext* suite, const TstCase* item);
+int test_arcball_adaptive_pan_link_preserves_active_pivot(TstContext* suite, const TstCase* item);
+int test_arcball_adaptive_orbit_small_pan_continuity(TstContext* suite, const TstCase* item);
+int test_arcball_projection_zoom_has_no_camera_history(TstContext* suite, const TstCase* item);
+int test_arcball_projection_zoom_adaptive_pivot(TstContext* suite, const TstCase* item);
+int test_arcball_projection_zoom_validation_and_links(TstContext* suite, const TstCase* item);
+int test_arcball_projection_zoom_during_pan_is_continuous(TstContext* suite, const TstCase* item);
 
 int test_arcball_interaction_state(TstContext* suite, const TstCase* item);
 
 int test_arcball_double_click_resets(TstContext* suite, const TstCase* item);
+int test_arcball_pan_neutral_mapping_keeps_original_pivot(TstContext* suite, const TstCase* item);
+int test_arcball_rotation_after_large_pan(TstContext* suite, const TstCase* item);
+int test_arcball_rotation_gesture_stays_viewport_centered(TstContext* suite, const TstCase* item);
+int test_arcball_orbit_preserves_inspection_target(TstContext* suite, const TstCase* item);
+int test_arcball_orbit_freezes_camera_basis(TstContext* suite, const TstCase* item);
+int test_controller_link_arcball_live_orbit_pose(TstContext* suite, const TstCase* item);
+int test_controller_link_arcball_pan_keeps_active_rotation(TstContext* suite, const TstCase* item);
 
 int test_arcball_scene_binding_uses_panel_input(TstContext* suite, const TstCase* item);
 
@@ -490,6 +520,11 @@ int test_scene_mesh_instance_transform_emits_instanced_draw(
 int test_scene_mesh_emits_depth_attachment(TstContext* suite, const TstCase* item);
 
 int test_scene_textured_mesh_emits_texture_pipeline(TstContext* suite, const TstCase* item);
+int test_scene_sampled_plane_alpha_contract(TstContext* suite, const TstCase* item);
+int test_scene_sampled_plane_wgsl(TstContext* suite, const TstCase* item);
+int test_app_offscreen_sampled_plane_mask_depth(TstContext* suite, const TstCase* item);
+int test_app_offscreen_sampled_plane_wboit(TstContext* suite, const TstCase* item);
+int test_app_offscreen_sampled_plane_material(TstContext* suite, const TstCase* item);
 
 int test_scene_mesh_glsl_executes(TstContext* suite, const TstCase* item);
 
@@ -1164,6 +1199,10 @@ int test_scene_segment_query_resolves_item(TstContext* suite, const TstCase* ite
 
 int test_scene_path_query_resolves_item(TstContext* suite, const TstCase* item);
 
+int test_scene_path_query_round_degenerate_coverage(TstContext* suite, const TstCase* item);
+
+int test_scene_path_duplicate_lowering_preserves_source(TstContext* suite, const TstCase* item);
+
 int test_scene_vector_query_resolves_straight_item(TstContext* suite, const TstCase* item);
 
 int test_scene_vector_query_resolves_curved_item(TstContext* suite, const TstCase* item);
@@ -1310,6 +1349,8 @@ int test_scene_sphere_hover_selection_item_state(TstContext* suite, const TstCas
 
 int test_scene_mesh_instance_hover_selection_item_state(TstContext* suite, const TstCase* item);
 
+int test_scene_selection_no_card_preserves_item_state(TstContext* suite, const TstCase* item);
+
 int test_scene_selection_card_realizes_query_metadata(TstContext* suite, const TstCase* item);
 
 int test_scene_overlay_card_public_api(TstContext* suite, const TstCase* item);
@@ -1417,6 +1458,10 @@ int test_app_offscreen_path_join_has_no_center_gap(TstContext* suite, const TstC
 
 int test_app_offscreen_path_join_modes_are_ordered(TstContext* suite, const TstCase* item);
 
+int test_app_offscreen_path_round_degenerate_envelope(TstContext* suite, const TstCase* item);
+
+int test_app_offscreen_path_round_alpha_subdivision(TstContext* suite, const TstCase* item);
+
 int test_app_offscreen_path_closed_star_seam_has_pixels(TstContext* suite, const TstCase* item);
 
 int test_app_offscreen_pixel_square_has_nonblank_pixels(TstContext* suite, const TstCase* item);
@@ -1464,6 +1509,8 @@ int test_app_offscreen_resize_reuses_runtime_with_mesh_and_image(
     TstContext* suite, const TstCase* item);
 
 int test_app_offscreen_query_request_steady_state(TstContext* suite, const TstCase* item);
+int test_app_offscreen_query_observes_submitted_geometry_before_callback(
+    TstContext* suite, const TstCase* item);
 
 int test_app_offscreen_gsp_first_slice_smoke(TstContext* suite, const TstCase* item);
 
@@ -1528,6 +1575,32 @@ int test_scene_point_large_count_executes(TstContext* suite, const TstCase* item
 #endif
 
 int test_scene(TstSuite* suite);
+
+int test_scene_wboit_wgsl_composition(TstContext* suite, const TstCase* item);
+int test_scene_dense_geometry_empty_restore(TstContext* suite, const TstCase* item);
+int test_scene_point_wboit_shader_contract(TstContext* suite, const TstCase* item);
+int test_scene_point_wboit_glsl_executes(TstContext* suite, const TstCase* item);
+int test_scene_point_wboit_wgsl_packets(TstContext* suite, const TstCase* item);
+
+int test_scene_indexed_item_state_buffer_copies_and_updates_atomically(TstContext* suite, const TstCase* item);
+
+int test_scene_indexed_item_state_buffer_rejects_invalid_cardinality(TstContext* suite, const TstCase* item);
+
+int test_scene_indexed_item_state_mesh_binding_copies_and_unbinds(TstContext* suite, const TstCase* item);
+
+int test_scene_indexed_item_state_sparse_updates_reach_each_figure(TstContext* suite, const TstCase* item);
+
+int test_scene_indexed_item_state_retries_after_volume_preparation_failure(
+    TstContext* suite, const TstCase* item);
+
+int test_scene_indexed_item_state_shader_profile_matrix(TstContext* suite, const TstCase* item);
+
+int test_scene_mesh_fragment_clip_contract(TstContext* suite, const TstCase* item);
+int test_scene_mesh_fragment_clip_shader_matrix(TstContext* suite, const TstCase* item);
+
+int test_scene_mesh_fragment_clip_queries(TstContext* suite, const TstCase* item);
+
+int test_scene_mesh_fragment_clip_consumers_retry(TstContext* suite, const TstCase* item);
 
 int test_scene_panel_title_lifecycle(TstContext* suite, const TstCase* item);
 int test_scene_panel_title_emission(TstContext* suite, const TstCase* item);

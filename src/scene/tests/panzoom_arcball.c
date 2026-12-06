@@ -14,6 +14,7 @@
 /*  Includes                                                                                     */
 /*************************************************************************************************/
 
+#include <float.h>
 #include <math.h>
 
 #include "_assertions.h"
@@ -2070,7 +2071,7 @@ int test_arcball_zoom_wheel(TstContext* suite, const TstCase* item)
     AT(arc->zoom > 1.0f);
     float zoom_in = arc->zoom;
 #if defined(__APPLE__)
-    AT(zoom_in < 1.02f);
+    AT(zoom_in < 1.03f);
 #endif
 
     DvzPointerEvent wheel_out = {
@@ -2100,6 +2101,48 @@ int test_arcball_zoom_wheel(TstContext* suite, const TstCase* item)
     AT(dvz_arcball_pointer(arc, &reset));
     AT(fabsf(arc->zoom - 1.0f) < 1e-5f);
 
+    DvzArcballDesc defaults = dvz_arcball_desc();
+    AC(defaults.zoom_speed, 2.0f, 1e-6f);
+    float speeds[] = {0.0f, 1.0f, 4.0f};
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzArcballDesc desc = dvz_arcball_desc();
+        desc.zoom_speed = speeds[i];
+        DvzController* controller = dvz_arcball(scene, &desc);
+        ANN(controller);
+        DvzArcball* custom = dvz_controller_arcball(controller);
+        ANN(custom);
+        float speed = speeds[i] == 0.0f ? 2.0f : speeds[i];
+#if defined(__APPLE__)
+        float step = 0.0125f * speed;
+#else
+        float step = 0.05f * speed;
+#endif
+        wheel_in.content.w.dir[1] = 0.5f;
+        AT(dvz_arcball_pointer(custom, &wheel_in));
+        AC(logf(custom->zoom), 0.5f * step, 1e-5f);
+        AT(dvz_arcball_pointer(custom, &wheel_in));
+        AC(logf(custom->zoom), step, 1e-5f);
+        // Opposite input reverses the wheel step; reset preserves configuration.
+        wheel_in.content.w.dir[1] = -1.0f;
+        AT(dvz_arcball_pointer(custom, &wheel_in));
+        AC(custom->zoom, 1.0f, 1e-5f);
+        AT(dvz_arcball_reset(custom) == DVZ_OK);
+        wheel_in.content.w.dir[1] = 1.0f;
+        AT(dvz_arcball_pointer(custom, &wheel_in));
+        AC(logf(custom->zoom), step, 1e-5f);
+        AT(dvz_arcball_zoom(custom, 2.5f) == DVZ_OK);
+        AC(custom->zoom, 2.5f, 1e-6f);
+        wheel_in.content.w.dir[1] = 1e8f;
+        AT(dvz_arcball_pointer(custom, &wheel_in));
+        AC(custom->zoom, 1000.0f, 1e-5f);
+        wheel_in.content.w.dir[1] = -1e8f;
+        AT(dvz_arcball_pointer(custom, &wheel_in));
+        AC(custom->zoom, 0.001f, 1e-6f);
+        dvz_scene_destroy(scene);
+    }
     dvz_arcball_destroy(arc);
     return 0;
 }
@@ -2177,6 +2220,93 @@ int test_arcball_pan_right_drag(TstContext* suite, const TstCase* item)
 }
 
 
+/**
+ * Keep screen-space panning proportional to drag pixels across camera zooms.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return test status
+ */
+int test_arcball_pan_tracks_pixels_at_camera_depth(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t scenario = 0; scenario < 4; scenario++)
+    {
+        bool orthographic = scenario >= 2;
+        bool wide = (scenario % 2) != 0;
+        uint32_t width = wide ? 1200 : 800;
+        uint32_t height = wide ? 400 : 600;
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzFigure* figure = dvz_figure(scene, width, height, 0);
+        DvzPanel* panel = dvz_panel_full(figure);
+        ANN(panel);
+        DvzCameraDesc desc = dvz_camera_desc();
+        glm_vec3_copy((vec3){0, 0, 3}, desc.view.eye);
+        glm_vec3_zero(desc.view.target);
+        desc.projection.type = orthographic ? DVZ_CAMERA_ORTHOGRAPHIC : DVZ_CAMERA_PERSPECTIVE;
+        desc.projection.fov_y = wide ? 1.2f : 0.72f;
+        desc.projection.ortho_height = 4.0f;
+        AT(dvz_panel_set_camera_desc(panel, &desc) == DVZ_OK);
+        DvzController* controller = dvz_arcball(scene, NULL);
+        DvzArcball* arc = dvz_controller_arcball(controller);
+        ANN(arc);
+        AT(dvz_panel_bind_controller(panel, controller, DVZ_DIM_MASK_XYZ) == DVZ_OK);
+        DvzInputRouter* router = dvz_input_router();
+        ANN(router);
+        AT(dvz_panel_connect_input(panel, router) == DVZ_OK);
+        const float zooms[] = {1.0f, expf(2.0f), expf(2.8f)};
+        for (uint32_t z = 0; z < 3; z++)
+        {
+            AT(dvz_arcball_reset(arc) == DVZ_OK);
+            AT(dvz_arcball_zoom(arc, zooms[z]) == DVZ_OK);
+            DvzMVP before = {0};
+            // Do not rely on a render initializing the input camera projection.
+            dvz_camera_mvp(dvz_panel_camera(panel), &before);
+            dvz_arcball_mvp(arc, &before);
+            DvzInputEvent event = {.type = DVZ_INPUT_EVENT_POINTER};
+            DvzPointerEvent* pointer = &event.content.pointer;
+            pointer->type = DVZ_POINTER_EVENT_DRAG_START;
+            pointer->button = DVZ_POINTER_BUTTON_RIGHT;
+            pointer->pos[0] = width / 2.0f;
+            pointer->pos[1] = height / 2.0f;
+            pointer->window_size[0] = (float)width;
+            pointer->window_size[1] = (float)height;
+            pointer->content_scale = 1.0f;
+            dvz_input_emit_event(router, &event);
+            pointer->type = DVZ_POINTER_EVENT_DRAG;
+            glm_vec2_copy(pointer->pos, pointer->content.d.press_pos);
+            glm_vec2_copy(pointer->pos, pointer->content.d.last_pos);
+            pointer->content.d.shift[0] = 40;
+            pointer->content.d.shift[1] = -30;
+            pointer->content.d.is_press_valid = true;
+            pointer->pos[0] += 40;
+            pointer->pos[1] -= 30;
+            dvz_input_emit_event(router, &event);
+            pointer->type = DVZ_POINTER_EVENT_DRAG_STOP;
+            dvz_input_emit_event(router, &event);
+            DvzMVP after = {0};
+            _scene_panel_apply_mvp(panel, &after);
+            vec4 eye_before = {0}, eye_after = {0}, clip_before = {0}, clip_after = {0};
+            glm_mat4_mulv(before.view, (vec4){0, 0, 0, 1}, eye_before);
+            glm_mat4_mulv(after.view, (vec4){0, 0, 0, 1}, eye_after);
+            glm_mat4_mulv(before.proj, eye_before, clip_before);
+            glm_mat4_mulv(after.proj, eye_after, clip_after);
+            float dx =
+                (clip_after[0] / clip_after[3] - clip_before[0] / clip_before[3]) * width / 2;
+            float dy =
+                (clip_after[1] / clip_after[3] - clip_before[1] / clip_before[3]) * height / 2;
+            AT(fabsf(dx - 40) < 1e-3f);
+            AT(fabsf(dy - 30) < 1e-3f);
+        }
+        dvz_scene_destroy(scene);
+        dvz_input_router_destroy(router);
+    }
+    return 0;
+}
+
+
 int test_arcball_interaction_state(TstContext* suite, const TstCase* item)
 {
     (void)suite;
@@ -2247,6 +2377,2237 @@ int test_arcball_double_click_resets(TstContext* suite, const TstCase* item)
 
 
 /**
+ * A centered rotation drag must remain effective after panning the object offscreen.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return test status
+ */
+int test_arcball_rotation_after_large_pan(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 projection = GLM_MAT4_IDENTITY_INIT;
+    glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+    glm_perspective(0.72f, 800.0f / 600.0f, 0.01f, 100.0f, projection);
+    const DvzPointerButton buttons[] = {DVZ_POINTER_BUTTON_RIGHT, DVZ_POINTER_BUTTON_MIDDLE};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        DvzArcball* original = _dvz_arcball(800, 600, 0);
+        DvzArcball* moved = _dvz_arcball(800, 600, 0);
+        ANN(original);
+        ANN(moved);
+        _dvz_arcball_camera(original, view, projection);
+        _dvz_arcball_camera(moved, view, projection);
+        DvzPointerEvent pan = {
+            .type = DVZ_POINTER_EVENT_DRAG_START,
+            .button = buttons[i],
+            .pos = {400, 300},
+        };
+        AT(dvz_arcball_pointer(moved, &pan));
+        pan.type = DVZ_POINTER_EVENT_DRAG;
+        pan.pos[0] = 2000;
+        glm_vec2_copy((vec2){400, 300}, pan.content.d.press_pos);
+        glm_vec2_copy((vec2){1600, 0}, pan.content.d.shift);
+        pan.content.d.is_press_valid = true;
+        AT(dvz_arcball_pointer(moved, &pan));
+        pan.type = DVZ_POINTER_EVENT_DRAG_STOP;
+        AT(dvz_arcball_pointer(moved, &pan));
+        DvzMVP before = {0};
+        glm_mat4_copy(view, before.view);
+        glm_mat4_copy(projection, before.proj);
+        dvz_arcball_mvp(moved, &before);
+        vec4 eye = {0}, clip = {0};
+        glm_mat4_mulv(before.view, (vec4){0, 0, 0, 1}, eye);
+        glm_mat4_mulv(before.proj, eye, clip);
+        AT(fabsf(clip[0] / clip[3]) > 1.0f);
+        DvzPointerEvent rotate = {
+            .type = DVZ_POINTER_EVENT_DRAG_START,
+            .button = DVZ_POINTER_BUTTON_LEFT,
+            .pos = {400, 300},
+        };
+        AT(dvz_arcball_pointer(original, &rotate));
+        AT(dvz_arcball_pointer(moved, &rotate));
+        rotate.type = DVZ_POINTER_EVENT_DRAG;
+        rotate.pos[0] = 500;
+        glm_vec2_copy((vec2){400, 300}, rotate.content.d.press_pos);
+        rotate.content.d.is_press_valid = true;
+        AT(dvz_arcball_pointer(original, &rotate));
+        AT(dvz_arcball_pointer(moved, &rotate));
+        mat4 original_model = GLM_MAT4_IDENTITY_INIT;
+        mat4 moved_model = GLM_MAT4_IDENTITY_INIT;
+        dvz_arcball_model(original, original_model);
+        dvz_arcball_model(moved, moved_model);
+        AT(fabsf(original_model[0][2]) > 0.1f);
+        for (uint32_t col = 0; col < 3; col++)
+            for (uint32_t row = 0; row < 3; row++)
+                AC(original_model[col][row], moved_model[col][row], 1e-5f);
+        dvz_arcball_destroy(original);
+        dvz_arcball_destroy(moved);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Equivalent viewport drags must produce the same orientation regardless of pan.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return test status
+ */
+int test_arcball_rotation_gesture_stays_viewport_centered(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 projection = GLM_MAT4_IDENTITY_INIT;
+    glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+    glm_perspective(0.72f, 800.0f / 600.0f, 0.01f, 100.0f, projection);
+    for (uint32_t zoomed = 0; zoomed < 2; zoomed++)
+    {
+        DvzArcball* original = _dvz_arcball(800, 600, 0);
+        DvzArcball* moved = _dvz_arcball(800, 600, 0);
+        ANN(original);
+        ANN(moved);
+        _dvz_arcball_camera(original, view, projection);
+        _dvz_arcball_camera(moved, view, projection);
+        AT(dvz_arcball_zoom(original, zoomed ? expf(2.0f) : 1.0f) == DVZ_OK);
+        AT(dvz_arcball_zoom(moved, zoomed ? expf(2.0f) : 1.0f) == DVZ_OK);
+        AT(dvz_arcball_pan(moved, (vec2){0.2f, -0.1f}) == DVZ_OK);
+        DvzPointerEvent drag = {
+            .type = DVZ_POINTER_EVENT_DRAG, .button = DVZ_POINTER_BUTTON_LEFT,
+            .pos = {500, 300},
+            .content.d = {.press_pos = {320, 300}, .is_press_valid = true},
+        };
+        AT(dvz_arcball_pointer(original, &drag));
+        AT(dvz_arcball_pointer(moved, &drag));
+        mat4 original_model = GLM_MAT4_IDENTITY_INIT;
+        mat4 moved_model = GLM_MAT4_IDENTITY_INIT;
+        dvz_arcball_model(original, original_model);
+        dvz_arcball_model(moved, moved_model);
+        for (uint32_t col = 0; col < 3; col++)
+            for (uint32_t row = 0; row < 3; row++)
+                AC(original_model[col][row], moved_model[col][row], 1e-5f);
+        dvz_arcball_destroy(original);
+        dvz_arcball_destroy(moved);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Compose a controller's effective object-to-eye transform without a renderer.
+ *
+ * @param arc arcball controller
+ * @param view base camera view
+ * @param projection base camera projection
+ * @param out effective object-to-eye transform
+ */
+static void _test_arcball_eye_matrix(DvzArcball* arc, mat4 view, mat4 projection, mat4 out)
+{
+    DvzMVP mvp = {0};
+    glm_mat4_copy(view, mvp.view);
+    glm_mat4_copy(projection, mvp.proj);
+    dvz_arcball_mvp(arc, &mvp);
+    glm_mat4_mul(mvp.view, mvp.model, out);
+}
+
+
+
+/**
+ * Orbit the centered inspection target without jumps across pan, zoom, camera and reset changes.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return test status
+ */
+int test_arcball_orbit_preserves_inspection_target(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t scenario = 0; scenario < 4; scenario++)
+    {
+        mat4 view = GLM_MAT4_IDENTITY_INIT;
+        mat4 projection = GLM_MAT4_IDENTITY_INIT;
+        if ((scenario % 2) == 0)
+            glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+        else
+            glm_lookat((vec3){2, -3, 4}, (vec3){0, 0, 0}, (vec3){0, 0, 1}, view);
+        if (scenario >= 2)
+            glm_ortho(-2, 2, -1.5f, 1.5f, 0.01f, 100, projection);
+        else
+            glm_perspective(0.72f, 800.0f / 600.0f, 0.01f, 100, projection);
+        DvzArcball* arc = _dvz_arcball(800, 600, DVZ_ARCBALL_FLAGS_VIEWPORT_ORBIT);
+        ANN(arc);
+        _dvz_arcball_camera(arc, view, projection);
+        AT(dvz_arcball_initial(arc, (vec3){0.2f, -0.4f, 0.1f}) == DVZ_OK);
+        mat4 initial_eye = GLM_MAT4_IDENTITY_INIT;
+        _test_arcball_eye_matrix(arc, view, projection, initial_eye);
+        vec4 previous_target = {0, 0, 0, 1};
+        for (uint32_t cycle = 0; cycle < 3; cycle++)
+        {
+            AT(dvz_arcball_zoom(arc, expf(0.5f * cycle)) == DVZ_OK);
+            DvzPointerEvent pan = {
+                .type = DVZ_POINTER_EVENT_DRAG_START,
+                .button = cycle == 1 ? DVZ_POINTER_BUTTON_MIDDLE : DVZ_POINTER_BUTTON_RIGHT,
+                .pos = {400, 300},
+            };
+            AT(dvz_arcball_pointer(arc, &pan));
+            pan.type = DVZ_POINTER_EVENT_DRAG;
+            glm_vec2_copy((vec2){400, 300}, pan.content.d.press_pos);
+            glm_vec2_copy((vec2){260 - 70.0f * cycle, -130 + 40.0f * cycle}, pan.content.d.shift);
+            glm_vec2_add(pan.content.d.press_pos, pan.content.d.shift, pan.pos);
+            pan.content.d.is_press_valid = true;
+            AT(dvz_arcball_pointer(arc, &pan));
+            pan.type = DVZ_POINTER_EVENT_DRAG_STOP;
+            AT(dvz_arcball_pointer(arc, &pan));
+
+            mat4 before = GLM_MAT4_IDENTITY_INIT;
+            _test_arcball_eye_matrix(arc, view, projection, before);
+            vec4 old_eye = {0};
+            glm_mat4_mulv(before, previous_target, old_eye);
+            // These symmetric projections put the viewport center on the eye's Z axis.
+            mat4 inverse_eye = GLM_MAT4_IDENTITY_INIT;
+            glm_mat4_inv(before, inverse_eye);
+            vec4 target = {0};
+            glm_mat4_mulv(inverse_eye, (vec4){0, 0, old_eye[2], 1}, target);
+            glm_vec4_scale(target, 1.0f / target[3], target);
+            vec4 target_eye = {0};
+            glm_mat4_mulv(before, target, target_eye);
+
+            DvzPointerEvent rotate = {
+                .type = DVZ_POINTER_EVENT_DRAG_START,
+                .button = DVZ_POINTER_BUTTON_LEFT,
+                .pos = {390, 310},
+            };
+            AT(dvz_arcball_pointer(arc, &rotate));
+            mat4 after = GLM_MAT4_IDENTITY_INIT;
+            _test_arcball_eye_matrix(arc, view, projection, after);
+            AT(_test_mat4_close(before, after, 2e-5f));
+            rotate.type = DVZ_POINTER_EVENT_DRAG;
+            glm_vec2_copy(rotate.pos, rotate.content.d.press_pos);
+            rotate.content.d.is_press_valid = true;
+            AT(dvz_arcball_pointer(arc, &rotate));
+            _test_arcball_eye_matrix(arc, view, projection, after);
+            AT(_test_mat4_close(before, after, 2e-5f));
+            for (uint32_t step = 0; step < 2; step++)
+            {
+                rotate.pos[0] = 470 + 35.0f * step;
+                rotate.pos[1] = 260 - 20.0f * step;
+                AT(dvz_arcball_pointer(arc, &rotate));
+                _test_arcball_eye_matrix(arc, view, projection, after);
+                AT(!_test_mat4_close(before, after, 1e-3f));
+                vec4 after_target = {0};
+                glm_mat4_mulv(after, target, after_target);
+                for (uint32_t axis = 0; axis < 4; axis++)
+                    AC(target_eye[axis], after_target[axis], 2e-4f);
+            }
+            mat4 live = GLM_MAT4_IDENTITY_INIT;
+            glm_mat4_copy(after, live);
+            rotate.type = DVZ_POINTER_EVENT_DRAG_STOP;
+            AT(dvz_arcball_pointer(arc, &rotate));
+            _test_arcball_eye_matrix(arc, view, projection, after);
+            AT(_test_mat4_close(live, after, 2e-5f));
+            glm_vec4_copy(target, previous_target);
+        }
+        AT(dvz_arcball_reset(arc) == DVZ_OK);
+        mat4 reset_eye = GLM_MAT4_IDENTITY_INIT;
+        _test_arcball_eye_matrix(arc, view, projection, reset_eye);
+        AT(_test_mat4_close(initial_eye, reset_eye, 2e-5f));
+        dvz_arcball_destroy(arc);
+    }
+    return 0;
+}
+
+
+
+/**
+ * A live orbit keeps its initial camera basis until its pose is committed.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return test status
+ */
+int test_arcball_orbit_freezes_camera_basis(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 changed_view = GLM_MAT4_IDENTITY_INIT;
+    mat4 identity = GLM_MAT4_IDENTITY_INIT;
+    mat4 projection = GLM_MAT4_IDENTITY_INIT;
+    glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+    glm_lookat((vec3){3, 2, 4}, (vec3){0, 0, 0}, (vec3){0, 0, 1}, changed_view);
+    glm_perspective(0.72f, 800.0f / 600.0f, 0.01f, 100, projection);
+    DvzArcball* arc = _dvz_arcball(800, 600, DVZ_ARCBALL_FLAGS_VIEWPORT_ORBIT);
+    ANN(arc);
+    _dvz_arcball_camera(arc, view, projection);
+    AT(dvz_arcball_pan(arc, (vec2){0.8f, -0.5f}) == DVZ_OK);
+    DvzPointerEvent rotate = {
+        .type = DVZ_POINTER_EVENT_DRAG_START,
+        .button = DVZ_POINTER_BUTTON_LEFT,
+        .pos = {390, 310},
+    };
+    AT(dvz_arcball_pointer(arc, &rotate));
+    rotate.type = DVZ_POINTER_EVENT_DRAG;
+    glm_vec2_copy(rotate.pos, rotate.content.d.press_pos);
+    glm_vec2_copy((vec2){510, 250}, rotate.pos);
+    rotate.content.d.is_press_valid = true;
+    AT(dvz_arcball_pointer(arc, &rotate));
+    mat4 before = GLM_MAT4_IDENTITY_INIT;
+    // An identity supplied view exposes the same world pose across camera updates.
+    _test_arcball_eye_matrix(arc, identity, projection, before);
+    _dvz_arcball_camera(arc, changed_view, projection);
+    mat4 after = GLM_MAT4_IDENTITY_INIT;
+    _test_arcball_eye_matrix(arc, identity, projection, after);
+    AT(_test_mat4_close(before, after, 2e-5f));
+    AT(dvz_arcball_pointer(arc, &rotate));
+    _test_arcball_eye_matrix(arc, identity, projection, after);
+    AT(_test_mat4_close(before, after, 2e-5f));
+    _dvz_arcball_clear_view(arc);
+    _test_arcball_eye_matrix(arc, identity, projection, after);
+    AT(_test_mat4_close(before, after, 2e-5f));
+    AT(dvz_arcball_pointer(arc, &rotate));
+    _test_arcball_eye_matrix(arc, identity, projection, after);
+    AT(_test_mat4_close(before, after, 2e-5f));
+    rotate.type = DVZ_POINTER_EVENT_DRAG_STOP;
+    AT(dvz_arcball_pointer(arc, &rotate));
+    _test_arcball_eye_matrix(arc, identity, projection, after);
+    AT(_test_mat4_close(before, after, 2e-5f));
+    dvz_arcball_destroy(arc);
+    return 0;
+}
+
+
+
+/**
+ * Full links copy the live inspection pose while rotation links keep their target centered.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return test status
+ */
+int test_controller_link_arcball_live_orbit_pose(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 projection = GLM_MAT4_IDENTITY_INIT;
+    glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+    glm_perspective(0.72f, 800.0f / 600.0f, 0.01f, 100, projection);
+    for (uint32_t full = 0; full < 2; full++)
+    {
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzArcballDesc desc = dvz_arcball_desc();
+        desc.controller_flags = DVZ_ARCBALL_FLAGS_VIEWPORT_ORBIT;
+        DvzController* source = dvz_arcball(scene, &desc);
+        DvzController* target = dvz_arcball(scene, &desc);
+        ANN(source);
+        ANN(target);
+        DvzArcball* source_arc = dvz_controller_arcball(source);
+        DvzArcball* target_arc = dvz_controller_arcball(target);
+        ANN(source_arc);
+        ANN(target_arc);
+        _dvz_arcball_camera(source_arc, view, projection);
+        _dvz_arcball_camera(target_arc, view, projection);
+        AT(dvz_arcball_pan(source_arc, (vec2){0.8f, -0.5f}) == DVZ_OK);
+        AT(dvz_arcball_zoom(source_arc, 1.5f) == DVZ_OK);
+        uint32_t flags = DVZ_CONTROLLER_LINK_ROTATION;
+        if (full)
+            flags |= DVZ_CONTROLLER_LINK_PAN | DVZ_CONTROLLER_LINK_ZOOM;
+        DvzControllerLink* link =
+            dvz_controller_link(scene, source, target, flags, DVZ_CONTROLLER_LINK_ONE_WAY);
+        ANN(link);
+        DvzPointerEvent rotate = {
+            .type = DVZ_POINTER_EVENT_DRAG_START,
+            .button = DVZ_POINTER_BUTTON_LEFT,
+            .pos = {390, 310},
+        };
+        AT(dvz_arcball_pointer(source_arc, &rotate));
+        rotate.type = DVZ_POINTER_EVENT_DRAG;
+        glm_vec2_copy(rotate.pos, rotate.content.d.press_pos);
+        glm_vec2_copy((vec2){510, 250}, rotate.pos);
+        rotate.content.d.is_press_valid = true;
+        AT(dvz_arcball_pointer(source_arc, &rotate));
+        for (uint32_t committed = 0; committed < 2; committed++)
+        {
+            if (committed)
+            {
+                rotate.type = DVZ_POINTER_EVENT_DRAG_STOP;
+                AT(dvz_arcball_pointer(source_arc, &rotate));
+            }
+            _dvz_scene_controller_links_propagate(scene);
+            mat4 source_model = GLM_MAT4_IDENTITY_INIT;
+            mat4 target_model = GLM_MAT4_IDENTITY_INIT;
+            dvz_arcball_model(source_arc, source_model);
+            dvz_arcball_model(target_arc, target_model);
+            AT(_test_mat4_close(source_model, target_model, 2e-5f));
+            mat4 source_eye = GLM_MAT4_IDENTITY_INIT;
+            mat4 target_eye = GLM_MAT4_IDENTITY_INIT;
+            _test_arcball_eye_matrix(source_arc, view, projection, source_eye);
+            _test_arcball_eye_matrix(target_arc, view, projection, target_eye);
+            if (full)
+            {
+                AT(_test_mat4_close(source_eye, target_eye, 2e-5f));
+            }
+            else
+            {
+                vec4 target_origin = {0};
+                glm_mat4_mulv(target_eye, (vec4){0, 0, 0, 1}, target_origin);
+                AC(target_origin[0], 0, 2e-5f);
+                AC(target_origin[1], 0, 2e-5f);
+                AC(target_origin[2], -3, 2e-5f);
+            }
+        }
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
+ * A pan-only link preserves a live target's frozen basis and cumulative drag anchor.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return test status
+ */
+int test_controller_link_arcball_pan_keeps_active_rotation(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzArcballDesc desc = dvz_arcball_desc();
+    desc.controller_flags = DVZ_ARCBALL_FLAGS_VIEWPORT_ORBIT;
+    DvzController* source = dvz_arcball(scene, &desc);
+    DvzController* target = dvz_arcball(scene, &desc);
+    ANN(source);
+    ANN(target);
+    DvzArcball* source_arc = dvz_controller_arcball(source);
+    DvzArcball* target_arc = dvz_controller_arcball(target);
+    ANN(source_arc);
+    ANN(target_arc);
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 changed_view = GLM_MAT4_IDENTITY_INIT;
+    mat4 projection = GLM_MAT4_IDENTITY_INIT;
+    glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+    glm_lookat((vec3){3, 2, 4}, (vec3){0, 0, 0}, (vec3){0, 0, 1}, changed_view);
+    glm_perspective(0.72f, 800.0f / 600.0f, 0.01f, 100, projection);
+    DvzArcball* control_arc = _dvz_arcball(800, 600, DVZ_ARCBALL_FLAGS_VIEWPORT_ORBIT);
+    ANN(control_arc);
+    _dvz_arcball_camera(control_arc, view, projection);
+    AT(dvz_arcball_pan(control_arc, (vec2){0.8f, -0.5f}) == DVZ_OK);
+    _dvz_arcball_camera(source_arc, view, projection);
+    _dvz_arcball_camera(target_arc, view, projection);
+    AT(dvz_arcball_pan(source_arc, (vec2){0.8f, -0.5f}) == DVZ_OK);
+    DvzControllerLink* link = dvz_controller_link(
+        scene, source, target, DVZ_CONTROLLER_LINK_PAN, DVZ_CONTROLLER_LINK_ONE_WAY);
+    ANN(link);
+    DvzPointerEvent rotate = {
+        .type = DVZ_POINTER_EVENT_DRAG_START,
+        .button = DVZ_POINTER_BUTTON_LEFT,
+        .pos = {390, 310},
+    };
+    AT(dvz_arcball_pointer(target_arc, &rotate));
+    AT(dvz_arcball_pointer(control_arc, &rotate));
+    rotate.type = DVZ_POINTER_EVENT_DRAG;
+    glm_vec2_copy(rotate.pos, rotate.content.d.press_pos);
+    glm_vec2_copy((vec2){510, 250}, rotate.pos);
+    rotate.content.d.is_press_valid = true;
+    AT(dvz_arcball_pointer(target_arc, &rotate));
+    AT(dvz_arcball_pointer(control_arc, &rotate));
+    _dvz_arcball_camera(target_arc, changed_view, projection);
+    _dvz_arcball_camera(control_arc, changed_view, projection);
+    mat4 before = GLM_MAT4_IDENTITY_INIT;
+    mat4 after = GLM_MAT4_IDENTITY_INIT;
+    dvz_arcball_model(target_arc, before);
+    // Simultaneous input enables one-way propagation into the actively rotating target.
+    DvzPointerEvent source_press = {
+        .type = DVZ_POINTER_EVENT_PRESS, .button = DVZ_POINTER_BUTTON_RIGHT};
+    AT(dvz_arcball_pointer(source_arc, &source_press));
+    AT(dvz_arcball_pan(source_arc, (vec2){1.4f, 0.3f}) == DVZ_OK);
+    DvzArcballState target_state = {0};
+    AT(dvz_arcball_state(target_arc, &target_state));
+    AT(fabsf(target_state.pan[0] - 1.4f) > 0.1f);
+    _dvz_scene_controller_links_propagate(scene);
+    AT(dvz_arcball_state(target_arc, &target_state));
+    AC(target_state.pan[0], 1.4f, 1e-6f);
+    AC(target_state.pan[1], 0.3f, 1e-6f);
+    dvz_arcball_model(target_arc, after);
+    AT(_test_mat4_close(before, after, 2e-5f));
+    mat4 identity = GLM_MAT4_IDENTITY_INIT;
+    mat4 pose = GLM_MAT4_IDENTITY_INIT;
+    _test_arcball_eye_matrix(target_arc, identity, projection, pose);
+    // The source has no world offset, so only its explicit pan remains in translation.
+    AC(pose[3][0], 1.4f, 2e-5f);
+    AC(pose[3][1], 0.3f, 2e-5f);
+    AC(pose[3][2], 0, 2e-5f);
+    // A second propagation must not accumulate or reinterpret that live rotation.
+    _dvz_scene_controller_links_propagate(scene);
+    dvz_arcball_model(target_arc, after);
+    AT(_test_mat4_close(before, after, 2e-5f));
+    // Continue the same cumulative drag: propagation must retain its press baseline.
+    glm_vec2_copy((vec2){550, 220}, rotate.pos);
+    AT(dvz_arcball_pointer(target_arc, &rotate));
+    AT(dvz_arcball_pointer(control_arc, &rotate));
+    dvz_arcball_model(control_arc, before);
+    dvz_arcball_model(target_arc, after);
+    AT(_test_mat4_close(before, after, 2e-5f));
+    dvz_arcball_destroy(control_arc);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Default drags retain the old zero-pan mapping and physical pivot at every pan offset.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return test status
+ */
+int test_arcball_pan_neutral_mapping_keeps_original_pivot(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    vec4 drags[] = {{400, 300, 510, 250}, {650, 180, 710, 220}, {760, 20, 790, 40}};
+    vec2 pans[] = {{0, 0}, {0.7f, -0.3f}, {4, -3}};
+    for (uint32_t scenario = 0; scenario < 4; scenario++)
+    {
+        mat4 view = GLM_MAT4_IDENTITY_INIT;
+        mat4 projection = GLM_MAT4_IDENTITY_INIT;
+        // The origin is deliberately not the camera's look-at point.
+        glm_lookat((vec3){2, -3, 4}, (vec3){0.4f, 0.2f, 0}, (vec3){0, 0, 1}, view);
+        if (scenario & 1)
+            glm_ortho(-2, 2, -1.5f, 1.5f, 0.01f, 100, projection);
+        else
+            glm_perspective(0.72f, 800.0f / 600.0f, 0.01f, 100, projection);
+        float zoom = scenario >= 2 ? 2.0f : 1.0f;
+        vec4 eye = {view[3][0], view[3][1], view[3][2] + logf(zoom), view[3][3]};
+        vec4 clip = {0};
+        glm_mat4_mulv(projection, eye, clip);
+        vec2 center = {clip[0] / clip[3], clip[1] / clip[3]};
+        for (uint32_t pan_index = 0; pan_index < 3; pan_index++)
+        {
+            DvzArcball* actual = _dvz_arcball(800, 600, 0);
+            DvzArcball* reference = _dvz_arcball(800, 600, 0);
+            ANN(actual);
+            ANN(reference);
+            _dvz_arcball_camera(actual, view, projection);
+            _dvz_arcball_camera(reference, view, projection);
+            AT(dvz_arcball_zoom(actual, zoom) == DVZ_OK);
+            AT(dvz_arcball_pan(actual, pans[pan_index]) == DVZ_OK);
+            for (uint32_t drag_index = 0; drag_index < 3; drag_index++)
+            {
+                vec4* drag = &drags[drag_index];
+                mat4 before = GLM_MAT4_IDENTITY_INIT;
+                _test_arcball_eye_matrix(actual, view, projection, before);
+                DvzPointerEvent event = {
+                    .type = DVZ_POINTER_EVENT_DRAG_START,
+                    .button = DVZ_POINTER_BUTTON_LEFT,
+                    .pos = {(*drag)[0], (*drag)[1]},
+                };
+                AT(dvz_arcball_pointer(actual, &event));
+                event.type = DVZ_POINTER_EVENT_DRAG;
+                glm_vec2_copy(event.pos, event.content.d.press_pos);
+                event.pos[0] = (*drag)[2];
+                event.pos[1] = (*drag)[3];
+                event.content.d.is_press_valid = true;
+                AT(dvz_arcball_pointer(actual, &event));
+                // Reproduce the pre-candidate zero-pan pointer path using the public rotation API.
+                vec2 start = {-1 + 2 * (*drag)[0] / 800 - center[0],
+                              1 - 2 * (*drag)[1] / 600 - center[1]};
+                vec2 end = {-1 + 2 * (*drag)[2] / 800 - center[0],
+                            1 - 2 * (*drag)[3] / 600 - center[1]};
+                AT(dvz_arcball_rotate(reference, end, start) == DVZ_OK);
+                mat4 expected = GLM_MAT4_IDENTITY_INIT;
+                mat4 model = GLM_MAT4_IDENTITY_INIT;
+                dvz_arcball_model(reference, expected);
+                dvz_arcball_model(actual, model);
+                AT(_test_mat4_close(expected, model, 2e-5f));
+                mat4 live = GLM_MAT4_IDENTITY_INIT;
+                _test_arcball_eye_matrix(actual, view, projection, live);
+                for (uint32_t axis = 0; axis < 4; axis++)
+                    AC(before[3][axis], live[3][axis], 2e-5f);
+                event.type = DVZ_POINTER_EVENT_DRAG_STOP;
+                AT(dvz_arcball_pointer(actual, &event));
+                AT(dvz_arcball_end(reference) == DVZ_OK);
+                mat4 committed = GLM_MAT4_IDENTITY_INIT;
+                _test_arcball_eye_matrix(actual, view, projection, committed);
+                AT(_test_mat4_close(live, committed, 2e-5f));
+            }
+            dvz_arcball_destroy(reference);
+            dvz_arcball_destroy(actual);
+        }
+    }
+    return 0;
+}
+
+
+
+/**
+ * Hold cumulative pan until depth resolves, then track the pressed surface across zoom levels.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return test status
+ */
+int test_arcball_pan_depth_plane_tracks_surface(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    float dollies[] = {0, 1, 2, 3.1f};
+    for (uint32_t scenario = 0; scenario < 4; scenario++)
+    {
+        for (uint32_t z = 0; z < 4; z++)
+        {
+            DvzArcball* arc = _dvz_arcball(800, 600, 0);
+            ANN(arc);
+            mat4 view = GLM_MAT4_IDENTITY_INIT;
+            mat4 projection = GLM_MAT4_IDENTITY_INIT;
+            glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+            if (scenario & 1)
+                glm_ortho(-2, 2, -1.5f, 1.5f, 0.01f, 100, projection);
+            else
+                glm_perspective(0.72f, 800.0f / 600, 0.01f, 100, projection);
+            _dvz_arcball_camera(arc, view, projection);
+            AT(dvz_arcball_zoom(arc, expf(dollies[z])) == DVZ_OK);
+            // At the last zoom the original pivot is behind the camera, but the far surface is not.
+            vec4 surface = {0, 0, z == 3 ? -0.5f : 0.5f, 1};
+            DvzMVP before = {0};
+            glm_mat4_copy(view, before.view);
+            glm_mat4_copy(projection, before.proj);
+            dvz_arcball_mvp(arc, &before);
+            vec4 eye = {0}, clip_before = {0};
+            glm_mat4_mulv(before.view, surface, eye);
+            glm_mat4_mulv(projection, eye, clip_before);
+            DvzPointerEvent event = {
+                .type = DVZ_POINTER_EVENT_PRESS,
+                .button = scenario >= 2 ? DVZ_POINTER_BUTTON_MIDDLE : DVZ_POINTER_BUTTON_RIGHT,
+                .pos = {400, 300},
+            };
+            AT(dvz_arcball_pointer(arc, &event));
+            _dvz_arcball_pan_depth_wait(arc);
+            uint64_t epoch = arc->pan_epoch;
+            event.type = DVZ_POINTER_EVENT_DRAG_START;
+            AT(dvz_arcball_pointer(arc, &event));
+            event.type = DVZ_POINTER_EVENT_DRAG;
+            event.content.d.is_press_valid = true;
+            glm_vec2_copy((vec2){400, 300}, event.content.d.press_pos);
+            glm_vec2_copy((vec2){20, -15}, event.content.d.shift);
+            AT(dvz_arcball_pointer(arc, &event));
+            glm_vec2_copy((vec2){40, -30}, event.content.d.shift);
+            AT(dvz_arcball_pointer(arc, &event));
+            AC(arc->pan[0], 0, 1e-6f);
+            AC(arc->pan[1], 0, 1e-6f);
+            if (scenario >= 2)
+            {
+                event.type = DVZ_POINTER_EVENT_DRAG_STOP;
+                AT(dvz_arcball_pointer(arc, &event));
+            }
+            _dvz_arcball_pan_depth_resolve(arc, clip_before[3]);
+            AT(!arc->pan_depth_pending);
+            AT(arc->pan_epoch == epoch);
+            DvzMVP after = {0};
+            glm_mat4_copy(view, after.view);
+            glm_mat4_copy(projection, after.proj);
+            dvz_arcball_mvp(arc, &after);
+            vec4 clip_after = {0};
+            glm_mat4_mulv(after.view, surface, eye);
+            glm_mat4_mulv(projection, eye, clip_after);
+            AC(400 * (clip_after[0] / clip_after[3] - clip_before[0] / clip_before[3]), 40, 1e-3f);
+            AC(300 * (clip_after[1] / clip_after[3] - clip_before[1] / clip_before[3]), 30, 1e-3f);
+            if (scenario < 2)
+            {
+                event.type = DVZ_POINTER_EVENT_DRAG_STOP;
+                AT(dvz_arcball_pointer(arc, &event));
+            }
+            AT(!arc->pan_plane_active);
+            AC(arc->pan_center[0], arc->pan[0], 1e-6f);
+            _dvz_arcball_pan_depth_wait(arc);
+            AT(dvz_arcball_reset(arc) == DVZ_OK);
+            AT(arc->pan_epoch != epoch);
+            _dvz_arcball_pan_depth_resolve(arc, clip_before[3]);
+            AC(arc->pan[0], 0, 1e-6f);
+            dvz_arcball_destroy(arc);
+        }
+    }
+    return 0;
+}
+
+
+
+/**
+ * Screen pan moves every projected depth by the same pixels without changing the camera or model.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_screen_pan_tracks_pixels_at_all_depths(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const float dollies[] = {0, 1, 2, 2.8f, 3.1f};
+    for (uint32_t orthographic = 0; orthographic < 2; orthographic++)
+    {
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzFigure* figure = dvz_figure(scene, 800, 600, 0);
+        DvzPanel* panel = dvz_panel_full(figure);
+        DvzCameraDesc camera = dvz_camera_desc();
+        glm_vec3_copy((vec3){0, 0, 3}, camera.view.eye);
+        glm_vec3_zero(camera.view.target);
+        camera.projection.type = orthographic ? DVZ_CAMERA_ORTHOGRAPHIC : DVZ_CAMERA_PERSPECTIVE;
+        camera.projection.fov_y = 0.72f;
+        camera.projection.ortho_height = 4;
+        camera.projection.near_clip = 0.01f;
+        camera.projection.far_clip = 100;
+        AT(dvz_panel_set_camera_desc(panel, &camera) == DVZ_OK);
+        DvzArcballDesc desc = dvz_arcball_desc();
+        desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN;
+        DvzController* controller = dvz_arcball(scene, &desc);
+        ANN(controller);
+        DvzArcball* arc = dvz_controller_arcball(controller);
+        ANN(arc);
+        AT(dvz_panel_bind_controller(panel, controller, DVZ_DIM_MASK_XYZ) == DVZ_OK);
+        AT(dvz_arcball_initial(arc, (vec3){0.1f, -0.15f, 0.05f}) == DVZ_OK);
+        DvzInputRouter* router = dvz_input_router();
+        ANN(router);
+        AT(dvz_panel_connect_input(panel, router) == DVZ_OK);
+        // Even an eligible context mesh must not enqueue a navigation-depth query in this mode.
+        DvzVisual* mesh = dvz_mesh(scene, 0);
+        ANN(mesh);
+        AT(dvz_panel_add_visual(panel, mesh, NULL) == DVZ_OK);
+        DvzMVP initial = {0};
+        _scene_panel_apply_mvp(panel, &initial);
+        for (uint32_t z = 0; z < 5; z++)
+        {
+            AT(dvz_arcball_reset(arc) == DVZ_OK);
+            AT(dvz_arcball_zoom(arc, expf(dollies[z])) == DVZ_OK);
+            DvzMVP before = {0};
+            _scene_panel_apply_mvp(panel, &before);
+            vec4 points[3] = {{0}};
+            vec4 clip_before[3] = {{0}};
+            float front_z = fminf(0.5f, 3 - dollies[z] - 0.2f);
+            for (uint32_t point = 0; point < 3; point++)
+            {
+                glm_vec4_copy(
+                    (vec4){0.01f * point, 0.02f * point, front_z - 0.7f * point, 1},
+                    points[point]);
+                vec4 model = {0}, eye = {0};
+                glm_mat4_mulv(before.model, points[point], model);
+                glm_mat4_mulv(before.view, model, eye);
+                glm_mat4_mulv(before.proj, eye, clip_before[point]);
+                AT(clip_before[point][3] > 0);
+            }
+            DvzInputEvent event = {.type = DVZ_INPUT_EVENT_POINTER};
+            DvzPointerEvent* pointer = &event.content.pointer;
+            pointer->type = DVZ_POINTER_EVENT_PRESS;
+            pointer->button = z % 2 ? DVZ_POINTER_BUTTON_MIDDLE : DVZ_POINTER_BUTTON_RIGHT;
+            glm_vec2_copy((vec2){400, 300}, pointer->pos);
+            dvz_input_emit_event(router, &event);
+            pointer->type = DVZ_POINTER_EVENT_DRAG_START;
+            glm_vec2_copy(pointer->pos, pointer->content.d.press_pos);
+            pointer->content.d.is_press_valid = true;
+            dvz_input_emit_event(router, &event);
+            AT(!arc->pan_depth_pending);
+            AT(scene->pending_query_count == 0);
+            pointer->type = DVZ_POINTER_EVENT_DRAG;
+            glm_vec2_copy((vec2){20, -15}, pointer->content.d.shift);
+            glm_vec2_add(pointer->content.d.press_pos, pointer->content.d.shift, pointer->pos);
+            dvz_input_emit_event(router, &event);
+            glm_vec2_copy((vec2){40, -30}, pointer->content.d.shift);
+            glm_vec2_add(pointer->content.d.press_pos, pointer->content.d.shift, pointer->pos);
+            dvz_input_emit_event(router, &event);
+            DvzMVP after = {0};
+            _scene_panel_apply_mvp(panel, &after);
+            AT(_test_mat4_close(before.model, after.model, 1e-6f));
+            AT(_test_mat4_close(before.view, after.view, 1e-6f));
+            for (uint32_t point = 0; point < 3; point++)
+            {
+                vec4 model = {0}, eye = {0}, clip = {0};
+                glm_mat4_mulv(after.model, points[point], model);
+                glm_mat4_mulv(after.view, model, eye);
+                glm_mat4_mulv(after.proj, eye, clip);
+                float dx = 400 * (clip[0] / clip[3] -
+                                  clip_before[point][0] / clip_before[point][3]);
+                float dy = 300 * (clip[1] / clip[3] -
+                                  clip_before[point][1] / clip_before[point][3]);
+                AC(dx, 40, 1e-3f);
+                AC(dy, 30, 1e-3f);
+                AC(clip[2], clip_before[point][2], 1e-6f);
+                AC(clip[3], clip_before[point][3], 1e-6f);
+            }
+            pointer->type = DVZ_POINTER_EVENT_DRAG_STOP;
+            dvz_input_emit_event(router, &event);
+            DvzMVP stopped = {0};
+            _scene_panel_apply_mvp(panel, &stopped);
+            AT(_test_mat4_close(after.proj, stopped.proj, 1e-6f));
+            AT(dvz_arcball_reset(arc) == DVZ_OK);
+            DvzMVP reset = {0};
+            _scene_panel_apply_mvp(panel, &reset);
+            AT(_test_mat4_close(initial.model, reset.model, 1e-6f));
+            AT(_test_mat4_close(initial.view, reset.view, 1e-6f));
+            AT(_test_mat4_close(initial.proj, reset.proj, 1e-6f));
+        }
+        dvz_scene_destroy(scene);
+        dvz_input_router_destroy(router);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Reject combining screen-space pan with a physically rebased orbit target.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_screen_pan_rejects_viewport_orbit(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    DvzArcballDesc desc = dvz_arcball_desc();
+    desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN | DVZ_ARCBALL_FLAGS_VIEWPORT_ORBIT;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_arcball_create(&desc) == NULL);
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_arcball(scene, &desc) == NULL);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Screen-pan links propagate clip offsets and reject mixing incompatible pan units.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_screen_pan_link_units(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzArcballDesc desc = dvz_arcball_desc();
+    desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN;
+    DvzController* source = dvz_arcball(scene, &desc);
+    DvzController* target = dvz_arcball(scene, &desc);
+    DvzController* legacy = dvz_arcball(scene, NULL);
+    ANN(source);
+    ANN(target);
+    ANN(legacy);
+    DvzArcball* source_arc = dvz_controller_arcball(source);
+    DvzArcball* target_arc = dvz_controller_arcball(target);
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 projection = GLM_MAT4_IDENTITY_INIT;
+    glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+    glm_perspective(0.72f, 800.0f / 600, 0.01f, 100, projection);
+    _dvz_arcball_camera(source_arc, view, projection);
+    _dvz_arcball_camera(target_arc, view, projection);
+    DvzControllerLink* link = dvz_controller_link(
+        scene, source, target, DVZ_CONTROLLER_LINK_PAN, DVZ_CONTROLLER_LINK_ONE_WAY);
+    ANN(link);
+    const vec2 offsets[] = {{0.3f, -0.2f}, {-0.4f, 0.1f}, {0, 0}};
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        vec2 pan = {offsets[i][0], offsets[i][1]};
+        AT(dvz_arcball_pan(source_arc, pan) == DVZ_OK);
+        _dvz_scene_controller_links_propagate(scene);
+        DvzMVP source_mvp = {0}, target_mvp = {0};
+        glm_mat4_copy(view, source_mvp.view);
+        glm_mat4_copy(view, target_mvp.view);
+        glm_mat4_copy(projection, source_mvp.proj);
+        glm_mat4_copy(projection, target_mvp.proj);
+        dvz_arcball_mvp(source_arc, &source_mvp);
+        dvz_arcball_mvp(target_arc, &target_mvp);
+        AT(_test_mat4_close(source_mvp.proj, target_mvp.proj, 1e-6f));
+        AT(_test_mat4_close(view, target_mvp.view, 1e-6f));
+        DvzArcballState state = {0};
+        AT(dvz_arcball_state(target_arc, &state));
+        AC(state.pan[0], offsets[i][0], 1e-6f);
+        AC(state.pan[1], offsets[i][1], 1e-6f);
+    }
+    AT(dvz_controller_link(
+           scene, source, legacy, DVZ_CONTROLLER_LINK_PAN, DVZ_CONTROLLER_LINK_ONE_WAY) == NULL);
+    AT(dvz_controller_link(
+           scene, legacy, source, DVZ_CONTROLLER_LINK_PAN, DVZ_CONTROLLER_LINK_TWO_WAY) == NULL);
+    AT(dvz_controller_link(
+           scene, source, legacy, DVZ_CONTROLLER_LINK_PAN | DVZ_CONTROLLER_LINK_ROTATION,
+           DVZ_CONTROLLER_LINK_ONE_WAY) == NULL);
+    // Orientation remains compatible: a screen-pan workspace can still drive a centered gizmo.
+    DvzControllerLink* rotation = dvz_controller_link(
+        scene, source, legacy, DVZ_CONTROLLER_LINK_ROTATION, DVZ_CONTROLLER_LINK_ONE_WAY);
+    ANN(rotation);
+    AT(dvz_arcball_set(source_arc, (vec3){0.2f, -0.3f, 0.4f}) == DVZ_OK);
+    _dvz_scene_controller_links_propagate(scene);
+    mat4 source_model = GLM_MAT4_IDENTITY_INIT;
+    mat4 legacy_model = GLM_MAT4_IDENTITY_INIT;
+    dvz_arcball_model(source_arc, source_model);
+    dvz_arcball_model(dvz_controller_arcball(legacy), legacy_model);
+    AT(_test_mat4_close(source_model, legacy_model, 1e-6f));
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Project one object-space point through a public controller MVP.
+ *
+ * @param mvp effective MVP
+ * @param point object-space point
+ * @param out normalized device coordinates
+ */
+static void _test_arcball_project_ndc(DvzMVP* mvp, vec4 point, vec3 out)
+{
+    vec4 model = {0}, eye = {0}, clip = {0};
+    glm_mat4_mulv(mvp->model, point, model);
+    glm_mat4_mulv(mvp->view, model, eye);
+    glm_mat4_mulv(mvp->proj, eye, clip);
+    for (uint32_t axis = 0; axis < 3; axis++)
+        out[axis] = clip[axis] / clip[3];
+}
+
+
+
+/**
+ * Zoom a panned scene along the viewport-center ray and retain exact screen pan afterward.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_screen_pan_zoom_follows_viewport_center(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t scenario = 0; scenario < 3; scenario++)
+    {
+        const bool tilted = scenario == 1;
+        const bool orthographic = scenario == 2;
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzFigure* figure = dvz_figure(scene, 800, 600, 0);
+        DvzPanel* panel = dvz_panel_full(figure);
+        DvzCameraDesc camera = dvz_camera_desc();
+        glm_vec3_copy(tilted ? (vec3){2, -3, 4} : (vec3){0, 0, 3}, camera.view.eye);
+        glm_vec3_copy(tilted ? (vec3){0, 0, 1} : (vec3){0, 1, 0}, camera.view.up);
+        glm_vec3_zero(camera.view.target);
+        camera.projection.type = orthographic ? DVZ_CAMERA_ORTHOGRAPHIC : DVZ_CAMERA_PERSPECTIVE;
+        camera.projection.ortho_height = 4;
+        camera.projection.fov_y = 0.72f;
+        camera.projection.near_clip = 0.01f;
+        camera.projection.far_clip = 100;
+        AT(dvz_panel_set_camera_desc(panel, &camera) == DVZ_OK);
+        DvzArcballDesc desc = dvz_arcball_desc();
+        desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN;
+        DvzController* controller = dvz_arcball(scene, &desc);
+        ANN(controller);
+        DvzArcball* arc = dvz_controller_arcball(controller);
+        AT(dvz_panel_bind_controller(panel, controller, DVZ_DIM_MASK_XYZ) == DVZ_OK);
+        AT(dvz_arcball_initial(arc, (vec3){0.1f, -0.15f, 0.05f}) == DVZ_OK);
+        DvzInputRouter* router = dvz_input_router();
+        ANN(router);
+        AT(dvz_panel_connect_input(panel, router) == DVZ_OK);
+        DvzMVP initial = {0};
+        _scene_panel_apply_mvp(panel, &initial);
+        for (uint32_t cycle = 0; cycle < 3; cycle++)
+        {
+            DvzInputEvent event = {.type = DVZ_INPUT_EVENT_POINTER};
+            DvzPointerEvent* pointer = &event.content.pointer;
+            pointer->type = DVZ_POINTER_EVENT_PRESS;
+            pointer->button = DVZ_POINTER_BUTTON_RIGHT;
+            glm_vec2_copy((vec2){400, 300}, pointer->pos);
+            dvz_input_emit_event(router, &event);
+            pointer->type = DVZ_POINTER_EVENT_DRAG_START;
+            glm_vec2_copy(pointer->pos, pointer->content.d.press_pos);
+            pointer->content.d.is_press_valid = true;
+            dvz_input_emit_event(router, &event);
+            pointer->type = DVZ_POINTER_EVENT_DRAG;
+            glm_vec2_copy(
+                (vec2){80 - 20.0f * cycle, -45 + 15.0f * cycle}, pointer->content.d.shift);
+            glm_vec2_add(pointer->content.d.press_pos, pointer->content.d.shift, pointer->pos);
+            dvz_input_emit_event(router, &event);
+            pointer->type = DVZ_POINTER_EVENT_DRAG_STOP;
+            dvz_input_emit_event(router, &event);
+            DvzMVP before = {0};
+            _scene_panel_apply_mvp(panel, &before);
+            mat4 eye_from_object = GLM_MAT4_IDENTITY_INIT;
+            mat4 clip_from_object = GLM_MAT4_IDENTITY_INIT;
+            mat4 inverse_clip = GLM_MAT4_IDENTITY_INIT;
+            glm_mat4_mul(before.view, before.model, eye_from_object);
+            glm_mat4_mul(before.proj, eye_from_object, clip_from_object);
+            glm_mat4_inv(clip_from_object, inverse_clip);
+            const float depths[] = {1.2f, 2.0f, 3.5f};
+            vec4 centered[3] = {{0}};
+            vec4 off_center = {0};
+            for (uint32_t depth = 0; depth < 3; depth++)
+            {
+                vec4 clip = {0};
+                glm_mat4_mulv(before.proj, (vec4){0, 0, -depths[depth], 1}, clip);
+                float ndc_z = clip[2] / clip[3];
+                glm_mat4_mulv(inverse_clip, (vec4){0, 0, ndc_z, 1}, centered[depth]);
+                glm_vec4_scale(centered[depth], 1 / centered[depth][3], centered[depth]);
+                if (depth == 1)
+                {
+                    glm_mat4_mulv(inverse_clip, (vec4){0.25f, -0.2f, ndc_z, 1}, off_center);
+                    glm_vec4_scale(off_center, 1 / off_center[3], off_center);
+                }
+            }
+            vec3 off_before = {0};
+            _test_arcball_project_ndc(&before, off_center, off_before);
+            pointer->type = DVZ_POINTER_EVENT_WHEEL;
+            glm_vec2_copy((vec2){0, 2}, pointer->content.w.dir);
+            dvz_input_emit_event(router, &event);
+            DvzMVP zoomed = {0};
+            _scene_panel_apply_mvp(panel, &zoomed);
+            AT(_test_mat4_close(before.model, zoomed.model, 1e-6f));
+            AT(_test_mat4_close(before.proj, zoomed.proj, 1e-6f));
+            for (uint32_t depth = 0; depth < 3; depth++)
+            {
+                vec3 ndc = {0};
+                _test_arcball_project_ndc(&zoomed, centered[depth], ndc);
+                AC(ndc[0], 0, 3e-4f);
+                AC(ndc[1], 0, 3e-4f);
+            }
+            vec3 off_after = {0};
+            _test_arcball_project_ndc(&zoomed, off_center, off_after);
+            if (orthographic)
+            {
+                AC(off_after[0], off_before[0], 1e-5f);
+                AC(off_after[1], off_before[1], 1e-5f);
+                AC(zoomed.view[3][0], before.view[3][0], 1e-5f);
+                AC(zoomed.view[3][1], before.view[3][1], 1e-5f);
+            }
+            else
+            {
+                AT(off_after[0] > off_before[0] + 1e-4f);
+                AT(off_after[1] < off_before[1] - 1e-4f);
+            }
+            pointer->content.w.dir[1] = -2;
+            dvz_input_emit_event(router, &event);
+            DvzMVP reversed = {0};
+            _scene_panel_apply_mvp(panel, &reversed);
+            AT(_test_mat4_close(before.view, reversed.view, 2e-5f));
+            AT(_test_mat4_close(before.proj, reversed.proj, 1e-6f));
+            pointer->content.w.dir[1] = 2;
+            dvz_input_emit_event(router, &event);
+            // Panning after the new zoom must still move every depth by precisely the drag.
+            pointer->type = DVZ_POINTER_EVENT_DRAG_START;
+            glm_vec2_copy((vec2){400, 300}, pointer->pos);
+            glm_vec2_copy(pointer->pos, pointer->content.d.press_pos);
+            pointer->content.d.is_press_valid = true;
+            dvz_input_emit_event(router, &event);
+            pointer->type = DVZ_POINTER_EVENT_DRAG;
+            glm_vec2_copy((vec2){20, -15}, pointer->content.d.shift);
+            glm_vec2_add(pointer->content.d.press_pos, pointer->content.d.shift, pointer->pos);
+            dvz_input_emit_event(router, &event);
+            DvzMVP panned = {0};
+            _scene_panel_apply_mvp(panel, &panned);
+            for (uint32_t depth = 0; depth < 3; depth++)
+            {
+                vec3 old_ndc = {0}, new_ndc = {0};
+                _test_arcball_project_ndc(&zoomed, centered[depth], old_ndc);
+                _test_arcball_project_ndc(&panned, centered[depth], new_ndc);
+                AC(400 * (new_ndc[0] - old_ndc[0]), 20, 1e-3f);
+                AC(300 * (new_ndc[1] - old_ndc[1]), 15, 1e-3f);
+            }
+            pointer->type = DVZ_POINTER_EVENT_DRAG_STOP;
+            dvz_input_emit_event(router, &event);
+        }
+        AT(dvz_arcball_reset(arc) == DVZ_OK);
+        DvzMVP reset = {0};
+        _scene_panel_apply_mvp(panel, &reset);
+        AT(_test_mat4_close(initial.model, reset.model, 1e-6f));
+        AT(_test_mat4_close(initial.view, reset.view, 2e-5f));
+        AT(_test_mat4_close(initial.proj, reset.proj, 1e-6f));
+        dvz_scene_destroy(scene);
+        dvz_input_router_destroy(router);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Legacy zoom keeps its original view-plane translation and projection after panning.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_default_zoom_preserves_view_plane(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzArcball* arc = _dvz_arcball(800, 600, 0);
+    ANN(arc);
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 projection = GLM_MAT4_IDENTITY_INIT;
+    glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+    glm_perspective(0.72f, 800.0f / 600, 0.01f, 100, projection);
+    _dvz_arcball_camera(arc, view, projection);
+    AT(dvz_arcball_pan(arc, (vec2){0.4f, -0.3f}) == DVZ_OK);
+    DvzMVP before = {0};
+    glm_mat4_copy(view, before.view);
+    glm_mat4_copy(projection, before.proj);
+    dvz_arcball_mvp(arc, &before);
+    DvzPointerEvent wheel = {.type = DVZ_POINTER_EVENT_WHEEL, .content.w.dir = {0, 2}};
+    AT(dvz_arcball_pointer(arc, &wheel));
+    DvzMVP after = {0};
+    glm_mat4_copy(view, after.view);
+    glm_mat4_copy(projection, after.proj);
+    dvz_arcball_mvp(arc, &after);
+    AC(after.view[3][0], before.view[3][0], 1e-6f);
+    AC(after.view[3][1], before.view[3][1], 1e-6f);
+    AT(after.view[3][2] > before.view[3][2]);
+    AT(_test_mat4_close(before.proj, after.proj, 1e-6f));
+    AT(_test_mat4_close(before.model, after.model, 1e-6f));
+    dvz_arcball_destroy(arc);
+    return 0;
+}
+
+
+
+/**
+ * Copy centered-wheel lateral offsets only between compatible screen-pan controllers.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_screen_pan_zoom_link_offsets(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t mode = 0; mode < 4; mode++)
+    {
+        const bool source_screen = (mode & 1) != 0;
+        const bool target_screen = (mode & 2) != 0;
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzArcballDesc source_desc = dvz_arcball_desc();
+        DvzArcballDesc target_desc = dvz_arcball_desc();
+        source_desc.controller_flags = source_screen ? DVZ_ARCBALL_FLAGS_SCREEN_PAN : 0;
+        target_desc.controller_flags = target_screen ? DVZ_ARCBALL_FLAGS_SCREEN_PAN : 0;
+        DvzController* source = dvz_arcball(scene, &source_desc);
+        DvzController* target = dvz_arcball(scene, &target_desc);
+        ANN(source);
+        ANN(target);
+        DvzArcball* source_arc = dvz_controller_arcball(source);
+        DvzArcball* target_arc = dvz_controller_arcball(target);
+        mat4 view = GLM_MAT4_IDENTITY_INIT;
+        mat4 projection = GLM_MAT4_IDENTITY_INIT;
+        glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+        glm_perspective(0.72f, 800.0f / 600, 0.01f, 100, projection);
+        _dvz_arcball_camera(source_arc, view, projection);
+        _dvz_arcball_camera(target_arc, view, projection);
+        AT(dvz_arcball_pan(source_arc, (vec2){0.4f, -0.3f}) == DVZ_OK);
+        AT(dvz_arcball_pan(target_arc, (vec2){-0.25f, 0.2f}) == DVZ_OK);
+        DvzPointerEvent wheel = {.type = DVZ_POINTER_EVENT_WHEEL, .content.w.dir = {0, 1}};
+        AT(dvz_arcball_pointer(target_arc, &wheel));
+        wheel.content.w.dir[1] = 2;
+        AT(dvz_arcball_pointer(source_arc, &wheel));
+        DvzMVP source_mvp = {0}, target_before = {0};
+        glm_mat4_copy(view, source_mvp.view);
+        glm_mat4_copy(view, target_before.view);
+        glm_mat4_copy(projection, source_mvp.proj);
+        glm_mat4_copy(projection, target_before.proj);
+        dvz_arcball_mvp(source_arc, &source_mvp);
+        dvz_arcball_mvp(target_arc, &target_before);
+        DvzControllerLink* link = dvz_controller_link(
+            scene, source, target, DVZ_CONTROLLER_LINK_ZOOM, DVZ_CONTROLLER_LINK_ONE_WAY);
+        ANN(link);
+        _dvz_scene_controller_links_propagate(scene);
+        DvzMVP target_after = {0};
+        glm_mat4_copy(view, target_after.view);
+        glm_mat4_copy(projection, target_after.proj);
+        dvz_arcball_mvp(target_arc, &target_after);
+        const bool compatible = source_screen && target_screen;
+        for (uint32_t axis = 0; axis < 2; axis++)
+        {
+            float expected = compatible ? source_mvp.view[3][axis] : target_before.view[3][axis];
+            AC(target_after.view[3][axis], expected, 1e-6f);
+        }
+        AC(target_after.view[3][2], source_mvp.view[3][2], 1e-6f);
+        AT(_test_mat4_close(target_after.proj, target_before.proj, 1e-6f));
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Resolve viewport-centered wheel motion through a non-symmetric camera frustum.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_screen_pan_zoom_off_axis_projection(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzArcballDesc desc = dvz_arcball_desc();
+    desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN;
+    DvzArcball* arc = dvz_arcball_create(&desc);
+    ANN(arc);
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 projection = GLM_MAT4_IDENTITY_INIT;
+    glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+    glm_frustum(-0.015f, 0.025f, -0.012f, 0.018f, 0.01f, 100, projection);
+    _dvz_arcball_camera(arc, view, projection);
+    AT(dvz_arcball_pan(arc, (vec2){0.4f, -0.2f}) == DVZ_OK);
+    DvzMVP before = {0};
+    glm_mat4_copy(view, before.view);
+    glm_mat4_copy(projection, before.proj);
+    dvz_arcball_mvp(arc, &before);
+    mat4 combined = GLM_MAT4_IDENTITY_INIT;
+    mat4 inverse = GLM_MAT4_IDENTITY_INIT;
+    glm_mat4_mul(before.proj, before.view, combined);
+    glm_mat4_inv(combined, inverse);
+    vec4 centered[2] = {{0}};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        vec4 clip = {0};
+        glm_mat4_mulv(before.proj, (vec4){0, 0, -1.5f - 2 * i, 1}, clip);
+        glm_mat4_mulv(inverse, (vec4){0, 0, clip[2] / clip[3], 1}, centered[i]);
+        glm_vec4_scale(centered[i], 1 / centered[i][3], centered[i]);
+    }
+    DvzPointerEvent wheel = {.type = DVZ_POINTER_EVENT_WHEEL, .content.w.dir = {0, 2}};
+    AT(dvz_arcball_pointer(arc, &wheel));
+    DvzMVP after = {0};
+    glm_mat4_copy(view, after.view);
+    glm_mat4_copy(projection, after.proj);
+    dvz_arcball_mvp(arc, &after);
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        vec3 ndc = {0};
+        _test_arcball_project_ndc(&after, centered[i], ndc);
+        AC(ndc[0], 0, 5e-4f);
+        AC(ndc[1], 0, 5e-4f);
+    }
+    wheel.content.w.dir[1] = -2;
+    AT(dvz_arcball_pointer(arc, &wheel));
+    DvzMVP reversed = {0};
+    glm_mat4_copy(view, reversed.view);
+    glm_mat4_copy(projection, reversed.proj);
+    dvz_arcball_mvp(arc, &reversed);
+    AT(_test_mat4_close(before.view, reversed.view, 2e-5f));
+    AT(_test_mat4_close(before.proj, reversed.proj, 1e-6f));
+    dvz_arcball_destroy(arc);
+    return 0;
+}
+
+
+
+/**
+ * Capture an arcball MVP from its unmodified camera matrices.
+ *
+ * @param arc arcball
+ * @param view camera view
+ * @param projection camera projection
+ * @param out effective controller MVP
+ */
+static void _test_arcball_snapshot(DvzArcball* arc, mat4 view, mat4 projection, DvzMVP* out)
+{
+    *out = (DvzMVP){0};
+    glm_mat4_copy(view, out->view);
+    glm_mat4_copy(projection, out->proj);
+    dvz_arcball_mvp(arc, out);
+}
+
+
+
+/**
+ * Observe adaptive pivot weight through its rendered translation, including smooth endpoints.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_adaptive_orbit_transition(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const float dollies[] = {0, 0.001f, 0.01f, 0.5f, 1, 1.5f, 1.99f, 1.999f, 2};
+    float weights[9] = {0};
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 projection = GLM_MAT4_IDENTITY_INIT;
+    glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+    glm_perspective(0.72f, 800.0f / 600, 0.01f, 100, projection);
+    for (uint32_t sample = 0; sample < 9; sample++)
+    {
+        DvzArcballDesc desc = dvz_arcball_desc();
+        desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN | DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT;
+        DvzArcball* arc = dvz_arcball_create(&desc);
+        ANN(arc);
+        _dvz_arcball_camera(arc, view, projection);
+        AT(dvz_arcball_pan(arc, (vec2){0.8f, -0.4f}) == DVZ_OK);
+        AT(dvz_arcball_zoom(arc, expf(dollies[sample])) == DVZ_OK);
+        DvzMVP before = {0}, started = {0}, after = {0}, stopped = {0};
+        _test_arcball_snapshot(arc, view, projection, &before);
+        mat4 inverse = GLM_MAT4_IDENTITY_INIT;
+        glm_mat4_inv(before.view, inverse);
+        const float eye_z = before.view[3][2];
+        // Solve this known perspective projection's zero-X/Y plane without depth cancellation.
+        vec4 center_eye = {
+            -before.proj[2][0] * eye_z / before.proj[0][0],
+            -before.proj[2][1] * eye_z / before.proj[1][1], eye_z, 1};
+        vec4 center = {0};
+        glm_mat4_mulv(inverse, center_eye, center);
+        DvzPointerEvent event = {
+            .type = DVZ_POINTER_EVENT_DRAG_START, .button = DVZ_POINTER_BUTTON_LEFT,
+            .pos = {400, 300},
+        };
+        AT(dvz_arcball_pointer(arc, &event));
+        _test_arcball_snapshot(arc, view, projection, &started);
+        AT(_test_mat4_close(before.model, started.model, 1e-6f));
+        AT(_test_mat4_close(before.view, started.view, 1e-6f));
+        AT(_test_mat4_close(before.proj, started.proj, 1e-6f));
+        event.type = DVZ_POINTER_EVENT_DRAG;
+        glm_vec2_copy(event.pos, event.content.d.press_pos);
+        glm_vec2_copy((vec2){500, 260}, event.pos);
+        event.content.d.is_press_valid = true;
+        AT(dvz_arcball_pointer(arc, &event));
+        _test_arcball_snapshot(arc, view, projection, &after);
+        vec4 rotated_center = {0};
+        glm_mat4_mulv(after.model, center, rotated_center);
+        vec3 full_delta = {0}, actual_delta = {0};
+        for (uint32_t axis = 0; axis < 3; axis++)
+        {
+            full_delta[axis] = center[axis] - rotated_center[axis];
+            actual_delta[axis] = after.view[3][axis] - before.view[3][axis];
+        }
+        float denominator = glm_vec3_dot(full_delta, full_delta);
+        AT(denominator > 1e-3f);
+        weights[sample] = glm_vec3_dot(actual_delta, full_delta) / denominator;
+        for (uint32_t axis = 0; axis < 3; axis++)
+            AC(actual_delta[axis], weights[sample] * full_delta[axis], 2e-4f);
+        AT(weights[sample] >= -1e-5f && weights[sample] <= 1.0002f);
+        if (sample)
+            AT(weights[sample] + 2e-5f >= weights[sample - 1]);
+        vec3 anchor_before = {0}, anchor_after = {0};
+        vec4 anchor = {0, 0, 0, 1};
+        if (sample == 8)
+            glm_vec4_copy(center, anchor);
+        _test_arcball_project_ndc(&before, anchor, anchor_before);
+        _test_arcball_project_ndc(&after, anchor, anchor_after);
+        if (sample == 0 || sample == 8)
+            for (uint32_t axis = 0; axis < 3; axis++)
+                AC(anchor_before[axis], anchor_after[axis], 3e-4f);
+        event.type = DVZ_POINTER_EVENT_DRAG_STOP;
+        AT(dvz_arcball_pointer(arc, &event));
+        _test_arcball_snapshot(arc, view, projection, &stopped);
+        AT(_test_mat4_close(after.model, stopped.model, 1e-6f));
+        AT(_test_mat4_close(after.view, stopped.view, 1e-6f));
+        dvz_arcball_destroy(arc);
+    }
+    AC(weights[0], 0, 1e-6f);
+    AC(weights[8], 1, 2e-4f);
+    AT(weights[4] > 0.1f && weights[4] < 0.9f);
+    // The measured response approaches a zero derivative at both transition boundaries.
+    AT(fabsf(weights[1] - weights[0]) / 0.001f < 0.02f);
+    AT(fabsf(weights[8] - weights[7]) / 0.001f < 0.02f);
+    return 0;
+}
+
+
+
+/**
+ * Keep a finite visible pivot at deep zoom and return to the anatomical center on zoom-out.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_adaptive_orbit_depth_and_history(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 projection = GLM_MAT4_IDENTITY_INIT;
+    glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+    glm_perspective(0.72f, 800.0f / 600, 0.01f, 100, projection);
+    const float dollies[] = {2, 3.1f, 5};
+    for (uint32_t sample = 0; sample < 3; sample++)
+    {
+        DvzArcballDesc desc = dvz_arcball_desc();
+        desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN | DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT;
+        DvzArcball* arc = dvz_arcball_create(&desc);
+        ANN(arc);
+        _dvz_arcball_camera(arc, view, projection);
+        DvzMVP initial = {0};
+        _test_arcball_snapshot(arc, view, projection, &initial);
+        AT(dvz_arcball_pan(arc, (vec2){0.8f, -0.4f}) == DVZ_OK);
+        AT(dvz_arcball_zoom(arc, expf(dollies[sample])) == DVZ_OK);
+        DvzMVP before = {0};
+        _test_arcball_snapshot(arc, view, projection, &before);
+        float eye_z = sample == 0 ? -1.0f : -0.3f;
+        vec4 center_eye = {-before.proj[2][0] * eye_z / before.proj[0][0],
+                           -before.proj[2][1] * eye_z / before.proj[1][1], eye_z, 1};
+        mat4 inverse = GLM_MAT4_IDENTITY_INIT;
+        glm_mat4_inv(before.view, inverse);
+        vec4 center = {0};
+        glm_mat4_mulv(inverse, center_eye, center);
+        DvzPointerEvent event = {
+            .type = DVZ_POINTER_EVENT_DRAG_START, .button = DVZ_POINTER_BUTTON_LEFT,
+            .pos = {400, 300},
+        };
+        AT(dvz_arcball_pointer(arc, &event));
+        DvzMVP started = {0};
+        _test_arcball_snapshot(arc, view, projection, &started);
+        AT(_test_mat4_close(before.model, started.model, 1e-6f));
+        AT(_test_mat4_close(before.view, started.view, 1e-6f));
+        event.type = DVZ_POINTER_EVENT_DRAG;
+        glm_vec2_copy(event.pos, event.content.d.press_pos);
+        glm_vec2_copy((vec2){500, 260}, event.pos);
+        event.content.d.is_press_valid = true;
+        AT(dvz_arcball_pointer(arc, &event));
+        DvzMVP after = {0};
+        _test_arcball_snapshot(arc, view, projection, &after);
+        vec3 fixed = {0};
+        _test_arcball_project_ndc(&after, center, fixed);
+        AC(fixed[0], 0, 2e-4f);
+        AC(fixed[1], 0, 2e-4f);
+        AT(fixed[2] > -1 && fixed[2] < 1);
+        for (uint32_t col = 0; col < 4; col++)
+            for (uint32_t row = 0; row < 4; row++)
+                AT(isfinite(after.model[col][row]) && isfinite(after.view[col][row]));
+        event.type = DVZ_POINTER_EVENT_DRAG_STOP;
+        AT(dvz_arcball_pointer(arc, &event));
+        DvzMVP stopped = {0};
+        _test_arcball_snapshot(arc, view, projection, &stopped);
+        AT(_test_mat4_close(after.model, stopped.model, 1e-6f));
+        AT(_test_mat4_close(after.view, stopped.view, 1e-6f));
+        AT(dvz_arcball_zoom(arc, 1) == DVZ_OK);
+        DvzMVP shallow_before = {0};
+        _test_arcball_snapshot(arc, view, projection, &shallow_before);
+        vec3 anatomical_before = {0}, anatomical_after = {0};
+        _test_arcball_project_ndc(&shallow_before, (vec4){0, 0, 0, 1}, anatomical_before);
+        event.type = DVZ_POINTER_EVENT_DRAG_START;
+        glm_vec2_copy((vec2){430, 280}, event.pos);
+        AT(dvz_arcball_pointer(arc, &event));
+        event.type = DVZ_POINTER_EVENT_DRAG;
+        glm_vec2_copy(event.pos, event.content.d.press_pos);
+        glm_vec2_copy((vec2){510, 240}, event.pos);
+        AT(dvz_arcball_pointer(arc, &event));
+        DvzMVP shallow_after = {0};
+        _test_arcball_snapshot(arc, view, projection, &shallow_after);
+        _test_arcball_project_ndc(&shallow_after, (vec4){0, 0, 0, 1}, anatomical_after);
+        for (uint32_t axis = 0; axis < 3; axis++)
+            AC(anatomical_before[axis], anatomical_after[axis], 2e-4f);
+        AT(dvz_arcball_reset(arc) == DVZ_OK);
+        DvzMVP reset = {0};
+        _test_arcball_snapshot(arc, view, projection, &reset);
+        AT(_test_mat4_close(initial.model, reset.model, 1e-6f));
+        AT(_test_mat4_close(initial.view, reset.view, 1e-6f));
+        AT(_test_mat4_close(initial.proj, reset.proj, 1e-6f));
+        dvz_arcball_destroy(arc);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Preserve exact legacy rotation for unframed and orthographic adaptive controllers.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_adaptive_orbit_preserves_legacy_mapping(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t scenario = 0; scenario < 3; scenario++)
+    {
+        DvzArcballDesc desc = dvz_arcball_desc();
+        desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN | DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT;
+        DvzArcball* adaptive = dvz_arcball_create(&desc);
+        desc.controller_flags = scenario < 2 ? 0 : DVZ_ARCBALL_FLAGS_SCREEN_PAN;
+        DvzArcball* reference = dvz_arcball_create(&desc);
+        ANN(adaptive);
+        ANN(reference);
+        mat4 view = GLM_MAT4_IDENTITY_INIT;
+        mat4 projection = GLM_MAT4_IDENTITY_INIT;
+        glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+        if (scenario == 2)
+            glm_ortho(-2, 2, -1.5f, 1.5f, 0.01f, 100, projection);
+        else
+            glm_perspective(0.72f, 800.0f / 600, 0.01f, 100, projection);
+        _dvz_arcball_camera(adaptive, view, projection);
+        _dvz_arcball_camera(reference, view, projection);
+        float zoom = scenario == 0 ? expf(1.5f) : expf(3.1f);
+        AT(dvz_arcball_zoom(adaptive, zoom) == DVZ_OK);
+        AT(dvz_arcball_zoom(reference, zoom) == DVZ_OK);
+        if (scenario == 2)
+        {
+            AT(dvz_arcball_pan(adaptive, (vec2){0.8f, -0.4f}) == DVZ_OK);
+            AT(dvz_arcball_pan(reference, (vec2){0.8f, -0.4f}) == DVZ_OK);
+        }
+        for (uint32_t cycle = 0; cycle < 2; cycle++)
+        {
+            DvzPointerEvent event = {
+                .type = DVZ_POINTER_EVENT_DRAG_START, .button = DVZ_POINTER_BUTTON_LEFT,
+                .pos = {650, 180},
+            };
+            AT(dvz_arcball_pointer(adaptive, &event));
+            AT(dvz_arcball_pointer(reference, &event));
+            event.type = DVZ_POINTER_EVENT_DRAG;
+            glm_vec2_copy(event.pos, event.content.d.press_pos);
+            glm_vec2_copy((vec2){710, 220}, event.pos);
+            event.content.d.is_press_valid = true;
+            AT(dvz_arcball_pointer(adaptive, &event));
+            AT(dvz_arcball_pointer(reference, &event));
+            DvzMVP actual = {0}, expected = {0};
+            _test_arcball_snapshot(adaptive, view, projection, &actual);
+            _test_arcball_snapshot(reference, view, projection, &expected);
+            AT(_test_mat4_close(actual.model, expected.model, 1e-6f));
+            AT(_test_mat4_close(actual.view, expected.view, 1e-6f));
+            for (uint32_t axis = 0; axis < 4; axis++)
+                AC(adaptive->rotation[axis], reference->rotation[axis], 1e-6f);
+            event.type = DVZ_POINTER_EVENT_DRAG_STOP;
+            AT(dvz_arcball_pointer(adaptive, &event));
+            AT(dvz_arcball_pointer(reference, &event));
+        }
+        dvz_arcball_destroy(adaptive);
+        dvz_arcball_destroy(reference);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Validate adaptive policy flags and custom transition ratios before creating controllers.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_adaptive_orbit_validation(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    DvzArcballDesc desc = dvz_arcball_desc();
+    desc.controller_flags = DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_arcball_create(&desc) == NULL);
+    desc.controller_flags |= DVZ_ARCBALL_FLAGS_SCREEN_PAN | DVZ_ARCBALL_FLAGS_VIEWPORT_ORBIT;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_arcball_create(&desc) == NULL);
+    const vec2 invalid[] = {
+        {-1, 3}, {1, -3}, {2, 2}, {3, 2}, {NAN, 3}, {1, INFINITY}, {FLT_MAX / 2, FLT_MAX}};
+    for (uint32_t i = 0; i < 7; i++)
+    {
+        desc = dvz_arcball_desc();
+        desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN | DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT;
+        desc.orbit_zoom_start = invalid[i][0];
+        desc.orbit_zoom_end = invalid[i][1];
+        AT_EXPECTED_ERROR_STRICT(suite, dvz_arcball_create(&desc) == NULL);
+    }
+    desc = dvz_arcball_desc();
+    desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN | DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT;
+    desc.orbit_zoom_start = 0;
+    desc.orbit_zoom_end = 0;
+    DvzArcball* defaults = dvz_arcball_create(&desc);
+    ANN(defaults);
+    dvz_arcball_destroy(defaults);
+    desc.orbit_zoom_start = 1.2f;
+    desc.orbit_zoom_end = 4;
+    DvzArcball* custom = dvz_arcball_create(&desc);
+    ANN(custom);
+    dvz_arcball_destroy(custom);
+    return 0;
+}
+
+
+
+/**
+ * A pan link transfers framing without changing a plain target's anatomical orbit policy.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_adaptive_pan_link_keeps_target_policy(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzArcballDesc desc = dvz_arcball_desc();
+    desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN | DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT;
+    DvzController* source = dvz_arcball(scene, &desc);
+    desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN;
+    DvzController* target = dvz_arcball(scene, &desc);
+    ANN(source);
+    ANN(target);
+    DvzArcball* source_arc = dvz_controller_arcball(source);
+    DvzArcball* target_arc = dvz_controller_arcball(target);
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 projection = GLM_MAT4_IDENTITY_INIT;
+    glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+    glm_perspective(0.72f, 800.0f / 600, 0.01f, 100, projection);
+    _dvz_arcball_camera(source_arc, view, projection);
+    _dvz_arcball_camera(target_arc, view, projection);
+    AT(dvz_arcball_pan(source_arc, (vec2){0.8f, -0.4f}) == DVZ_OK);
+    AT(dvz_arcball_zoom(source_arc, expf(2)) == DVZ_OK);
+    DvzPointerEvent event = {
+        .type = DVZ_POINTER_EVENT_DRAG_START, .button = DVZ_POINTER_BUTTON_LEFT,
+        .pos = {400, 300},
+    };
+    AT(dvz_arcball_pointer(source_arc, &event));
+    event.type = DVZ_POINTER_EVENT_DRAG;
+    glm_vec2_copy(event.pos, event.content.d.press_pos);
+    glm_vec2_copy((vec2){500, 260}, event.pos);
+    event.content.d.is_press_valid = true;
+    AT(dvz_arcball_pointer(source_arc, &event));
+    event.type = DVZ_POINTER_EVENT_DRAG_STOP;
+    AT(dvz_arcball_pointer(source_arc, &event));
+    DvzMVP source_before = {0};
+    _test_arcball_snapshot(source_arc, view, projection, &source_before);
+    AT(fabsf(source_before.view[3][0]) + fabsf(source_before.view[3][1]) > 1e-3f);
+    DvzControllerLink* link = dvz_controller_link(
+        scene, source, target, DVZ_CONTROLLER_LINK_PAN, DVZ_CONTROLLER_LINK_ONE_WAY);
+    ANN(link);
+    _dvz_scene_controller_links_propagate(scene);
+    DvzMVP source_after = {0}, target_before = {0};
+    _test_arcball_snapshot(source_arc, view, projection, &source_after);
+    _test_arcball_snapshot(target_arc, view, projection, &target_before);
+    AT(_test_mat4_close(source_before.model, source_after.model, 1e-6f));
+    AT(_test_mat4_close(source_before.view, source_after.view, 1e-6f));
+    AT(_test_mat4_close(source_before.proj, source_after.proj, 1e-6f));
+    vec3 origin_before = {0}, origin_after = {0};
+    _test_arcball_project_ndc(&target_before, (vec4){0, 0, 0, 1}, origin_before);
+    event.type = DVZ_POINTER_EVENT_DRAG_START;
+    glm_vec2_copy((vec2){430, 280}, event.pos);
+    AT(dvz_arcball_pointer(target_arc, &event));
+    DvzMVP target_started = {0};
+    _test_arcball_snapshot(target_arc, view, projection, &target_started);
+    AT(_test_mat4_close(target_before.view, target_started.view, 1e-6f));
+    event.type = DVZ_POINTER_EVENT_DRAG;
+    glm_vec2_copy(event.pos, event.content.d.press_pos);
+    glm_vec2_copy((vec2){510, 240}, event.pos);
+    AT(dvz_arcball_pointer(target_arc, &event));
+    DvzMVP target_after = {0};
+    _test_arcball_snapshot(target_arc, view, projection, &target_after);
+    AT(!_test_mat4_close(target_before.model, target_after.model, 1e-3f));
+    _test_arcball_project_ndc(&target_after, (vec4){0, 0, 0, 1}, origin_after);
+    for (uint32_t axis = 0; axis < 3; axis++)
+        AC(origin_before[axis], origin_after[axis], 2e-5f);
+    AT(_test_mat4_close(target_before.view, target_after.view, 2e-5f));
+    _test_arcball_snapshot(source_arc, view, projection, &source_after);
+    AT(_test_mat4_close(source_before.model, source_after.model, 1e-6f));
+    AT(_test_mat4_close(source_before.view, source_after.view, 1e-6f));
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * A pan update during simultaneous input preserves the target's already-frozen adaptive pivot.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_adaptive_pan_link_preserves_active_pivot(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzArcballDesc desc = dvz_arcball_desc();
+    desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN | DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT;
+    DvzController* source = dvz_arcball(scene, &desc);
+    DvzController* target = dvz_arcball(scene, &desc);
+    ANN(source);
+    ANN(target);
+    DvzArcball* source_arc = dvz_controller_arcball(source);
+    DvzArcball* target_arc = dvz_controller_arcball(target);
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 projection = GLM_MAT4_IDENTITY_INIT;
+    glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+    glm_perspective(0.72f, 800.0f / 600, 0.01f, 100, projection);
+    _dvz_arcball_camera(source_arc, view, projection);
+    _dvz_arcball_camera(target_arc, view, projection);
+    AT(dvz_arcball_pan(source_arc, (vec2){-0.6f, 0.3f}) == DVZ_OK);
+    AT(dvz_arcball_pan(target_arc, (vec2){0.8f, -0.4f}) == DVZ_OK);
+    AT(dvz_arcball_zoom(source_arc, expf(2)) == DVZ_OK);
+    AT(dvz_arcball_zoom(target_arc, expf(2)) == DVZ_OK);
+    DvzMVP target_initial = {0};
+    _test_arcball_snapshot(target_arc, view, projection, &target_initial);
+    const float eye_z = target_initial.view[3][2];
+    // At full adaptation the target pivot is its original viewport center at anatomical depth.
+    vec4 frozen_eye = {-target_initial.proj[2][0] * eye_z / target_initial.proj[0][0],
+                       -target_initial.proj[2][1] * eye_z / target_initial.proj[1][1], eye_z, 1};
+    DvzPointerEvent event = {
+        .type = DVZ_POINTER_EVENT_DRAG_START, .button = DVZ_POINTER_BUTTON_LEFT,
+        .pos = {400, 300},
+    };
+    AT(dvz_arcball_pointer(target_arc, &event));
+    AT(dvz_arcball_pointer(source_arc, &event));
+    event.type = DVZ_POINTER_EVENT_DRAG;
+    glm_vec2_copy(event.pos, event.content.d.press_pos);
+    glm_vec2_copy((vec2){490, 270}, event.pos);
+    event.content.d.is_press_valid = true;
+    AT(dvz_arcball_pointer(target_arc, &event));
+    glm_vec2_copy((vec2){440, 350}, event.pos);
+    AT(dvz_arcball_pointer(source_arc, &event));
+    AT(dvz_arcball_is_interacting(source_arc) && dvz_arcball_is_interacting(target_arc));
+    DvzMVP before_link = {0};
+    _test_arcball_snapshot(target_arc, view, projection, &before_link);
+    DvzControllerLink* link = dvz_controller_link(
+        scene, source, target, DVZ_CONTROLLER_LINK_PAN, DVZ_CONTROLLER_LINK_ONE_WAY);
+    ANN(link);
+    _dvz_scene_controller_links_propagate(scene);
+    DvzMVP linked = {0};
+    _test_arcball_snapshot(target_arc, view, projection, &linked);
+    AT(!_test_mat4_close(before_link.view, linked.view, 1e-3f));
+    DvzArcballState state = {0};
+    AT(dvz_arcball_state(target_arc, &state));
+    AC(state.pan[0], -0.6f, 1e-6f);
+    AC(state.pan[1], 0.3f, 1e-6f);
+    mat4 eye_from_object = GLM_MAT4_IDENTITY_INIT;
+    mat4 inverse = GLM_MAT4_IDENTITY_INIT;
+    glm_mat4_mul(linked.view, linked.model, eye_from_object);
+    glm_mat4_inv(eye_from_object, inverse);
+    vec4 anchor = {0};
+    glm_mat4_mulv(inverse, frozen_eye, anchor);
+    vec3 fixed_before = {0}, fixed_after = {0};
+    _test_arcball_project_ndc(&linked, anchor, fixed_before);
+    glm_vec2_copy((vec2){530, 230}, event.pos);
+    AT(dvz_arcball_pointer(target_arc, &event));
+    DvzMVP continued = {0};
+    _test_arcball_snapshot(target_arc, view, projection, &continued);
+    AT(!_test_mat4_close(linked.model, continued.model, 1e-3f));
+    _test_arcball_project_ndc(&continued, anchor, fixed_after);
+    for (uint32_t axis = 0; axis < 3; axis++)
+        AC(fixed_before[axis], fixed_after[axis], 2e-4f);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Tiny framing offsets converge continuously to unpanned rotation beyond the anatomical pivot.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_adaptive_orbit_small_pan_continuity(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 projection = GLM_MAT4_IDENTITY_INIT;
+    glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+    glm_perspective(0.72f, 800.0f / 600, 0.01f, 100, projection);
+    const float pans[] = {0, 0.01f, 0.001f, 0.0001f};
+    DvzMVP unpanned = {0};
+    float previous_difference = 0;
+    for (uint32_t sample = 0; sample < 4; sample++)
+    {
+        DvzArcballDesc desc = dvz_arcball_desc();
+        desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN | DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT;
+        DvzArcball* arc = dvz_arcball_create(&desc);
+        ANN(arc);
+        _dvz_arcball_camera(arc, view, projection);
+        AT(dvz_arcball_zoom(arc, expf(3.1f)) == DVZ_OK);
+        AT(dvz_arcball_pan(arc, (vec2){pans[sample], 0}) == DVZ_OK);
+        DvzMVP before = {0}, started = {0}, after = {0};
+        _test_arcball_snapshot(arc, view, projection, &before);
+        DvzPointerEvent event = {
+            .type = DVZ_POINTER_EVENT_DRAG_START, .button = DVZ_POINTER_BUTTON_LEFT,
+            .pos = {400, 300},
+        };
+        AT(dvz_arcball_pointer(arc, &event));
+        _test_arcball_snapshot(arc, view, projection, &started);
+        AT(_test_mat4_close(before.model, started.model, 1e-6f));
+        AT(_test_mat4_close(before.view, started.view, 1e-6f));
+        AT(_test_mat4_close(before.proj, started.proj, 1e-6f));
+        event.type = DVZ_POINTER_EVENT_DRAG;
+        glm_vec2_copy(event.pos, event.content.d.press_pos);
+        glm_vec2_copy((vec2){500, 260}, event.pos);
+        event.content.d.is_press_valid = true;
+        AT(dvz_arcball_pointer(arc, &event));
+        _test_arcball_snapshot(arc, view, projection, &after);
+        if (sample == 0)
+            unpanned = after;
+        else
+        {
+            AT(_test_mat4_close(unpanned.model, after.model, 1e-6f));
+            vec3 translation_difference = {0};
+            for (uint32_t axis = 0; axis < 3; axis++)
+                translation_difference[axis] = after.view[3][axis] - unpanned.view[3][axis];
+            float difference = glm_vec3_norm(translation_difference);
+            AT(isfinite(difference));
+            if (sample == 1)
+            {
+                AT(difference > 1e-4f);
+            }
+            else
+            {
+                AT(difference < previous_difference * 0.1f + 1e-7f);
+            }
+            previous_difference = difference;
+            if (sample == 3)
+                AT(difference < 1e-5f);
+        }
+        dvz_arcball_destroy(arc);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Apply a complete right-drag using cumulative pixel shifts.
+ *
+ * @param arc arcball
+ * @param dx horizontal pixel shift
+ * @param dy vertical pixel shift
+ * @return whether all gesture events were consumed
+ */
+static bool _test_arcball_drag_pan(DvzArcball* arc, float dx, float dy)
+{
+    DvzPointerEvent event = {
+        .type = DVZ_POINTER_EVENT_DRAG_START, .button = DVZ_POINTER_BUTTON_RIGHT,
+        .pos = {400, 300},
+    };
+    if (!dvz_arcball_pointer(arc, &event))
+        return false;
+    event.type = DVZ_POINTER_EVENT_DRAG;
+    glm_vec2_copy(event.pos, event.content.d.press_pos);
+    glm_vec2_copy((vec2){dx, dy}, event.content.d.shift);
+    glm_vec2_add(event.content.d.press_pos, event.content.d.shift, event.pos);
+    event.content.d.is_press_valid = true;
+    if (!dvz_arcball_pointer(arc, &event))
+        return false;
+    event.type = DVZ_POINTER_EVENT_DRAG_STOP;
+    return dvz_arcball_pointer(arc, &event);
+}
+
+
+
+/**
+ * Repeated projection pan/zoom remains an invertible two-dimensional image similarity.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_projection_zoom_has_no_camera_history(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzArcballDesc desc = dvz_arcball_desc();
+    desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN | DVZ_ARCBALL_FLAGS_PROJECTION_ZOOM |
+                            DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT;
+    DvzArcball* arc = dvz_arcball_create(&desc);
+    ANN(arc);
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 projection = GLM_MAT4_IDENTITY_INIT;
+    glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+    glm_perspective(0.72f, 800.0f / 600, 0.01f, 100, projection);
+    _dvz_arcball_camera(arc, view, projection);
+    AT(dvz_arcball_initial(arc, (vec3){0.2f, -0.3f, 0.1f}) == DVZ_OK);
+    DvzMVP initial = {0};
+    _test_arcball_snapshot(arc, view, projection, &initial);
+    vec4 landmarks[] = {{0, 0, 0.5f, 1}, {0.2f, -0.1f, -0.5f, 1}, {-0.1f, 0.2f, -1.5f, 1}};
+    vec3 expected[3] = {{0}}, baseline[3] = {{0}};
+    for (uint32_t point = 0; point < 3; point++)
+    {
+        _test_arcball_project_ndc(&initial, landmarks[point], expected[point]);
+        glm_vec3_copy(expected[point], baseline[point]);
+    }
+    for (uint32_t cycle = 0; cycle < 120; cycle++)
+    {
+        float dx = ((int32_t)(cycle % 7) - 3) * 11.0f;
+        float dy = ((int32_t)(cycle % 5) - 2) * 9.0f;
+        float direction = cycle % 2 ? 2.0f : -2.0f;
+        float wheel_ratio = 1;
+        for (uint32_t operation = 0; operation < 4; operation++)
+        {
+            if (operation == 0 || operation == 2)
+            {
+                float factor = operation == 0 ? 1.0f : -wheel_ratio;
+                AT(_test_arcball_drag_pan(arc, factor * dx, factor * dy));
+                for (uint32_t point = 0; point < 3; point++)
+                {
+                    expected[point][0] += factor * dx / 400;
+                    expected[point][1] -= factor * dy / 300;
+                }
+            }
+            else
+            {
+                DvzMVP before = {0};
+                _test_arcball_snapshot(arc, view, projection, &before);
+                mat4 combined = GLM_MAT4_IDENTITY_INIT;
+                mat4 inverse = GLM_MAT4_IDENTITY_INIT;
+                glm_mat4_mul(before.view, before.model, combined);
+                glm_mat4_mul(before.proj, combined, combined);
+                glm_mat4_inv(combined, inverse);
+                vec4 clip = {0}, center = {0};
+                glm_mat4_mulv(before.proj, (vec4){0, 0, -2, 1}, clip);
+                glm_mat4_mulv(inverse, (vec4){0, 0, clip[2] / clip[3], 1}, center);
+                glm_vec4_scale(center, 1 / center[3], center);
+                DvzArcballState old_state = {0}, new_state = {0};
+                AT(dvz_arcball_state(arc, &old_state));
+                DvzPointerEvent wheel = {
+                    .type = DVZ_POINTER_EVENT_WHEEL,
+                    .content.w.dir = {0, operation == 1 ? direction : -direction},
+                };
+                AT(dvz_arcball_pointer(arc, &wheel));
+                AT(dvz_arcball_state(arc, &new_state));
+                float ratio = new_state.zoom / old_state.zoom;
+                if (operation == 1)
+                    wheel_ratio = ratio;
+                for (uint32_t point = 0; point < 3; point++)
+                {
+                    expected[point][0] *= ratio;
+                    expected[point][1] *= ratio;
+                }
+                DvzMVP after = {0};
+                _test_arcball_snapshot(arc, view, projection, &after);
+                vec3 still_centered = {0};
+                _test_arcball_project_ndc(&after, center, still_centered);
+                AC(still_centered[0], 0, 3e-4f);
+                AC(still_centered[1], 0, 3e-4f);
+            }
+            DvzMVP actual = {0};
+            _test_arcball_snapshot(arc, view, projection, &actual);
+            AT(_test_mat4_close(initial.view, actual.view, 1e-7f));
+            AT(_test_mat4_close(initial.model, actual.model, 1e-7f));
+            for (uint32_t point = 0; point < 3; point++)
+            {
+                vec3 ndc = {0};
+                _test_arcball_project_ndc(&actual, landmarks[point], ndc);
+                for (uint32_t axis = 0; axis < 3; axis++)
+                    AC(ndc[axis], expected[point][axis], 2e-4f);
+            }
+        }
+        // Each four-operation loop is algebraically closed, including camera-side hidden state.
+        DvzMVP closed = {0};
+        _test_arcball_snapshot(arc, view, projection, &closed);
+        AT(_test_mat4_close(initial.view, closed.view, 1e-7f));
+        AT(_test_mat4_close(initial.proj, closed.proj, 2e-4f));
+        for (uint32_t point = 0; point < 3; point++)
+        {
+            vec3 ndc = {0};
+            _test_arcball_project_ndc(&closed, landmarks[point], ndc);
+            for (uint32_t axis = 0; axis < 3; axis++)
+                AC(ndc[axis], baseline[point][axis], 2e-4f);
+        }
+    }
+    AT(dvz_arcball_zoom(arc, 4) == DVZ_OK);
+    AT(dvz_arcball_zoom(arc, 1) == DVZ_OK);
+    DvzMVP scalar_roundtrip = {0};
+    _test_arcball_snapshot(arc, view, projection, &scalar_roundtrip);
+    AT(_test_mat4_close(initial.view, scalar_roundtrip.view, 1e-7f));
+    AT(_test_mat4_close(initial.proj, scalar_roundtrip.proj, 2e-4f));
+    // Hidden lateral history must not reappear when a later deep-zoom adaptive drag begins.
+    DvzArcball* reference = dvz_arcball_create(&desc);
+    ANN(reference);
+    _dvz_arcball_camera(reference, view, projection);
+    AT(dvz_arcball_initial(reference, (vec3){0.2f, -0.3f, 0.1f}) == DVZ_OK);
+    AT(dvz_arcball_zoom(arc, 3) == DVZ_OK);
+    AT(dvz_arcball_zoom(reference, 3) == DVZ_OK);
+    DvzPointerEvent rotate = {
+        .type = DVZ_POINTER_EVENT_DRAG_START, .button = DVZ_POINTER_BUTTON_LEFT,
+        .pos = {400, 300},
+    };
+    AT(dvz_arcball_pointer(arc, &rotate));
+    AT(dvz_arcball_pointer(reference, &rotate));
+    rotate.type = DVZ_POINTER_EVENT_DRAG;
+    glm_vec2_copy(rotate.pos, rotate.content.d.press_pos);
+    glm_vec2_copy((vec2){500, 260}, rotate.pos);
+    rotate.content.d.is_press_valid = true;
+    AT(dvz_arcball_pointer(arc, &rotate));
+    AT(dvz_arcball_pointer(reference, &rotate));
+    DvzMVP after_history = {0}, fresh = {0};
+    _test_arcball_snapshot(arc, view, projection, &after_history);
+    _test_arcball_snapshot(reference, view, projection, &fresh);
+    AT(_test_mat4_close(after_history.model, fresh.model, 1e-6f));
+    AT(_test_mat4_close(after_history.view, fresh.view, 1e-5f));
+    AT(_test_mat4_close(after_history.proj, fresh.proj, 2e-4f));
+    dvz_arcball_destroy(reference);
+    AT(dvz_arcball_reset(arc) == DVZ_OK);
+    DvzMVP reset = {0};
+    _test_arcball_snapshot(arc, view, projection, &reset);
+    AT(_test_mat4_close(initial.model, reset.model, 1e-7f));
+    AT(_test_mat4_close(initial.view, reset.view, 1e-7f));
+    AT(_test_mat4_close(initial.proj, reset.proj, 1e-7f));
+    dvz_arcball_destroy(arc);
+    return 0;
+}
+
+
+
+/**
+ * Projection magnification adapts the physical orbit target without changing the camera distance.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_projection_zoom_adaptive_pivot(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 projection = GLM_MAT4_IDENTITY_INIT;
+    glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+    glm_perspective(0.72f, 800.0f / 600, 0.01f, 100, projection);
+    const float magnifications[] = {1, 3, 30};
+    for (uint32_t sample = 0; sample < 3; sample++)
+    {
+        DvzArcballDesc desc = dvz_arcball_desc();
+        desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN | DVZ_ARCBALL_FLAGS_PROJECTION_ZOOM |
+                                DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT;
+        DvzArcball* arc = dvz_arcball_create(&desc);
+        ANN(arc);
+        _dvz_arcball_camera(arc, view, projection);
+        DvzMVP initial = {0};
+        _test_arcball_snapshot(arc, view, projection, &initial);
+        AT(dvz_arcball_pan(arc, (vec2){0.4f, -0.2f}) == DVZ_OK);
+        AT(dvz_arcball_zoom(arc, magnifications[sample]) == DVZ_OK);
+        DvzMVP before = {0};
+        _test_arcball_snapshot(arc, view, projection, &before);
+        AT(_test_mat4_close(view, before.view, 1e-7f));
+        const float eye_z = before.view[3][2];
+        vec4 eye = {-before.proj[2][0] * eye_z / before.proj[0][0],
+                    -before.proj[2][1] * eye_z / before.proj[1][1], eye_z, 1};
+        mat4 inverse = GLM_MAT4_IDENTITY_INIT;
+        glm_mat4_inv(before.view, inverse);
+        vec4 anchor = {0, 0, 0, 1};
+        if (sample)
+            glm_mat4_mulv(inverse, eye, anchor);
+        vec3 fixed_before = {0}, fixed_after = {0};
+        _test_arcball_project_ndc(&before, anchor, fixed_before);
+        DvzPointerEvent event = {
+            .type = DVZ_POINTER_EVENT_DRAG_START, .button = DVZ_POINTER_BUTTON_LEFT,
+            .pos = {400, 300},
+        };
+        AT(dvz_arcball_pointer(arc, &event));
+        DvzMVP started = {0};
+        _test_arcball_snapshot(arc, view, projection, &started);
+        AT(_test_mat4_close(before.model, started.model, 1e-7f));
+        AT(_test_mat4_close(before.view, started.view, 1e-7f));
+        AT(_test_mat4_close(before.proj, started.proj, 1e-7f));
+        event.type = DVZ_POINTER_EVENT_DRAG;
+        glm_vec2_copy(event.pos, event.content.d.press_pos);
+        glm_vec2_copy((vec2){500, 260}, event.pos);
+        event.content.d.is_press_valid = true;
+        AT(dvz_arcball_pointer(arc, &event));
+        DvzMVP after = {0};
+        _test_arcball_snapshot(arc, view, projection, &after);
+        AT(!_test_mat4_close(before.model, after.model, 1e-3f));
+        _test_arcball_project_ndc(&after, anchor, fixed_after);
+        for (uint32_t axis = 0; axis < 3; axis++)
+            AC(fixed_before[axis], fixed_after[axis], 3e-4f);
+        event.type = DVZ_POINTER_EVENT_DRAG_STOP;
+        AT(dvz_arcball_pointer(arc, &event));
+        DvzMVP stopped = {0};
+        _test_arcball_snapshot(arc, view, projection, &stopped);
+        AT(_test_mat4_close(after.model, stopped.model, 1e-7f));
+        AT(_test_mat4_close(after.view, stopped.view, 1e-7f));
+        AT(dvz_arcball_reset(arc) == DVZ_OK);
+        DvzMVP reset = {0};
+        _test_arcball_snapshot(arc, view, projection, &reset);
+        AT(_test_mat4_close(initial.model, reset.model, 1e-7f));
+        AT(_test_mat4_close(initial.view, reset.view, 1e-7f));
+        AT(_test_mat4_close(initial.proj, reset.proj, 1e-7f));
+        dvz_arcball_destroy(arc);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Reject incompatible magnification units while allowing compatible pose and orientation links.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_projection_zoom_validation_and_links(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    DvzArcballDesc desc = dvz_arcball_desc();
+    desc.controller_flags = DVZ_ARCBALL_FLAGS_PROJECTION_ZOOM;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_arcball_create(&desc) == NULL);
+    desc.controller_flags |= DVZ_ARCBALL_FLAGS_SCREEN_PAN | DVZ_ARCBALL_FLAGS_VIEWPORT_ORBIT;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_arcball_create(&desc) == NULL);
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN | DVZ_ARCBALL_FLAGS_PROJECTION_ZOOM;
+    DvzController* source = dvz_arcball(scene, &desc);
+    DvzController* target = dvz_arcball(scene, &desc);
+    desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN;
+    DvzController* dolly = dvz_arcball(scene, &desc);
+    ANN(source);
+    ANN(target);
+    ANN(dolly);
+    const uint32_t incompatible[] = {
+        DVZ_CONTROLLER_LINK_PAN, DVZ_CONTROLLER_LINK_ZOOM,
+        DVZ_CONTROLLER_LINK_PAN | DVZ_CONTROLLER_LINK_ZOOM | DVZ_CONTROLLER_LINK_ROTATION,
+    };
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        AT(dvz_controller_link(
+               scene, source, dolly, incompatible[i], DVZ_CONTROLLER_LINK_ONE_WAY) == NULL);
+        AT(dvz_controller_link(
+               scene, dolly, source, incompatible[i], DVZ_CONTROLLER_LINK_TWO_WAY) == NULL);
+    }
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 projection = GLM_MAT4_IDENTITY_INIT;
+    glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+    glm_perspective(0.72f, 800.0f / 600, 0.01f, 100, projection);
+    DvzArcball* source_arc = dvz_controller_arcball(source);
+    DvzArcball* target_arc = dvz_controller_arcball(target);
+    _dvz_arcball_camera(source_arc, view, projection);
+    _dvz_arcball_camera(target_arc, view, projection);
+    AT(dvz_arcball_pan(source_arc, (vec2){0.3f, -0.2f}) == DVZ_OK);
+    AT(dvz_arcball_zoom(source_arc, 2.5f) == DVZ_OK);
+    AT(dvz_arcball_set(source_arc, (vec3){0.2f, -0.3f, 0.4f}) == DVZ_OK);
+    DvzControllerLink* pose = dvz_controller_link(
+        scene, source, target,
+        DVZ_CONTROLLER_LINK_PAN | DVZ_CONTROLLER_LINK_ZOOM | DVZ_CONTROLLER_LINK_ROTATION,
+        DVZ_CONTROLLER_LINK_ONE_WAY);
+    ANN(pose);
+    DvzControllerLink* rotation = dvz_controller_link(
+        scene, source, dolly, DVZ_CONTROLLER_LINK_ROTATION, DVZ_CONTROLLER_LINK_ONE_WAY);
+    ANN(rotation);
+    _dvz_scene_controller_links_propagate(scene);
+    DvzMVP source_mvp = {0}, target_mvp = {0};
+    _test_arcball_snapshot(source_arc, view, projection, &source_mvp);
+    _test_arcball_snapshot(target_arc, view, projection, &target_mvp);
+    AT(_test_mat4_close(source_mvp.model, target_mvp.model, 1e-7f));
+    AT(_test_mat4_close(source_mvp.view, target_mvp.view, 1e-7f));
+    AT(_test_mat4_close(source_mvp.proj, target_mvp.proj, 1e-7f));
+    mat4 dolly_model = GLM_MAT4_IDENTITY_INIT;
+    dvz_arcball_model(dvz_controller_arcball(dolly), dolly_model);
+    AT(_test_mat4_close(source_mvp.model, dolly_model, 1e-7f));
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Wheel and linked magnification changes rebase the cumulative anchor of an ongoing pan.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return zero on success
+ */
+int test_arcball_projection_zoom_during_pan_is_continuous(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t linked = 0; linked < 2; linked++)
+    {
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzArcballDesc desc = dvz_arcball_desc();
+        desc.controller_flags = DVZ_ARCBALL_FLAGS_SCREEN_PAN | DVZ_ARCBALL_FLAGS_PROJECTION_ZOOM;
+        DvzController* target = dvz_arcball(scene, &desc);
+        DvzController* source = dvz_arcball(scene, &desc);
+        ANN(target);
+        ANN(source);
+        DvzArcball* arc = dvz_controller_arcball(target);
+        DvzArcball* source_arc = dvz_controller_arcball(source);
+        mat4 view = GLM_MAT4_IDENTITY_INIT;
+        mat4 projection = GLM_MAT4_IDENTITY_INIT;
+        glm_lookat((vec3){0, 0, 3}, (vec3){0, 0, 0}, (vec3){0, 1, 0}, view);
+        glm_perspective(0.72f, 800.0f / 600, 0.01f, 100, projection);
+        _dvz_arcball_camera(arc, view, projection);
+        _dvz_arcball_camera(source_arc, view, projection);
+        DvzPointerEvent event = {
+            .type = DVZ_POINTER_EVENT_DRAG_START, .button = DVZ_POINTER_BUTTON_RIGHT,
+            .pos = {400, 300},
+        };
+        AT(dvz_arcball_pointer(arc, &event));
+        event.type = DVZ_POINTER_EVENT_DRAG;
+        glm_vec2_copy((vec2){400, 300}, event.content.d.press_pos);
+        glm_vec2_copy((vec2){40, -30}, event.content.d.shift);
+        glm_vec2_copy((vec2){440, 270}, event.pos);
+        event.content.d.is_press_valid = true;
+        AT(dvz_arcball_pointer(arc, &event));
+        DvzArcballState before = {0};
+        AT(dvz_arcball_state(arc, &before));
+        if (linked)
+        {
+            AT(dvz_arcball_zoom(source_arc, 2) == DVZ_OK);
+            DvzPointerEvent press = {
+                .type = DVZ_POINTER_EVENT_PRESS, .button = DVZ_POINTER_BUTTON_RIGHT};
+            AT(dvz_arcball_pointer(source_arc, &press));
+            DvzControllerLink* link = dvz_controller_link(
+                scene, source, target, DVZ_CONTROLLER_LINK_ZOOM, DVZ_CONTROLLER_LINK_ONE_WAY);
+            ANN(link);
+            _dvz_scene_controller_links_propagate(scene);
+        }
+        else
+        {
+            DvzPointerEvent wheel = {
+                .type = DVZ_POINTER_EVENT_WHEEL, .content.w.dir = {0, 2}};
+            AT(dvz_arcball_pointer(arc, &wheel));
+        }
+        DvzArcballState zoomed_state = {0};
+        AT(dvz_arcball_state(arc, &zoomed_state));
+        AT(zoomed_state.zoom > before.zoom);
+        AC(zoomed_state.pan[0], before.pan[0], 1e-6f);
+        AC(zoomed_state.pan[1], before.pan[1], 1e-6f);
+        DvzMVP zoomed = {0};
+        _test_arcball_snapshot(arc, view, projection, &zoomed);
+        AT(dvz_arcball_pointer(arc, &event));
+        DvzMVP unchanged = {0};
+        _test_arcball_snapshot(arc, view, projection, &unchanged);
+        AT(_test_mat4_close(zoomed.model, unchanged.model, 1e-7f));
+        AT(_test_mat4_close(zoomed.view, unchanged.view, 1e-7f));
+        AT(_test_mat4_close(zoomed.proj, unchanged.proj, 1e-6f));
+        event.content.d.shift[0] = 50;
+        event.pos[0] = 450;
+        AT(dvz_arcball_pointer(arc, &event));
+        DvzMVP continued = {0};
+        _test_arcball_snapshot(arc, view, projection, &continued);
+        for (uint32_t point = 0; point < 3; point++)
+        {
+            vec4 position = {0.1f, -0.1f, 0.5f - point, 1};
+            vec3 old_ndc = {0}, new_ndc = {0};
+            _test_arcball_project_ndc(&zoomed, position, old_ndc);
+            _test_arcball_project_ndc(&continued, position, new_ndc);
+            AC(400 * (new_ndc[0] - old_ndc[0]), 10, 1e-3f);
+            AC(300 * (new_ndc[1] - old_ndc[1]), 0, 1e-3f);
+        }
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
  * Register scene panzoom and arcball tests.
  *
  * @param suite the active test suite
@@ -2285,8 +4646,35 @@ int test_scene_panzoom_arcball(TstSuite* suite)
     TST_CASE(test_arcball_camera_view_preserves_drag_anchor);
     TST_CASE(test_arcball_zoom_wheel);
     TST_CASE(test_arcball_pan_right_drag);
+    TST_CASE(test_arcball_pan_tracks_pixels_at_camera_depth);
+    TST_CASE(test_arcball_pan_depth_plane_tracks_surface);
+    TST_CASE(test_arcball_screen_pan_tracks_pixels_at_all_depths);
+    TST_CASE(test_arcball_screen_pan_rejects_viewport_orbit);
+    TST_CASE(test_arcball_screen_pan_link_units);
+    TST_CASE(test_arcball_screen_pan_zoom_follows_viewport_center);
+    TST_CASE(test_arcball_default_zoom_preserves_view_plane);
+    TST_CASE(test_arcball_screen_pan_zoom_link_offsets);
+    TST_CASE(test_arcball_screen_pan_zoom_off_axis_projection);
+    TST_CASE(test_arcball_adaptive_orbit_transition);
+    TST_CASE(test_arcball_adaptive_orbit_depth_and_history);
+    TST_CASE(test_arcball_adaptive_orbit_preserves_legacy_mapping);
+    TST_CASE(test_arcball_adaptive_orbit_validation);
+    TST_CASE(test_arcball_adaptive_pan_link_keeps_target_policy);
+    TST_CASE(test_arcball_adaptive_pan_link_preserves_active_pivot);
+    TST_CASE(test_arcball_adaptive_orbit_small_pan_continuity);
+    TST_CASE(test_arcball_projection_zoom_has_no_camera_history);
+    TST_CASE(test_arcball_projection_zoom_adaptive_pivot);
+    TST_CASE(test_arcball_projection_zoom_validation_and_links);
+    TST_CASE(test_arcball_projection_zoom_during_pan_is_continuous);
     TST_CASE(test_arcball_interaction_state);
     TST_CASE(test_arcball_double_click_resets);
+    TST_CASE(test_arcball_rotation_after_large_pan);
+    TST_CASE(test_arcball_pan_neutral_mapping_keeps_original_pivot);
+    TST_CASE(test_arcball_rotation_gesture_stays_viewport_centered);
+    TST_CASE(test_arcball_orbit_preserves_inspection_target);
+    TST_CASE(test_arcball_orbit_freezes_camera_basis);
+    TST_CASE(test_controller_link_arcball_live_orbit_pose);
+    TST_CASE(test_controller_link_arcball_pan_keeps_active_rotation);
     TST_CASE(test_arcball_scene_binding_uses_panel_input);
     TST_CASE(test_arcball_panel_input_uses_hidpi_figure_coordinates);
     TST_CASE(test_arcball_linked_panel_wheel_targets_each_panel);

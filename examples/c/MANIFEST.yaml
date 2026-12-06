@@ -200,6 +200,7 @@ batches:
     - features_selection_sphere
 
   review-09-selection-mesh:
+    - features_indexed_item_state
     - features_selection_mesh_instances
     - features_gui_controls
     - features_gui_viewport
@@ -240,6 +241,7 @@ batches:
     - visuals_mesh
     - visuals_sphere
     - features_mesh_texture
+    - features_sampled_planes
     - features_material_mesh
     - features_lighting
 
@@ -261,6 +263,7 @@ batches:
     - features_technique_msaa
     - features_technique_depth_cue
     - features_technique_transparency
+    - features_scientific_wboit
 
   review-18-rendering-techniques-b:
     - features_technique_depth_test
@@ -822,6 +825,35 @@ examples:
         - material
     agent_copy_safe: true
 
+  - id: features_sampled_planes
+    title: Sampled Planes
+    stage: v0.4_required
+    category: feature
+    primary_feature: sampled-plane-transparency
+    lane: features
+    portability: portable-scenario
+    source: examples/c/features/sampled_planes.c
+    python:
+      source: examples/python/gallery/features/sampled_planes.py
+      status: direct-engine
+    validation: smoke+interaction+screenshot+video
+    media: *rotation_preview
+    data:
+      kind: synthetic
+    webgpu:
+      status: webgpu-live
+      route: examples/webgpu/live.html?id=features_sampled_planes
+      rendering_effects:
+        - effect: wboit
+          status: supported
+      requirements:
+        - mesh
+        - sampled-field
+        - texture
+        - wboit
+        - arcball
+    agent_copy_safe: true
+
   - id: features_material_mesh
     title: Mesh Materials
     stage: v0.4_required
@@ -1165,6 +1197,44 @@ examples:
       requirements:
         - depth-cue
     agent_copy_safe: true
+
+  - id: features_scientific_wboit
+    title: Scientific 3D Transparency
+    stage: v0.4_required
+    category: feature
+    primary_feature: scientific-wboit
+    lane: features
+    source: examples/c/features/scientific_wboit.c
+    python:
+      source: examples/python/gallery/features/scientific_wboit.py
+      status: direct-engine
+    validation: smoke+interaction+screenshot+video
+    portability: portable-scenario
+    media: *rotation_preview
+    data:
+      kind: synthetic
+    webgpu:
+      status: webgpu-live
+      route: examples/webgpu/live.html?id=features_scientific_wboit
+      requirements:
+        - point
+        - mesh
+        - sampled-field
+        - texture
+        - sphere
+        - path
+        - arcball
+        - wboit
+      rendering_effects:
+        - effect: wboit
+          status: supported
+    agent_copy_safe: true
+    tags:
+      - scientific
+      - transparency
+      - sampled-plane
+      - retained-updates
+      - arcball
 
   - id: features_technique_transparency
     title: Transparency Order
@@ -2177,6 +2247,35 @@ examples:
         - arcball
         - query-readback
         - frame-callbacks
+    agent_copy_safe: true
+
+  - id: features_indexed_item_state
+    title: Indexed Item State
+    stage: v0.4_required
+    category: feature
+    primary_feature: indexed-item-state
+    lane: features
+    source: examples/c/features/indexed_item_state.c
+    python:
+      source: examples/python/gallery/features/indexed_item_state.py
+      status: direct-engine
+    validation: smoke+animation+screenshot
+    media:
+      status: pending
+    data:
+      kind: synthetic
+    portability: portable-scenario
+    webgpu:
+      status: webgpu-live
+      route: examples/webgpu/live.html?id=features_indexed_item_state
+      requirements:
+        - mesh
+        - fragment-clip
+        - frame-callbacks
+        - wboit
+      rendering_effects:
+        - effect: wboit
+          status: supported
     agent_copy_safe: true
 
   - id: features_selection_mesh_instances

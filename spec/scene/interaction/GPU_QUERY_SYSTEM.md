@@ -56,8 +56,7 @@ Current implementation state:
    payload. CPU category lookup and text formatting remain post-GPU readout work.
 7. Old public pick/probe APIs and public pick/probe request/result structs have been removed from
    the v0.4 scene API. `examples/c` now uses the query API directly.
-8. The private compatibility flag that allowed old probe shims to bypass visual query capability
-   gates has been removed; query eligibility is now capability-driven.
+8. Scientific query eligibility is capability-driven; the old private compatibility flag has been removed. Private navigation-depth requests use a separate family-owned eligibility hook so visible mesh context can define a control plane without becoming scientifically selectable. They use the same GPU execution path and are consumed internally before public polling.
 9. Visual query capability APIs now use query terminology (`dvz_visual_set_query_capabilities()`
    and `DVZ_QUERY_CAPABILITY_*`).
 10. The unused CPU point-pick fallback and `DVZ_PICK_TRACE` hook have been removed from scene
@@ -378,6 +377,7 @@ Initial payload:
 5. optional barycentric coordinate,
 6. optional visual/world hit position.
 
+Mesh FACE queries may explicitly request `DVZ_QUERY_PROFILE_U64_RG32`. The GPU writes the opaque face token in the first word and the IEEE-754 bits of device-normalized fragment depth in the second; single-visual and composed frontmost queries preserve the winning pair through the shared depth test. Successful results set `has_depth` and `depth` in `[0, 1]`. Existing R32 queries are unchanged. This is a schema payload, not a 64-bit face identity. For the current common transform, camera-projection NDC Z is `2 * depth - 1`; consumers must use the matching projection snapshot for unprojection. No CPU geometry hit reconstruction or sampled-data fallback supplies this depth.
 Do not rely solely on backend primitive-id builtins. WebGPU parity and semantic stability are better
 served by explicit GPU query metadata buffers or flat attributes that carry face, region, source, and
 instance ids.
@@ -455,8 +455,15 @@ Glyph-level precision can be deferred. Object-level GPU identity should be the f
 
 ## Transparency And Compositing
 
-First implementation supports opaque and depth-tested frontmost query. Transparent query support is a
-separate capability profile.
+Native `r32uint` identity queries compose multiple ordinary mesh FACE draws and mesh/point/sphere ITEM draws in one shared depth pass. Families append normalized identity packets with bounded per-visual token ranges; the GPU selects the winning token and CPU metadata lookup restores its visual, local target and full 64-bit link key. Signed scientific IDs retain their unsigned 64-bit bit pattern. Composition uses ordinary frontmost depth semantics rather than transparency contribution weighting. Sampled/textured mesh queries and mesh MASK queries are explicitly unsupported until their effective-alpha coverage is preserved. Browser query packets retain single-family execution and explicitly reject multiple identity candidates; native composition does not establish WebGPU parity.
+
+Scientific identity queries use authored base geometry, vertex alpha and the material alpha factor actually evaluated by the visual family. Flat identity tokens remain independent of interpolated mesh alpha; zero effective alpha produces no identity or depth. Retained scalar colors share visual-upload colorization, including transparent NaNs. Hover and selection display decoration (item-state ALPHA/SCALE/tint) does not alter these base identity regions, so the query contract does not promise exact decorated-pixel coverage. Authored item-state bits survive generated hover/selection synchronization. Style-enabled or depth-cued point profiles, sampled or MASK meshes, and view-dependent LIMB material alpha remain explicitly unsupported by this identity profile in native and browser queries.
+
+Authored `dvz_mesh_set_fragment_clip()` distances and triangle-constant include-zero flags are identity coverage inputs. FACE/ITEM query geometry expands the same original vertex pairs as color rendering; positive distance survives and exact zero survives only for an inclusive triangle. Clip replacement/clearing changes the static query key, while camera or bank decoration changes retain those authored uploads. Sampled, instanced, dense-state, MASK, peeling, and scene-occlusion clip profiles are explicitly unsupported.
+
+Indexed mesh state-bank words, shared styles, and per-vertex presentation-slot indices are decoration resources and never enter identity query geometry, alpha inputs, or cache revisions. Render-only OPAQUE/BLENDED/WBOIT transitions on bank-bound meshes preserve these base query inputs; authored material/color/geometry changes still invalidate queries. See [Item State System](ITEM_STATE_SYSTEM.md#indexed-mesh-state-bank).
+
+Retained item interaction refreshes stationary hover after geometry, link mapping, visibility, camera or layout changes. One latest hover request per panel survives mutation bursts; hover styling and plain redraws do not count as query-input changes. Gestures suppress hover and preserve committed selection. Releasing inside the panel queues a fresh hover query without requiring motion; outside release stays suspended. Pointer coordinates remain anchored in figure space across panel-layout changes. Completed results from older query inputs are dropped before later polling, and delayed browser readbacks from older input snapshots are discarded.
 
 Do not let WBOIT, depth peeling, alpha blending, SSAO, EDL, bloom, or other postprocess effects
 silently redefine query semantics. Each technique must either:

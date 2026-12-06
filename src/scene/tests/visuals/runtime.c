@@ -653,8 +653,10 @@ int test_scene_runtime_emitter_reset_reemits_payloads(TstContext* suite, const T
     AT(stream2 != NULL);
     AT(_stream_visual_write_buffer_count(stream2) == 0);
     _test_scene_stream_destroy(stream2);
+    AT(!_scene_figure_has_pending_render_work(figure));
 
     AT(_scene_runtime_emitter_reset(scene));
+    AT(_scene_figure_has_pending_render_work(figure));
 
     dvz_diagnostic_report_init(&report);
     DvzDrp2CommandStream* stream3 = _test_scene_emit_stream(figure, &caps, &report);
@@ -677,6 +679,7 @@ int test_scene_runtime_emitter_reset_reemits_payloads(TstContext* suite, const T
     AT(dvz_drp2_validate_stream(stream3).ok);
 
     _test_scene_stream_destroy(stream3);
+    AT(!_scene_figure_has_pending_render_work(figure));
     dvz_scene_destroy(scene);
     return 0;
 }
@@ -890,6 +893,18 @@ int test_scene_pending_render_work_clears_unlit_background(TstContext* suite, co
     AT(stream != NULL);
     _test_scene_stream_destroy(stream);
 
+    AT(!_scene_figure_has_pending_render_work(figure));
+
+    // Recovery must re-upload this primitive without dirtying unrelated derived caches that
+    // its upload path cannot consume, or an idle background would request frames forever.
+    AT(_scene_runtime_emitter_reset(scene));
+    AT(_scene_figure_has_pending_render_work(figure));
+    dvz_diagnostic_report_init(&report);
+    DvzDrp2CommandStream* recovered = _test_scene_emit_stream(figure, &caps, &report);
+    AT(recovered != NULL);
+    AT(dvz_diagnostic_report_count(&report) == 0);
+    AT(_stream_visual_write_buffer_count(recovered) > 0);
+    _test_scene_stream_destroy(recovered);
     AT(!_scene_figure_has_pending_render_work(figure));
 
     dvz_scene_destroy(scene);
@@ -3223,7 +3238,8 @@ int test_scene_visual_technique_eligibility_inventory(TstContext* suite, const T
         {
             const bool supported = mode != DVZ_ALPHA_MASK &&
                 (mode != DVZ_ALPHA_WBOIT || ops->desc_kind == DVZ_SCENE_VISUAL_DESC_PRIMITIVE ||
-                 ops->desc_kind == DVZ_SCENE_VISUAL_DESC_SPLAT) &&
+                 ops->desc_kind == DVZ_SCENE_VISUAL_DESC_SPLAT ||
+                 ops->desc_kind == DVZ_SCENE_VISUAL_DESC_POINT) &&
                 (mode != DVZ_ALPHA_DEPTH_PEEL || ops->desc_kind == DVZ_SCENE_VISUAL_DESC_PRIMITIVE);
             const char* error = _scene_visual_alpha_eligibility_error(ops->desc_kind, mode);
             AT((error == NULL) == supported);
@@ -3248,11 +3264,11 @@ int test_scene_visual_technique_eligibility_inventory(TstContext* suite, const T
     AT(_scene_visual_shader_desc_resolve(&visual, false, true, "_glsl", &shader));
     AT(shader.vertex_glsl != NULL);
     AT(shader.fragment_glsl != NULL);
-    AT(shader.fragment_wgsl == NULL);
+    AT(shader.fragment_wgsl != NULL);
     visual.has_normal = true;
     AT(_scene_visual_shader_desc_resolve(&visual, false, true, "_glsl", &shader));
     AT(shader.fragment_glsl != NULL);
-    AT(shader.fragment_wgsl == NULL);
+    AT(shader.fragment_wgsl != NULL);
     visual.has_item_state = true;
     AT(!_scene_visual_shader_desc_resolve(&visual, false, true, "_glsl", &shader));
     visual = (DvzSceneVisualDesc){.kind = DVZ_SCENE_VISUAL_DESC_SPLAT};
@@ -3260,9 +3276,15 @@ int test_scene_visual_technique_eligibility_inventory(TstContext* suite, const T
     AT(shader.fragment_glsl != NULL);
     AT(shader.fragment_wgsl != NULL);
     visual.kind = DVZ_SCENE_VISUAL_DESC_POINT;
-    AT(!_scene_visual_shader_desc_resolve(&visual, false, true, "_glsl", &shader));
+    visual.point_like_kind = DVZ_SCENE_POINT_LIKE_POINT;
+    AT(_scene_visual_shader_desc_resolve(&visual, false, true, "_glsl", &shader));
+    AT(shader.fragment_glsl != NULL);
+    AT(shader.fragment_wgsl != NULL);
     visual.kind = DVZ_SCENE_VISUAL_DESC_TEXTURED_MESH;
-    AT(!_scene_visual_shader_desc_resolve(&visual, false, true, "_glsl", &shader));
+    AT(_scene_visual_shader_desc_resolve(&visual, false, true, "_glsl", &shader));
+    AT(shader.fragment_glsl != NULL);
+    AT(shader.fragment_wgsl != NULL);
+    AT(strcmp(shader.fragment_spirv_key, "mesh_textured_wboit_frag") == 0);
     return 0;
 }
 
@@ -3296,9 +3318,9 @@ int test_scene_visual_technique_eligibility_preflight(TstContext* suite, const T
     AT(dvz_panel_add_visual(panel, point, NULL) == DVZ_OK);
     DvzCapabilitySnapshot caps = dvz_capability_snapshot();
     DvzDiagnosticReport report;
-    const DvzAlphaMode modes[] = {DVZ_ALPHA_WBOIT, DVZ_ALPHA_DEPTH_PEEL, DVZ_ALPHA_MASK};
-    const char* reasons[] = {"accumulation shaders", "coverage and bounds shaders", "cutoff semantics"};
-    for (uint32_t i = 0; i < 3; i++)
+    const DvzAlphaMode modes[] = {DVZ_ALPHA_DEPTH_PEEL, DVZ_ALPHA_MASK};
+    const char* reasons[] = {"coverage and bounds shaders", "cutoff semantics"};
+    for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(modes); i++)
     {
         AT(dvz_visual_set_alpha_mode(point, modes[i]) == DVZ_OK);
         dvz_diagnostic_report_init(&report);
@@ -3375,9 +3397,10 @@ int test_scene_visual_technique_eligibility_preflight(TstContext* suite, const T
     const char* paint_error = _scene_visual_technique_eligibility_error(paint_mesh);
     AT(paint_error != NULL && strstr(paint_error, "unlit material") != NULL);
     paint_mesh->material.model = DVZ_MATERIAL_MODEL_UNLIT;
+    const DvzAlphaMode paint_modes[] = {DVZ_ALPHA_MASK, DVZ_ALPHA_WBOIT, DVZ_ALPHA_DEPTH_PEEL};
     for (uint32_t i = 0; i < 3; i++)
     {
-        AT(dvz_visual_set_alpha_mode(paint_mesh, modes[i]) == DVZ_OK);
+        AT(dvz_visual_set_alpha_mode(paint_mesh, paint_modes[i]) == DVZ_OK);
         paint_error = _scene_visual_technique_eligibility_error(paint_mesh);
         AT(paint_error != NULL && strstr(paint_error, "mask and OIT") != NULL);
     }

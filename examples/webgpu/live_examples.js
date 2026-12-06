@@ -1,5 +1,11 @@
 export const LIVE_EXAMPLES = [
   {
+    id: "features_indexed_item_state",
+    label: "Indexed Item State",
+    scenarioId: "features_indexed_item_state",
+    animate: true,
+  },
+  {
     id: "start_scatter",
     label: "Scatter Plot",
     scenarioId: "start_scatter",
@@ -488,9 +494,20 @@ export const LIVE_EXAMPLES = [
     scenarioId: "features_controller_arcball",
   },
   {
+    id: "features_scientific_wboit",
+    label: "Scientific 3D Transparency",
+    scenarioId: "features_scientific_wboit",
+    animate: true,
+  },
+  {
     id: "features_mesh_texture",
     label: "Textured Mesh",
     scenarioId: "features_mesh_texture",
+  },
+  {
+    id: "features_sampled_planes",
+    label: "Sampled Planes",
+    scenarioId: "features_sampled_planes",
   },
   {
     id: "features_reference_grid",

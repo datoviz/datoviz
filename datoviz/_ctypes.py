@@ -360,10 +360,18 @@ DVZ_APP_SCHEDULE_CONTINUOUS = DvzAppScheduleMode.DVZ_APP_SCHEDULE_CONTINUOUS
 class DvzArcballFlags(CtypesEnum):
     DVZ_ARCBALL_FLAGS_NONE = 0
     DVZ_ARCBALL_FLAGS_CONSTRAIN = 1
+    DVZ_ARCBALL_FLAGS_VIEWPORT_ORBIT = 2
+    DVZ_ARCBALL_FLAGS_SCREEN_PAN = 4
+    DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT = 8
+    DVZ_ARCBALL_FLAGS_PROJECTION_ZOOM = 16
 
 
 DVZ_ARCBALL_FLAGS_NONE = DvzArcballFlags.DVZ_ARCBALL_FLAGS_NONE
 DVZ_ARCBALL_FLAGS_CONSTRAIN = DvzArcballFlags.DVZ_ARCBALL_FLAGS_CONSTRAIN
+DVZ_ARCBALL_FLAGS_VIEWPORT_ORBIT = DvzArcballFlags.DVZ_ARCBALL_FLAGS_VIEWPORT_ORBIT
+DVZ_ARCBALL_FLAGS_SCREEN_PAN = DvzArcballFlags.DVZ_ARCBALL_FLAGS_SCREEN_PAN
+DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT = DvzArcballFlags.DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT
+DVZ_ARCBALL_FLAGS_PROJECTION_ZOOM = DvzArcballFlags.DVZ_ARCBALL_FLAGS_PROJECTION_ZOOM
 
 
 class DvzBackend(CtypesEnum):
@@ -1635,6 +1643,11 @@ class DvzGuiDataEventType(CtypesEnum):
     DVZ_GUI_DATA_EVENT_EXPANSION_CHANGED = 3
     DVZ_GUI_DATA_EVENT_SORT_CHANGED = 4
     DVZ_GUI_DATA_EVENT_FILTER_CHANGED = 5
+    DVZ_GUI_DATA_EVENT_ROW_CLICKED = 6
+    DVZ_GUI_DATA_EVENT_DISCLOSURE_CLICKED = 7
+    DVZ_GUI_DATA_EVENT_KEY_PRESSED = 8
+    DVZ_GUI_DATA_EVENT_HOVER_CHANGED = 9
+    DVZ_GUI_DATA_EVENT_FOCUS_CHANGED = 10
 
 
 DVZ_GUI_DATA_EVENT_NONE = DvzGuiDataEventType.DVZ_GUI_DATA_EVENT_NONE
@@ -1643,6 +1656,11 @@ DVZ_GUI_DATA_EVENT_ACTIVATED = DvzGuiDataEventType.DVZ_GUI_DATA_EVENT_ACTIVATED
 DVZ_GUI_DATA_EVENT_EXPANSION_CHANGED = DvzGuiDataEventType.DVZ_GUI_DATA_EVENT_EXPANSION_CHANGED
 DVZ_GUI_DATA_EVENT_SORT_CHANGED = DvzGuiDataEventType.DVZ_GUI_DATA_EVENT_SORT_CHANGED
 DVZ_GUI_DATA_EVENT_FILTER_CHANGED = DvzGuiDataEventType.DVZ_GUI_DATA_EVENT_FILTER_CHANGED
+DVZ_GUI_DATA_EVENT_ROW_CLICKED = DvzGuiDataEventType.DVZ_GUI_DATA_EVENT_ROW_CLICKED
+DVZ_GUI_DATA_EVENT_DISCLOSURE_CLICKED = DvzGuiDataEventType.DVZ_GUI_DATA_EVENT_DISCLOSURE_CLICKED
+DVZ_GUI_DATA_EVENT_KEY_PRESSED = DvzGuiDataEventType.DVZ_GUI_DATA_EVENT_KEY_PRESSED
+DVZ_GUI_DATA_EVENT_HOVER_CHANGED = DvzGuiDataEventType.DVZ_GUI_DATA_EVENT_HOVER_CHANGED
+DVZ_GUI_DATA_EVENT_FOCUS_CHANGED = DvzGuiDataEventType.DVZ_GUI_DATA_EVENT_FOCUS_CHANGED
 
 
 class DvzGuiDataSetFlags(CtypesEnum):
@@ -1673,11 +1691,13 @@ class DvzGuiDataWidgetFlags(CtypesEnum):
     DVZ_GUI_DATA_WIDGET_FLAGS_NONE = 0
     DVZ_GUI_DATA_WIDGET_FLAGS_MULTI_SELECT = 1
     DVZ_GUI_DATA_WIDGET_FLAGS_FILTER = 2
+    DVZ_GUI_DATA_WIDGET_FLAGS_CONTROLLED = 4
 
 
 DVZ_GUI_DATA_WIDGET_FLAGS_NONE = DvzGuiDataWidgetFlags.DVZ_GUI_DATA_WIDGET_FLAGS_NONE
 DVZ_GUI_DATA_WIDGET_FLAGS_MULTI_SELECT = DvzGuiDataWidgetFlags.DVZ_GUI_DATA_WIDGET_FLAGS_MULTI_SELECT
 DVZ_GUI_DATA_WIDGET_FLAGS_FILTER = DvzGuiDataWidgetFlags.DVZ_GUI_DATA_WIDGET_FLAGS_FILTER
+DVZ_GUI_DATA_WIDGET_FLAGS_CONTROLLED = DvzGuiDataWidgetFlags.DVZ_GUI_DATA_WIDGET_FLAGS_CONTROLLED
 
 
 class DvzGuiDockSlot(CtypesEnum):
@@ -1699,11 +1719,45 @@ class DvzGuiFlags(CtypesEnum):
     DVZ_GUI_FLAGS_NONE = 0
     DVZ_GUI_FLAGS_DOCKING = 1
     DVZ_GUI_FLAGS_DOCKSPACE = 2
+    DVZ_GUI_FLAGS_NAV_KEYBOARD = 4
 
 
 DVZ_GUI_FLAGS_NONE = DvzGuiFlags.DVZ_GUI_FLAGS_NONE
 DVZ_GUI_FLAGS_DOCKING = DvzGuiFlags.DVZ_GUI_FLAGS_DOCKING
 DVZ_GUI_FLAGS_DOCKSPACE = DvzGuiFlags.DVZ_GUI_FLAGS_DOCKSPACE
+DVZ_GUI_FLAGS_NAV_KEYBOARD = DvzGuiFlags.DVZ_GUI_FLAGS_NAV_KEYBOARD
+
+
+class DvzGuiIcon(CtypesEnum):
+    DVZ_GUI_ICON_CLEAR = 0
+    DVZ_GUI_ICON_SETTINGS = 1
+    DVZ_GUI_ICON_INFO = 2
+    DVZ_GUI_ICON_EXPAND = 3
+    DVZ_GUI_ICON_COLLAPSE = 4
+    DVZ_GUI_ICON_MULTISELECT = 5
+    DVZ_GUI_ICON_ELLIPSIS = 6
+    DVZ_GUI_ICON_SORT = 7
+
+
+DVZ_GUI_ICON_CLEAR = DvzGuiIcon.DVZ_GUI_ICON_CLEAR
+DVZ_GUI_ICON_SETTINGS = DvzGuiIcon.DVZ_GUI_ICON_SETTINGS
+DVZ_GUI_ICON_INFO = DvzGuiIcon.DVZ_GUI_ICON_INFO
+DVZ_GUI_ICON_EXPAND = DvzGuiIcon.DVZ_GUI_ICON_EXPAND
+DVZ_GUI_ICON_COLLAPSE = DvzGuiIcon.DVZ_GUI_ICON_COLLAPSE
+DVZ_GUI_ICON_MULTISELECT = DvzGuiIcon.DVZ_GUI_ICON_MULTISELECT
+DVZ_GUI_ICON_ELLIPSIS = DvzGuiIcon.DVZ_GUI_ICON_ELLIPSIS
+DVZ_GUI_ICON_SORT = DvzGuiIcon.DVZ_GUI_ICON_SORT
+
+
+class DvzGuiIconButtonFlags(CtypesEnum):
+    DVZ_GUI_ICON_BUTTON_FLAGS_NONE = 0
+    DVZ_GUI_ICON_BUTTON_FLAGS_ACTIVE = 1
+    DVZ_GUI_ICON_BUTTON_FLAGS_DISABLED = 2
+
+
+DVZ_GUI_ICON_BUTTON_FLAGS_NONE = DvzGuiIconButtonFlags.DVZ_GUI_ICON_BUTTON_FLAGS_NONE
+DVZ_GUI_ICON_BUTTON_FLAGS_ACTIVE = DvzGuiIconButtonFlags.DVZ_GUI_ICON_BUTTON_FLAGS_ACTIVE
+DVZ_GUI_ICON_BUTTON_FLAGS_DISABLED = DvzGuiIconButtonFlags.DVZ_GUI_ICON_BUTTON_FLAGS_DISABLED
 
 
 class DvzGuiTableColumnFlags(CtypesEnum):
@@ -1734,15 +1788,44 @@ DVZ_GUI_TABLE_COLUMN_BOOL = DvzGuiTableColumnType.DVZ_GUI_TABLE_COLUMN_BOOL
 DVZ_GUI_TABLE_COLUMN_COLOR = DvzGuiTableColumnType.DVZ_GUI_TABLE_COLUMN_COLOR
 
 
+class DvzGuiTreeAnnotationFlags(CtypesEnum):
+    DVZ_GUI_TREE_ANNOTATION_FLAGS_NONE = 0
+    DVZ_GUI_TREE_ANNOTATION_FLAGS_MISSING = 1
+
+
+DVZ_GUI_TREE_ANNOTATION_FLAGS_NONE = DvzGuiTreeAnnotationFlags.DVZ_GUI_TREE_ANNOTATION_FLAGS_NONE
+DVZ_GUI_TREE_ANNOTATION_FLAGS_MISSING = DvzGuiTreeAnnotationFlags.DVZ_GUI_TREE_ANNOTATION_FLAGS_MISSING
+
+
+class DvzGuiTreeLayoutFlags(CtypesEnum):
+    DVZ_GUI_TREE_LAYOUT_FLAGS_NONE = 0
+    DVZ_GUI_TREE_LAYOUT_FLAGS_EXACT_SPACING = 1
+    DVZ_GUI_TREE_LAYOUT_FLAGS_READABLE_SECONDARY = 2
+
+
+DVZ_GUI_TREE_LAYOUT_FLAGS_NONE = DvzGuiTreeLayoutFlags.DVZ_GUI_TREE_LAYOUT_FLAGS_NONE
+DVZ_GUI_TREE_LAYOUT_FLAGS_EXACT_SPACING = DvzGuiTreeLayoutFlags.DVZ_GUI_TREE_LAYOUT_FLAGS_EXACT_SPACING
+DVZ_GUI_TREE_LAYOUT_FLAGS_READABLE_SECONDARY = DvzGuiTreeLayoutFlags.DVZ_GUI_TREE_LAYOUT_FLAGS_READABLE_SECONDARY
+
+
+class DvzGuiTreeLimits(CtypesEnum):
+    DVZ_GUI_TREE_CONTROLLED_EVENT_CAPACITY = 32
+
+
+DVZ_GUI_TREE_CONTROLLED_EVENT_CAPACITY = DvzGuiTreeLimits.DVZ_GUI_TREE_CONTROLLED_EVENT_CAPACITY
+
+
 class DvzGuiViewportFlags(CtypesEnum):
     DVZ_GUI_VIEWPORT_FLAGS_NONE = 0
     DVZ_GUI_VIEWPORT_FLAGS_FORWARD_INPUT = 1
     DVZ_GUI_VIEWPORT_FLAGS_RENDER_WHEN_HIDDEN = 2
+    DVZ_GUI_VIEWPORT_FLAGS_NONBLOCKING = 4
 
 
 DVZ_GUI_VIEWPORT_FLAGS_NONE = DvzGuiViewportFlags.DVZ_GUI_VIEWPORT_FLAGS_NONE
 DVZ_GUI_VIEWPORT_FLAGS_FORWARD_INPUT = DvzGuiViewportFlags.DVZ_GUI_VIEWPORT_FLAGS_FORWARD_INPUT
 DVZ_GUI_VIEWPORT_FLAGS_RENDER_WHEN_HIDDEN = DvzGuiViewportFlags.DVZ_GUI_VIEWPORT_FLAGS_RENDER_WHEN_HIDDEN
+DVZ_GUI_VIEWPORT_FLAGS_NONBLOCKING = DvzGuiViewportFlags.DVZ_GUI_VIEWPORT_FLAGS_NONBLOCKING
 
 
 class DvzGuideKind(CtypesEnum):
@@ -1859,6 +1942,38 @@ class DvzHorizontalAnchor(CtypesEnum):
 DVZ_HORIZONTAL_ANCHOR_LEFT = DvzHorizontalAnchor.DVZ_HORIZONTAL_ANCHOR_LEFT
 DVZ_HORIZONTAL_ANCHOR_CENTER = DvzHorizontalAnchor.DVZ_HORIZONTAL_ANCHOR_CENTER
 DVZ_HORIZONTAL_ANCHOR_RIGHT = DvzHorizontalAnchor.DVZ_HORIZONTAL_ANCHOR_RIGHT
+
+
+class DvzHostInputOrigin(CtypesEnum):
+    DVZ_HOST_INPUT_LIVE = 0
+    DVZ_HOST_INPUT_REPLAY = 1
+
+
+DVZ_HOST_INPUT_LIVE = DvzHostInputOrigin.DVZ_HOST_INPUT_LIVE
+DVZ_HOST_INPUT_REPLAY = DvzHostInputOrigin.DVZ_HOST_INPUT_REPLAY
+
+
+class DvzHostInputType(CtypesEnum):
+    DVZ_HOST_INPUT_MOVE = 1
+    DVZ_HOST_INPUT_BUTTON = 2
+    DVZ_HOST_INPUT_WHEEL = 3
+    DVZ_HOST_INPUT_KEY = 4
+    DVZ_HOST_INPUT_TEXT = 5
+    DVZ_HOST_INPUT_FOCUS = 6
+    DVZ_HOST_INPUT_ENTER = 7
+    DVZ_HOST_INPUT_METRICS = 8
+    DVZ_HOST_INPUT_CANCEL = 9
+
+
+DVZ_HOST_INPUT_MOVE = DvzHostInputType.DVZ_HOST_INPUT_MOVE
+DVZ_HOST_INPUT_BUTTON = DvzHostInputType.DVZ_HOST_INPUT_BUTTON
+DVZ_HOST_INPUT_WHEEL = DvzHostInputType.DVZ_HOST_INPUT_WHEEL
+DVZ_HOST_INPUT_KEY = DvzHostInputType.DVZ_HOST_INPUT_KEY
+DVZ_HOST_INPUT_TEXT = DvzHostInputType.DVZ_HOST_INPUT_TEXT
+DVZ_HOST_INPUT_FOCUS = DvzHostInputType.DVZ_HOST_INPUT_FOCUS
+DVZ_HOST_INPUT_ENTER = DvzHostInputType.DVZ_HOST_INPUT_ENTER
+DVZ_HOST_INPUT_METRICS = DvzHostInputType.DVZ_HOST_INPUT_METRICS
+DVZ_HOST_INPUT_CANCEL = DvzHostInputType.DVZ_HOST_INPUT_CANCEL
 
 
 class DvzImageSampling(CtypesEnum):
@@ -2490,6 +2605,7 @@ class DvzPointerEventType(CtypesEnum):
     DVZ_POINTER_EVENT_DRAG_START = 10
     DVZ_POINTER_EVENT_DRAG = 11
     DVZ_POINTER_EVENT_DRAG_STOP = 12
+    DVZ_POINTER_EVENT_CANCEL = 13
     DVZ_POINTER_EVENT_WHEEL = 20
     DVZ_POINTER_EVENT_ALL = 255
 
@@ -2503,6 +2619,7 @@ DVZ_POINTER_EVENT_DOUBLE_CLICK = DvzPointerEventType.DVZ_POINTER_EVENT_DOUBLE_CL
 DVZ_POINTER_EVENT_DRAG_START = DvzPointerEventType.DVZ_POINTER_EVENT_DRAG_START
 DVZ_POINTER_EVENT_DRAG = DvzPointerEventType.DVZ_POINTER_EVENT_DRAG
 DVZ_POINTER_EVENT_DRAG_STOP = DvzPointerEventType.DVZ_POINTER_EVENT_DRAG_STOP
+DVZ_POINTER_EVENT_CANCEL = DvzPointerEventType.DVZ_POINTER_EVENT_CANCEL
 DVZ_POINTER_EVENT_WHEEL = DvzPointerEventType.DVZ_POINTER_EVENT_WHEEL
 DVZ_POINTER_EVENT_ALL = DvzPointerEventType.DVZ_POINTER_EVENT_ALL
 
@@ -2980,6 +3097,15 @@ DVZ_SELECT_REPLACE = DvzSelectMode.DVZ_SELECT_REPLACE
 DVZ_SELECT_ADDITIVE = DvzSelectMode.DVZ_SELECT_ADDITIVE
 DVZ_SELECT_SUBTRACT = DvzSelectMode.DVZ_SELECT_SUBTRACT
 DVZ_SELECT_TOGGLE = DvzSelectMode.DVZ_SELECT_TOGGLE
+
+
+class DvzSelectionFlags(CtypesEnum):
+    DVZ_SELECTION_FLAGS_NONE = 0
+    DVZ_SELECTION_FLAGS_NO_CARD = 1
+
+
+DVZ_SELECTION_FLAGS_NONE = DvzSelectionFlags.DVZ_SELECTION_FLAGS_NONE
+DVZ_SELECTION_FLAGS_NO_CARD = DvzSelectionFlags.DVZ_SELECTION_FLAGS_NO_CARD
 
 
 class DvzShaderCompileStatus(CtypesEnum):
@@ -4164,7 +4290,15 @@ class DvzGuiTree(ctypes.Structure):
     pass
 
 
+class DvzGuiTreeAnnotation(ctypes.Structure):
+    pass
+
+
 class DvzGuiTreeLayout(ctypes.Structure):
+    pass
+
+
+class DvzGuiTreeTextSpan(ctypes.Structure):
     pass
 
 
@@ -4201,6 +4335,22 @@ class DvzGuideSpan(ctypes.Structure):
 
 
 class DvzGuideSpanDesc(ctypes.Structure):
+    pass
+
+
+class DvzScaleXY(ctypes.Structure):
+    pass
+
+
+class DvzWindowMetrics(ctypes.Structure):
+    pass
+
+
+class DvzHostInputEvent(ctypes.Structure):
+    pass
+
+
+class DvzHostInputState(ctypes.Structure):
     pass
 
 
@@ -4285,6 +4435,14 @@ class DvzItemInteractionDesc(ctypes.Structure):
 
 
 class DvzItemRange(ctypes.Structure):
+    pass
+
+
+class DvzItemStateBuffer(ctypes.Structure):
+    pass
+
+
+class DvzItemStateBufferDesc(ctypes.Structure):
     pass
 
 
@@ -4573,10 +4731,6 @@ class DvzScaleCategory(ctypes.Structure):
 
 
 class DvzScaleDesc(ctypes.Structure):
-    pass
-
-
-class DvzScaleXY(ctypes.Structure):
     pass
 
 
@@ -4888,10 +5042,6 @@ class DvzWindowHost(ctypes.Structure):
     pass
 
 
-class DvzWindowMetrics(ctypes.Structure):
-    pass
-
-
 class DvzWindowSurface(ctypes.Structure):
     pass
 
@@ -4916,6 +5066,9 @@ DvzErrorCallback = ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_char_p, ctypes.
 
 
 DvzGuiCallback = ctypes.CFUNCTYPE(None, ctypes.POINTER(DvzGui), ctypes.POINTER(DvzView), ctypes.c_void_p)
+
+
+DvzHostInputCallback = ctypes.CFUNCTYPE(None, ctypes.POINTER(DvzWindow), ctypes.POINTER(DvzHostInputEvent), ctypes.c_int, ctypes.c_void_p)
 
 
 DvzInputCallback = ctypes.CFUNCTYPE(None, ctypes.POINTER(DvzInputRouter), ctypes.POINTER(DvzInputEvent), ctypes.c_void_p)
@@ -5099,6 +5252,9 @@ DvzArcballDesc._fields_ = [
     ('width', ctypes.c_float),
     ('height', ctypes.c_float),
     ('controller_flags', ctypes.c_uint32),
+    ('zoom_speed', ctypes.c_float),
+    ('orbit_zoom_start', ctypes.c_float),
+    ('orbit_zoom_end', ctypes.c_float),
 ]
 
 
@@ -6007,6 +6163,22 @@ DvzGuiTableColumnDesc._fields_ = [
 ]
 
 
+DvzGuiTreeAnnotation._fields_ = [
+    ('struct_size', ctypes.c_uint32),
+    ('flags', ctypes.c_uint32),
+    ('row_key', ctypes.c_uint64),
+    ('value_text', ctypes.c_char_p),
+    ('tooltip', ctypes.c_char_p),
+    ('label_span_count', ctypes.c_uint32),
+    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
+    ('label_spans', ctypes.POINTER(DvzGuiTreeTextSpan)),
+    ('secondary_span_count', ctypes.c_uint32),
+    ('_ctypes_padding_1', (ctypes.c_uint8 * 4)),
+    ('secondary_spans', ctypes.POINTER(DvzGuiTreeTextSpan)),
+    ('reserved', (ctypes.c_uint32 * 2)),
+]
+
+
 DvzGuiTreeLayout._fields_ = [
     ('struct_size', ctypes.c_uint32),
     ('flags', ctypes.c_uint32),
@@ -6017,6 +6189,12 @@ DvzGuiTreeLayout._fields_ = [
     ('swatch_gap_em', ctypes.c_float),
     ('secondary_gap_em', ctypes.c_float),
     ('reserved', (ctypes.c_uint32 * 2)),
+]
+
+
+DvzGuiTreeTextSpan._fields_ = [
+    ('start', ctypes.c_uint32),
+    ('length', ctypes.c_uint32),
 ]
 
 
@@ -6108,6 +6286,64 @@ DvzGuideSpanDesc._fields_ = [
     ('outline_width_px', ctypes.c_float),
     ('z_layer', ctypes.c_int32),
     ('label', ctypes.c_char_p),
+]
+
+
+DvzScaleXY._fields_ = [
+    ('x', ctypes.c_float),
+    ('y', ctypes.c_float),
+]
+
+
+DvzWindowMetrics._fields_ = [
+    ('logical_size', DvzExtent),
+    ('native_size', DvzExtent),
+    ('surface_size', DvzExtent),
+    ('render_size', DvzExtent),
+    ('content_scale', DvzScaleXY),
+    ('framebuffer_scale', DvzScaleXY),
+    ('device_scale', DvzScaleXY),
+    ('native_to_logical', DvzScaleXY),
+    ('refresh_rate_hz', ctypes.c_uint32),
+    ('active_hidpi_policy', ctypes.c_int),
+    ('generation', ctypes.c_uint64),
+]
+
+
+DvzHostInputEvent._fields_ = [
+    ('type', ctypes.c_int),
+    ('timestamp_ns', ctypes.c_uint64),
+    ('x', ctypes.c_double),
+    ('y', ctypes.c_double),
+    ('dx', ctypes.c_double),
+    ('dy', ctypes.c_double),
+    ('button', ctypes.c_int32),
+    ('key', ctypes.c_int32),
+    ('logical_key', ctypes.c_int32),
+    ('gui_mods', ctypes.c_int32),
+    ('scancode', ctypes.c_int32),
+    ('action', ctypes.c_int32),
+    ('mods', ctypes.c_int32),
+    ('utf8', ctypes.c_char_p),
+    ('byte_size', ctypes.c_uint32),
+    ('focused', ctypes.c_bool),
+    ('entered', ctypes.c_bool),
+    ('metrics', DvzWindowMetrics),
+]
+
+
+DvzHostInputState._fields_ = [
+    ('x', ctypes.c_double),
+    ('y', ctypes.c_double),
+    ('timestamp_ns', ctypes.c_uint64),
+    ('buttons', ctypes.c_uint32),
+    ('held_key_count', ctypes.c_uint32),
+    ('mods', ctypes.c_int32),
+    ('focused', ctypes.c_bool),
+    ('entered', ctypes.c_bool),
+    ('replaying', ctypes.c_bool),
+    ('unsupported_operation', ctypes.c_bool),
+    ('delta_seconds', ctypes.c_double),
 ]
 
 
@@ -6283,6 +6519,14 @@ DvzItemInteractionDesc._fields_ = [
 DvzItemRange._fields_ = [
     ('first_item', ctypes.c_uint32),
     ('item_count', ctypes.c_uint32),
+]
+
+
+DvzItemStateBufferDesc._fields_ = [
+    ('struct_size', ctypes.c_uint32),
+    ('flags', ctypes.c_uint32),
+    ('slot_count', ctypes.c_uint32),
+    ('words', ctypes.POINTER(ctypes.c_uint32)),
 ]
 
 
@@ -6953,12 +7197,6 @@ DvzScaleDesc._fields_ = [
 ]
 
 
-DvzScaleXY._fields_ = [
-    ('x', ctypes.c_float),
-    ('y', ctypes.c_float),
-]
-
-
 DvzSceneBufferDesc._fields_ = [
     ('struct_size', ctypes.c_uint32),
     ('flags', ctypes.c_uint32),
@@ -7342,6 +7580,7 @@ DvzViewDesc._fields_ = [
     ('user_scale', ctypes.c_float),
     ('render_scale', ctypes.c_float),
     ('title', ctypes.c_char_p),
+    ('fit_workarea', ctypes.c_bool),
     ('has_position', ctypes.c_bool),
     ('x', ctypes.c_int32),
     ('y', ctypes.c_int32),
@@ -7486,6 +7725,7 @@ DvzWindowConfig._fields_ = [
     ('visible', ctypes.c_bool),
     ('user_scale', ctypes.c_float),
     ('hidpi_policy', ctypes.c_int),
+    ('fit_workarea', ctypes.c_bool),
     ('has_position', ctypes.c_bool),
     ('x', ctypes.c_int32),
     ('y', ctypes.c_int32),
@@ -7498,21 +7738,6 @@ DvzWindowGlfwInputCallbacks._fields_ = [
     ('scroll', DvzWindowGlfwScrollCallback),
     ('key', DvzWindowGlfwKeyCallback),
     ('character', DvzWindowGlfwCharCallback),
-]
-
-
-DvzWindowMetrics._fields_ = [
-    ('logical_size', DvzExtent),
-    ('native_size', DvzExtent),
-    ('surface_size', DvzExtent),
-    ('render_size', DvzExtent),
-    ('content_scale', DvzScaleXY),
-    ('framebuffer_scale', DvzScaleXY),
-    ('device_scale', DvzScaleXY),
-    ('native_to_logical', DvzScaleXY),
-    ('refresh_rate_hz', ctypes.c_uint32),
-    ('active_hidpi_policy', ctypes.c_int),
-    ('generation', ctypes.c_uint64),
 ]
 
 
@@ -8566,6 +8791,26 @@ else:
 
 
 try:
+    dvz_app_step = dvz.dvz_app_step
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_app_step')
+else:
+    dvz_app_step.__doc__ = """/**
+ * Advance one ordinary scheduler iteration with a bounded host wait.
+ *
+ * Uses the same invalidation, pacing and close policy as the interactive run loop. The timeout
+ * bounds event waiting only: rendering and callbacks may take longer. A zero timeout polls.
+ * Does not wait for GPU completion or reset/report frame timing. Call on the owner thread.
+ *
+ * @param app borrowed app
+ * @param timeout_seconds finite nonnegative maximum host wait in seconds
+ * @return submitted view-frame count, -2 when the exit policy stops the app, or -1 on error
+ */"""
+    dvz_app_step.argtypes = [ctypes.POINTER(DvzApp), ctypes.c_double]
+    dvz_app_step.restype = ctypes.c_int
+
+
+try:
     dvz_app_stop = dvz.dvz_app_stop
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_app_stop')
@@ -8726,7 +8971,7 @@ else:
     dvz_arcball_desc.__doc__ = """/**
  * Return the default standalone arcball descriptor.
  *
- * The default viewport is 800 by 600 pixels and no controller flags are enabled.
+ * The default viewport is 800 by 600 pixels, wheel zoom speed is 2, and no controller flags are enabled.
  *
  * @return a fully initialized descriptor that callers may modify
  */"""
@@ -8853,10 +9098,11 @@ except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_arcball_pan')
 else:
     dvz_arcball_pan.__doc__ = """/**
- * Set the camera view-plane pan offset.
+ * Set the camera view-plane pan offset, or normalized clip offset with SCREEN_PAN.
  *
  * @param arcball arcball controller
- * @param pan panel-plane pan offset
+ * @param pan offset; SCREEN_PAN uses +X right, +Y up, 2 units per panel extent;
+ * PROJECTION_ZOOM expresses this offset before image magnification
  * @return DVZ_OK on success, DVZ_ERROR on validation error
  */"""
     dvz_arcball_pan.argtypes = [ctypes.POINTER(DvzArcball), (ctypes.c_float * 2)]
@@ -9001,7 +9247,7 @@ except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_arcball_zoom')
 else:
     dvz_arcball_zoom.__doc__ = """/**
- * Set the camera dolly factor.
+ * Set the camera dolly factor, or image magnification with PROJECTION_ZOOM.
  *
  * @param arcball arcball controller
  * @param zoom uniform zoom factor
@@ -19631,6 +19877,25 @@ else:
 
 
 try:
+    dvz_gui_content_avail = dvz.dvz_gui_content_avail
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_gui_content_avail')
+else:
+    dvz_gui_content_avail.__doc__ = """/**
+ * Return available content width and height in host-window logical pixels.
+ *
+ * Call inside a window or child region. The active font and user scale already affect layout;
+ * callers must not apply either scale again to the returned distances.
+ *
+ * @param gui the GUI overlay
+ * @param out_size output width and height
+ * @return whether the size was written
+ */"""
+    dvz_gui_content_avail.argtypes = [ctypes.POINTER(DvzGui), (ctypes.c_float * 2)]
+    dvz_gui_content_avail.restype = ctypes.c_bool
+
+
+try:
     dvz_gui_current_window_docked = dvz.dvz_gui_current_window_docked
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_gui_current_window_docked')
@@ -19744,6 +20009,32 @@ else:
 
 
 try:
+    dvz_gui_icon_button = dvz.dvz_gui_icon_button
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_gui_icon_button')
+else:
+    dvz_gui_icon_button.__doc__ = """/**
+ * Show a square vector-icon button with ordinary native navigation.
+ *
+ * Set DVZ_GUI_FLAGS_NAV_KEYBOARD in the GUI config to enable keyboard navigation.
+ *
+ * The identifier is stable and scopes native state; it is never drawn as a label. An optional
+ * tooltip appears only while hovered (including disabled buttons) or keyboard focused.
+ * ACTIVE provides a persistent selected appearance; DISABLED suppresses all activation.
+ *
+ * @param gui the GUI overlay
+ * @param id stable, non-empty UTF-8 identifier
+ * @param icon built-in glyph
+ * @param size square extent in logical pixels, or 0 for active font height plus frame padding
+ * @param tooltip optional borrowed tooltip text, or NULL
+ * @param flags bitwise OR of DvzGuiIconButtonFlags
+ * @return whether activated; false for invalid input or a disabled button
+ */"""
+    dvz_gui_icon_button.argtypes = [ctypes.POINTER(DvzGui), ctypes.c_char_p, ctypes.c_int, ctypes.c_float, ctypes.c_char_p, ctypes.c_uint32]
+    dvz_gui_icon_button.restype = ctypes.c_bool
+
+
+try:
     dvz_gui_input_text = dvz.dvz_gui_input_text
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_gui_input_text')
@@ -19759,6 +20050,25 @@ else:
  */"""
     dvz_gui_input_text.argtypes = [ctypes.POINTER(DvzGui), ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]
     dvz_gui_input_text.restype = ctypes.c_bool
+
+
+try:
+    dvz_gui_input_text_with_hint = dvz.dvz_gui_input_text_with_hint
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_gui_input_text_with_hint')
+else:
+    dvz_gui_input_text_with_hint.__doc__ = """/**
+ * Show a fixed-capacity UTF-8 input with a hint while its value is empty.
+ *
+ * @param gui the GUI overlay
+ * @param label stable input label or hidden identifier
+ * @param hint text shown when the buffer is empty
+ * @param value mutable null-terminated buffer borrowed for the call
+ * @param capacity buffer capacity in bytes, including the terminator
+ * @return whether the value changed
+ */"""
+    dvz_gui_input_text_with_hint.argtypes = [ctypes.POINTER(DvzGui), ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]
+    dvz_gui_input_text_with_hint.restype = ctypes.c_bool
 
 
 try:
@@ -19821,8 +20131,8 @@ else:
  * Place the next item on the same line.
  *
  * @param gui the GUI overlay
- * @param offset_from_start_x x offset from start, or 0
- * @param spacing spacing between items, or -1 for default
+ * @param offset_from_start_x logical x offset from start, or 0 for following the previous item
+ * @param spacing logical spacing between items, or -1 for the native default
  */"""
     dvz_gui_same_line.argtypes = [ctypes.POINTER(DvzGui), ctypes.c_float, ctypes.c_float]
     dvz_gui_same_line.restype = None
@@ -19841,6 +20151,49 @@ else:
  */"""
     dvz_gui_separator_text.argtypes = [ctypes.POINTER(DvzGui), ctypes.c_char_p]
     dvz_gui_separator_text.restype = None
+
+
+try:
+    dvz_gui_set_next_item_width = dvz.dvz_gui_set_next_item_width
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_gui_set_next_item_width')
+else:
+    dvz_gui_set_next_item_width.__doc__ = """/**
+ * Set the width of the next input or other width-aware item in logical pixels.
+ *
+ * A positive width is fixed; zero uses the native default. A negative width aligns the item's
+ * right edge that many logical pixels before the available right edge (-1 leaves one pixel).
+ * Font and user scaling are not applied to explicit logical distances.
+ *
+ * @param gui the GUI overlay
+ * @param width finite logical width or right-edge offset
+ */"""
+    dvz_gui_set_next_item_width.argtypes = [ctypes.POINTER(DvzGui), ctypes.c_float]
+    dvz_gui_set_next_item_width.restype = None
+
+
+try:
+    dvz_gui_set_next_window_rect = dvz.dvz_gui_set_next_window_rect
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_gui_set_next_window_rect')
+else:
+    dvz_gui_set_next_window_rect.__doc__ = """/**
+ * Set a bounded rectangle for the next ordinary GUI window.
+ *
+ * Coordinates and extents are host-window logical pixels. Positive finite extents respect the
+ * native window minimum, are clamped to the host display, then the position is clamped to keep
+ * the entire window inside it. A display smaller than the native minimum rejects the request.
+ * Call before dvz_gui_begin(); the explicit size takes precedence over default_window_width.
+ * Use Dear ImGui window flags such as NoDocking in dvz_gui_begin() for floating tool windows.
+ * This does not open a popup or change window lifetime; always pair begin/end as usual.
+ *
+ * @param gui the GUI overlay
+ * @param rect borrowed requested rectangle
+ * @param condition Dear ImGui condition: 0 or 1 Always, 2 Once, 4 FirstUseEver, 8 Appearing
+ * @return DVZ_OK if accepted, DVZ_ERROR for invalid arguments or an unavailable display
+ */"""
+    dvz_gui_set_next_window_rect.argtypes = [ctypes.POINTER(DvzGui), ctypes.POINTER(DvzRect), ctypes.c_int]
+    dvz_gui_set_next_window_rect.restype = ctypes.c_int32
 
 
 try:
@@ -20335,6 +20688,20 @@ else:
 
 
 try:
+    dvz_gui_tree_annotation = dvz.dvz_gui_tree_annotation
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_gui_tree_annotation')
+else:
+    dvz_gui_tree_annotation.__doc__ = """/**
+ * Return a default, size-versioned tree annotation.
+ *
+ * @return default annotation
+ */"""
+    dvz_gui_tree_annotation.argtypes = []
+    dvz_gui_tree_annotation.restype = DvzGuiTreeAnnotation
+
+
+try:
     dvz_gui_tree_collapse_all = dvz.dvz_gui_tree_collapse_all
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_gui_tree_collapse_all')
@@ -20370,6 +20737,15 @@ except AttributeError:
 else:
     dvz_gui_tree_draw.__doc__ = """/**
  * Draw a tree and drain interaction events.
+ *
+ * Controlled trees require DVZ_GUI_TREE_CONTROLLED_EVENT_CAPACITY slots; a smaller capacity
+ * returns DVZ_ERROR before draw context or input is consumed. They emit input intents without
+ * mutating selection or expansion. Click flags are DvzKeyModifier; disclosure detail is requested
+ * expanded state. Key detail is a DvzKeyCode for arrows, Home, End, Page Up/Down, Enter, Space, or
+ * Escape. Hover/focus detail is 1 on entry and 0 on exit (row_key remains the affected key). At
+ * most eleven key intents, one click, one disclosure, one activation, and two hover/focus
+ * transitions each are emitted per draw; dropped is always zero. Native filter UI is omitted in
+ * controlled mode.
  *
  * @param gui gui
  * @param tree tree
@@ -20487,7 +20863,8 @@ except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_gui_tree_reveal')
 else:
     dvz_gui_tree_reveal.__doc__ = """/**
- * Expand ancestors and schedule scrolling to one row.
+ * Expand ancestors and schedule scrolling to one row in automatic mode.
+ * Controlled mode requires a projected key and scrolls without changing expansion.
  *
  * @param tree tree
  * @param key key
@@ -20495,6 +20872,27 @@ else:
  */"""
     dvz_gui_tree_reveal.argtypes = [ctypes.POINTER(DvzGuiTree), ctypes.c_uint64]
     dvz_gui_tree_reveal.restype = ctypes.c_int32
+
+
+try:
+    dvz_gui_tree_set_annotations = dvz.dvz_gui_tree_set_annotations
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_gui_tree_set_annotations')
+else:
+    dvz_gui_tree_set_annotations.__doc__ = """/**
+ * Replace copied keyed annotations, strings, and highlight spans atomically.
+ *
+ * Highlight spans must be nonempty, sorted, nonoverlapping UTF-8 byte ranges within the matching
+ * label. The host provides formatted values, missing status, matches, and lineage tooltip text.
+ * Replacing model rows clears annotations. Zero count clears all annotations.
+ *
+ * @param tree tree
+ * @param annotation_count annotation count
+ * @param annotations size-versioned annotations
+ * @return DVZ_OK on success, DVZ_ERROR without changing annotations on failure
+ */"""
+    dvz_gui_tree_set_annotations.argtypes = [ctypes.POINTER(DvzGuiTree), ctypes.c_uint32, ctypes.POINTER(DvzGuiTreeAnnotation)]
+    dvz_gui_tree_set_annotations.restype = ctypes.c_int32
 
 
 try:
@@ -20531,6 +20929,22 @@ else:
 
 
 try:
+    dvz_gui_tree_set_focus = dvz.dvz_gui_tree_set_focus
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_gui_tree_set_focus')
+else:
+    dvz_gui_tree_set_focus.__doc__ = """/**
+ * Request keyboard focus and scrolling for a projected controlled row.
+ *
+ * @param tree controlled tree
+ * @param key projected row key
+ * @return DVZ_OK on success, DVZ_ERROR if the key is outside the projection
+ */"""
+    dvz_gui_tree_set_focus.argtypes = [ctypes.POINTER(DvzGuiTree), ctypes.c_uint64]
+    dvz_gui_tree_set_focus.restype = ctypes.c_int32
+
+
+try:
     dvz_gui_tree_set_layout = dvz.dvz_gui_tree_set_layout
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_gui_tree_set_layout')
@@ -20561,6 +20975,30 @@ else:
  */"""
     dvz_gui_tree_set_matches.argtypes = [ctypes.POINTER(DvzGuiTree), ctypes.c_uint32, ctypes.POINTER(ctypes.c_bool)]
     dvz_gui_tree_set_matches.restype = ctypes.c_int32
+
+
+try:
+    dvz_gui_tree_set_projection = dvz.dvz_gui_tree_set_projection
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_gui_tree_set_projection')
+else:
+    dvz_gui_tree_set_projection.__doc__ = """/**
+ * Copy an ordered display projection atomically, without deriving ancestry or visibility.
+ *
+ * Only controlled trees accept projections. Keys must be unique existing row keys. Display depths
+ * and branch capability are independent of model parents; depth-zero leaf ranking is supported.
+ * Replacing model rows clears the projection. All arrays are required for nonzero counts.
+ *
+ * @param tree controlled tree
+ * @param row_count projected row count
+ * @param keys ordered existing keys
+ * @param depths display depths
+ * @param branches disclosure capability
+ * @param selectable row selection eligibility, independent of disclosure capability
+ * @return DVZ_OK on success, DVZ_ERROR without changing the projection on failure
+ */"""
+    dvz_gui_tree_set_projection.argtypes = [ctypes.POINTER(DvzGuiTree), ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_bool), ctypes.POINTER(ctypes.c_bool)]
+    dvz_gui_tree_set_projection.restype = ctypes.c_int32
 
 
 try:
@@ -20719,6 +21157,8 @@ else:
  * prefer dvz_gui_viewport(), which creates the offscreen source from a figure. The source window
  * must use offscreen canvas rendering. The GUI overlay and source view are borrowed and must
  * outlive the returned viewport; destroying the viewport does not destroy or disable the source.
+ * A source can belong to only one GUI viewport. NONBLOCKING requires a source that has not yet
+ * submitted a frame; it may display a previous completed image while newer work is pending.
  *
  * @param gui the borrowed GUI overlay; must not be NULL
  * @param source the borrowed offscreen view providing the rendered image; must not be NULL
@@ -20766,6 +21206,25 @@ else:
  */"""
     dvz_gui_viewport_mouse.argtypes = [ctypes.POINTER(DvzGuiViewport), (ctypes.c_float * 2), (ctypes.c_float * 2), ctypes.POINTER(ctypes.c_bool)]
     dvz_gui_viewport_mouse.restype = ctypes.c_bool
+
+
+try:
+    dvz_gui_viewport_source = dvz.dvz_gui_viewport_source
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_gui_viewport_source')
+else:
+    dvz_gui_viewport_source.__doc__ = """/**
+ * Return the borrowed offscreen source view of a GUI viewport.
+ *
+ * Use only on the app owning thread while the viewport and its app remain alive. The caller
+ * must not destroy this view. An internally owned source is disabled when the viewport is
+ * destroyed. Rendering or capturing this source does not prove host-window presentation.
+ *
+ * @param viewport the live GUI viewport, or NULL
+ * @return the borrowed source view, or NULL
+ */"""
+    dvz_gui_viewport_source.argtypes = [ctypes.POINTER(DvzGuiViewport)]
+    dvz_gui_viewport_source.restype = ctypes.POINTER(DvzView)
 
 
 try:
@@ -22062,9 +22521,8 @@ else:
     _dvz_input_subscribe_text.argtypes = [ctypes.POINTER(DvzInputRouter), DvzInputTextCallback, ctypes.c_void_p]
     _dvz_input_subscribe_text.restype = ctypes.c_uint64
     def dvz_input_subscribe_text(router, callback, user_data):
-        callback = _callback_coerce(DvzInputTextCallback, callback)
-        subscription_id = _dvz_input_subscribe_text(router, callback, user_data)
-        return _callback_store_subscription_id(router, subscription_id, callback)
+        callback = _callback_store_subscription(DvzInputTextCallback, router, callback, user_data)
+        return _dvz_input_subscribe_text(router, callback, user_data)
     dvz_input_subscribe_text.__doc__ = _dvz_input_subscribe_text.__doc__
     dvz_input_subscribe_text.argtypes = _dvz_input_subscribe_text.argtypes
     dvz_input_subscribe_text.restype = _dvz_input_subscribe_text.restype
@@ -22756,6 +23214,89 @@ else:
  */"""
     dvz_item_interaction_selection.argtypes = [ctypes.POINTER(DvzItemInteraction)]
     dvz_item_interaction_selection.restype = ctypes.POINTER(DvzSelection)
+
+
+try:
+    dvz_item_state_buffer = dvz.dvz_item_state_buffer
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_item_state_buffer')
+else:
+    dvz_item_state_buffer.__doc__ = """/**
+ * Create a bank, synchronously copying desc->words. Zero slots and unknown bits fail.
+ *
+ * @param scene the owning scene
+ * @param desc required descriptor borrowed for the call; NULL words initializes zero state
+ * @return the scene-owned bank, or NULL on error
+ */"""
+    dvz_item_state_buffer.argtypes = [ctypes.POINTER(DvzScene), ctypes.POINTER(DvzItemStateBufferDesc)]
+    dvz_item_state_buffer.restype = ctypes.POINTER(DvzItemStateBuffer)
+
+
+try:
+    dvz_item_state_buffer_desc = dvz.dvz_item_state_buffer_desc
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_item_state_buffer_desc')
+else:
+    dvz_item_state_buffer_desc.__doc__ = """/**
+ * Return the descriptor for a fixed-cardinality, scene-owned state bank.
+ *
+ * @return a default size-versioned descriptor; set a positive slot_count before creation
+ */"""
+    dvz_item_state_buffer_desc.argtypes = []
+    dvz_item_state_buffer_desc.restype = DvzItemStateBufferDesc
+
+
+try:
+    dvz_item_state_buffer_destroy = dvz.dvz_item_state_buffer_destroy
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_item_state_buffer_destroy')
+else:
+    dvz_item_state_buffer_destroy.__doc__ = """/**
+ * Destroy a bank and clear its visual bindings. Safe to call again before slot reuse.
+ *
+ * @param buffer the state bank
+ */"""
+    dvz_item_state_buffer_destroy.argtypes = [ctypes.POINTER(DvzItemStateBuffer)]
+    dvz_item_state_buffer_destroy.restype = None
+
+
+try:
+    dvz_item_state_buffer_style = dvz.dvz_item_state_buffer_style
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_item_state_buffer_style')
+else:
+    dvz_item_state_buffer_style.__doc__ = """/**
+ * Set shared color/alpha styles and explicit selection context. NULL styles restore defaults.
+ * SCALE is unsupported in the indexed slice. Words do not imply selection context.
+ *
+ * @param buffer the state bank
+ * @param selection selection styles borrowed for the call, or NULL for defaults
+ * @param hovered hover style borrowed for the call, or NULL for defaults
+ * @param selection_active whether contextual selection styling is active
+ * @return DVZ_OK on success, DVZ_ERROR if the bank or styles are invalid
+ */"""
+    dvz_item_state_buffer_style.argtypes = [ctypes.POINTER(DvzItemStateBuffer), ctypes.POINTER(DvzSelectionVisualStyle), ctypes.POINTER(DvzItemStateVisualStyle), ctypes.c_bool]
+    dvz_item_state_buffer_style.restype = ctypes.c_int32
+
+
+try:
+    dvz_item_state_buffer_update = dvz.dvz_item_state_buffer_update
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_item_state_buffer_update')
+else:
+    dvz_item_state_buffer_update.__doc__ = """/**
+ * Atomically replace complete words at slots. Arrays are copied synchronously; repeated slots
+ * use the last word. Zero updates is a no-op. The application composes all writers' bits.
+ * Changes request rendering without invalidating geometry/alpha query inputs.
+ *
+ * @param buffer the state bank
+ * @param slots slot indices copied for the call, or NULL when update_count is zero
+ * @param words complete replacement words copied for the call, or NULL for zero updates
+ * @param update_count number of slot and word pairs
+ * @return DVZ_OK on success, DVZ_ERROR without applying an invalid replacement
+ */"""
+    dvz_item_state_buffer_update.argtypes = [ctypes.POINTER(DvzItemStateBuffer), ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32), ctypes.c_uint32]
+    dvz_item_state_buffer_update.restype = ctypes.c_int32
 
 
 try:
@@ -23618,6 +24159,33 @@ else:
  */"""
     dvz_mesh.argtypes = [ctypes.POINTER(DvzScene), ctypes.c_uint32]
     dvz_mesh.restype = ctypes.POINTER(DvzVisual)
+
+
+try:
+    dvz_mesh_set_fragment_clip = dvz.dvz_mesh_set_fragment_clip
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_mesh_set_fragment_clip')
+else:
+    dvz_mesh_set_fragment_clip.__doc__ = """/**
+ * Copy authored per-vertex fragment coverage for an ordinary triangle mesh.
+ *
+ * Each vec2 stores signed distance and an exact 0/1 zero-inclusion flag. The distance is
+ * perspective-interpolated; positive fragments survive, negative fragments are discarded,
+ * and zero survives only when the triangle's flag is one. Flags must agree at all vertices
+ * of each triangle. NULL with vertex_count zero clears coverage. No epsilon is applied.
+ *
+ * Supported: untextured, noninstanced OPAQUE/BLENDED/WBOIT meshes, optionally with an indexed
+ * state bank. Dense item_state, MASK, depth peeling and scene-depth production/consumption
+ * conflict. Index data must be CPU-backed and must not advertise storage usage.
+ * These authored coverage inputs affect both rendering and FACE/ITEM identity queries.
+ *
+ * @param mesh the mesh
+ * @param clip copied float32 [vertex_count,2] values, or NULL to clear
+ * @param vertex_count exact position count, or zero when clearing
+ * @return DVZ_OK on success, DVZ_ERROR without mutation on invalid input
+ */"""
+    dvz_mesh_set_fragment_clip.argtypes = [ctypes.POINTER(DvzVisual), ctypes.c_void_p, ctypes.c_uint32]
+    dvz_mesh_set_fragment_clip.restype = ctypes.c_int32
 
 
 try:
@@ -25728,6 +26296,29 @@ else:
  */"""
     dvz_path_set_caps.argtypes = [ctypes.POINTER(DvzVisual), ctypes.c_int, ctypes.c_int]
     dvz_path_set_caps.restype = ctypes.c_int32
+
+
+try:
+    dvz_path_set_endpoint_gaps = dvz.dvz_path_set_endpoint_gaps
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_path_set_endpoint_gaps')
+else:
+    dvz_path_set_endpoint_gaps.__doc__ = """/**
+ * Exclude disks around each open stroked subpath's authored endpoints.
+ *
+ * All segments exclude the union of the endpoint disks, including later returns into a disk.
+ * Radii use logical screen pixels, default to zero, and must be finite and nonnegative.
+ * Coverage is zero through the radius and feathers over one physical pixel outside it.
+ * Closed subpaths and primitive line-strip paths ignore these gaps. An endpoint outside the
+ * camera's near/far depth interval contributes no disk. Positions and depth testing are unchanged.
+ *
+ * @param visual path visual
+ * @param start_px start disk radius in logical pixels
+ * @param end_px end disk radius in logical pixels
+ * @return DVZ_OK on success, or an error on invalid input or forbidden mutation
+ */"""
+    dvz_path_set_endpoint_gaps.argtypes = [ctypes.POINTER(DvzVisual), ctypes.c_float, ctypes.c_float]
+    dvz_path_set_endpoint_gaps.restype = ctypes.c_int32
 
 
 try:
@@ -28747,9 +29338,13 @@ else:
     dvz_selection.__doc__ = """/**
  * Create a retained selection object.
  *
+ * By default, selected queries display a metadata card. Set
+ * `desc.selection_flags` to `DVZ_SELECTION_FLAGS_NO_CARD` to suppress that card while
+ * preserving query selection and visual highlighting. Unknown selection flags are rejected.
+ *
  * @param scene the scene
  * @param desc selection descriptor, or NULL for defaults
- * @return the selection
+ * @return the selection, or NULL for an invalid descriptor or allocation failure
  */"""
     dvz_selection.argtypes = [ctypes.POINTER(DvzScene), ctypes.POINTER(DvzSelectionDesc)]
     dvz_selection.restype = ctypes.POINTER(DvzSelection)
@@ -32425,6 +33020,20 @@ else:
 
 
 try:
+    dvz_view_host_window = dvz.dvz_view_host_window
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_view_host_window')
+else:
+    dvz_view_host_window.__doc__ = """/**
+ * Return the borrowed host window, or NULL after the view closes.
+ * @param view borrowed view valid until app destruction
+ * @return window valid until view close; never retain across an app pump
+ */"""
+    dvz_view_host_window.argtypes = [ctypes.POINTER(DvzView)]
+    dvz_view_host_window.restype = ctypes.POINTER(DvzWindow)
+
+
+try:
     dvz_view_input = dvz.dvz_view_input
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_view_input')
@@ -32625,6 +33234,26 @@ else:
  */"""
     dvz_view_render_scale.argtypes = [ctypes.POINTER(DvzView)]
     dvz_view_render_scale.restype = ctypes.c_float
+
+
+try:
+    dvz_view_render_serial = dvz.dvz_view_render_serial
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_view_render_serial')
+else:
+    dvz_view_render_serial.__doc__ = """/**
+ * Return the number of successful frame submissions for this view.
+ *
+ * Read on the app owning thread. The count starts at zero and advances only after a successful
+ * dvz_view_render_once() submission and its post-submit processing. Disabled, closed, skipped,
+ * and failed frames do not advance it. This is submission identity, not GPU completion or
+ * presentation proof; a blocking capture must establish completion separately.
+ *
+ * @param view the borrowed view, or NULL
+ * @return the per-view submission serial, or zero for NULL
+ */"""
+    dvz_view_render_serial.argtypes = [ctypes.POINTER(DvzView)]
+    dvz_view_render_serial.restype = ctypes.c_uint64
 
 
 try:
@@ -33129,6 +33758,21 @@ else:
 
 
 try:
+    dvz_visual_alpha_cutoff = dvz.dvz_visual_alpha_cutoff
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_visual_alpha_cutoff')
+else:
+    dvz_visual_alpha_cutoff.__doc__ = """/**
+ * Return the retained effective-alpha cutoff.
+ *
+ * @param visual the visual
+ * @return effective-alpha cutoff
+ */"""
+    dvz_visual_alpha_cutoff.argtypes = [ctypes.POINTER(DvzVisual)]
+    dvz_visual_alpha_cutoff.restype = ctypes.c_float
+
+
+try:
     dvz_visual_alpha_mode = dvz.dvz_visual_alpha_mode
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_visual_alpha_mode')
@@ -33475,6 +34119,27 @@ else:
 
 
 try:
+    dvz_visual_set_alpha_cutoff = dvz.dvz_visual_set_alpha_cutoff
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_visual_set_alpha_cutoff')
+else:
+    dvz_visual_set_alpha_cutoff.__doc__ = """/**
+ * Set the effective-alpha cutoff used by DVZ_ALPHA_MASK.
+ *
+ * The cutoff defaults to 0.5 and must be finite and in [0, 1]. Masked fragments with effective
+ * alpha below the cutoff are discarded; equality survives. Effective zero alpha is always
+ * discarded. Setting a material preserves this independently retained cutoff. Mask support
+ * currently requires a textured mesh; unsupported families and products fail validation.
+ *
+ * @param visual the visual
+ * @param cutoff effective-alpha cutoff
+ * @return 0 on success, -1 on invalid input or forbidden mutation
+ */"""
+    dvz_visual_set_alpha_cutoff.argtypes = [ctypes.POINTER(DvzVisual), ctypes.c_float]
+    dvz_visual_set_alpha_cutoff.restype = ctypes.c_int32
+
+
+try:
     dvz_visual_set_alpha_mode = dvz.dvz_visual_set_alpha_mode
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_visual_set_alpha_mode')
@@ -33485,7 +34150,8 @@ else:
  * This controls which transparency path the scene planner should use for the visual. Use
  * DVZ_ALPHA_BLENDED for ordinary source-over alpha blending, DVZ_ALPHA_WBOIT for weighted
  * blended order-independent transparency, and DVZ_ALPHA_DEPTH_PEEL for the depth-peeling
- * order-independent transparency path.
+ * order-independent transparency path. DVZ_ALPHA_MASK uses the retained alpha cutoff on
+ * supported textured meshes; discarded fragments do not write color or depth.
  *
  * @param visual the visual
  * @param mode the alpha handling mode
@@ -33681,6 +34347,8 @@ else:
  * attributes, such as point position/color/size. All updates are validated before any existing
  * attribute payload is replaced. Every update in the batch must use the same item_count, and any
  * existing dense per-item attribute with a different item_count must also be included in the batch.
+ * Zero item counts clear the payload; data may be NULL for these updates. Include every populated
+ * per-item attribute when clearing a visual. Later nonempty batches restore the same visual.
  * Retained mutation is legal after frame artifact creation; changes are reflected only in later
  * artifacts.
  *
@@ -33851,6 +34519,26 @@ else:
  */"""
     dvz_visual_set_item_range.argtypes = [ctypes.POINTER(DvzVisual), ctypes.c_uint32, ctypes.c_uint32]
     dvz_visual_set_item_range.restype = ctypes.c_int32
+
+
+try:
+    dvz_visual_set_item_state_buffer = dvz.dvz_visual_set_item_state_buffer
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_visual_set_item_state_buffer')
+else:
+    dvz_visual_set_item_state_buffer.__doc__ = """/**
+ * Bind copied uint32 state indices, one per vertex, to an ordinary untextured indexed triangle
+ * mesh in the same scene. Dense item_state and instancing conflict. NULL buffer clears binding.
+ * Author colors, geometry indices, and query FACE identities are unchanged.
+ *
+ * @param visual the mesh visual
+ * @param buffer the scene-owned bank, or NULL to clear the binding
+ * @param indices copied per-vertex state slots; ignored when clearing the binding
+ * @param vertex_count exact vertex count; ignored when clearing the binding
+ * @return DVZ_OK on success, DVZ_ERROR without replacing an invalid binding
+ */"""
+    dvz_visual_set_item_state_buffer.argtypes = [ctypes.POINTER(DvzVisual), ctypes.POINTER(DvzItemStateBuffer), ctypes.POINTER(ctypes.c_uint32), ctypes.c_uint32]
+    dvz_visual_set_item_state_buffer.restype = ctypes.c_int32
 
 
 try:
@@ -34656,6 +35344,24 @@ else:
 
 
 try:
+    dvz_window_emit_host_input = dvz.dvz_window_emit_host_input
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_window_emit_host_input')
+else:
+    dvz_window_emit_host_input.__doc__ = """/**
+ * Emit one validated original through virtual state, observers, GUI and scene routing.
+ * All operations are serialized on the owner thread; nested emissions are rejected.
+ * Replay emission requires exclusive replay mode; live input is rejected in that mode.
+ * @param window borrowed window
+ * @param event borrowed original observation
+ * @param origin live or replay source
+ * @return DVZ_OK, or DVZ_ERROR without dispatch for invalid/unowned input
+ */"""
+    dvz_window_emit_host_input.argtypes = [ctypes.POINTER(DvzWindow), ctypes.POINTER(DvzHostInputEvent), ctypes.c_int]
+    dvz_window_emit_host_input.restype = ctypes.c_int32
+
+
+try:
     dvz_window_frame_pending = dvz.dvz_window_frame_pending
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_window_frame_pending')
@@ -34731,6 +35437,34 @@ else:
  */"""
     dvz_window_host_destroy.argtypes = [ctypes.POINTER(DvzWindowHost)]
     dvz_window_host_destroy.restype = None
+
+
+try:
+    dvz_window_host_for_window = dvz.dvz_window_host_for_window
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_window_host_for_window')
+else:
+    dvz_window_host_for_window.__doc__ = """/**
+ * Return the borrowed host owning a window for owner-thread event polling.
+ * @param window borrowed window
+ * @return owning host, valid until host destruction, or NULL
+ */"""
+    dvz_window_host_for_window.argtypes = [ctypes.POINTER(DvzWindow)]
+    dvz_window_host_for_window.restype = ctypes.POINTER(DvzWindowHost)
+
+
+try:
+    dvz_window_host_input_state = dvz.dvz_window_host_input_state
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_window_host_input_state')
+else:
+    dvz_window_host_input_state.__doc__ = """/**
+ * Query virtual input state, initialized from the host when created.
+ * @param window borrowed window
+ * @return borrowed snapshot, or NULL
+ */"""
+    dvz_window_host_input_state.argtypes = [ctypes.POINTER(DvzWindow)]
+    dvz_window_host_input_state.restype = ctypes.POINTER(DvzHostInputState)
 
 
 try:
@@ -34848,6 +35582,52 @@ else:
 
 
 try:
+    dvz_window_input_frame = dvz.dvz_window_input_frame
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_window_input_frame')
+else:
+    dvz_window_input_frame.__doc__ = """/**
+ * Supply replay GUI processing time before a declared GUI pump.
+ * @param window replay-owned window
+ * @param timestamp_ns logical gesture/processing time in nanoseconds
+ * @param delta_seconds positive controlled GUI step; zero uses elapsed wall time per GUI frame
+ * @return DVZ_OK, or DVZ_ERROR for invalid input/non-replay hosts
+ */"""
+    dvz_window_input_frame.argtypes = [ctypes.POINTER(DvzWindow), ctypes.c_uint64, ctypes.c_double]
+    dvz_window_input_frame.restype = ctypes.c_int32
+
+
+try:
+    dvz_window_input_pending = dvz.dvz_window_input_pending
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_window_input_pending')
+else:
+    dvz_window_input_pending.__doc__ = """/**
+ * Query queued GUI observations awaiting logical GUI processing.
+ * @param window borrowed host window
+ * @return queued GUI event count, or zero without a GUI integration
+ */"""
+    dvz_window_input_pending.argtypes = [ctypes.POINTER(DvzWindow)]
+    dvz_window_input_pending.restype = ctypes.c_uint32
+
+
+try:
+    dvz_window_input_replay = dvz.dvz_window_input_replay
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_window_input_replay')
+else:
+    dvz_window_input_replay.__doc__ = """/**
+ * Acquire/release exclusive virtual input, cancelling held state without activation.
+ * Capture controls must exclude these synthetic cancellation boundaries from recorded segments.
+ * @param window borrowed window
+ * @param replay enable replay ownership
+ * @return DVZ_OK, or DVZ_ERROR during dispatch or for invalid input
+ */"""
+    dvz_window_input_replay.argtypes = [ctypes.POINTER(DvzWindow), ctypes.c_bool]
+    dvz_window_input_replay.restype = ctypes.c_int32
+
+
+try:
     dvz_window_metrics = dvz.dvz_window_metrics
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_window_metrics')
@@ -34957,6 +35737,32 @@ else:
 
 
 try:
+    _dvz_window_subscribe_host_input = dvz.dvz_window_subscribe_host_input
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_window_subscribe_host_input')
+else:
+    _dvz_window_subscribe_host_input.__doc__ = """/**
+ * Observe originals before GUI consumption on the owning thread.
+ * Text/user data are borrowed; copy retained payloads before returning. Removing a subscription
+ * suppresses remaining calls immediately; subscriptions added during emission start next time.
+ * Destroying the host/window during dispatch is forbidden.
+ * @param window borrowed window
+ * @param callback synchronous observer
+ * @param user_data borrowed callback data
+ * @return subscription ID, or zero on failure
+ */"""
+    _dvz_window_subscribe_host_input.argtypes = [ctypes.POINTER(DvzWindow), DvzHostInputCallback, ctypes.c_void_p]
+    _dvz_window_subscribe_host_input.restype = ctypes.c_uint64
+    def dvz_window_subscribe_host_input(window, callback, user_data):
+        callback = _callback_coerce(DvzHostInputCallback, callback)
+        subscription_id = _dvz_window_subscribe_host_input(window, callback, user_data)
+        return _callback_store_subscription_id(window, subscription_id, callback)
+    dvz_window_subscribe_host_input.__doc__ = _dvz_window_subscribe_host_input.__doc__
+    dvz_window_subscribe_host_input.argtypes = _dvz_window_subscribe_host_input.argtypes
+    dvz_window_subscribe_host_input.restype = _dvz_window_subscribe_host_input.restype
+
+
+try:
     dvz_window_surface = dvz.dvz_window_surface
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_window_surface')
@@ -34971,6 +35777,29 @@ else:
  */"""
     dvz_window_surface.argtypes = [ctypes.POINTER(DvzWindow)]
     dvz_window_surface.restype = ctypes.POINTER(DvzWindowSurface)
+
+
+try:
+    _dvz_window_unsubscribe_host_input = dvz.dvz_window_unsubscribe_host_input
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_window_unsubscribe_host_input')
+else:
+    _dvz_window_unsubscribe_host_input.__doc__ = """/**
+ * Remove a host observer before releasing its callback data.
+ * @param window borrowed window
+ * @param id subscription ID
+ * @return whether the observer existed
+ */"""
+    _dvz_window_unsubscribe_host_input.argtypes = [ctypes.POINTER(DvzWindow), ctypes.c_uint64]
+    _dvz_window_unsubscribe_host_input.restype = ctypes.c_bool
+    def dvz_window_unsubscribe_host_input(window, id):
+        ok = _dvz_window_unsubscribe_host_input(window, id)
+        if ok:
+            _callback_pop_subscription_id(window, id)
+        return ok
+    dvz_window_unsubscribe_host_input.__doc__ = _dvz_window_unsubscribe_host_input.__doc__
+    dvz_window_unsubscribe_host_input.argtypes = _dvz_window_unsubscribe_host_input.argtypes
+    dvz_window_unsubscribe_host_input.restype = _dvz_window_unsubscribe_host_input.restype
 
 
 try:
@@ -35074,7 +35903,7 @@ else:
     dvz_write_ppm.restype = ctypes.c_int
 
 
-_DATOVIZ_CTYPES_LAYOUT_RECORDS[:0] = ['DvzAnimPhaseDesc', 'DvzAnimTimerDesc', 'DvzAnnotationDesc', 'DvzAoDesc', 'DvzAppCaptureConfig', 'DvzAppConfig', 'DvzAppResources', 'DvzArcballDesc', 'DvzArcballState', 'DvzAxisStyle', 'DvzAxisTickPolicy', 'DvzAxisTicks', 'DvzColor', 'DvzBandDesc', 'DvzBarsDesc', 'DvzBezierTessellationDesc', 'DvzBounds', 'DvzBox', 'DvzCameraView', 'DvzCameraProjection', 'DvzCameraDesc', 'DvzCameraMotionDesc', 'DvzCanvasConfig', 'DvzCanvasLiveImageSinkConfig', 'DvzCapabilitySnapshot', 'DvzPlacement', 'DvzColorbarDesc', 'DvzColorbarTicks', 'DvzColorf', 'DvzColormapDesc', 'DvzColormapStop', 'DvzDataDomain', 'DvzDepthCueDesc', 'DvzDeviceQueueRequest', 'DvzDiagnosticReport', 'DvzDrp2BindGroupEntry', 'DvzDrp2BindGroupLayoutEntry', 'DvzDrp2ColorTarget', 'DvzDrp2ExternalBufferDesc', 'DvzDrp2ExternalBufferTimelineDesc', 'DvzDrp2PacketInfo', 'DvzDrp2RecordedFrame', 'DvzDrp2RecordingInfo', 'DvzDrp2RenderPipelineDesc', 'DvzDrp2RuntimeConfig', 'DvzDrp2TextureDesc', 'DvzDrp2ValidationResult', 'DvzEdlDesc', 'DvzExtent', 'DvzFieldDataView', 'DvzFieldGeometry', 'DvzFieldRegion', 'DvzFieldSamplingDesc', 'DvzFlyDesc', 'DvzFontDefaults', 'DvzFontDesc', 'DvzFormatDesc', 'DvzFramePlanCopyDesc', 'DvzFramePlanEmitConfig', 'DvzFramePlanUploadDesc', 'DvzFrameTiming', 'DvzGeometryArrowDesc', 'DvzGeometryBounds', 'DvzGeometryConeDesc', 'DvzGeometryContourSegment', 'DvzGeometryContours', 'DvzGeometryCubeDesc', 'DvzGeometryCylinderDesc', 'DvzGeometryDiscDesc', 'DvzGeometryEdge', 'DvzGeometryEdges', 'DvzGeometryObjDesc', 'DvzGeometryPlaneDesc', 'DvzGeometryRegularPolygonDesc', 'DvzGeometrySectorDesc', 'DvzGeometrySphereDesc', 'DvzGeometryStarDesc', 'DvzGeometrySurfaceGridDesc', 'DvzGeometryTorusDesc', 'DvzQueueCaps', 'DvzGpuInfo', 'DvzGraphEdgeStyle', 'DvzGridCell', 'DvzGuiConfig', 'DvzGuiDataEvent', 'DvzGuiDataStyle', 'DvzGuiTableColumnDesc', 'DvzGuiTreeLayout', 'DvzGuiViewportConfig', 'DvzRect', 'DvzGuideHit', 'DvzGuideLayout', 'DvzGuideLineDesc', 'DvzGuideSpanDesc', 'DvzHoverDesc', 'DvzQueryResult', 'DvzHoverState', 'DvzInputResizeEvent', 'DvzInputScaleEvent', 'DvzInputTextEvent', 'DvzInstanceConfig', 'DvzInteropBufferExport', 'DvzInteropBufferExportConfig', 'DvzItemInteractionDesc', 'DvzItemRange', 'DvzItemStateVisualStyle', 'DvzKeyboardEvent', 'DvzKeyboardModifierState', 'DvzLabelDesc', 'DvzLabelsState', 'DvzLegendDesc', 'DvzLightDesc', 'DvzLimbMaterial', 'DvzMarkerStyle', 'DvzPhongMaterial', 'DvzStandardMaterial', 'DvzMaterialDesc', 'DvzMsaaDesc', 'DvzOrientationGizmoDesc', 'DvzOverlayCardDesc', 'DvzOverlayCardStyle', 'DvzOverlayRichTextDesc', 'DvzPanelAxes2DDesc', 'DvzPanelBackgroundGradient', 'DvzPanelBackgroundImage', 'DvzPanelBackgroundDesc', 'DvzPanelBorderDesc', 'DvzPanelDesc', 'DvzPanelReserve', 'DvzPanelTitleDesc', 'DvzPanelView2DDesc', 'DvzPanelView3DDesc', 'DvzPanzoomDesc', 'DvzPanzoomEval', 'DvzPanzoomState', 'DvzPointStyleDesc', 'DvzPointerDragEvent', 'DvzPointerWheelEvent', 'DvzPointerEventUnion', 'DvzPointerEvent', 'DvzPolygonRing', 'DvzPolygonDesc', 'DvzPolygonStyle', 'DvzQueryRequest', 'DvzQueue', 'DvzQueues', 'DvzReferenceGridDesc', 'DvzRenderedContribution', 'DvzResolvedViewSize', 'DvzSampledFieldDesc', 'DvzScaleBarDesc', 'DvzScaleCategory', 'DvzScaleDesc', 'DvzScaleXY', 'DvzSceneBufferDesc', 'DvzSceneComputeDesc', 'DvzSceneOcclusionDesc', 'DvzSelectionDesc', 'DvzSelectionItem', 'DvzSelectionVisualStyle', 'DvzShaderCompileRequest', 'DvzShaderCompileResult', 'DvzStreamConfig', 'DvzStreamSink', 'DvzStreamSinkBackend', 'DvzStreamSinkRequest', 'DvzSwapchainConfig', 'DvzSymbolImageDesc', 'DvzTextAtlasSpec', 'DvzTextAtlasInfo', 'DvzTextItem', 'DvzTextLayout', 'DvzTextPlacement', 'DvzTextStyle', 'DvzTime', 'DvzTrackCircle2Desc', 'DvzTrackCircle3Desc', 'DvzTrackConstantDesc', 'DvzTrackKeyframesDesc', 'DvzTrackLinearDesc', 'DvzTrackRotationDesc', 'DvzTransformMotionDesc', 'DvzTriangulationDesc', 'DvzTurntableDesc', 'DvzVectorStyle', 'DvzVideoEncoderConfig', 'DvzVideoSinkConfig', 'DvzViewDesc', 'DvzViewSizeDesc', 'DvzVisualAttachDesc', 'DvzVisualAttrInfo', 'DvzVisualDataUpdate', 'DvzVisualDataView', 'DvzVisualShaderDesc', 'DvzVolumeAlphaStop', 'DvzVolumeOcclusionDesc', 'DvzWindowBackendProcs', 'DvzWindowBackend', 'DvzWindowConfig', 'DvzWindowGlfwInputCallbacks', 'DvzWindowMetrics', 'DvzInputEvent']
+_DATOVIZ_CTYPES_LAYOUT_RECORDS[:0] = ['DvzAnimPhaseDesc', 'DvzAnimTimerDesc', 'DvzAnnotationDesc', 'DvzAoDesc', 'DvzAppCaptureConfig', 'DvzAppConfig', 'DvzAppResources', 'DvzArcballDesc', 'DvzArcballState', 'DvzAxisStyle', 'DvzAxisTickPolicy', 'DvzAxisTicks', 'DvzColor', 'DvzBandDesc', 'DvzBarsDesc', 'DvzBezierTessellationDesc', 'DvzBounds', 'DvzBox', 'DvzCameraView', 'DvzCameraProjection', 'DvzCameraDesc', 'DvzCameraMotionDesc', 'DvzCanvasConfig', 'DvzCanvasLiveImageSinkConfig', 'DvzCapabilitySnapshot', 'DvzPlacement', 'DvzColorbarDesc', 'DvzColorbarTicks', 'DvzColorf', 'DvzColormapDesc', 'DvzColormapStop', 'DvzDataDomain', 'DvzDepthCueDesc', 'DvzDeviceQueueRequest', 'DvzDiagnosticReport', 'DvzDrp2BindGroupEntry', 'DvzDrp2BindGroupLayoutEntry', 'DvzDrp2ColorTarget', 'DvzDrp2ExternalBufferDesc', 'DvzDrp2ExternalBufferTimelineDesc', 'DvzDrp2PacketInfo', 'DvzDrp2RecordedFrame', 'DvzDrp2RecordingInfo', 'DvzDrp2RenderPipelineDesc', 'DvzDrp2RuntimeConfig', 'DvzDrp2TextureDesc', 'DvzDrp2ValidationResult', 'DvzEdlDesc', 'DvzExtent', 'DvzFieldDataView', 'DvzFieldGeometry', 'DvzFieldRegion', 'DvzFieldSamplingDesc', 'DvzFlyDesc', 'DvzFontDefaults', 'DvzFontDesc', 'DvzFormatDesc', 'DvzFramePlanCopyDesc', 'DvzFramePlanEmitConfig', 'DvzFramePlanUploadDesc', 'DvzFrameTiming', 'DvzGeometryArrowDesc', 'DvzGeometryBounds', 'DvzGeometryConeDesc', 'DvzGeometryContourSegment', 'DvzGeometryContours', 'DvzGeometryCubeDesc', 'DvzGeometryCylinderDesc', 'DvzGeometryDiscDesc', 'DvzGeometryEdge', 'DvzGeometryEdges', 'DvzGeometryObjDesc', 'DvzGeometryPlaneDesc', 'DvzGeometryRegularPolygonDesc', 'DvzGeometrySectorDesc', 'DvzGeometrySphereDesc', 'DvzGeometryStarDesc', 'DvzGeometrySurfaceGridDesc', 'DvzGeometryTorusDesc', 'DvzQueueCaps', 'DvzGpuInfo', 'DvzGraphEdgeStyle', 'DvzGridCell', 'DvzGuiConfig', 'DvzGuiDataEvent', 'DvzGuiDataStyle', 'DvzGuiTableColumnDesc', 'DvzGuiTreeAnnotation', 'DvzGuiTreeLayout', 'DvzGuiTreeTextSpan', 'DvzGuiViewportConfig', 'DvzRect', 'DvzGuideHit', 'DvzGuideLayout', 'DvzGuideLineDesc', 'DvzGuideSpanDesc', 'DvzScaleXY', 'DvzWindowMetrics', 'DvzHostInputEvent', 'DvzHostInputState', 'DvzHoverDesc', 'DvzQueryResult', 'DvzHoverState', 'DvzInputResizeEvent', 'DvzInputScaleEvent', 'DvzInputTextEvent', 'DvzInstanceConfig', 'DvzInteropBufferExport', 'DvzInteropBufferExportConfig', 'DvzItemInteractionDesc', 'DvzItemRange', 'DvzItemStateBufferDesc', 'DvzItemStateVisualStyle', 'DvzKeyboardEvent', 'DvzKeyboardModifierState', 'DvzLabelDesc', 'DvzLabelsState', 'DvzLegendDesc', 'DvzLightDesc', 'DvzLimbMaterial', 'DvzMarkerStyle', 'DvzPhongMaterial', 'DvzStandardMaterial', 'DvzMaterialDesc', 'DvzMsaaDesc', 'DvzOrientationGizmoDesc', 'DvzOverlayCardDesc', 'DvzOverlayCardStyle', 'DvzOverlayRichTextDesc', 'DvzPanelAxes2DDesc', 'DvzPanelBackgroundGradient', 'DvzPanelBackgroundImage', 'DvzPanelBackgroundDesc', 'DvzPanelBorderDesc', 'DvzPanelDesc', 'DvzPanelReserve', 'DvzPanelTitleDesc', 'DvzPanelView2DDesc', 'DvzPanelView3DDesc', 'DvzPanzoomDesc', 'DvzPanzoomEval', 'DvzPanzoomState', 'DvzPointStyleDesc', 'DvzPointerDragEvent', 'DvzPointerWheelEvent', 'DvzPointerEventUnion', 'DvzPointerEvent', 'DvzPolygonRing', 'DvzPolygonDesc', 'DvzPolygonStyle', 'DvzQueryRequest', 'DvzQueue', 'DvzQueues', 'DvzReferenceGridDesc', 'DvzRenderedContribution', 'DvzResolvedViewSize', 'DvzSampledFieldDesc', 'DvzScaleBarDesc', 'DvzScaleCategory', 'DvzScaleDesc', 'DvzSceneBufferDesc', 'DvzSceneComputeDesc', 'DvzSceneOcclusionDesc', 'DvzSelectionDesc', 'DvzSelectionItem', 'DvzSelectionVisualStyle', 'DvzShaderCompileRequest', 'DvzShaderCompileResult', 'DvzStreamConfig', 'DvzStreamSink', 'DvzStreamSinkBackend', 'DvzStreamSinkRequest', 'DvzSwapchainConfig', 'DvzSymbolImageDesc', 'DvzTextAtlasSpec', 'DvzTextAtlasInfo', 'DvzTextItem', 'DvzTextLayout', 'DvzTextPlacement', 'DvzTextStyle', 'DvzTime', 'DvzTrackCircle2Desc', 'DvzTrackCircle3Desc', 'DvzTrackConstantDesc', 'DvzTrackKeyframesDesc', 'DvzTrackLinearDesc', 'DvzTrackRotationDesc', 'DvzTransformMotionDesc', 'DvzTriangulationDesc', 'DvzTurntableDesc', 'DvzVectorStyle', 'DvzVideoEncoderConfig', 'DvzVideoSinkConfig', 'DvzViewDesc', 'DvzViewSizeDesc', 'DvzVisualAttachDesc', 'DvzVisualAttrInfo', 'DvzVisualDataUpdate', 'DvzVisualDataView', 'DvzVisualShaderDesc', 'DvzVolumeAlphaStop', 'DvzVolumeOcclusionDesc', 'DvzWindowBackendProcs', 'DvzWindowBackend', 'DvzWindowConfig', 'DvzWindowGlfwInputCallbacks', 'DvzInputEvent']
 _POLICY_UNSUPPORTED_FUNCTIONS = {'dvz_barriers': 'requires unsupported concrete record DvzBarriers', 'dvz_barriers_buffer': 'requires unsupported concrete record DvzBarriers', 'dvz_barriers_buffer_count': 'requires unsupported concrete record DvzBarriers', 'dvz_barriers_capacity': 'requires unsupported concrete record DvzBarriers', 'dvz_barriers_dependency_flags': 'requires unsupported concrete record DvzBarriers', 'dvz_barriers_flags': 'requires unsupported concrete record DvzBarriers', 'dvz_barriers_image': 'requires unsupported concrete record DvzBarriers', 'dvz_barriers_image_count': 'requires unsupported concrete record DvzBarriers', 'dvz_barriers_memory': 'requires unsupported concrete record DvzBarriers', 'dvz_barriers_memory_count': 'requires unsupported concrete record DvzBarriers', 'dvz_canvas_configure_gpu_ctx': 'requires unsupported concrete record DvzGpuCtxConfig', 'dvz_cmd_barriers': 'requires unsupported concrete record DvzBarriers', 'dvz_device_config': 'requires unsupported concrete record DvzDeviceConfig', 'dvz_device_config_enable_canvas_extensions': 'requires unsupported concrete record DvzDeviceConfig', 'dvz_device_config_request_extension': 'requires unsupported concrete record DvzDeviceConfig', 'dvz_device_config_request_queue': 'requires unsupported concrete record DvzDeviceConfig', 'dvz_device_config_set_features10': 'requires unsupported concrete record DvzDeviceConfig', 'dvz_device_config_set_features11': 'requires unsupported concrete record DvzDeviceConfig', 'dvz_device_config_set_features12': 'requires unsupported concrete record DvzDeviceConfig', 'dvz_device_config_set_features13': 'requires unsupported concrete record DvzDeviceConfig', 'dvz_device_config_set_gpu_index': 'requires unsupported concrete record DvzDeviceConfig', 'dvz_device_create': 'requires unsupported concrete record DvzDeviceConfig', 'dvz_drp2_render_pass_desc': 'requires unsupported concrete record DvzDrp2RenderPassDesc', 'dvz_drp2_runtime_attach_frame_target': 'requires unsupported concrete record DvzStreamFrame', 'dvz_drp2_runtime_copy_texture_to_frame': 'requires unsupported concrete record DvzStreamFrame', 'dvz_drp2_stream_begin_render_pass_desc': 'requires unsupported concrete record DvzDrp2RenderPassDesc', 'dvz_gpu_ctx': 'requires unsupported concrete record DvzGpuCtxConfig', 'dvz_gpu_ctx_config': 'requires unsupported concrete record DvzGpuCtxConfig', 'dvz_gpu_ctx_config_add_instance_extension': 'requires unsupported concrete record DvzGpuCtxConfig', 'dvz_gpu_ctx_config_alloc': 'requires unsupported concrete record DvzGpuCtxConfig', 'dvz_gpu_ctx_config_enable_canvas_extensions': 'requires unsupported concrete record DvzGpuCtxConfig', 'dvz_gpu_ctx_config_features10': 'requires unsupported concrete record DvzGpuCtxConfig', 'dvz_gpu_ctx_config_features12': 'requires unsupported concrete record DvzGpuCtxConfig', 'dvz_gpu_ctx_config_features13': 'requires unsupported concrete record DvzGpuCtxConfig', 'dvz_gpu_ctx_config_gpu': 'requires unsupported concrete record DvzGpuCtxConfig', 'dvz_gpu_ctx_config_validation': 'requires unsupported concrete record DvzGpuCtxConfig', 'dvz_stream_start': 'requires unsupported concrete record DvzStreamFrame', 'dvz_stream_update': 'requires unsupported concrete record DvzStreamFrame', 'dvz_view_external_surface': 'requires unsupported concrete record DvzWindowExternalSurfaceInfo', 'dvz_view_update_external_surface': 'requires unsupported concrete record DvzWindowExternalSurfaceInfo', 'dvz_window_external_surface_info': 'requires unsupported concrete record DvzWindowExternalSurfaceInfo', 'dvz_window_wrap_attach_surface': 'requires unsupported concrete record DvzWindowExternalSurfaceInfo', 'dvz_window_wrap_update_surface': 'requires unsupported concrete record DvzWindowExternalSurfaceInfo'}
 _UNSUPPORTED_FUNCTIONS.update(_POLICY_UNSUPPORTED_FUNCTIONS)
 _FUNCTION_LAYOUT_DEPENDENCIES = {'dvz_arcball_mvp': ['DvzMVP'], 'dvz_camera_mvp': ['DvzMVP'], 'dvz_ffi_visual_transform_desc': ['DvzVisualTransformDesc'], 'dvz_panel_frame_info': ['DvzPanelFrameInfo'], 'dvz_panel_view2d_state': ['DvzPanelView2DState'], 'dvz_panel_view3d_state': ['DvzPanelView3DState'], 'dvz_panzoom_mvp': ['DvzMVP'], 'dvz_panzoom_resolve': ['DvzMVP', 'DvzPanzoomResolved'], 'dvz_visual_set_transform_desc': ['DvzVisualTransformDesc'], 'dvz_visual_transform_desc': ['DvzVisualTransformDesc']}
@@ -35085,9 +35914,9 @@ for _function_name, _required_records in _FUNCTION_LAYOUT_DEPENDENCIES.items():
         globals().pop(f"_{_function_name}", None)
         _UNSUPPORTED_FUNCTIONS[_function_name] = "requires unavailable ABI-exact concrete record layout(s): " + ", ".join(_missing_records)
 del _function_name, _required_records, _missing_records
-_GENERATED_FUNCTION_COUNT = 1604
+_GENERATED_FUNCTION_COUNT = 1635
 _SKIPPED_FUNCTIONS = ['dvz_attachment_clear', 'dvz_cmd_rendering_default', 'dvz_cmd_set_viewport_scissor', 'dvz_surface_capabilities', 'dvz_surface_extent', 'dvz_surface_preferred_format', 'dvz_swapchain_extent']
-_DATOVIZ_CTYPES_DECLARED_LAYOUT_RECORDS = ['DvzAnimPhaseDesc', 'DvzAnimTimerDesc', 'DvzAnnotationDesc', 'DvzAoDesc', 'DvzAppCaptureConfig', 'DvzAppConfig', 'DvzAppResources', 'DvzArcballDesc', 'DvzArcballState', 'DvzAxisStyle', 'DvzAxisTickPolicy', 'DvzAxisTicks', 'DvzBandDesc', 'DvzBarsDesc', 'DvzBezierTessellationDesc', 'DvzBounds', 'DvzBox', 'DvzCameraDesc', 'DvzCameraMotionDesc', 'DvzCameraProjection', 'DvzCameraView', 'DvzCanvasConfig', 'DvzCanvasLiveImageSinkConfig', 'DvzCapabilitySnapshot', 'DvzColor', 'DvzColorbarDesc', 'DvzColorbarTicks', 'DvzColorf', 'DvzColormapDesc', 'DvzColormapStop', 'DvzDataDomain', 'DvzDepthCueDesc', 'DvzDeviceQueueRequest', 'DvzDiagnosticReport', 'DvzDrp2BindGroupEntry', 'DvzDrp2BindGroupLayoutEntry', 'DvzDrp2ColorTarget', 'DvzDrp2ExternalBufferDesc', 'DvzDrp2ExternalBufferTimelineDesc', 'DvzDrp2PacketInfo', 'DvzDrp2RecordedFrame', 'DvzDrp2RecordingInfo', 'DvzDrp2RenderPipelineDesc', 'DvzDrp2RuntimeConfig', 'DvzDrp2TextureDesc', 'DvzDrp2ValidationResult', 'DvzEdlDesc', 'DvzExtent', 'DvzFieldDataView', 'DvzFieldGeometry', 'DvzFieldRegion', 'DvzFieldSamplingDesc', 'DvzFlyDesc', 'DvzFontDefaults', 'DvzFontDesc', 'DvzFormatDesc', 'DvzFramePlanCopyDesc', 'DvzFramePlanEmitConfig', 'DvzFramePlanUploadDesc', 'DvzFrameTiming', 'DvzGeometryArrowDesc', 'DvzGeometryBounds', 'DvzGeometryConeDesc', 'DvzGeometryContourSegment', 'DvzGeometryContours', 'DvzGeometryCubeDesc', 'DvzGeometryCylinderDesc', 'DvzGeometryDiscDesc', 'DvzGeometryEdge', 'DvzGeometryEdges', 'DvzGeometryObjDesc', 'DvzGeometryPlaneDesc', 'DvzGeometryRegularPolygonDesc', 'DvzGeometrySectorDesc', 'DvzGeometrySphereDesc', 'DvzGeometryStarDesc', 'DvzGeometrySurfaceGridDesc', 'DvzGeometryTorusDesc', 'DvzGpuInfo', 'DvzGraphEdgeStyle', 'DvzGridCell', 'DvzGuiConfig', 'DvzGuiDataEvent', 'DvzGuiDataStyle', 'DvzGuiTableColumnDesc', 'DvzGuiTreeLayout', 'DvzGuiViewportConfig', 'DvzGuideHit', 'DvzGuideLayout', 'DvzGuideLineDesc', 'DvzGuideSpanDesc', 'DvzHoverDesc', 'DvzHoverState', 'DvzInputEvent', 'DvzInputResizeEvent', 'DvzInputScaleEvent', 'DvzInputTextEvent', 'DvzInstanceConfig', 'DvzInteropBufferExport', 'DvzInteropBufferExportConfig', 'DvzItemInteractionDesc', 'DvzItemRange', 'DvzItemStateVisualStyle', 'DvzKeyboardEvent', 'DvzKeyboardModifierState', 'DvzLabelDesc', 'DvzLabelsState', 'DvzLegendDesc', 'DvzLightDesc', 'DvzLimbMaterial', 'DvzMVP', 'DvzMarkerStyle', 'DvzMaterialDesc', 'DvzMsaaDesc', 'DvzOrientationGizmoDesc', 'DvzOverlayCardDesc', 'DvzOverlayCardStyle', 'DvzOverlayRichTextDesc', 'DvzPanelAxes2DDesc', 'DvzPanelBackgroundDesc', 'DvzPanelBackgroundGradient', 'DvzPanelBackgroundImage', 'DvzPanelBorderDesc', 'DvzPanelDesc', 'DvzPanelFrameInfo', 'DvzPanelReserve', 'DvzPanelTitleDesc', 'DvzPanelView2DDesc', 'DvzPanelView2DState', 'DvzPanelView3DDesc', 'DvzPanelView3DState', 'DvzPanzoomDesc', 'DvzPanzoomEval', 'DvzPanzoomResolved', 'DvzPanzoomState', 'DvzPhongMaterial', 'DvzPlacement', 'DvzPointStyleDesc', 'DvzPointerDragEvent', 'DvzPointerEvent', 'DvzPointerEventUnion', 'DvzPointerWheelEvent', 'DvzPolygonDesc', 'DvzPolygonRing', 'DvzPolygonStyle', 'DvzQueryRequest', 'DvzQueryResult', 'DvzQueue', 'DvzQueueCaps', 'DvzQueues', 'DvzRect', 'DvzReferenceGridDesc', 'DvzRenderedContribution', 'DvzResolvedViewSize', 'DvzSampledFieldDesc', 'DvzScaleBarDesc', 'DvzScaleCategory', 'DvzScaleDesc', 'DvzScaleXY', 'DvzSceneBufferDesc', 'DvzSceneComputeDesc', 'DvzSceneOcclusionDesc', 'DvzSelectionDesc', 'DvzSelectionItem', 'DvzSelectionVisualStyle', 'DvzShaderCompileRequest', 'DvzShaderCompileResult', 'DvzStandardMaterial', 'DvzStreamConfig', 'DvzStreamSink', 'DvzStreamSinkBackend', 'DvzStreamSinkRequest', 'DvzSwapchainConfig', 'DvzSymbolImageDesc', 'DvzTextAtlasInfo', 'DvzTextAtlasSpec', 'DvzTextItem', 'DvzTextLayout', 'DvzTextPlacement', 'DvzTextStyle', 'DvzTime', 'DvzTrackCircle2Desc', 'DvzTrackCircle3Desc', 'DvzTrackConstantDesc', 'DvzTrackKeyframesDesc', 'DvzTrackLinearDesc', 'DvzTrackRotationDesc', 'DvzTransformMotionDesc', 'DvzTriangulationDesc', 'DvzTurntableDesc', 'DvzVectorStyle', 'DvzVideoEncoderConfig', 'DvzVideoSinkConfig', 'DvzViewDesc', 'DvzViewSizeDesc', 'DvzVisualAttachDesc', 'DvzVisualAttrInfo', 'DvzVisualDataUpdate', 'DvzVisualDataView', 'DvzVisualShaderDesc', 'DvzVisualTransformDesc', 'DvzVolumeAlphaStop', 'DvzVolumeOcclusionDesc', 'DvzWindowBackend', 'DvzWindowBackendProcs', 'DvzWindowConfig', 'DvzWindowGlfwInputCallbacks', 'DvzWindowMetrics']
-_CONCRETE_RECORD_DISPOSITIONS = {'DvzAnimPhaseDesc': 'layout', 'DvzAnimTimerDesc': 'layout', 'DvzAnnotationDesc': 'layout', 'DvzAoDesc': 'layout', 'DvzAppCaptureConfig': 'layout', 'DvzAppConfig': 'layout', 'DvzAppResources': 'layout', 'DvzArcballDesc': 'layout', 'DvzArcballState': 'layout', 'DvzAxisStyle': 'layout', 'DvzAxisTickPolicy': 'layout', 'DvzAxisTicks': 'layout', 'DvzBandDesc': 'layout', 'DvzBarriers': 'unsupported', 'DvzBarsDesc': 'layout', 'DvzBezierTessellationDesc': 'layout', 'DvzBounds': 'layout', 'DvzBox': 'layout', 'DvzCameraDesc': 'layout', 'DvzCameraMotionDesc': 'layout', 'DvzCameraProjection': 'layout', 'DvzCameraView': 'layout', 'DvzCanvasConfig': 'layout', 'DvzCanvasLiveImageFrame': 'pointer-opaque', 'DvzCanvasLiveImageSinkConfig': 'layout', 'DvzCapabilitySnapshot': 'layout', 'DvzColor': 'layout', 'DvzColorbarDesc': 'layout', 'DvzColorbarTicks': 'layout', 'DvzColormapDesc': 'layout', 'DvzColormapStop': 'layout', 'DvzDepthCueDesc': 'layout', 'DvzDeviceConfig': 'unsupported', 'DvzDeviceQueueRequest': 'layout', 'DvzDiagnosticReport': 'layout', 'DvzDrp2BindGroupEntry': 'layout', 'DvzDrp2BindGroupLayoutEntry': 'layout', 'DvzDrp2ColorAttachment': 'unsupported', 'DvzDrp2ExternalBufferDesc': 'layout', 'DvzDrp2ExternalBufferTimelineDesc': 'layout', 'DvzDrp2PacketInfo': 'layout', 'DvzDrp2RecordedFrame': 'layout', 'DvzDrp2RecordingInfo': 'layout', 'DvzDrp2RenderPassDesc': 'unsupported', 'DvzDrp2RenderPipelineDesc': 'layout', 'DvzDrp2RuntimeConfig': 'layout', 'DvzDrp2TextureDesc': 'layout', 'DvzDrp2ValidationResult': 'layout', 'DvzEdlDesc': 'layout', 'DvzExtent': 'layout', 'DvzFieldDataView': 'layout', 'DvzFieldGeometry': 'layout', 'DvzFieldRegion': 'layout', 'DvzFieldSamplingDesc': 'layout', 'DvzFlyDesc': 'layout', 'DvzFontDefaults': 'layout', 'DvzFontDesc': 'layout', 'DvzFormatDesc': 'layout', 'DvzFramePlanCopyDesc': 'layout', 'DvzFramePlanEmitConfig': 'layout', 'DvzFramePlanUploadDesc': 'layout', 'DvzFrameTiming': 'layout', 'DvzGeometry': 'pointer-opaque', 'DvzGeometryArrowDesc': 'layout', 'DvzGeometryBounds': 'layout', 'DvzGeometryConeDesc': 'layout', 'DvzGeometryContours': 'layout', 'DvzGeometryCubeDesc': 'layout', 'DvzGeometryCylinderDesc': 'layout', 'DvzGeometryDiscDesc': 'layout', 'DvzGeometryEdges': 'layout', 'DvzGeometryObjDesc': 'layout', 'DvzGeometryPlaneDesc': 'layout', 'DvzGeometryRegularPolygonDesc': 'layout', 'DvzGeometrySectorDesc': 'layout', 'DvzGeometrySphereDesc': 'layout', 'DvzGeometryStarDesc': 'layout', 'DvzGeometrySurfaceGridDesc': 'layout', 'DvzGeometryTorusDesc': 'layout', 'DvzGpuCtxConfig': 'unsupported', 'DvzGpuInfo': 'layout', 'DvzGraphEdgeStyle': 'layout', 'DvzGridCell': 'layout', 'DvzGuiConfig': 'layout', 'DvzGuiDataEvent': 'layout', 'DvzGuiDataStyle': 'layout', 'DvzGuiTableColumnDesc': 'layout', 'DvzGuiTreeLayout': 'layout', 'DvzGuiViewportConfig': 'layout', 'DvzGuideHit': 'layout', 'DvzGuideLayout': 'layout', 'DvzGuideLineDesc': 'layout', 'DvzGuideSpanDesc': 'layout', 'DvzHoverDesc': 'layout', 'DvzHoverState': 'layout', 'DvzInputEvent': 'layout', 'DvzInputResizeEvent': 'layout', 'DvzInputScaleEvent': 'layout', 'DvzInputTextEvent': 'layout', 'DvzInstanceConfig': 'layout', 'DvzInteropBufferExport': 'layout', 'DvzInteropBufferExportConfig': 'layout', 'DvzItemInteractionDesc': 'layout', 'DvzItemRange': 'layout', 'DvzItemStateVisualStyle': 'layout', 'DvzKeyboardEvent': 'layout', 'DvzKeyboardModifierState': 'layout', 'DvzLabelDesc': 'layout', 'DvzLabelsState': 'layout', 'DvzLegendDesc': 'layout', 'DvzLightDesc': 'layout', 'DvzLimbMaterial': 'layout', 'DvzMVP': 'conditional-layout', 'DvzMarkerStyle': 'layout', 'DvzMaterialDesc': 'layout', 'DvzMsaaDesc': 'layout', 'DvzOrientationGizmoDesc': 'layout', 'DvzOverlayCardDesc': 'layout', 'DvzOverlayCardStyle': 'layout', 'DvzOverlayRichTextDesc': 'layout', 'DvzPanelAxes2DDesc': 'layout', 'DvzPanelBackgroundDesc': 'layout', 'DvzPanelBackgroundGradient': 'layout', 'DvzPanelBackgroundImage': 'layout', 'DvzPanelBorderDesc': 'layout', 'DvzPanelDesc': 'layout', 'DvzPanelFrameInfo': 'conditional-layout', 'DvzPanelReserve': 'layout', 'DvzPanelTitleDesc': 'layout', 'DvzPanelView2DDesc': 'layout', 'DvzPanelView2DState': 'conditional-layout', 'DvzPanelView3DDesc': 'layout', 'DvzPanelView3DState': 'conditional-layout', 'DvzPanzoomDesc': 'layout', 'DvzPanzoomEval': 'layout', 'DvzPanzoomResolved': 'conditional-layout', 'DvzPanzoomState': 'layout', 'DvzPhongMaterial': 'layout', 'DvzPlacement': 'layout', 'DvzPointStyleDesc': 'layout', 'DvzPointerDragEvent': 'layout', 'DvzPointerEvent': 'layout', 'DvzPointerEventUnion': 'layout', 'DvzPointerWheelEvent': 'layout', 'DvzPolygonDesc': 'layout', 'DvzPolygonRing': 'layout', 'DvzPolygonStyle': 'layout', 'DvzQueryRequest': 'layout', 'DvzQueryResult': 'layout', 'DvzQueue': 'layout', 'DvzQueueCaps': 'layout', 'DvzQueues': 'layout', 'DvzRect': 'layout', 'DvzReferenceGridDesc': 'layout', 'DvzRenderedContribution': 'layout', 'DvzResolvedViewSize': 'layout', 'DvzSampledFieldDesc': 'layout', 'DvzScaleBarDesc': 'layout', 'DvzScaleCategory': 'layout', 'DvzScaleDesc': 'layout', 'DvzScaleXY': 'layout', 'DvzSceneBufferDesc': 'layout', 'DvzSceneComputeDesc': 'layout', 'DvzSceneOcclusionDesc': 'layout', 'DvzSelectionDesc': 'layout', 'DvzSelectionItem': 'layout', 'DvzSelectionVisualStyle': 'layout', 'DvzShaderCompileRequest': 'layout', 'DvzShaderCompileResult': 'layout', 'DvzStandardMaterial': 'layout', 'DvzStreamConfig': 'layout', 'DvzStreamFrame': 'unsupported', 'DvzStreamSinkBackend': 'layout', 'DvzSwapchainConfig': 'layout', 'DvzSymbolImageDesc': 'layout', 'DvzTessellatedPath': 'pointer-opaque', 'DvzTextAtlasGlyph': 'pointer-opaque', 'DvzTextAtlasInfo': 'layout', 'DvzTextAtlasSpec': 'layout', 'DvzTextItem': 'layout', 'DvzTextLayout': 'layout', 'DvzTextPlacement': 'layout', 'DvzTextStyle': 'layout', 'DvzTrackCircle2Desc': 'layout', 'DvzTrackCircle3Desc': 'layout', 'DvzTrackConstantDesc': 'layout', 'DvzTrackKeyframesDesc': 'layout', 'DvzTrackLinearDesc': 'layout', 'DvzTrackRotationDesc': 'layout', 'DvzTransformMotionDesc': 'layout', 'DvzTriangulationDesc': 'layout', 'DvzTurntableDesc': 'layout', 'DvzVectorStyle': 'layout', 'DvzVideoEncoderConfig': 'layout', 'DvzVideoSinkConfig': 'layout', 'DvzViewDesc': 'layout', 'DvzViewSizeDesc': 'layout', 'DvzVisualAttachDesc': 'layout', 'DvzVisualAttrInfo': 'layout', 'DvzVisualDataUpdate': 'layout', 'DvzVisualDataView': 'layout', 'DvzVisualShaderDesc': 'layout', 'DvzVisualTransformDesc': 'conditional-layout', 'DvzVolumeAlphaStop': 'layout', 'DvzVolumeOcclusionDesc': 'layout', 'DvzVolumeState': 'pointer-opaque', 'DvzWindowBackend': 'layout', 'DvzWindowBackendProcs': 'layout', 'DvzWindowConfig': 'layout', 'DvzWindowExternalSurfaceInfo': 'unsupported', 'DvzWindowGlfwInputCallbacks': 'layout', 'DvzWindowMetrics': 'layout', 'DvzWindowSurface': 'pointer-opaque'}
+_DATOVIZ_CTYPES_DECLARED_LAYOUT_RECORDS = ['DvzAnimPhaseDesc', 'DvzAnimTimerDesc', 'DvzAnnotationDesc', 'DvzAoDesc', 'DvzAppCaptureConfig', 'DvzAppConfig', 'DvzAppResources', 'DvzArcballDesc', 'DvzArcballState', 'DvzAxisStyle', 'DvzAxisTickPolicy', 'DvzAxisTicks', 'DvzBandDesc', 'DvzBarsDesc', 'DvzBezierTessellationDesc', 'DvzBounds', 'DvzBox', 'DvzCameraDesc', 'DvzCameraMotionDesc', 'DvzCameraProjection', 'DvzCameraView', 'DvzCanvasConfig', 'DvzCanvasLiveImageSinkConfig', 'DvzCapabilitySnapshot', 'DvzColor', 'DvzColorbarDesc', 'DvzColorbarTicks', 'DvzColorf', 'DvzColormapDesc', 'DvzColormapStop', 'DvzDataDomain', 'DvzDepthCueDesc', 'DvzDeviceQueueRequest', 'DvzDiagnosticReport', 'DvzDrp2BindGroupEntry', 'DvzDrp2BindGroupLayoutEntry', 'DvzDrp2ColorTarget', 'DvzDrp2ExternalBufferDesc', 'DvzDrp2ExternalBufferTimelineDesc', 'DvzDrp2PacketInfo', 'DvzDrp2RecordedFrame', 'DvzDrp2RecordingInfo', 'DvzDrp2RenderPipelineDesc', 'DvzDrp2RuntimeConfig', 'DvzDrp2TextureDesc', 'DvzDrp2ValidationResult', 'DvzEdlDesc', 'DvzExtent', 'DvzFieldDataView', 'DvzFieldGeometry', 'DvzFieldRegion', 'DvzFieldSamplingDesc', 'DvzFlyDesc', 'DvzFontDefaults', 'DvzFontDesc', 'DvzFormatDesc', 'DvzFramePlanCopyDesc', 'DvzFramePlanEmitConfig', 'DvzFramePlanUploadDesc', 'DvzFrameTiming', 'DvzGeometryArrowDesc', 'DvzGeometryBounds', 'DvzGeometryConeDesc', 'DvzGeometryContourSegment', 'DvzGeometryContours', 'DvzGeometryCubeDesc', 'DvzGeometryCylinderDesc', 'DvzGeometryDiscDesc', 'DvzGeometryEdge', 'DvzGeometryEdges', 'DvzGeometryObjDesc', 'DvzGeometryPlaneDesc', 'DvzGeometryRegularPolygonDesc', 'DvzGeometrySectorDesc', 'DvzGeometrySphereDesc', 'DvzGeometryStarDesc', 'DvzGeometrySurfaceGridDesc', 'DvzGeometryTorusDesc', 'DvzGpuInfo', 'DvzGraphEdgeStyle', 'DvzGridCell', 'DvzGuiConfig', 'DvzGuiDataEvent', 'DvzGuiDataStyle', 'DvzGuiTableColumnDesc', 'DvzGuiTreeAnnotation', 'DvzGuiTreeLayout', 'DvzGuiTreeTextSpan', 'DvzGuiViewportConfig', 'DvzGuideHit', 'DvzGuideLayout', 'DvzGuideLineDesc', 'DvzGuideSpanDesc', 'DvzHostInputEvent', 'DvzHostInputState', 'DvzHoverDesc', 'DvzHoverState', 'DvzInputEvent', 'DvzInputResizeEvent', 'DvzInputScaleEvent', 'DvzInputTextEvent', 'DvzInstanceConfig', 'DvzInteropBufferExport', 'DvzInteropBufferExportConfig', 'DvzItemInteractionDesc', 'DvzItemRange', 'DvzItemStateBufferDesc', 'DvzItemStateVisualStyle', 'DvzKeyboardEvent', 'DvzKeyboardModifierState', 'DvzLabelDesc', 'DvzLabelsState', 'DvzLegendDesc', 'DvzLightDesc', 'DvzLimbMaterial', 'DvzMVP', 'DvzMarkerStyle', 'DvzMaterialDesc', 'DvzMsaaDesc', 'DvzOrientationGizmoDesc', 'DvzOverlayCardDesc', 'DvzOverlayCardStyle', 'DvzOverlayRichTextDesc', 'DvzPanelAxes2DDesc', 'DvzPanelBackgroundDesc', 'DvzPanelBackgroundGradient', 'DvzPanelBackgroundImage', 'DvzPanelBorderDesc', 'DvzPanelDesc', 'DvzPanelFrameInfo', 'DvzPanelReserve', 'DvzPanelTitleDesc', 'DvzPanelView2DDesc', 'DvzPanelView2DState', 'DvzPanelView3DDesc', 'DvzPanelView3DState', 'DvzPanzoomDesc', 'DvzPanzoomEval', 'DvzPanzoomResolved', 'DvzPanzoomState', 'DvzPhongMaterial', 'DvzPlacement', 'DvzPointStyleDesc', 'DvzPointerDragEvent', 'DvzPointerEvent', 'DvzPointerEventUnion', 'DvzPointerWheelEvent', 'DvzPolygonDesc', 'DvzPolygonRing', 'DvzPolygonStyle', 'DvzQueryRequest', 'DvzQueryResult', 'DvzQueue', 'DvzQueueCaps', 'DvzQueues', 'DvzRect', 'DvzReferenceGridDesc', 'DvzRenderedContribution', 'DvzResolvedViewSize', 'DvzSampledFieldDesc', 'DvzScaleBarDesc', 'DvzScaleCategory', 'DvzScaleDesc', 'DvzScaleXY', 'DvzSceneBufferDesc', 'DvzSceneComputeDesc', 'DvzSceneOcclusionDesc', 'DvzSelectionDesc', 'DvzSelectionItem', 'DvzSelectionVisualStyle', 'DvzShaderCompileRequest', 'DvzShaderCompileResult', 'DvzStandardMaterial', 'DvzStreamConfig', 'DvzStreamSink', 'DvzStreamSinkBackend', 'DvzStreamSinkRequest', 'DvzSwapchainConfig', 'DvzSymbolImageDesc', 'DvzTextAtlasInfo', 'DvzTextAtlasSpec', 'DvzTextItem', 'DvzTextLayout', 'DvzTextPlacement', 'DvzTextStyle', 'DvzTime', 'DvzTrackCircle2Desc', 'DvzTrackCircle3Desc', 'DvzTrackConstantDesc', 'DvzTrackKeyframesDesc', 'DvzTrackLinearDesc', 'DvzTrackRotationDesc', 'DvzTransformMotionDesc', 'DvzTriangulationDesc', 'DvzTurntableDesc', 'DvzVectorStyle', 'DvzVideoEncoderConfig', 'DvzVideoSinkConfig', 'DvzViewDesc', 'DvzViewSizeDesc', 'DvzVisualAttachDesc', 'DvzVisualAttrInfo', 'DvzVisualDataUpdate', 'DvzVisualDataView', 'DvzVisualShaderDesc', 'DvzVisualTransformDesc', 'DvzVolumeAlphaStop', 'DvzVolumeOcclusionDesc', 'DvzWindowBackend', 'DvzWindowBackendProcs', 'DvzWindowConfig', 'DvzWindowGlfwInputCallbacks', 'DvzWindowMetrics']
+_CONCRETE_RECORD_DISPOSITIONS = {'DvzAnimPhaseDesc': 'layout', 'DvzAnimTimerDesc': 'layout', 'DvzAnnotationDesc': 'layout', 'DvzAoDesc': 'layout', 'DvzAppCaptureConfig': 'layout', 'DvzAppConfig': 'layout', 'DvzAppResources': 'layout', 'DvzArcballDesc': 'layout', 'DvzArcballState': 'layout', 'DvzAxisStyle': 'layout', 'DvzAxisTickPolicy': 'layout', 'DvzAxisTicks': 'layout', 'DvzBandDesc': 'layout', 'DvzBarriers': 'unsupported', 'DvzBarsDesc': 'layout', 'DvzBezierTessellationDesc': 'layout', 'DvzBounds': 'layout', 'DvzBox': 'layout', 'DvzCameraDesc': 'layout', 'DvzCameraMotionDesc': 'layout', 'DvzCameraProjection': 'layout', 'DvzCameraView': 'layout', 'DvzCanvasConfig': 'layout', 'DvzCanvasLiveImageFrame': 'pointer-opaque', 'DvzCanvasLiveImageSinkConfig': 'layout', 'DvzCapabilitySnapshot': 'layout', 'DvzColor': 'layout', 'DvzColorbarDesc': 'layout', 'DvzColorbarTicks': 'layout', 'DvzColormapDesc': 'layout', 'DvzColormapStop': 'layout', 'DvzDepthCueDesc': 'layout', 'DvzDeviceConfig': 'unsupported', 'DvzDeviceQueueRequest': 'layout', 'DvzDiagnosticReport': 'layout', 'DvzDrp2BindGroupEntry': 'layout', 'DvzDrp2BindGroupLayoutEntry': 'layout', 'DvzDrp2ColorAttachment': 'unsupported', 'DvzDrp2ExternalBufferDesc': 'layout', 'DvzDrp2ExternalBufferTimelineDesc': 'layout', 'DvzDrp2PacketInfo': 'layout', 'DvzDrp2RecordedFrame': 'layout', 'DvzDrp2RecordingInfo': 'layout', 'DvzDrp2RenderPassDesc': 'unsupported', 'DvzDrp2RenderPipelineDesc': 'layout', 'DvzDrp2RuntimeConfig': 'layout', 'DvzDrp2TextureDesc': 'layout', 'DvzDrp2ValidationResult': 'layout', 'DvzEdlDesc': 'layout', 'DvzExtent': 'layout', 'DvzFieldDataView': 'layout', 'DvzFieldGeometry': 'layout', 'DvzFieldRegion': 'layout', 'DvzFieldSamplingDesc': 'layout', 'DvzFlyDesc': 'layout', 'DvzFontDefaults': 'layout', 'DvzFontDesc': 'layout', 'DvzFormatDesc': 'layout', 'DvzFramePlanCopyDesc': 'layout', 'DvzFramePlanEmitConfig': 'layout', 'DvzFramePlanUploadDesc': 'layout', 'DvzFrameTiming': 'layout', 'DvzGeometry': 'pointer-opaque', 'DvzGeometryArrowDesc': 'layout', 'DvzGeometryBounds': 'layout', 'DvzGeometryConeDesc': 'layout', 'DvzGeometryContours': 'layout', 'DvzGeometryCubeDesc': 'layout', 'DvzGeometryCylinderDesc': 'layout', 'DvzGeometryDiscDesc': 'layout', 'DvzGeometryEdges': 'layout', 'DvzGeometryObjDesc': 'layout', 'DvzGeometryPlaneDesc': 'layout', 'DvzGeometryRegularPolygonDesc': 'layout', 'DvzGeometrySectorDesc': 'layout', 'DvzGeometrySphereDesc': 'layout', 'DvzGeometryStarDesc': 'layout', 'DvzGeometrySurfaceGridDesc': 'layout', 'DvzGeometryTorusDesc': 'layout', 'DvzGpuCtxConfig': 'unsupported', 'DvzGpuInfo': 'layout', 'DvzGraphEdgeStyle': 'layout', 'DvzGridCell': 'layout', 'DvzGuiConfig': 'layout', 'DvzGuiDataEvent': 'layout', 'DvzGuiDataStyle': 'layout', 'DvzGuiTableColumnDesc': 'layout', 'DvzGuiTreeAnnotation': 'layout', 'DvzGuiTreeLayout': 'layout', 'DvzGuiViewportConfig': 'layout', 'DvzGuideHit': 'layout', 'DvzGuideLayout': 'layout', 'DvzGuideLineDesc': 'layout', 'DvzGuideSpanDesc': 'layout', 'DvzHostInputEvent': 'layout', 'DvzHostInputState': 'layout', 'DvzHoverDesc': 'layout', 'DvzHoverState': 'layout', 'DvzInputEvent': 'layout', 'DvzInputResizeEvent': 'layout', 'DvzInputScaleEvent': 'layout', 'DvzInputTextEvent': 'layout', 'DvzInstanceConfig': 'layout', 'DvzInteropBufferExport': 'layout', 'DvzInteropBufferExportConfig': 'layout', 'DvzItemInteractionDesc': 'layout', 'DvzItemRange': 'layout', 'DvzItemStateBufferDesc': 'layout', 'DvzItemStateVisualStyle': 'layout', 'DvzKeyboardEvent': 'layout', 'DvzKeyboardModifierState': 'layout', 'DvzLabelDesc': 'layout', 'DvzLabelsState': 'layout', 'DvzLegendDesc': 'layout', 'DvzLightDesc': 'layout', 'DvzLimbMaterial': 'layout', 'DvzMVP': 'conditional-layout', 'DvzMarkerStyle': 'layout', 'DvzMaterialDesc': 'layout', 'DvzMsaaDesc': 'layout', 'DvzOrientationGizmoDesc': 'layout', 'DvzOverlayCardDesc': 'layout', 'DvzOverlayCardStyle': 'layout', 'DvzOverlayRichTextDesc': 'layout', 'DvzPanelAxes2DDesc': 'layout', 'DvzPanelBackgroundDesc': 'layout', 'DvzPanelBackgroundGradient': 'layout', 'DvzPanelBackgroundImage': 'layout', 'DvzPanelBorderDesc': 'layout', 'DvzPanelDesc': 'layout', 'DvzPanelFrameInfo': 'conditional-layout', 'DvzPanelReserve': 'layout', 'DvzPanelTitleDesc': 'layout', 'DvzPanelView2DDesc': 'layout', 'DvzPanelView2DState': 'conditional-layout', 'DvzPanelView3DDesc': 'layout', 'DvzPanelView3DState': 'conditional-layout', 'DvzPanzoomDesc': 'layout', 'DvzPanzoomEval': 'layout', 'DvzPanzoomResolved': 'conditional-layout', 'DvzPanzoomState': 'layout', 'DvzPhongMaterial': 'layout', 'DvzPlacement': 'layout', 'DvzPointStyleDesc': 'layout', 'DvzPointerDragEvent': 'layout', 'DvzPointerEvent': 'layout', 'DvzPointerEventUnion': 'layout', 'DvzPointerWheelEvent': 'layout', 'DvzPolygonDesc': 'layout', 'DvzPolygonRing': 'layout', 'DvzPolygonStyle': 'layout', 'DvzQueryRequest': 'layout', 'DvzQueryResult': 'layout', 'DvzQueue': 'layout', 'DvzQueueCaps': 'layout', 'DvzQueues': 'layout', 'DvzRect': 'layout', 'DvzReferenceGridDesc': 'layout', 'DvzRenderedContribution': 'layout', 'DvzResolvedViewSize': 'layout', 'DvzSampledFieldDesc': 'layout', 'DvzScaleBarDesc': 'layout', 'DvzScaleCategory': 'layout', 'DvzScaleDesc': 'layout', 'DvzScaleXY': 'layout', 'DvzSceneBufferDesc': 'layout', 'DvzSceneComputeDesc': 'layout', 'DvzSceneOcclusionDesc': 'layout', 'DvzSelectionDesc': 'layout', 'DvzSelectionItem': 'layout', 'DvzSelectionVisualStyle': 'layout', 'DvzShaderCompileRequest': 'layout', 'DvzShaderCompileResult': 'layout', 'DvzStandardMaterial': 'layout', 'DvzStreamConfig': 'layout', 'DvzStreamFrame': 'unsupported', 'DvzStreamSinkBackend': 'layout', 'DvzSwapchainConfig': 'layout', 'DvzSymbolImageDesc': 'layout', 'DvzTessellatedPath': 'pointer-opaque', 'DvzTextAtlasGlyph': 'pointer-opaque', 'DvzTextAtlasInfo': 'layout', 'DvzTextAtlasSpec': 'layout', 'DvzTextItem': 'layout', 'DvzTextLayout': 'layout', 'DvzTextPlacement': 'layout', 'DvzTextStyle': 'layout', 'DvzTrackCircle2Desc': 'layout', 'DvzTrackCircle3Desc': 'layout', 'DvzTrackConstantDesc': 'layout', 'DvzTrackKeyframesDesc': 'layout', 'DvzTrackLinearDesc': 'layout', 'DvzTrackRotationDesc': 'layout', 'DvzTransformMotionDesc': 'layout', 'DvzTriangulationDesc': 'layout', 'DvzTurntableDesc': 'layout', 'DvzVectorStyle': 'layout', 'DvzVideoEncoderConfig': 'layout', 'DvzVideoSinkConfig': 'layout', 'DvzViewDesc': 'layout', 'DvzViewSizeDesc': 'layout', 'DvzVisualAttachDesc': 'layout', 'DvzVisualAttrInfo': 'layout', 'DvzVisualDataUpdate': 'layout', 'DvzVisualDataView': 'layout', 'DvzVisualShaderDesc': 'layout', 'DvzVisualTransformDesc': 'conditional-layout', 'DvzVolumeAlphaStop': 'layout', 'DvzVolumeOcclusionDesc': 'layout', 'DvzVolumeState': 'pointer-opaque', 'DvzWindowBackend': 'layout', 'DvzWindowBackendProcs': 'layout', 'DvzWindowConfig': 'layout', 'DvzWindowExternalSurfaceInfo': 'unsupported', 'DvzWindowGlfwInputCallbacks': 'layout', 'DvzWindowMetrics': 'layout', 'DvzWindowSurface': 'pointer-opaque'}
 _CONCRETE_RECORD_POLICY = {'DvzGeometry': {'disposition': 'pointer-opaque', 'provenance': ['native-returned', 'native-owned-input']}, 'DvzTessellatedPath': {'disposition': 'pointer-opaque', 'provenance': ['native-returned', 'native-owned-input']}, 'DvzTextAtlasGlyph': {'disposition': 'pointer-opaque', 'provenance': ['native-returned']}, 'DvzVolumeState': {'disposition': 'pointer-opaque', 'provenance': ['native-returned']}, 'DvzWindowSurface': {'disposition': 'pointer-opaque', 'provenance': ['native-returned']}, 'DvzCanvasLiveImageFrame': {'disposition': 'pointer-opaque', 'provenance': ['callback-borrowed:DvzCanvasLiveImageCallback']}, 'DvzBarriers': {'disposition': 'unsupported', 'provenance': []}, 'DvzDeviceConfig': {'disposition': 'unsupported', 'provenance': []}, 'DvzGpuCtxConfig': {'disposition': 'unsupported', 'provenance': []}, 'DvzDrp2ColorAttachment': {'disposition': 'unsupported', 'provenance': []}, 'DvzDrp2RenderPassDesc': {'disposition': 'unsupported', 'provenance': []}, 'DvzStreamFrame': {'disposition': 'unsupported', 'provenance': ['callback-borrowed:DvzCanvasDraw']}, 'DvzWindowExternalSurfaceInfo': {'disposition': 'unsupported', 'provenance': []}}
 __all__ = [name for name in globals() if name.startswith(('dvz_', 'Dvz', 'DVZ_'))]

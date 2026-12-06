@@ -44,7 +44,7 @@ void _scene_visual_pipeline_attr(
     DvzFormat format, uint32_t stride)
 {
     ANN(out);
-    ASSERT(index < DVZ_SCENE_MAX_NODE_RESOURCES);
+    ASSERT(index < DVZ_SCENE_MAX_VERTEX_ATTRS);
 
     out->bindings[index] = binding;
     out->locations[index] = location;
@@ -132,9 +132,18 @@ bool _scene_visual_pipeline_desc(
     const DvzVisualFamilyOps* ops = _scene_visual_family_ops((DvzVisualType)visual->visual_type);
     if (ops == NULL || ops->resolve_pipeline_desc == NULL)
         return false;
-    return ops->resolve_pipeline_desc(
+    bool resolved = ops->resolve_pipeline_desc(
         visual, picking, pass_needs_depth, wboit_accumulation, alpha_mode, controller_mode,
         shader_format, out);
+    // Scene clip conversion preserves authored CCW fronts on both native and WebGPU targets.
+    // Keep family-authored raster policies, including volume entry-face culling, unchanged.
+    if (resolved && !out->has_raster_state)
+    {
+        out->has_raster_state = true;
+        out->cull_mode = DVZ_CULL_MODE_NONE;
+        out->front_face = DVZ_FRONT_FACE_COUNTER_CLOCKWISE;
+    }
+    return resolved;
 }
 
 
@@ -151,10 +160,23 @@ void _scene_visual_pipeline_desc_apply_query_pick(
 {
     ANN(visual);
     ANN(pipeline);
-    if (color_target_format != DVZ_FORMAT_R32_UINT)
+    const bool primitive_depth_query =
+        visual->kind == DVZ_SCENE_VISUAL_DESC_PRIMITIVE && visual->query_explicit_ids &&
+        color_target_format == DVZ_FORMAT_R32G32_UINT;
+    if (color_target_format != DVZ_FORMAT_R32_UINT && !primitive_depth_query)
         return;
 
-    if (visual->kind == DVZ_SCENE_VISUAL_DESC_SEGMENT && pipeline->attr_count > 2)
+    if (visual->query_explicit_ids)
+    {
+        pipeline->attr_count = pipeline->binding_count > 2 ? 3 : 2;
+        _scene_visual_pipeline_attr(
+            pipeline, 1, 1, 1, DVZ_FORMAT_R32G32_UINT, 2 * sizeof(uint32_t));
+        if (visual->has_fragment_clip)
+            _scene_visual_pipeline_attr(pipeline, 2, 2, 8, DVZ_FORMAT_R32G32_SFLOAT, sizeof(vec2));
+        else if (pipeline->attr_count > 2)
+            _scene_visual_pipeline_attr(pipeline, 2, 2, 2, DVZ_FORMAT_R32_SFLOAT, sizeof(float));
+    }
+    else if (visual->kind == DVZ_SCENE_VISUAL_DESC_SEGMENT && pipeline->attr_count > 2)
     {
         pipeline->strides[2] = sizeof(uint32_t);
         pipeline->formats[2] = DVZ_FORMAT_R32_UINT;

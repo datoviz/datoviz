@@ -16,7 +16,10 @@
 
 #include "datoviz/gui.h"
 #include "_gui.h"
+#include "gui_input_internal.h"
+#include "../window/window_internal.h"
 
+#include <algorithm>
 #include <array>
 #include <math.h>
 #include <stdbool.h>
@@ -37,6 +40,7 @@
 
 #include "_alloc.h"
 #include "../app/_app.h"
+#include "../canvas/_canvas_presentation.h"
 #include "backends/imgui_impl_glfw.h"
 #include "backends/imgui_impl_vulkan.h"
 #include "imgui.h"
@@ -123,6 +127,15 @@ struct DvzGui
     ImGuiID docked_window_hashes[DVZ_GUI_MAX_DOCKED_WINDOWS];
     uint32_t docked_window_hash_count;
     int glfw_mods;
+    uint64_t replay_last_frame_ns;
+    bool was_replaying;
+    void* clipboard_data;
+    void* shell_data;
+    void* ime_user_data;
+    const char* (*clipboard_get)(ImGuiContext*);
+    void (*clipboard_set)(ImGuiContext*, const char*);
+    bool (*open_in_shell)(ImGuiContext*, const char*);
+    void (*ime_data)(ImGuiContext*, ImGuiViewport*, ImGuiPlatformImeData*);
     ImFont* font_regular;
     ImFont* font_bold;
     ImFont* font_mono;
@@ -143,7 +156,7 @@ struct DvzGui
     bool had_active_item;
     bool had_open_popup;
     bool callback_active;
-    bool data_window_visible;
+    bool resolving_viewports;
     uint32_t data_window_depth;
     uint64_t frame_index;
 };
@@ -158,6 +171,18 @@ struct DvzGuiViewport
     DvzGuiViewportConfig config;
     VkSampler sampler;
     VkDescriptorSet texture;
+    VkDescriptorSet presentation_textures[DVZ_CANVAS_PRESENTATION_SLOT_COUNT];
+    VkImageView presentation_views[DVZ_CANVAS_PRESENTATION_SLOT_COUNT];
+    uint64_t presentation_generations[DVZ_CANVAS_PRESENTATION_SLOT_COUNT];
+    uint32_t displayed_slot;
+    uint64_t displayed_serial;
+    uint64_t promotion_count;
+    uint64_t reuse_count;
+    uint64_t busy_count;
+    bool nonblocking;
+    bool frame_sampled;
+    bool destroy_requested;
+    bool source_failure_reported;
     VkDescriptorSet retired_textures[DVZ_GUI_VIEWPORT_RETIRED_TEXTURE_CAPACITY];
     uint32_t retired_texture_count;
     VkImage image;
@@ -189,6 +214,7 @@ struct DvzGuiViewport
     bool has_frame;
     bool texture_dirty;
     bool keyboard_focused;
+    bool input_keys[349];
     bool input_capturing;
     int input_button;
     DvzPointerButton input_dvz_button;
@@ -324,6 +350,31 @@ void _dvz_gui_set_current(DvzGui* gui)
 
 
 /**
+ * Exercise curated GUI callbacks in the current CPU-only ImGui frame without a renderer.
+ *
+ * @param callback synchronous callback borrowed for this call
+ * @param user_data borrowed callback data
+ * @param coordinate_scale logical-to-ImGui coordinate scale
+ * @param default_width default logical window width
+ * @return whether all ordinary window scopes were balanced
+ */
+bool _dvz_gui_debug_callback(
+    DvzGuiCallback callback, void* user_data, float coordinate_scale, uint32_t default_width)
+{
+    if (callback == NULL || ImGui::GetCurrentContext() == NULL)
+        return false;
+    DvzGui gui = {};
+    gui.context = ImGui::GetCurrentContext();
+    gui.coordinate_scale = coordinate_scale;
+    gui.config.default_window_width = default_width;
+    gui.callback_active = true;
+    gui.frame_index = (uint64_t)ImGui::GetFrameCount();
+    callback(&gui, NULL, user_data);
+    return gui.data_window_depth == 0;
+}
+
+
+/**
  * Validate the retained data-widget draw context.
  *
  * @param gui GUI overlay
@@ -335,7 +386,8 @@ bool _dvz_gui_data_draw_context(DvzGui* gui, uint64_t* frame_index)
     if (gui == NULL || frame_index == NULL)
         return false;
     _gui_set_current(gui);
-    if (!gui->callback_active || gui->data_window_depth == 0 || !gui->data_window_visible)
+    if (!gui->callback_active || gui->data_window_depth == 0 ||
+        ImGui::GetCurrentWindow()->SkipItems)
         return false;
     *frame_index = gui->frame_index;
     return true;
@@ -826,6 +878,7 @@ static void _gui_viewport_reset_frame_request(DvzGuiViewport* viewport)
     ANN(viewport);
     viewport->frame_visible = false;
     viewport->frame_resolved = false;
+    viewport->frame_sampled = false;
     viewport->frame_request_width = 0;
     viewport->frame_request_height = 0;
     viewport->frame_request_framebuffer_width = 0;
@@ -871,7 +924,7 @@ static void _gui_viewport_draw_resolved(DvzGuiViewport* viewport)
     ANN(viewport);
     if (!viewport->frame_visible || viewport->frame_draw_list == NULL)
         return;
-    if (!_gui_viewport_frame_matches_request(viewport))
+    if (!viewport->nonblocking && !_gui_viewport_frame_matches_request(viewport))
         return;
     if (!_gui_viewport_display_drawable(viewport) || !_gui_viewport_ensure_texture(viewport))
         return;
@@ -880,6 +933,7 @@ static void _gui_viewport_draw_resolved(DvzGuiViewport* viewport)
         (ImTextureID)viewport->texture, viewport->frame_image_min, viewport->frame_image_max,
         ImVec2(0, 0), ImVec2(1, 1));
     viewport->frame_resolved = true;
+    viewport->frame_sampled = true;
 }
 
 
@@ -1229,6 +1283,29 @@ static bool _gui_viewport_ensure_texture(DvzGuiViewport* viewport)
     {
         return false;
     }
+    if (viewport->nonblocking)
+    {
+        const uint32_t slot = viewport->displayed_slot;
+        if (slot >= DVZ_CANVAS_PRESENTATION_SLOT_COUNT)
+            return false;
+        if (viewport->presentation_views[slot] != viewport->image_view ||
+            viewport->presentation_generations[slot] != viewport->resource_generation)
+        {
+            // Canvas only replaces reusable slots after all prior host uses complete.
+            _gui_viewport_free_texture(gui, viewport->presentation_textures[slot]);
+            viewport->presentation_textures[slot] = VK_NULL_HANDLE;
+            viewport->presentation_views[slot] = viewport->image_view;
+            viewport->presentation_generations[slot] = viewport->resource_generation;
+        }
+        if (viewport->presentation_textures[slot] == VK_NULL_HANDLE)
+        {
+            _gui_set_current(gui);
+            viewport->presentation_textures[slot] = ImGui_ImplVulkan_AddTexture(
+                viewport->sampler, viewport->image_view, VK_IMAGE_LAYOUT_GENERAL);
+        }
+        viewport->texture = viewport->presentation_textures[slot];
+        return viewport->texture != VK_NULL_HANDLE;
+    }
     if (!viewport->texture_dirty && viewport->texture != VK_NULL_HANDLE)
         return true;
 
@@ -1315,6 +1392,8 @@ static int _gui_viewport_live_image_callback(
     ANN(frame);
     DvzGuiViewport* viewport = (DvzGuiViewport*)user_data;
     ANN(viewport);
+    if (viewport->nonblocking)
+        return 0; // Submission notification is not a completed-image lease.
     if (!frame->image_valid || frame->image_view == VK_NULL_HANDLE || frame->extent.width == 0 ||
         frame->extent.height == 0 || frame->resource_generation == 0)
     {
@@ -1435,6 +1514,55 @@ _gui_viewport_resolve_resize(DvzGuiViewport* viewport, uint32_t width, uint32_t 
 
 
 /**
+ * Preserve the replay processing clock when forwarding into an embedded source.
+ * @param viewport embedded source owner
+ * @param type original pointer type
+ * @param x source-local x
+ * @param y source-local y
+ * @param width source logical width
+ * @param height source logical height
+ * @param button changed button
+ * @param mods modifier snapshot
+ * @return dispatch result
+ */
+static DvzResult _gui_viewport_emit_pointer(
+    DvzGuiViewport* viewport, DvzPointerEventType type, float x, float y, float width,
+    float height, DvzPointerButton button, int mods)
+{
+    const DvzHostInputState* state = viewport->gui != NULL ?
+        dvz_window_host_input_state(viewport->gui->window) : NULL;
+    if (state == NULL || !state->replaying)
+        return dvz_view_emit_pointer(viewport->source, type, x, y, width, height, button, mods);
+    DvzInputRouter* router = dvz_view_input(viewport->source);
+    if (router == NULL)
+        return DVZ_ERROR;
+    dvz_pointer_emit_position(router, type, x, y, width, height, button, mods,
+                              dvz_view_device_scale(viewport->source), state->timestamp_ns, NULL);
+    dvz_view_request_frame(viewport->source);
+    return DVZ_OK;
+}
+
+
+
+/** Forward embedded wheel input using replay logical time when active. */
+static void _gui_viewport_emit_wheel(
+    DvzGuiViewport* viewport, float x, float y, float width, float height, float dx,
+    float dy, int mods)
+{
+    const DvzHostInputState* state = dvz_window_host_input_state(viewport->gui->window);
+    if (!state->replaying)
+    {
+        (void)dvz_view_emit_wheel(viewport->source, x, y, width, height, dx, dy, mods);
+        return;
+    }
+    dvz_pointer_emit_wheel(dvz_view_input(viewport->source), x, y, width, height, dx, dy, mods,
+                           dvz_view_device_scale(viewport->source), state->timestamp_ns, NULL);
+    dvz_view_request_frame(viewport->source);
+}
+
+
+
+/**
  * Forward changed pointer positions or refresh hover after a source figure mutation.
  *
  * @param viewport GUI viewport
@@ -1462,8 +1590,8 @@ bool _dvz_gui_viewport_forward_move(
         revision == viewport->input_move_revision)
         return false;
 
-    if (dvz_view_emit_pointer(
-            viewport->source, DVZ_POINTER_EVENT_MOVE, x, y, width, height,
+    if (_gui_viewport_emit_pointer(
+            viewport, DVZ_POINTER_EVENT_MOVE, x, y, width, height,
             DVZ_POINTER_BUTTON_NONE, mods) != DVZ_OK)
         return false;
     viewport->input_move_valid = true;
@@ -1526,8 +1654,8 @@ static void _gui_viewport_forward_input(
             viewport->input_capturing = true;
             viewport->input_button = i;
             viewport->input_dvz_button = buttons[i];
-            (void)dvz_view_emit_pointer(
-                viewport->source, DVZ_POINTER_EVENT_PRESS, x, y, window_x, window_y, buttons[i],
+            (void)_gui_viewport_emit_pointer(
+                viewport, DVZ_POINTER_EVENT_PRESS, x, y, window_x, window_y, buttons[i],
                 mods);
         }
     }
@@ -1538,16 +1666,16 @@ static void _gui_viewport_forward_input(
         return;
     if (hovered && (io.MouseWheel != 0.0f || io.MouseWheelH != 0.0f))
     {
-        (void)dvz_view_emit_wheel(
-            viewport->source, x, y, window_x, window_y, io.MouseWheelH, io.MouseWheel, mods);
+        (void)_gui_viewport_emit_wheel(
+            viewport, x, y, window_x, window_y, io.MouseWheelH, io.MouseWheel, mods);
     }
 
     if (
         viewport->input_capturing &&
         (ImGui::IsMouseReleased(viewport->input_button) || !io.MouseDown[viewport->input_button]))
     {
-        (void)dvz_view_emit_pointer(
-            viewport->source, DVZ_POINTER_EVENT_RELEASE, x, y, window_x, window_y,
+        (void)_gui_viewport_emit_pointer(
+            viewport, DVZ_POINTER_EVENT_RELEASE, x, y, window_x, window_y,
             viewport->input_dvz_button, mods);
         viewport->input_capturing = false;
         viewport->input_button = 0;
@@ -1590,6 +1718,14 @@ static void _gui_viewport_destroy(DvzGuiViewport* viewport, bool detach)
 {
     if (viewport == NULL)
         return;
+    // The current host command may already reference this descriptor/image but is not submitted
+    // yet. Keep its display pin and list entry until submission commits or cancels that use.
+    if (viewport->frame_sampled ||
+        (viewport->gui != NULL && viewport->gui->resolving_viewports))
+    {
+        viewport->destroy_requested = true;
+        return;
+    }
     DvzGui* gui = viewport->gui;
     if (gui != NULL)
     {
@@ -1607,6 +1743,17 @@ static void _gui_viewport_destroy(DvzGuiViewport* viewport, bool detach)
     {
         _dvz_view_gui_viewport_detach(viewport->source);
         viewport->source_managed = false;
+    }
+    if (viewport->nonblocking && viewport->canvas != NULL)
+    {
+        if (gui != NULL)
+            (void)_dvz_canvas_presentation_release_host(
+                viewport->canvas, dvz_view_canvas(gui->view));
+        (void)_dvz_canvas_presentation_pin_display(viewport->canvas, UINT32_MAX);
+        for (uint32_t i = 0; i < DVZ_CANVAS_PRESENTATION_SLOT_COUNT; i++)
+            _gui_viewport_free_texture(gui, viewport->presentation_textures[i]);
+        viewport->texture = VK_NULL_HANDLE;
+        (void)_dvz_canvas_presentation_configure(viewport->canvas, false);
     }
     _gui_viewport_retire_texture(viewport);
     _gui_viewport_collect_retired_textures(viewport, true);
@@ -1672,56 +1819,10 @@ static bool _gui_viewport_forward_key(DvzGui* gui, int key, int action, int mods
     if (type == DVZ_KEYBOARD_EVENT_NONE)
         return false;
 
-    return dvz_view_emit_key(viewport->source, type, (DvzKeyCode)key, mods) == 0;
-}
-
-
-
-static uint32_t _gui_utf8_encode(uint32_t codepoint, char out[4])
-{
-    if (codepoint <= 0x7fu)
-    {
-        out[0] = (char)codepoint;
-        return 1;
-    }
-    if (codepoint <= 0x7ffu)
-    {
-        out[0] = (char)(0xc0u | (codepoint >> 6));
-        out[1] = (char)(0x80u | (codepoint & 0x3fu));
-        return 2;
-    }
-    if (codepoint >= 0xd800u && codepoint <= 0xdfffu)
-        return 0;
-    if (codepoint <= 0xffffu)
-    {
-        out[0] = (char)(0xe0u | (codepoint >> 12));
-        out[1] = (char)(0x80u | ((codepoint >> 6) & 0x3fu));
-        out[2] = (char)(0x80u | (codepoint & 0x3fu));
-        return 3;
-    }
-    if (codepoint <= 0x10ffffu)
-    {
-        out[0] = (char)(0xf0u | (codepoint >> 18));
-        out[1] = (char)(0x80u | ((codepoint >> 12) & 0x3fu));
-        out[2] = (char)(0x80u | ((codepoint >> 6) & 0x3fu));
-        out[3] = (char)(0x80u | (codepoint & 0x3fu));
-        return 4;
-    }
-    return 0;
-}
-
-
-
-static bool _gui_viewport_forward_text(DvzGui* gui, uint32_t codepoint)
-{
-    ANN(gui);
-    DvzGuiViewport* viewport = gui->keyboard_viewport;
-    if (viewport == NULL || viewport->source == NULL || !viewport->keyboard_focused)
-        return false;
-    char utf8[4] = {};
-    uint32_t byte_size = _gui_utf8_encode(codepoint, utf8);
-    return byte_size > 0 &&
-           dvz_view_emit_text(viewport->source, utf8, byte_size, gui->glfw_mods) == DVZ_OK;
+    bool emitted = dvz_view_emit_key(viewport->source, type, (DvzKeyCode)key, mods) == 0;
+    if (emitted && key >= 0 && key <= 348)
+        viewport->input_keys[key] = action != GLFW_RELEASE;
+    return emitted;
 }
 
 
@@ -1755,6 +1856,8 @@ static bool _gui_update_followup_frame_state(DvzGui* gui)
     bool active_item = ImGui::IsAnyItemActive() || io.WantTextInput;
     bool open_popup = ImGui::IsPopupOpen((const char*)NULL, ImGuiPopupFlags_AnyPopup);
     bool request_frame = active_item != gui->had_active_item || open_popup != gui->had_open_popup;
+    // GUI event trickling must continue to progress on an otherwise idle host.
+    request_frame = request_frame || ImGui::GetCurrentContext()->InputEventsQueue.Size > 0;
     for (DvzGuiViewport* viewport = gui->viewports; viewport != NULL; viewport = viewport->next)
     {
         if (viewport->frame_visible && viewport->pending_width > 0 &&
@@ -1870,25 +1973,145 @@ _gui_glfw_key(DvzWindow* window, int key, int scancode, int action, int mods, vo
 
 
 /**
- * Forward a raw GLFW character event to ImGui.
- *
- * @param window Datoviz window
- * @param codepoint Unicode codepoint
- * @param user_data GUI pointer
- * @return whether Datoviz should consume the event
+ * Cancel GUI/viewport input immediately without synthesizing successful releases.
+ * @param gui current overlay
+ * @param timestamp_ns logical cancellation time
  */
-static bool _gui_glfw_char(DvzWindow* window, uint32_t codepoint, void* user_data)
+static void _gui_cancel_host_input(DvzGui* gui, uint64_t timestamp_ns)
 {
-    (void)window;
-    DvzGui* gui = (DvzGui*)user_data;
-    ANN(gui);
-    _gui_set_current(gui);
-    ImGui_ImplGlfw_CharCallback(gui->glfw_window, codepoint);
-    _gui_request_frame(gui);
-    if (_gui_want_capture_keyboard(gui))
-        return true;
-    return _gui_viewport_forward_text(gui, codepoint);
+    ImGuiIO& io = ImGui::GetIO();
+    io.ClearEventsQueue();
+    io.ClearInputKeys();
+    io.ClearInputMouse();
+    ImGui::ClearActiveID();
+    gui->glfw_mods = 0;
+    gui->keyboard_viewport = NULL;
+    for (DvzGuiViewport* viewport = gui->viewports; viewport != NULL; viewport = viewport->next)
+    {
+        viewport->input_capturing = false;
+        viewport->input_button = 0;
+        viewport->input_dvz_button = DVZ_POINTER_BUTTON_NONE;
+        viewport->input_move_valid = false;
+        viewport->keyboard_focused = false;
+        if (viewport->source != NULL)
+        {
+            for (int key = 0; key <= 348; key++)
+            {
+                if (viewport->input_keys[key])
+                    (void)dvz_view_emit_key(viewport->source, DVZ_KEYBOARD_EVENT_RELEASE,
+                                            (DvzKeyCode)key, 0);
+                viewport->input_keys[key] = false;
+            }
+            DvzPointerEvent cancel = {};
+            cancel.type = DVZ_POINTER_EVENT_CANCEL;
+            cancel.timestamp_ns = timestamp_ns;
+            DvzInputRouter* router = dvz_view_input(viewport->source);
+            if (router != NULL)
+            {
+                dvz_input_emit_pointer(router, &cancel);
+                dvz_view_request_frame(viewport->source);
+            }
+        }
+    }
 }
+
+
+
+/**
+ * Inspect queued GUI input without consuming it.
+ * @param user_data current overlay
+ * @return queued observations awaiting a GUI pump
+ */
+static uint32_t _gui_host_input_pending(void* user_data)
+{
+    DvzGui* gui = (DvzGui*)user_data;
+    _gui_set_current(gui);
+    return (uint32_t)ImGui::GetCurrentContext()->InputEventsQueue.Size;
+}
+
+
+
+/**
+ * Arbitrate one original after capture and before scene routing.
+ * @param window input host
+ * @param event borrowed validated original
+ * @param user_data borrowed GUI overlay
+ * @return whether application routing is consumed
+ */
+static bool _gui_host_input(DvzWindow* window, const DvzHostInputEvent* event, void* user_data)
+{
+    DvzGui* gui = (DvzGui*)user_data;
+    _gui_set_current(gui);
+    _gui_request_frame(gui);
+    bool replay = dvz_window_host_input_state(window)->replaying;
+    if (event->type == DVZ_HOST_INPUT_CANCEL ||
+        (event->type == DVZ_HOST_INPUT_FOCUS && !event->focused))
+    {
+        _gui_cancel_host_input(gui, event->timestamp_ns);
+        if (event->type == DVZ_HOST_INPUT_FOCUS)
+            ImGui::GetIO().AddFocusEvent(false);
+        return false;
+    }
+    if (replay)
+    {
+        _dvz_gui_input_apply(event);
+        switch (event->type)
+        {
+        case DVZ_HOST_INPUT_MOVE:
+        case DVZ_HOST_INPUT_BUTTON:
+        case DVZ_HOST_INPUT_WHEEL:
+            return _gui_want_capture_mouse(gui);
+        case DVZ_HOST_INPUT_KEY:
+            gui->glfw_mods = event->mods;
+            return _gui_want_capture_keyboard(gui) ||
+                   _gui_viewport_forward_key(gui, event->key, event->action, event->mods);
+        case DVZ_HOST_INPUT_TEXT:
+        {
+            if (_gui_want_capture_keyboard(gui))
+                return true;
+            DvzGuiViewport* viewport = gui->keyboard_viewport;
+            return viewport != NULL && viewport->source != NULL && viewport->keyboard_focused &&
+                   dvz_view_emit_text(viewport->source, event->utf8, event->byte_size,
+                                      event->mods) == DVZ_OK;
+        }
+        default:
+            return false;
+        }
+    }
+    switch (event->type)
+    {
+    case DVZ_HOST_INPUT_MOVE:
+        return _gui_glfw_cursor_pos(window, event->x, event->y, gui);
+    case DVZ_HOST_INPUT_BUTTON:
+        return _gui_glfw_mouse_button(window, event->button, event->action, event->mods, gui);
+    case DVZ_HOST_INPUT_WHEEL:
+        return _gui_glfw_scroll(window, event->dx, event->dy, gui);
+    case DVZ_HOST_INPUT_KEY:
+        return _gui_glfw_key(window, event->key, event->scancode, event->action, event->mods, gui);
+    case DVZ_HOST_INPUT_TEXT:
+        // Native GLFW commits one scalar; the bounded direct adapter also accepts hosted spans.
+        _dvz_gui_input_apply(event);
+        if (_gui_want_capture_keyboard(gui))
+            return true;
+        if (gui->keyboard_viewport != NULL && gui->keyboard_viewport->keyboard_focused)
+            return dvz_view_emit_text(gui->keyboard_viewport->source, event->utf8,
+                                      event->byte_size, event->mods) == DVZ_OK;
+        return false;
+    case DVZ_HOST_INPUT_FOCUS:
+        ImGui_ImplGlfw_WindowFocusCallback(gui->glfw_window, event->focused);
+        break;
+    case DVZ_HOST_INPUT_ENTER:
+        ImGui_ImplGlfw_CursorEnterCallback(gui->glfw_window, event->entered);
+        break;
+    default:
+        break;
+    }
+    return false;
+}
+
+
+
+static void _gui_host_input_mode(bool replay, void* user_data);
 
 
 
@@ -2041,6 +2264,8 @@ DvzGui* _dvz_gui_create(
     _gui_set_current(gui);
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    if (gui->config.gui_flags & DVZ_GUI_FLAGS_NAV_KEYBOARD)
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.IniFilename = gui->config.ini_path;
     ImGui::StyleColorsDark();
     _gui_sync_scale(gui, true);
@@ -2054,13 +2279,10 @@ DvzGui* _dvz_gui_create(
     }
     gui->glfw_initialized = true;
 
-    DvzWindowGlfwInputCallbacks callbacks = {};
-    callbacks.cursor_pos = _gui_glfw_cursor_pos;
-    callbacks.mouse_button = _gui_glfw_mouse_button;
-    callbacks.scroll = _gui_glfw_scroll;
-    callbacks.key = _gui_glfw_key;
-    callbacks.character = _gui_glfw_char;
-    dvz_window_glfw_set_input_callbacks(window, &callbacks, gui);
+    _dvz_window_set_host_input_dispatch(
+        window, _gui_host_input, _gui_host_input_pending, _gui_host_input_mode, gui);
+    if (dvz_window_host_input_state(window)->replaying)
+        _gui_host_input_mode(true, gui);
 
     return gui;
 }
@@ -2100,10 +2322,17 @@ void _dvz_gui_destroy(DvzGui* gui)
     if (gui == NULL)
         return;
 
-    dvz_window_glfw_set_input_callbacks(gui->window, NULL, NULL);
+    _gui_host_input_mode(false, gui);
+    _dvz_window_set_host_input_dispatch(gui->window, NULL, NULL, NULL, NULL);
     _gui_set_current(gui);
+    gui->resolving_viewports = false;
     while (gui->viewports != NULL)
+    {
+        // Closing the host cancels any recorded frame that was never submitted. Submitted
+        // references already have committed tokens and are drained by viewport destruction.
+        gui->viewports->frame_sampled = false;
         _gui_viewport_destroy(gui->viewports, true);
+    }
     if (gui->vulkan_initialized)
         ImGui_ImplVulkan_Shutdown();
     if (gui->glfw_initialized)
@@ -2131,6 +2360,85 @@ void _dvz_gui_set_callback(DvzGui* gui, DvzGuiCallback callback, void* user_data
 
 
 /**
+ * Reject unrecorded clipboard reads while keeping the replay failure observable.
+ * @param context current GUI context
+ * @return empty clipboard data without reading the OS
+ */
+static const char* _gui_replay_clipboard_get(ImGuiContext* context)
+{
+    DvzGui* gui = (DvzGui*)context->PlatformIO.Platform_ClipboardUserData;
+    gui->window->input_state.unsupported_operation = true;
+    return "";
+}
+
+
+
+/**
+ * Reject clipboard writes rather than changing the user's desktop clipboard.
+ * @param context current GUI context
+ * @param text ignored clipboard text
+ */
+static void _gui_replay_clipboard_set(ImGuiContext* context, const char* text)
+{
+    (void)text;
+    DvzGui* gui = (DvzGui*)context->PlatformIO.Platform_ClipboardUserData;
+    gui->window->input_state.unsupported_operation = true;
+}
+
+
+
+/**
+ * Reject external shell actions during isolated replay.
+ * @param context current GUI context
+ * @param path ignored shell target
+ * @return false because the operation is unsupported
+ */
+static bool _gui_replay_shell(ImGuiContext* context, const char* path)
+{
+    (void)path;
+    DvzGui* gui = (DvzGui*)context->PlatformIO.Platform_OpenInShellUserData;
+    gui->window->input_state.unsupported_operation = true;
+    return false;
+}
+
+
+
+/**
+ * Preserve custom live platform integrations across exclusive replay ownership.
+ * @param replay whether replay owns this GUI's input
+ * @param user_data borrowed GUI overlay
+ */
+static void _gui_host_input_mode(bool replay, void* user_data)
+{
+    DvzGui* gui = (DvzGui*)user_data;
+    if (gui->was_replaying == replay)
+        return;
+    _gui_set_current(gui);
+    ImGuiPlatformIO& platform = ImGui::GetPlatformIO();
+    if (replay)
+    {
+        gui->clipboard_data = platform.Platform_ClipboardUserData;
+        gui->shell_data = platform.Platform_OpenInShellUserData;
+        gui->ime_user_data = platform.Platform_ImeUserData;
+        gui->clipboard_get = platform.Platform_GetClipboardTextFn;
+        gui->clipboard_set = platform.Platform_SetClipboardTextFn;
+        gui->open_in_shell = platform.Platform_OpenInShellFn;
+        gui->ime_data = platform.Platform_SetImeDataFn;
+        gui->replay_last_frame_ns = 0;
+    }
+    platform.Platform_GetClipboardTextFn = replay ? _gui_replay_clipboard_get : gui->clipboard_get;
+    platform.Platform_SetClipboardTextFn = replay ? _gui_replay_clipboard_set : gui->clipboard_set;
+    platform.Platform_OpenInShellFn = replay ? _gui_replay_shell : gui->open_in_shell;
+    platform.Platform_ClipboardUserData = replay ? gui : gui->clipboard_data;
+    platform.Platform_OpenInShellUserData = replay ? gui : gui->shell_data;
+    platform.Platform_ImeUserData = replay ? gui : gui->ime_user_data;
+    platform.Platform_SetImeDataFn = replay ? NULL : gui->ime_data;
+    gui->was_replaying = replay;
+}
+
+
+
+/**
  * Begin a new ImGui frame and call user GUI code.
  *
  * @param gui the GUI overlay
@@ -2151,11 +2459,19 @@ void _dvz_gui_begin_frame(DvzGui* gui, DvzView* win, const DvzStreamFrame* frame
     if (gui->failed)
         return;
     ImGui_ImplVulkan_NewFrame();
-    ImGui_ImplGlfw_NewFrame();
+    bool replay = dvz_window_host_input_state(gui->window)->replaying;
+    if (replay)
+    {
+        _dvz_gui_input_frame(gui->window, &gui->replay_last_frame_ns);
+        // Paced GUI forwarding uses its actual processing time; controlled time stays declared.
+        if (gui->window->input_state.delta_seconds == 0)
+            gui->window->input_state.timestamp_ns = gui->replay_last_frame_ns;
+    }
+    else
+        ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
     gui->frame_index++;
     gui->data_window_depth = 0;
-    gui->data_window_visible = false;
     for (DvzGuiViewport* viewport = gui->viewports; viewport != NULL; viewport = viewport->next)
         _gui_viewport_reset_frame_request(viewport);
     if (
@@ -2182,9 +2498,9 @@ void _dvz_gui_begin_frame(DvzGui* gui, DvzView* win, const DvzStreamFrame* frame
  * Resolve all visible GUI viewport presentation requests for the current ImGui frame.
  *
  * @param gui GUI overlay
- * @param callback callback synchronizing one offscreen source view when it has pending work
+ * @param callback callback admitting source work or synchronizing a strict source
  * @param user_data opaque callback user data
- * @return whether all visible viewport requests were resolved exactly
+ * @return whether no fatal presentation failure occurred
  */
 bool _dvz_gui_resolve_viewports(
     DvzGui* gui, DvzGuiViewportResolveCallback callback, void* user_data)
@@ -2192,43 +2508,195 @@ bool _dvz_gui_resolve_viewports(
     ANN(gui);
     _gui_set_current(gui);
     bool ok = true;
+    gui->resolving_viewports = true;
+    for (DvzGuiViewport* viewport = gui->viewports; viewport != NULL; viewport = viewport->next)
+        if (!viewport->frame_visible)
+            _gui_viewport_set_visible(viewport, false);
+    // Admit every nonblocking source before any strict source can wait for completion.
+    for (uint32_t strict_pass = 0; strict_pass < 2; strict_pass++)
     for (DvzGuiViewport* viewport = gui->viewports; viewport != NULL; viewport = viewport->next)
     {
-        if (!viewport->frame_visible)
+        if (viewport->destroy_requested || viewport->nonblocking != (strict_pass == 0))
+            continue;
+        const bool render_hidden =
+            (viewport->config.viewport_flags & DVZ_GUI_VIEWPORT_FLAGS_RENDER_WHEN_HIDDEN) != 0;
+        if (!viewport->frame_visible && !(viewport->nonblocking && render_hidden))
             continue;
         if (viewport->source == NULL)
         {
             ok = false;
             continue;
         }
-
-        const uint32_t target_width = viewport->frame_request_width;
-        const uint32_t target_height = viewport->frame_request_height;
-        if (!_gui_viewport_resolve_resize(viewport, target_width, target_height))
+        if (viewport->frame_visible && !_gui_viewport_resolve_resize(
+                viewport, viewport->frame_request_width, viewport->frame_request_height))
         {
             viewport->frame_request_width = viewport->requested_width;
             viewport->frame_request_height = viewport->requested_height;
             viewport->frame_request_framebuffer_width = viewport->requested_framebuffer_width;
             viewport->frame_request_framebuffer_height = viewport->requested_framebuffer_height;
         }
-        if (callback == NULL || callback(viewport->source, user_data) < 0)
+        if (viewport->nonblocking)
+        {
+            DvzCanvasPresentationFrame completed = {};
+            const int ready = _dvz_canvas_presentation_latest_completed(viewport->canvas, &completed);
+            if (ready < 0)
+            {
+                ok = false;
+                continue;
+            }
+            if (ready > 0 && completed.serial > viewport->displayed_serial)
+            {
+                if (_dvz_canvas_presentation_pin_display(viewport->canvas, completed.slot) < 0)
+                {
+                    ok = false;
+                    continue;
+                }
+                viewport->displayed_slot = completed.slot;
+                viewport->displayed_serial = completed.serial;
+                viewport->image = completed.frame.image;
+                viewport->image_view = completed.frame.image_view;
+                viewport->extent = completed.frame.extent;
+                viewport->resource_generation = completed.frame.resource_generation;
+                viewport->image_valid = viewport->has_frame = true;
+                viewport->promotion_count++;
+            }
+            else if (viewport->has_frame)
+                viewport->reuse_count++;
+        }
+        const int result = callback == NULL ? -1 :
+            callback(viewport->source, viewport->nonblocking, user_data);
+        if (viewport->destroy_requested)
+            continue;
+        if (result < 0)
         {
             ok = false;
             continue;
         }
-        if (!_gui_viewport_frame_matches_request(viewport))
+        if (viewport->nonblocking)
         {
-            log_error(
-                "Datoviz GUI viewport unresolved: requested %ux%u framebuffer, got %ux%u",
-                viewport->frame_request_framebuffer_width,
-                viewport->frame_request_framebuffer_height,
-                viewport->extent.width, viewport->extent.height);
+            if (result == DVZ_GUI_VIEWPORT_SOURCE_RETRY && !viewport->source_failure_reported)
+                log_warn("Datoviz GUI viewport retains its completed image after source failure");
+            if (result == DVZ_GUI_VIEWPORT_SOURCE_RETRY)
+                viewport->source_failure_reported = true;
+            else if (result == DVZ_GUI_VIEWPORT_SOURCE_SUBMITTED)
+                viewport->source_failure_reported = false;
+            if (result == DVZ_GUI_VIEWPORT_SOURCE_BUSY)
+                viewport->busy_count++;
+            if (result == DVZ_GUI_VIEWPORT_SOURCE_SUBMITTED)
+                viewport->source_frame_count++;
+            const int pending = _dvz_canvas_presentation_pending(viewport->canvas);
+            if (pending < 0)
+                ok = false;
+            else if (pending > 0 || result > 0)
+                _gui_request_frame(gui);
+        }
+        else if (!_gui_viewport_frame_matches_request(viewport))
+        {
+            log_error("Datoviz GUI viewport did not resolve its requested framebuffer extent");
             ok = false;
             continue;
         }
-        _gui_viewport_draw_resolved(viewport);
     }
+    for (DvzGuiViewport* viewport = gui->viewports; viewport != NULL; viewport = viewport->next)
+        if (!viewport->destroy_requested)
+            _gui_viewport_draw_resolved(viewport);
+    gui->resolving_viewports = false;
     return ok;
+}
+
+
+/**
+ * Commit host references only when the canvas actually submitted GPU work.
+ *
+ * @param gui host overlay
+ * @param host host canvas whose timeline owns the submitted commands
+ * @param value successful submission token, or zero to cancel unsubmitted references
+ */
+void _dvz_gui_frame_submitted(DvzGui* gui, DvzCanvas* host, uint64_t value)
+{
+    ANN(gui);
+    DvzGuiViewport* viewport = gui->viewports;
+    while (viewport != NULL)
+    {
+        DvzGuiViewport* next = viewport->next;
+        if (viewport->nonblocking && viewport->frame_sampled && value > 0)
+            if (_dvz_canvas_presentation_mark_host_use(
+                    viewport->canvas, viewport->displayed_slot, host, value) < 0)
+                gui->failed = true;
+        viewport->frame_sampled = false;
+        if (viewport->destroy_requested)
+            _gui_viewport_destroy(viewport, true);
+        viewport = next;
+    }
+}
+
+
+
+/**
+ * Report cumulative presentation progress alongside the opt-in app frame timing report.
+ *
+ * @param gui host overlay
+ * @param host_index owning view index in the app timing report
+ */
+void _dvz_gui_presentation_report(DvzGui* gui, uint32_t host_index)
+{
+    ANN(gui);
+    uint32_t index = 0;
+    for (DvzGuiViewport* viewport = gui->viewports; viewport != NULL; viewport = viewport->next)
+    {
+        if (viewport->nonblocking)
+            dvz_fprintf(
+                stdout,
+                "gui_viewport_presentation: host=%u viewport=%u cumulative_submitted=%llu "
+                "displayed_serial=%llu cumulative_promotions=%llu cumulative_reuses=%llu "
+                "cumulative_busy=%llu\n",
+                host_index, index, (unsigned long long)viewport->source_frame_count,
+                (unsigned long long)viewport->displayed_serial,
+                (unsigned long long)viewport->promotion_count,
+                (unsigned long long)viewport->reuse_count,
+                (unsigned long long)viewport->busy_count);
+        index++;
+    }
+}
+
+
+
+/**
+ * Wake the host of a visible embedded source after explicit or scene demand.
+ *
+ * @param gui potential host overlay
+ * @param source source whose owner requested work
+ */
+void _dvz_gui_source_requested(DvzGui* gui, DvzView* source)
+{
+    ANN(gui);
+    for (DvzGuiViewport* viewport = gui->viewports; viewport != NULL; viewport = viewport->next)
+        if (viewport->source == source && (viewport->visible ||
+            (viewport->config.viewport_flags & DVZ_GUI_VIEWPORT_FLAGS_RENDER_WHEN_HIDDEN) != 0))
+        {
+            _gui_request_frame(gui);
+            return;
+        }
+}
+
+
+
+/**
+ * Inspect embedded demand on the owner thread after a worker has woken the app scheduler.
+ *
+ * @param gui potential host overlay
+ * @return whether a visible or explicitly background-rendered source needs admission
+ */
+bool _dvz_gui_sources_need_frame(DvzGui* gui)
+{
+    ANN(gui);
+    for (DvzGuiViewport* viewport = gui->viewports; viewport != NULL; viewport = viewport->next)
+        if (!viewport->destroy_requested && viewport->source != NULL &&
+            (viewport->visible ||
+             (viewport->config.viewport_flags & DVZ_GUI_VIEWPORT_FLAGS_RENDER_WHEN_HIDDEN) != 0) &&
+            _dvz_view_needs_frame(viewport->source))
+            return true;
+    return false;
 }
 
 
@@ -2380,6 +2848,10 @@ bool _dvz_gui_viewport_debug_state(
     }
     out->displayed_resource_generation = viewport->resource_generation;
     out->source_frame_count = viewport->source_frame_count;
+    out->displayed_serial = viewport->displayed_serial;
+    out->promotion_count = viewport->promotion_count;
+    out->reuse_count = viewport->reuse_count;
+    out->busy_count = viewport->busy_count;
     out->stale_frame_count = viewport->stale_frame_count;
     out->has_frame = viewport->has_frame;
     out->image_valid = viewport->image_valid;
@@ -2451,7 +2923,8 @@ bool dvz_gui_begin(DvzGui* gui, const char* title, bool* open, int flags)
     ANN(gui);
     ANN(title);
     _gui_set_current(gui);
-    if (gui->config.default_window_width > 0)
+    if (gui->config.default_window_width > 0 &&
+        !(ImGui::GetCurrentContext()->NextWindowData.HasFlags & ImGuiNextWindowDataFlags_HasSize))
     {
         ImGui::SetNextWindowSize(
             ImVec2(
@@ -2462,7 +2935,6 @@ bool dvz_gui_begin(DvzGui* gui, const char* title, bool* open, int flags)
     }
     const bool visible = ImGui::Begin(title, open, flags);
     gui->data_window_depth++;
-    gui->data_window_visible = visible;
     return visible;
 }
 
@@ -2511,11 +2983,87 @@ bool dvz_gui_current_window_rect(DvzGui* gui, DvzRect* out)
     _gui_set_current(gui);
     const ImVec2 pos = ImGui::GetWindowPos();
     const ImVec2 size = ImGui::GetWindowSize();
-    out->x = pos.x;
-    out->y = pos.y;
-    out->width = size.x;
-    out->height = size.y;
+    const float scale = _gui_valid_scale(gui->coordinate_scale);
+    out->x = pos.x / scale;
+    out->y = pos.y / scale;
+    out->width = size.x / scale;
+    out->height = size.y / scale;
     return true;
+}
+
+
+
+/**
+ * Bound the next ordinary window to the host display using logical pixel coordinates.
+ *
+ * @param gui GUI overlay
+ * @param rect requested logical rectangle
+ * @param condition supported Dear ImGui placement condition
+ * @return DVZ_OK if accepted, DVZ_ERROR on invalid input
+ */
+DvzResult dvz_gui_set_next_window_rect(DvzGui* gui, const DvzRect* rect, int condition)
+{
+    if (gui == NULL || rect == NULL || !isfinite(rect->x) || !isfinite(rect->y) ||
+        !isfinite(rect->width) || !isfinite(rect->height) || rect->width <= 0 ||
+        rect->height <= 0 ||
+        (condition != 0 && condition != ImGuiCond_Always && condition != ImGuiCond_Once &&
+         condition != ImGuiCond_FirstUseEver && condition != ImGuiCond_Appearing))
+        return DVZ_ERROR;
+    _gui_set_current(gui);
+    const float scale = _gui_valid_scale(gui->coordinate_scale);
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    if (!(display.x > 0) || !(display.y > 0))
+        return DVZ_ERROR;
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float min_height = std::max(
+        style.WindowMinSize.y, ImGui::GetFrameHeight() + std::max(0.0f, style.WindowRounding - 1));
+    if (display.x < style.WindowMinSize.x || display.y < min_height)
+        return DVZ_ERROR;
+    const float width = std::min(std::max(rect->width * scale, style.WindowMinSize.x), display.x);
+    const float height = std::min(std::max(rect->height * scale, min_height), display.y);
+    const float x = std::max(0.0f, std::min(rect->x, (display.x - width) / scale)) * scale;
+    const float y = std::max(0.0f, std::min(rect->y, (display.y - height) / scale)) * scale;
+    ImGui::SetNextWindowPos(ImVec2(x, y), condition);
+    ImGui::SetNextWindowSize(ImVec2(width, height), condition);
+    return DVZ_OK;
+}
+
+
+
+/**
+ * Query remaining content distances in host logical pixels.
+ *
+ * @param gui GUI overlay
+ * @param out_size output width and height
+ * @return whether the output was written
+ */
+bool dvz_gui_content_avail(DvzGui* gui, float out_size[2])
+{
+    if (gui == NULL || out_size == NULL)
+        return false;
+    _gui_set_current(gui);
+    const ImVec2 available = ImGui::GetContentRegionAvail();
+    const float scale = _gui_valid_scale(gui->coordinate_scale);
+    out_size[0] = available.x / scale;
+    out_size[1] = available.y / scale;
+    return true;
+}
+
+
+
+/**
+ * Set the next native item width using logical distances, including negative offsets.
+ *
+ * @param gui GUI overlay
+ * @param width logical width, zero default, or negative right-edge offset
+ */
+void dvz_gui_set_next_item_width(DvzGui* gui, float width)
+{
+    ANN(gui);
+    if (!isfinite(width))
+        return;
+    _gui_set_current(gui);
+    ImGui::SetNextItemWidth(width * _gui_valid_scale(gui->coordinate_scale));
 }
 
 
@@ -2532,8 +3080,6 @@ void dvz_gui_end(DvzGui* gui)
     ImGui::End();
     if (gui->data_window_depth > 0)
         gui->data_window_depth--;
-    if (gui->data_window_depth == 0)
-        gui->data_window_visible = false;
 }
 
 
@@ -2562,6 +3108,143 @@ void dvz_gui_tooltip(DvzGui* gui, const char* text)
 }
 
 
+/**
+ * Draw one built-in vector glyph inside a native button rectangle.
+ *
+ * @param draw native draw list
+ * @param icon glyph
+ * @param center button center
+ * @param extent native square extent
+ * @param color text color including disabled alpha
+ */
+static void
+_gui_icon_draw(ImDrawList* draw, DvzGuiIcon icon, ImVec2 center, float extent, ImU32 color)
+{
+    const float x = center.x, y = center.y, r = extent * 0.24f;
+    const float stroke = std::max(1.0f, extent / 15.0f);
+    switch (icon)
+    {
+    case DVZ_GUI_ICON_CLEAR:
+        draw->AddLine(ImVec2(x - r, y - r), ImVec2(x + r, y + r), color, stroke);
+        draw->AddLine(ImVec2(x - r, y + r), ImVec2(x + r, y - r), color, stroke);
+        break;
+    case DVZ_GUI_ICON_SETTINGS:
+        draw->AddCircle(center, r * 0.75f, color, 16, stroke);
+        draw->AddCircle(center, r * 0.28f, color, 12, stroke);
+        for (uint32_t i = 0; i < 8; i++)
+        {
+            const float angle = (float)i * IM_PI / 4;
+            const float dx = cosf(angle), dy = sinf(angle);
+            draw->AddLine(
+                ImVec2(x + r * 0.75f * dx, y + r * 0.75f * dy),
+                ImVec2(x + r * 1.15f * dx, y + r * 1.15f * dy), color, stroke);
+        }
+        break;
+    case DVZ_GUI_ICON_INFO:
+        draw->AddCircle(center, r * 1.1f, color, 20, stroke);
+        draw->AddCircleFilled(ImVec2(x, y - r * 0.5f), stroke * 0.7f, color);
+        draw->AddLine(ImVec2(x, y - r * 0.1f), ImVec2(x, y + r * 0.55f), color, stroke);
+        break;
+    case DVZ_GUI_ICON_EXPAND:
+    case DVZ_GUI_ICON_COLLAPSE:
+        for (int side = -1; side <= 1; side += 2)
+        {
+            const bool outward = icon == DVZ_GUI_ICON_EXPAND;
+            const float tip = y + side * r * (outward ? 1.1f : 0.3f);
+            const float shoulder = y + side * r * (outward ? 0.3f : 1.1f);
+            draw->AddLine(ImVec2(x - r, shoulder), ImVec2(x, tip), color, stroke);
+            draw->AddLine(ImVec2(x, tip), ImVec2(x + r, shoulder), color, stroke);
+        }
+        break;
+    case DVZ_GUI_ICON_MULTISELECT:
+        draw->AddRect(
+            ImVec2(x - r * 1.1f, y - r * 1.1f), ImVec2(x + r * 0.5f, y + r * 0.5f), color, 0, 0,
+            stroke);
+        draw->AddRect(
+            ImVec2(x - r * 0.5f, y - r * 0.5f), ImVec2(x + r * 1.1f, y + r * 1.1f), color, 0, 0,
+            stroke);
+        draw->AddLine(
+            ImVec2(x - r * 0.2f, y + r * 0.2f), ImVec2(x + r * 0.2f, y + r * 0.65f), color,
+            stroke);
+        draw->AddLine(
+            ImVec2(x + r * 0.2f, y + r * 0.65f), ImVec2(x + r * 0.8f, y - r * 0.1f), color,
+            stroke);
+        break;
+    case DVZ_GUI_ICON_ELLIPSIS:
+        for (int i = -1; i <= 1; i++)
+            draw->AddCircleFilled(ImVec2(x + i * r, y), stroke, color);
+        break;
+    case DVZ_GUI_ICON_SORT:
+        draw->AddLine(ImVec2(x - r * 0.5f, y - r), ImVec2(x - r * 0.5f, y + r), color, stroke);
+        draw->AddLine(ImVec2(x - r, y - r * 0.5f), ImVec2(x - r * 0.5f, y - r), color, stroke);
+        draw->AddLine(ImVec2(x, y - r * 0.5f), ImVec2(x - r * 0.5f, y - r), color, stroke);
+        draw->AddLine(ImVec2(x + r * 0.5f, y - r), ImVec2(x + r * 0.5f, y + r), color, stroke);
+        draw->AddLine(ImVec2(x, y + r * 0.5f), ImVec2(x + r * 0.5f, y + r), color, stroke);
+        draw->AddLine(ImVec2(x + r, y + r * 0.5f), ImVec2(x + r * 0.5f, y + r), color, stroke);
+        break;
+    default:
+        break;
+    }
+}
+
+
+
+/**
+ * Draw a native keyboard-navigable button with a vector glyph and conditional tooltip.
+ *
+ * @param gui GUI overlay
+ * @param id stable identifier
+ * @param icon glyph
+ * @param size logical extent, or zero for font-relative size
+ * @param tooltip optional borrowed text
+ * @param flags active/disabled flags
+ * @return whether the button activated
+ */
+bool dvz_gui_icon_button(
+    DvzGui* gui, const char* id, DvzGuiIcon icon, float size, const char* tooltip, uint32_t flags)
+{
+    const uint32_t known_flags =
+        DVZ_GUI_ICON_BUTTON_FLAGS_ACTIVE | DVZ_GUI_ICON_BUTTON_FLAGS_DISABLED;
+    if (gui == NULL || id == NULL || id[0] == '\0' || icon < DVZ_GUI_ICON_CLEAR ||
+        icon > DVZ_GUI_ICON_SORT || !isfinite(size) || size < 0 || (flags & ~known_flags))
+        return false;
+    _gui_set_current(gui);
+    if (ImGui::GetCurrentWindow()->SkipItems)
+        return false;
+    const float extent =
+        size > 0 ? size * _gui_valid_scale(gui->coordinate_scale) : ImGui::GetFrameHeight();
+    if (!isfinite(extent))
+        return false;
+    const bool active = (flags & DVZ_GUI_ICON_BUTTON_FLAGS_ACTIVE) != 0;
+    const bool disabled = (flags & DVZ_GUI_ICON_BUTTON_FLAGS_DISABLED) != 0;
+    ImGui::PushID(id);
+    ImGui::BeginDisabled(disabled);
+    const bool native_pressed = ImGui::Button("##icon", ImVec2(extent, extent));
+    // Native navigation intents can have been queued before this frame disabled the item.
+    const bool pressed = native_pressed && !(ImGui::GetItemFlags() & ImGuiItemFlags_Disabled);
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    _gui_icon_draw(
+        ImGui::GetWindowDrawList(), icon, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f), extent,
+        ImGui::GetColorU32(ImGuiCol_Text));
+    // Keep native hover/held backgrounds and the navigation outline independent of selection.
+    // The inset on-state mark survives hover and inherits the theme and disabled alpha.
+    if (active)
+        ImGui::GetWindowDrawList()->AddLine(
+            ImVec2(a.x + extent * 0.3f, b.y - extent * 0.12f),
+            ImVec2(b.x - extent * 0.3f, b.y - extent * 0.12f),
+            ImGui::GetColorU32(ImGuiCol_Text), extent * 0.07f);
+    ImGui::EndDisabled();
+    const bool navigation_focus =
+        ImGui::GetCurrentContext()->NavCursorVisible && ImGui::IsItemFocused();
+    if (tooltip != NULL && tooltip[0] != '\0' &&
+        (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) || navigation_focus))
+        ImGui::SetTooltip("%s", tooltip);
+    ImGui::PopID();
+    return pressed;
+}
+
+
+
 bool dvz_gui_input_text(DvzGui* gui, const char* label, char* value, uint32_t capacity)
 {
     ANN(gui);
@@ -2571,6 +3254,31 @@ bool dvz_gui_input_text(DvzGui* gui, const char* label, char* value, uint32_t ca
         return false;
     _gui_set_current(gui);
     return ImGui::InputText(label, value, capacity);
+}
+
+
+
+/**
+ * Show a UTF-8 input with an empty-value hint.
+ *
+ * @param gui GUI overlay
+ * @param label stable label
+ * @param hint empty-value hint
+ * @param value borrowed mutable buffer
+ * @param capacity capacity including terminator
+ * @return whether the value changed
+ */
+bool dvz_gui_input_text_with_hint(
+    DvzGui* gui, const char* label, const char* hint, char* value, uint32_t capacity)
+{
+    ANN(gui);
+    ANN(label);
+    ANN(hint);
+    ANN(value);
+    if (capacity == 0)
+        return false;
+    _gui_set_current(gui);
+    return ImGui::InputTextWithHint(label, hint, value, capacity);
 }
 
 
@@ -2980,7 +3688,10 @@ void dvz_gui_same_line(DvzGui* gui, float offset_from_start_x, float spacing)
 {
     ANN(gui);
     _gui_set_current(gui);
-    ImGui::SameLine(offset_from_start_x, spacing);
+    const float scale = _gui_valid_scale(gui->coordinate_scale);
+    ImGui::SameLine(
+        offset_from_start_x > 0 ? offset_from_start_x * scale : offset_from_start_x,
+        spacing >= 0 ? spacing * scale : spacing);
 }
 
 
@@ -3032,6 +3743,22 @@ static DvzGuiViewport* _gui_viewport_from_window(
     viewport->config = _gui_viewport_config_normalize(config);
     viewport->owns_source = owns_source;
     viewport->texture_dirty = true;
+    viewport->displayed_slot = UINT32_MAX;
+    viewport->nonblocking =
+        (viewport->config.viewport_flags & DVZ_GUI_VIEWPORT_FLAGS_NONBLOCKING) != 0;
+    if (!_dvz_view_gui_viewport_attach(source))
+    {
+        log_error("an offscreen source can belong to only one GUI viewport");
+        dvz_free(viewport);
+        return NULL;
+    }
+    viewport->source_managed = true;
+    if (viewport->nonblocking && _dvz_canvas_presentation_configure(canvas, true) < 0)
+    {
+        _dvz_view_gui_viewport_detach(source);
+        dvz_free(viewport);
+        return NULL;
+    }
     dvz_view_logical_size(source, &viewport->requested_width, &viewport->requested_height);
     dvz_view_framebuffer_size(
         source, &viewport->requested_framebuffer_width, &viewport->requested_framebuffer_height);
@@ -3050,8 +3777,6 @@ static DvzGuiViewport* _gui_viewport_from_window(
         return NULL;
     }
 
-    _dvz_view_gui_viewport_attach(source);
-    viewport->source_managed = true;
     _gui_viewport_attach(gui, viewport);
     return viewport;
 }
@@ -3115,6 +3840,19 @@ DvzGuiViewport* dvz_gui_viewport_from_window(
     if (!_gui_viewport_config_validate(config))
         return NULL;
     return _gui_viewport_from_window(gui, source, config, false);
+}
+
+
+
+/**
+ * Return the borrowed offscreen source of a live GUI viewport.
+ *
+ * @param viewport the GUI viewport, or NULL
+ * @return the borrowed source view, or NULL
+ */
+DvzView* dvz_gui_viewport_source(DvzGuiViewport* viewport)
+{
+    return viewport != NULL ? viewport->source : NULL;
 }
 
 
@@ -3252,10 +3990,7 @@ bool dvz_gui_viewport_window(DvzGuiViewport* viewport, const char* title, bool* 
         viewport->frame_image_min = image_min;
         viewport->frame_image_max = image_max;
         if (viewport->frame_visible)
-        {
-            _gui_request_frame(gui);
             shown = true;
-        }
     }
     ImGui::End();
     _gui_viewport_set_visible(viewport, window_visible);

@@ -22,6 +22,7 @@
 #include "_log.h"
 #include "_visual_internal.h"
 #include "_visual_pipeline.h"
+#include "datoviz/common/functions.h"
 #include "registry/registry.h"
 #include "render_contract/render_contract.h"
 #include "scene_emit/panel_render_plan.h"
@@ -62,6 +63,10 @@ bool _scene_panel_render_visual_is_visible_drawable(const DvzVisual* visual)
         return false;
     if (visual->ops != NULL && visual->ops->skip_visual_uploads)
         return false;
+    const DvzSceneBuffer* index = _visual_family_state(visual)->buffer;
+    if (index != NULL && index->desc.usage == DVZ_SCENE_BUFFER_USAGE_INDEX &&
+        index->desc.byte_size == 0)
+        return false;
     int pos_idx = _attr_index(visual, _scene_panel_render_visual_draw_position_attr(visual));
     return pos_idx >= 0 && visual->attrs[pos_idx].item_count > 0;
 }
@@ -91,8 +96,7 @@ static uint32_t _scene_panel_drawable_visual_count(const DvzFigure* figure, cons
         if (!_figure_visual_index(figure, visual, &visual_index))
             continue;
         const char* position_attr = _scene_panel_render_visual_draw_position_attr(visual);
-        int pos_idx = _attr_index(visual, position_attr);
-        if (pos_idx >= 0 && visual->attrs[pos_idx].item_count > 0)
+        if (_scene_panel_render_visual_is_visible_drawable(visual))
         {
             count++;
             continue;
@@ -560,8 +564,16 @@ bool _scene_panel_render_plan_build(
     DvzPanelRenderPlan* draft = (DvzPanelRenderPlan*)dvz_calloc(1, sizeof(*draft));
     if (draft == NULL)
         return false;
-    bool ok = _scene_panel_render_plan_build_mutable(figure, panel_index, figure_id, draft) &&
-              _scene_panel_composition_resolve(draft, caps, &draft->composition, report);
+    if (!_scene_panel_render_plan_build_mutable(figure, panel_index, figure_id, draft))
+    {
+        dvz_free(draft);
+        return false;
+    }
+    DvzPanel* panel = &figure->panels[panel_index];
+    bool timing = figure->emit_timing_enabled || figure->panel_diagnostics_enabled;
+    uint64_t start = timing ? dvz_time_monotonic_ns() : 0;
+    bool ok = _scene_panel_composition_resolve(draft, caps, &draft->composition, report);
+    panel->composition_ns = timing ? dvz_time_monotonic_ns() - start : 0;
     if (ok)
         *out = *draft;
     dvz_free(draft);

@@ -15,6 +15,7 @@
 /*************************************************************************************************/
 
 #include "common.h"
+#include "sampled_plane_utils.h"
 
 
 
@@ -840,7 +841,12 @@ int test_scene_mesh_geometry_replacement_uses_logical_index_count(
     AT(dvz_scene_buffer_set_data(index_buffer, NULL, 0) == DVZ_OK);
     AT(index_buffer->capacity == retained_capacity);
     stream = _emit_mesh_replacement_stream(figure);
-    AT(stream == NULL);
+    ANN(stream);
+    AT(!_stream_has_mesh_draw(stream, true, 3, 1));
+    _test_scene_stream_destroy(stream);
+    uint32_t face_count = UINT32_MAX;
+    AT(_scene_visual_family_query_target_count(mesh, DVZ_SCENE_TARGET_FACE, &face_count));
+    AT(face_count == 0);
     AT(dvz_scene_buffer_set_data(
            index_buffer, small_geometry->indices, 3 * sizeof(DvzIndex)) == DVZ_OK);
 
@@ -850,9 +856,82 @@ int test_scene_mesh_geometry_replacement_uses_logical_index_count(
     AT(_stream_has_mesh_draw(stream, true, 12, 1));
     _test_scene_stream_destroy(stream);
 
+    uint64_t index_id = index_buffer->id;
+    DvzGeometry empty = {0};
+    AT(dvz_mesh_set_geometry(mesh, &empty) == DVZ_OK);
+    AT(_visual_family_state(mesh)->buffer == index_buffer);
+    AT(index_buffer->id == index_id);
+    AT(index_buffer->desc.byte_size == 0);
+    stream = _emit_mesh_replacement_stream(figure);
+    ANN(stream);
+    AT(!_stream_has_mesh_draw(stream, true, 12, 1));
+    _test_scene_stream_destroy(stream);
+    AT(dvz_mesh_set_geometry(mesh, small_geometry) == DVZ_OK);
+    AT(_visual_family_state(mesh)->buffer == index_buffer);
+    AT(index_buffer->id == index_id);
+    stream = _emit_mesh_replacement_stream(figure);
+    ANN(stream);
+    AT(_stream_has_mesh_draw(stream, true, 3, 1));
+    _test_scene_stream_destroy(stream);
+
     dvz_geometry_destroy(large);
     dvz_geometry_destroy(small_geometry);
     dvz_geometry_destroy(large_again);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Verify coherent empty point/sphere batches and failed partial clears preserve retained state.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+int test_scene_dense_geometry_empty_restore(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    DvzVisual* visuals[2] = {dvz_point(scene, 0), dvz_sphere(scene, 0)};
+    vec3 positions[2] = {{-.2f, 0, 0}, {.2f, 0, 0}};
+    DvzColor colors[2] = {{255, 0, 0, 255}, {0, 255, 0, 255}};
+    float sizes[2] = {5, 5};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        DvzVisual* visual = visuals[i];
+        AT(dvz_panel_add_visual(panel, visual, NULL) == DVZ_OK);
+        DvzVisualDataUpdate populated[3] = {
+            {.attr_name = "position", .data = positions, .item_count = 2},
+            {.attr_name = "color", .data = colors, .item_count = 2},
+            {.attr_name = "size", .data = sizes, .item_count = 2},
+        };
+        AT(dvz_visual_set_data_many(visual, populated, 3) == DVZ_OK);
+        AT_EXPECTED_ERROR_STRICT(suite, dvz_visual_set_data(visual, "position", NULL, 0) == DVZ_ERROR);
+        AT(visual->attrs[_attr_index(visual, "position")].item_count == 2);
+        DvzVisualDataUpdate empty[3] = {
+            {.attr_name = "position"}, {.attr_name = "color"}, {.attr_name = "size"},
+        };
+        empty[1] = populated[1];
+        AT_EXPECTED_ERROR_STRICT(suite, dvz_visual_set_data_many(visual, empty, 3) == DVZ_ERROR);
+        empty[1] = (DvzVisualDataUpdate){.attr_name = "color"};
+        uint64_t version = visual->attrs[_attr_index(visual, "position")].version;
+        AT(dvz_visual_set_data_many(visual, empty, 3) == DVZ_OK);
+        AT(visual->attrs[_attr_index(visual, "position")].item_count == 0);
+        AT(visual->attrs[_attr_index(visual, "position")].version != version);
+        DvzDrp2CommandStream* stream = _emit_mesh_replacement_stream(figure);
+        ANN(stream);
+        _test_scene_stream_destroy(stream);
+        AT(dvz_visual_set_data_many(visual, populated, 3) == DVZ_OK);
+        AT(visual->attrs[_attr_index(visual, "position")].item_count == 2);
+        stream = _emit_mesh_replacement_stream(figure);
+        ANN(stream);
+        _test_scene_stream_destroy(stream);
+    }
     dvz_scene_destroy(scene);
     return 0;
 }
@@ -1672,9 +1751,190 @@ int test_scene_textured_mesh_emits_texture_pipeline(TstContext* suite, const Tst
     AT(strstr(json, "\"min_filter\": \"nearest\"") != NULL);
     dvz_drp2_stream_json_destroy(json);
     _test_scene_stream_destroy(stream);
+
+    DvzVisualLowering lowering = {0};
+    AT(_scene_visual_lowering_resolve(visual, &lowering));
+    AT(lowering.desc_kind == DVZ_SCENE_VISUAL_DESC_TEXTURED_MESH);
+    DvzPanelAttach attach = {.visual = visual};
+    DvzSceneVisualPassCaps pass_caps = {0};
+    AT(_scene_visual_pass_caps_from_visual(visual, &attach, &pass_caps));
+    AT(!pass_caps.eligible_for_gbuffer);
+    AT((pass_caps.product_caps & DVZ_SCENE_VISUAL_PRODUCT_CAP_PRODUCE_SURFACE_NORMAL) == 0);
+    AT(dvz_visual_set_scene_occluder(visual, true) == DVZ_OK);
+    dvz_diagnostic_report_init(&report);
+    AT(!dvz_visual_validate(visual, &report));
+    AT(strstr(dvz_diagnostic_report_get(&report, 0), "depth coverage") != NULL);
+    dvz_diagnostic_report_init(&report);
+    stream = _test_scene_emit_stream_ex(figure, &caps, &report, &emit_cfg);
+    AT(stream == NULL);
+    AT(strstr(dvz_diagnostic_report_get(&report, 0), "depth coverage") != NULL);
     dvz_scene_destroy(scene);
     return 0;
 }
+
+
+/**
+ * Verify retained plane cutoff, raster depth, and family accumulation contracts.
+ *
+ * @param suite the active test context
+ * @param item the active test case
+ * @return 0 on success
+ */
+int test_scene_sampled_plane_alpha_contract(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    const uint8_t pixels[16] = {
+        255, 0, 0, 0, 255, 0, 0, 64, 255, 0, 0, 128, 255, 0, 0, 255,
+    };
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 128, 64, 0);
+    ANN(figure);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0, 0, 1, 1});
+    ANN(panel);
+    DvzVisual* plane = _test_sampled_plane(scene, pixels, 0, DVZ_ALPHA_MASK);
+    ANN(plane);
+    AT(dvz_panel_add_visual(panel, plane, NULL) == DVZ_OK);
+    AC(dvz_visual_alpha_cutoff(plane), 0.5f, 1e-6);
+    uint64_t version = plane->material.version;
+    AT(dvz_visual_set_alpha_cutoff(plane, 0.25f) == DVZ_OK);
+    AT(plane->material.version > version);
+    DvzMaterialDesc material = dvz_material_desc();
+    material.model = DVZ_MATERIAL_MODEL_UNLIT;
+    material.alpha_mode = DVZ_ALPHA_MASK;
+    AT(dvz_visual_set_material(plane, &material) == DVZ_OK);
+    AC(dvz_visual_alpha_cutoff(plane), 0.25f, 1e-6);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_visual_set_alpha_cutoff(plane, NAN) != DVZ_OK);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_visual_set_alpha_cutoff(plane, INFINITY) != DVZ_OK);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_visual_set_alpha_cutoff(plane, -0.1f) != DVZ_OK);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_visual_set_alpha_cutoff(plane, 1.1f) != DVZ_OK);
+    AC(dvz_visual_alpha_cutoff(plane), 0.25f, 1e-6);
+    const DvzAlphaMode modes[] = {DVZ_ALPHA_OPAQUE, DVZ_ALPHA_MASK, DVZ_ALPHA_WBOIT};
+    DvzDepthCueDesc cue = dvz_depth_cue_desc();
+    cue.mode = DVZ_DEPTH_CUE_FADE_TO_BACKGROUND;
+    AT(dvz_visual_set_depth_cue(plane, &cue) == DVZ_OK);
+    for (uint32_t m = 0; m < DVZ_ARRAY_COUNT(modes); m++)
+    {
+        AT(dvz_visual_set_alpha_mode(plane, modes[m]) == DVZ_OK);
+        DvzSceneMaterialParams payload = {0};
+        _material_params_upload_payload(plane, &payload);
+        AC(payload.model[2], 0.25f, 1e-6);
+        AC(payload.model[3], (float)modes[m], 1e-6);
+        DvzPanelAttach attach = {.visual = plane};
+        DvzSceneVisualPassCaps pass_caps = {0};
+        AT(_scene_visual_pass_caps_from_visual(plane, &attach, &pass_caps));
+        AT(pass_caps.kind == DVZ_SCENE_VISUAL_DESC_TEXTURED_MESH);
+        AT(pass_caps.supports_depth_cue);
+        AT(pass_caps.depth_cue_enabled);
+        AT(pass_caps.can_depth_test);
+        AT(pass_caps.writes_depth == (modes[m] != DVZ_ALPHA_WBOIT));
+        AT(!pass_caps.eligible_for_gbuffer);
+        DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+        caps.max_color_attachments = 2;
+        caps.render_target_format_rgba16float = true;
+        caps.render_target_format_r16float = true;
+        caps.supports_render_target_sampling = true;
+        caps.supports_color_blending = true;
+        DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+        cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+        DvzDiagnosticReport report;
+        dvz_diagnostic_report_init(&report);
+        DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        AT(stream != NULL);
+        AT(dvz_diagnostic_report_count(&report) == 0);
+        bool found = false;
+        for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+        {
+            const DvzDrp2Command* command = dvz_drp2_stream_get(stream, i);
+            if (command->type != DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE)
+                continue;
+            const char* label = dvz_drp2_stream_label(stream, command->u.create_render_pipeline.id);
+            if (label == NULL || strstr(label, "_pipe_mesh_textured_t") == NULL)
+                continue;
+            found = true;
+            AT(command->u.create_render_pipeline.has_depth_attachment);
+            AT(command->u.create_render_pipeline.depth_write_enabled ==
+               (modes[m] != DVZ_ALPHA_WBOIT));
+            AT(command->u.create_render_pipeline.depth_compare_op == DVZ_COMPARE_OP_LESS_OR_EQUAL);
+            AT(command->u.create_render_pipeline.color_target_count ==
+               (modes[m] == DVZ_ALPHA_WBOIT ? 2 : 1));
+        }
+        // MASK reuses the opaque pipeline; its validity is retained in the material upload.
+        AT(found || modes[m] == DVZ_ALPHA_MASK);
+        _test_scene_stream_destroy(stream);
+    }
+    AT(dvz_visual_set_alpha_mode(plane, DVZ_ALPHA_MASK) == DVZ_OK);
+    AT(dvz_visual_set_scene_occluder(plane, true) == DVZ_OK);
+    DvzDiagnosticReport report;
+    dvz_diagnostic_report_init(&report);
+    AT(!dvz_visual_validate(plane, &report));
+    AT(strstr(dvz_diagnostic_report_get(&report, 0), "depth coverage") != NULL);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Emit complete masked and WBOIT sampled-plane WGSL streams with valid texture bindings.
+ *
+ * @param suite the active test context
+ * @param item the active test case
+ * @return 0 on success
+ */
+int test_scene_sampled_plane_wgsl(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    const uint8_t pixels[16] = {
+        255, 0, 0, 0, 255, 0, 0, 64, 0, 255, 0, 128, 0, 255, 0, 255,
+    };
+    const DvzAlphaMode modes[] = {DVZ_ALPHA_MASK, DVZ_ALPHA_WBOIT};
+    for (uint32_t m = 0; m < DVZ_ARRAY_COUNT(modes); m++)
+    {
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzFigure* figure = dvz_figure(scene, 128, 64, 0);
+        ANN(figure);
+        DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.125f, 0.125f, 0.75f, 0.75f});
+        ANN(panel);
+        DvzVisual* plane = _test_sampled_plane(scene, pixels, 0, modes[m]);
+        ANN(plane);
+        AT(dvz_panel_add_visual(panel, plane, NULL) == DVZ_OK);
+        DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+        caps.max_color_attachments = 2;
+        caps.render_target_format_rgba16float = true;
+        caps.render_target_format_r16float = true;
+        caps.supports_render_target_sampling = true;
+        caps.supports_color_blending = true;
+        DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+        cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_WGSL;
+        DvzDiagnosticReport report;
+        dvz_diagnostic_report_init(&report);
+        DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        ANN(stream);
+        AT(dvz_diagnostic_report_count(&report) == 0);
+        DvzDrp2ValidationResult validation = dvz_drp2_validate_stream(stream);
+        AT(validation.ok);
+        char* json = dvz_drp2_stream_json(stream, "scene_sampled_plane_wgsl");
+        ANN(json);
+        AT(strstr(json, "evaluate_mesh_surface") != NULL);
+        AT(strstr(json, "scene_alpha_valid") != NULL);
+        AT(strstr(json, "textureSample(tex, samp, uv)") != NULL);
+        AT(strstr(json, "\"format\": \"glsl\"") == NULL);
+        if (modes[m] == DVZ_ALPHA_WBOIT)
+        {
+            AT(strstr(json, "scene_wboit_weight") != NULL);
+            AT(strstr(json, "1.0 - exp(-weight)") != NULL);
+        }
+        dvz_drp2_stream_json_destroy(json);
+        _test_scene_stream_destroy(stream);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
 
 
 int test_scene_indexed_primitive_emits_draw_indexed(TstContext* suite, const TstCase* item)
@@ -2016,7 +2276,7 @@ int test_scene_path_line_width_emit_glsl(TstContext* suite, const TstCase* item)
                 found_pipeline = true;
                 AT(cmd->u.create_render_pipeline.topology == DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
                 AT(cmd->u.create_render_pipeline.binding_count == 8);
-                AT(cmd->u.create_render_pipeline.attr_count == 8);
+                AT(cmd->u.create_render_pipeline.attr_count == 10);
             }
         }
         else if (cmd->type == DVZ_DRP2_COMMAND_SET_VERTEX_BUFFER)
@@ -2036,6 +2296,37 @@ int test_scene_path_line_width_emit_glsl(TstContext* suite, const TstCase* item)
     AT(set_vertex_buffer_count == 8);
 
     _test_scene_stream_destroy(stream);
+    caps.shader_format_wgsl = true;
+    emit_cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_WGSL;
+    stream = _test_scene_emit_stream_ex(figure, &caps, &report, &emit_cfg);
+    ANN(stream);
+    AT(dvz_diagnostic_report_count(&report) == 0);
+    bool found_wgsl_path_pipeline = false;
+    bool found_wgsl_gap_shader = false;
+    for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+    {
+        const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+        if (cmd->type == DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE &&
+            cmd->u.create_render_pipeline.attr_count == 10)
+        {
+            AT(cmd->u.create_render_pipeline.binding_count == 8);
+            AT(cmd->u.create_render_pipeline.binding_strides[7] == 9 * sizeof(float));
+            AT(cmd->u.create_render_pipeline.attr_bindings[8] == 7);
+            AT(cmd->u.create_render_pipeline.attr_bindings[9] == 7);
+            AT(cmd->u.create_render_pipeline.attr_offsets[8] == sizeof(float));
+            AT(cmd->u.create_render_pipeline.attr_offsets[9] == 5 * sizeof(float));
+            found_wgsl_path_pipeline = true;
+        }
+        if (cmd->type == DVZ_DRP2_COMMAND_CREATE_SHADER_MODULE &&
+            strcmp(cmd->u.create_shader_module.format, "wgsl") == 0 &&
+            cmd->u.create_shader_module.code != NULL &&
+            strstr(cmd->u.create_shader_module.code, "endpoint_delta") != NULL)
+            found_wgsl_gap_shader = true;
+    }
+    AT(found_wgsl_path_pipeline);
+    AT(found_wgsl_gap_shader);
+    _test_scene_stream_destroy(stream);
+
     dvz_scene_destroy(scene);
     return 0;
 }

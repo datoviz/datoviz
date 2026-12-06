@@ -42,6 +42,14 @@ typedef enum
 {
     DVZ_ARCBALL_FLAGS_NONE      = 0x00,
     DVZ_ARCBALL_FLAGS_CONSTRAIN = 0x01,
+    // Rebase the physical orbit target to the viewport center at each pointer rotation.
+    DVZ_ARCBALL_FLAGS_VIEWPORT_ORBIT = 0x02,
+    // Pan the projected image in normalized clip units; incompatible with VIEWPORT_ORBIT.
+    DVZ_ARCBALL_FLAGS_SCREEN_PAN = 0x04,
+    // Blend anatomical and viewport rotation pivots with zoom; requires SCREEN_PAN.
+    DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT = 0x08,
+    // Magnify the projected image without camera travel; requires SCREEN_PAN.
+    DVZ_ARCBALL_FLAGS_PROJECTION_ZOOM = 0x10,
 } DvzArcballFlags;
 
 
@@ -85,6 +93,12 @@ struct DvzArcballDesc
     float width;
     float height;
     uint32_t controller_flags;
+    // Wheel sensitivity multiplier; zero selects the default (2). Must be finite and nonnegative.
+    float zoom_speed;
+    // Perspective magnification thresholds for adaptive orbit; zero selects 1 and 3.
+    // Start must be >= 1, end > start. These are magnifications, not dolly factors.
+    float orbit_zoom_start;
+    float orbit_zoom_end;
 };
 
 
@@ -92,7 +106,7 @@ struct DvzArcballDesc
 /**
  * Return the default standalone arcball descriptor.
  *
- * The default viewport is 800 by 600 pixels and no controller flags are enabled.
+ * The default viewport is 800 by 600 pixels, wheel zoom speed is 2, and no controller flags are enabled.
  *
  * @return a fully initialized descriptor that callers may modify
  */
@@ -153,7 +167,7 @@ DVZ_EXPORT DvzResult dvz_arcball_rotate_axis(DvzArcball* arcball, float angle, v
 
 
 /**
- * Set the camera dolly factor.
+ * Set the camera dolly factor, or image magnification with PROJECTION_ZOOM.
  *
  * @param arcball arcball controller
  * @param zoom uniform zoom factor
@@ -163,10 +177,11 @@ DVZ_EXPORT DvzResult dvz_arcball_zoom(DvzArcball* arcball, float zoom);
 
 
 /**
- * Set the camera view-plane pan offset.
+ * Set the camera view-plane pan offset, or normalized clip offset with SCREEN_PAN.
  *
  * @param arcball arcball controller
- * @param pan panel-plane pan offset
+ * @param pan offset; SCREEN_PAN uses +X right, +Y up, 2 units per panel extent;
+ * PROJECTION_ZOOM expresses this offset before image magnification
  * @return DVZ_OK on success, DVZ_ERROR on validation error
  */
 DVZ_EXPORT DvzResult dvz_arcball_pan(DvzArcball* arcball, vec2 pan);

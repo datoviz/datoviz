@@ -16,6 +16,7 @@
 /*************************************************************************************************/
 
 #include "registry/registry.h"
+#include "stroke/state.h"
 
 #include "bounds_internal.h"
 #include "glyph/internal.h"
@@ -185,6 +186,8 @@ static const DvzVisualFamilyAttrDesc MESH_ATTRS[] = {
     {"color", 4 * sizeof(uint8_t), SRC_COLOR_GROUPED, false},
     {"normal", 3 * sizeof(float), SRC_ITEM_ONLY, false},
     {"texcoords", 2 * sizeof(float), SRC_ITEM_ONLY, false},
+    {"state_index", sizeof(uint32_t), SRC_ITEM_ONLY, false},
+    {"fragment_clip", sizeof(vec2), SRC_ITEM_ONLY, false},
     {"instance_transform", 16 * sizeof(float), SRC_ITEM_ONLY, true},
     {"item_state", sizeof(uint32_t), SRC_ITEM_ONLY, true},
 };
@@ -304,7 +307,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
      .attrs = SEGMENT_ATTRS, .attr_count = DVZ_ARRAY_COUNT(SEGMENT_ATTRS),
      .expected_attrs = "position_start, position_end, color, stroke_width_px",
      .attr_alias_public = "stroke_width_px", .attr_alias_storage = "line_width",
-     .init_state = _scene_segment_visual_init_state,
+     .init_state = _scene_segment_visual_init_state, .sync_material_params = _segment_sync_params,
      .after_attr_set = _scene_stroke_visual_after_attr_set},
     {VISUAL_OPS(
          DVZ_VISUAL_TYPE_PATH, "path", _scene_path_visual_lowering,
@@ -319,7 +322,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
      .attrs = PATH_ATTRS, .attr_count = DVZ_ARRAY_COUNT(PATH_ATTRS),
      .expected_attrs = "position, color, stroke_width_px",
      .attr_alias_public = "stroke_width_px", .attr_alias_storage = "line_width",
-     .init_state = _scene_path_visual_init_state,
+     .init_state = _scene_path_visual_init_state, .sync_material_params = _path_sync_params,
      .after_attr_set = _scene_stroke_visual_after_attr_set,
      .upload_position_topology = true},
     {VISUAL_OPS(
@@ -348,7 +351,8 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
      .expected_attrs = "position, color, normal, texcoords, instance_transform, item_state",
      .after_attr_set = _scene_mesh_visual_after_attr_set, .upload_position_topology = true,
      .upload_material_params = true, .sampled_field_texture_upload = true,
-     .query_target_count = _scene_mesh_visual_query_target_count},
+     .query_target_count = _scene_mesh_visual_query_target_count,
+     .eligibility_error = _scene_mesh_fragment_clip_error},
     {VISUAL_OPS(
          DVZ_VISUAL_TYPE_VOLUME, "volume", _scene_volume_visual_lowering,
          _scene_volume_visual_bounds, _scene_volume_visual_bind_desc,
@@ -449,7 +453,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
      .attrs = VECTOR_ATTRS, .attr_count = DVZ_ARRAY_COUNT(VECTOR_ATTRS),
      .expected_attrs = "position, optional vector, color, stroke_width_px",
      .attr_alias_public = "stroke_width_px", .attr_alias_storage = "line_width",
-     .init_state = _scene_vector_visual_init_state,
+     .init_state = _scene_vector_visual_init_state, .sync_material_params = _vector_sync_params,
      .after_attr_set = _scene_stroke_visual_after_attr_set},
 };
 

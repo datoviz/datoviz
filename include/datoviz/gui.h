@@ -49,8 +49,9 @@ typedef void (*DvzGuiCallback)(DvzGui* gui, DvzView* view, void* user_data);
 typedef enum DvzGuiFlags
 {
     DVZ_GUI_FLAGS_NONE = 0,
-    DVZ_GUI_FLAGS_DOCKING = 1u << 0,   /* enable ImGui docking support */
-    DVZ_GUI_FLAGS_DOCKSPACE = 1u << 1, /* create the default full-view dockspace */
+    DVZ_GUI_FLAGS_DOCKING = 1u << 0,      /* enable ImGui docking support */
+    DVZ_GUI_FLAGS_DOCKSPACE = 1u << 1,    /* create the default full-view dockspace */
+    DVZ_GUI_FLAGS_NAV_KEYBOARD = 1u << 2, /* opt in to native keyboard navigation */
 } DvzGuiFlags;
 
 
@@ -64,6 +65,10 @@ typedef enum DvzGuiViewportFlags
 
     /* Keep rendering the source figure even while the ImGui viewport window is hidden. */
     DVZ_GUI_VIEWPORT_FLAGS_RENDER_WHEN_HIDDEN = 1u << 1,
+
+    /* Display the last completed source image without waiting for newer source work.
+     * Uses a bounded canvas-owned target pool; strict same-frame presentation is the default. */
+    DVZ_GUI_VIEWPORT_FLAGS_NONBLOCKING = 1u << 2,
 } DvzGuiViewportFlags;
 
 
@@ -86,6 +91,11 @@ typedef enum DvzGuiDataEventType
     DVZ_GUI_DATA_EVENT_EXPANSION_CHANGED,
     DVZ_GUI_DATA_EVENT_SORT_CHANGED,
     DVZ_GUI_DATA_EVENT_FILTER_CHANGED,
+    DVZ_GUI_DATA_EVENT_ROW_CLICKED,
+    DVZ_GUI_DATA_EVENT_DISCLOSURE_CLICKED,
+    DVZ_GUI_DATA_EVENT_KEY_PRESSED,
+    DVZ_GUI_DATA_EVENT_HOVER_CHANGED,
+    DVZ_GUI_DATA_EVENT_FOCUS_CHANGED,
 } DvzGuiDataEventType;
 
 typedef enum DvzGuiDataWidgetFlags
@@ -93,7 +103,57 @@ typedef enum DvzGuiDataWidgetFlags
     DVZ_GUI_DATA_WIDGET_FLAGS_NONE = 0,
     DVZ_GUI_DATA_WIDGET_FLAGS_MULTI_SELECT = 1u << 0,
     DVZ_GUI_DATA_WIDGET_FLAGS_FILTER = 1u << 1,
+    /* Tree only: the host owns projection, selection, expansion, and navigation semantics. */
+    DVZ_GUI_DATA_WIDGET_FLAGS_CONTROLLED = 1u << 2,
 } DvzGuiDataWidgetFlags;
+
+/** Built-in vector glyphs; no font, texture, or caller asset is required. */
+typedef enum DvzGuiIcon
+{
+    DVZ_GUI_ICON_CLEAR = 0,
+    DVZ_GUI_ICON_SETTINGS,
+    DVZ_GUI_ICON_INFO,
+    DVZ_GUI_ICON_EXPAND,
+    DVZ_GUI_ICON_COLLAPSE,
+    DVZ_GUI_ICON_MULTISELECT,
+    DVZ_GUI_ICON_ELLIPSIS,
+    DVZ_GUI_ICON_SORT,
+} DvzGuiIcon;
+
+
+
+typedef enum DvzGuiIconButtonFlags
+{
+    DVZ_GUI_ICON_BUTTON_FLAGS_NONE = 0,
+    DVZ_GUI_ICON_BUTTON_FLAGS_ACTIVE = 1u << 0,   /* persistent selected appearance */
+    DVZ_GUI_ICON_BUTTON_FLAGS_DISABLED = 1u << 1, /* no mouse or keyboard activation */
+} DvzGuiIconButtonFlags;
+
+
+
+typedef enum DvzGuiTreeLayoutFlags
+{
+    DVZ_GUI_TREE_LAYOUT_FLAGS_NONE = 0,
+    /* Use requested row padding and item spacing without global style minimums. */
+    DVZ_GUI_TREE_LAYOUT_FLAGS_EXACT_SPACING = 1u << 0,
+    /* Use ordinary foreground text for secondary labels. */
+    DVZ_GUI_TREE_LAYOUT_FLAGS_READABLE_SECONDARY = 1u << 1,
+} DvzGuiTreeLayoutFlags;
+
+
+
+typedef enum DvzGuiTreeAnnotationFlags
+{
+    DVZ_GUI_TREE_ANNOTATION_FLAGS_NONE = 0,
+    DVZ_GUI_TREE_ANNOTATION_FLAGS_MISSING = 1u << 0,
+} DvzGuiTreeAnnotationFlags;
+
+
+typedef enum DvzGuiTreeLimits
+{
+    /** Required controlled draw event capacity, checked before consuming input. */
+    DVZ_GUI_TREE_CONTROLLED_EVENT_CAPACITY = 32,
+} DvzGuiTreeLimits;
 
 typedef enum DvzGuiDataSetFlags
 {
@@ -207,7 +267,7 @@ typedef struct DvzGuiDataStyle
 typedef struct DvzGuiTreeLayout
 {
     uint32_t struct_size;
-    uint32_t flags;
+    uint32_t flags; /* Bitwise OR of DvzGuiTreeLayoutFlags. */
     float indent_em;
     float row_padding_em;
     float item_spacing_em;
@@ -216,6 +276,30 @@ typedef struct DvzGuiTreeLayout
     float secondary_gap_em;
     uint32_t reserved[2];
 } DvzGuiTreeLayout;
+
+
+/** UTF-8 byte range; endpoints must lie on codepoint boundaries. */
+typedef struct DvzGuiTreeTextSpan
+{
+    uint32_t start;
+    uint32_t length;
+} DvzGuiTreeTextSpan;
+
+
+/** Copied host-provided row decoration; NULL strings and zero spans mean absent. */
+typedef struct DvzGuiTreeAnnotation
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    uint64_t row_key;
+    const char* value_text;
+    const char* tooltip;
+    uint32_t label_span_count;
+    const DvzGuiTreeTextSpan* label_spans;
+    uint32_t secondary_span_count;
+    const DvzGuiTreeTextSpan* secondary_spans;
+    uint32_t reserved[2];
+} DvzGuiTreeAnnotation;
 
 
 
@@ -342,6 +426,53 @@ DVZ_EXPORT bool dvz_gui_current_window_rect(DvzGui* gui, DvzRect* out);
 
 
 /**
+ * Set a bounded rectangle for the next ordinary GUI window.
+ *
+ * Coordinates and extents are host-window logical pixels. Positive finite extents respect the
+ * native window minimum, are clamped to the host display, then the position is clamped to keep
+ * the entire window inside it. A display smaller than the native minimum rejects the request.
+ * Call before dvz_gui_begin(); the explicit size takes precedence over default_window_width.
+ * Use Dear ImGui window flags such as NoDocking in dvz_gui_begin() for floating tool windows.
+ * This does not open a popup or change window lifetime; always pair begin/end as usual.
+ *
+ * @param gui the GUI overlay
+ * @param rect borrowed requested rectangle
+ * @param condition Dear ImGui condition: 0 or 1 Always, 2 Once, 4 FirstUseEver, 8 Appearing
+ * @return DVZ_OK if accepted, DVZ_ERROR for invalid arguments or an unavailable display
+ */
+DVZ_EXPORT DvzResult dvz_gui_set_next_window_rect(DvzGui* gui, const DvzRect* rect, int condition);
+
+
+
+/**
+ * Return available content width and height in host-window logical pixels.
+ *
+ * Call inside a window or child region. The active font and user scale already affect layout;
+ * callers must not apply either scale again to the returned distances.
+ *
+ * @param gui the GUI overlay
+ * @param out_size output width and height
+ * @return whether the size was written
+ */
+DVZ_EXPORT bool dvz_gui_content_avail(DvzGui* gui, float out_size[2]);
+
+
+
+/**
+ * Set the width of the next input or other width-aware item in logical pixels.
+ *
+ * A positive width is fixed; zero uses the native default. A negative width aligns the item's
+ * right edge that many logical pixels before the available right edge (-1 leaves one pixel).
+ * Font and user scaling are not applied to explicit logical distances.
+ *
+ * @param gui the GUI overlay
+ * @param width finite logical width or right-edge offset
+ */
+DVZ_EXPORT void dvz_gui_set_next_item_width(DvzGui* gui, float width);
+
+
+
+/**
  * End the current ImGui window.
  *
  * @param gui the GUI overlay
@@ -369,6 +500,27 @@ DVZ_EXPORT void dvz_gui_tooltip(DvzGui* gui, const char* text);
 
 
 /**
+ * Show a square vector-icon button with ordinary native navigation.
+ *
+ * Set DVZ_GUI_FLAGS_NAV_KEYBOARD in the GUI config to enable keyboard navigation.
+ *
+ * The identifier is stable and scopes native state; it is never drawn as a label. An optional
+ * tooltip appears only while hovered (including disabled buttons) or keyboard focused.
+ * ACTIVE provides a persistent selected appearance; DISABLED suppresses all activation.
+ *
+ * @param gui the GUI overlay
+ * @param id stable, non-empty UTF-8 identifier
+ * @param icon built-in glyph
+ * @param size square extent in logical pixels, or 0 for active font height plus frame padding
+ * @param tooltip optional borrowed tooltip text, or NULL
+ * @param flags bitwise OR of DvzGuiIconButtonFlags
+ * @return whether activated; false for invalid input or a disabled button
+ */
+DVZ_EXPORT bool dvz_gui_icon_button(
+    DvzGui* gui, const char* id, DvzGuiIcon icon, float size, const char* tooltip, uint32_t flags);
+
+
+/**
  * Show a fixed-capacity UTF-8 text input.
  *
  * @param gui the GUI overlay
@@ -379,6 +531,21 @@ DVZ_EXPORT void dvz_gui_tooltip(DvzGui* gui, const char* text);
  */
 DVZ_EXPORT bool
 dvz_gui_input_text(DvzGui* gui, const char* label, char* value, uint32_t capacity);
+
+
+
+/**
+ * Show a fixed-capacity UTF-8 input with a hint while its value is empty.
+ *
+ * @param gui the GUI overlay
+ * @param label stable input label or hidden identifier
+ * @param hint text shown when the buffer is empty
+ * @param value mutable null-terminated buffer borrowed for the call
+ * @param capacity buffer capacity in bytes, including the terminator
+ * @return whether the value changed
+ */
+DVZ_EXPORT bool dvz_gui_input_text_with_hint(
+    DvzGui* gui, const char* label, const char* hint, char* value, uint32_t capacity);
 
 
 
@@ -656,8 +823,8 @@ DVZ_EXPORT bool dvz_gui_collapsing_header(DvzGui* gui, const char* label, int fl
  * Place the next item on the same line.
  *
  * @param gui the GUI overlay
- * @param offset_from_start_x x offset from start, or 0
- * @param spacing spacing between items, or -1 for default
+ * @param offset_from_start_x logical x offset from start, or 0 for following the previous item
+ * @param spacing logical spacing between items, or -1 for the native default
  */
 DVZ_EXPORT void dvz_gui_same_line(DvzGui* gui, float offset_from_start_x, float spacing);
 
@@ -700,6 +867,8 @@ dvz_gui_viewport(DvzGui* gui, DvzFigure* figure, const DvzGuiViewportConfig* con
  * prefer dvz_gui_viewport(), which creates the offscreen source from a figure. The source window
  * must use offscreen canvas rendering. The GUI overlay and source view are borrowed and must
  * outlive the returned viewport; destroying the viewport does not destroy or disable the source.
+ * A source can belong to only one GUI viewport. NONBLOCKING requires a source that has not yet
+ * submitted a frame; it may display a previous completed image while newer work is pending.
  *
  * @param gui the borrowed GUI overlay; must not be NULL
  * @param source the borrowed offscreen view providing the rendered image; must not be NULL
@@ -708,6 +877,20 @@ dvz_gui_viewport(DvzGui* gui, DvzFigure* figure, const DvzGuiViewportConfig* con
  */
 DVZ_EXPORT DvzGuiViewport*
 dvz_gui_viewport_from_window(DvzGui* gui, DvzView* source, const DvzGuiViewportConfig* config);
+
+
+
+/**
+ * Return the borrowed offscreen source view of a GUI viewport.
+ *
+ * Use only on the app owning thread while the viewport and its app remain alive. The caller
+ * must not destroy this view. An internally owned source is disabled when the viewport is
+ * destroyed. Rendering or capturing this source does not prove host-window presentation.
+ *
+ * @param viewport the live GUI viewport, or NULL
+ * @return the borrowed source view, or NULL
+ */
+DVZ_EXPORT DvzView* dvz_gui_viewport_source(DvzGuiViewport* viewport);
 
 
 
@@ -794,6 +977,56 @@ DVZ_EXPORT DvzGuiTreeLayout dvz_gui_tree_layout(void);
  * @return DVZ_OK on success, DVZ_ERROR on invalid input
  */
 DVZ_EXPORT DvzResult dvz_gui_tree_set_layout(DvzGuiTree* tree, const DvzGuiTreeLayout* layout);
+
+/**
+ * Copy an ordered display projection atomically, without deriving ancestry or visibility.
+ *
+ * Only controlled trees accept projections. Keys must be unique existing row keys. Display depths
+ * and branch capability are independent of model parents; depth-zero leaf ranking is supported.
+ * Replacing model rows clears the projection. All arrays are required for nonzero counts.
+ *
+ * @param tree controlled tree
+ * @param row_count projected row count
+ * @param keys ordered existing keys
+ * @param depths display depths
+ * @param branches disclosure capability
+ * @param selectable row selection eligibility, independent of disclosure capability
+ * @return DVZ_OK on success, DVZ_ERROR without changing the projection on failure
+ */
+DVZ_EXPORT DvzResult dvz_gui_tree_set_projection(
+    DvzGuiTree* tree, uint32_t row_count, const uint64_t* keys, const uint32_t* depths,
+    const bool* branches, const bool* selectable);
+
+/**
+ * Return a default, size-versioned tree annotation.
+ *
+ * @return default annotation
+ */
+DVZ_EXPORT DvzGuiTreeAnnotation dvz_gui_tree_annotation(void);
+
+/**
+ * Replace copied keyed annotations, strings, and highlight spans atomically.
+ *
+ * Highlight spans must be nonempty, sorted, nonoverlapping UTF-8 byte ranges within the matching
+ * label. The host provides formatted values, missing status, matches, and lineage tooltip text.
+ * Replacing model rows clears annotations. Zero count clears all annotations.
+ *
+ * @param tree tree
+ * @param annotation_count annotation count
+ * @param annotations size-versioned annotations
+ * @return DVZ_OK on success, DVZ_ERROR without changing annotations on failure
+ */
+DVZ_EXPORT DvzResult dvz_gui_tree_set_annotations(
+    DvzGuiTree* tree, uint32_t annotation_count, const DvzGuiTreeAnnotation* annotations);
+
+/**
+ * Request keyboard focus and scrolling for a projected controlled row.
+ *
+ * @param tree controlled tree
+ * @param key projected row key
+ * @return DVZ_OK on success, DVZ_ERROR if the key is outside the projection
+ */
+DVZ_EXPORT DvzResult dvz_gui_tree_set_focus(DvzGuiTree* tree, uint64_t key);
 
 /**
  * Replace the tree rows atomically.
@@ -903,7 +1136,8 @@ DVZ_EXPORT DvzResult dvz_gui_tree_expand_to_depth(DvzGuiTree* tree, uint32_t dep
 DVZ_EXPORT DvzResult dvz_gui_tree_collapse_all(DvzGuiTree* tree);
 
 /**
- * Expand ancestors and schedule scrolling to one row.
+ * Expand ancestors and schedule scrolling to one row in automatic mode.
+ * Controlled mode requires a projected key and scrolls without changing expansion.
  *
  * @param tree tree
  * @param key key
@@ -955,6 +1189,15 @@ dvz_gui_tree_get_filter(const DvzGuiTree* tree, uint32_t capacity, char* filter)
 
 /**
  * Draw a tree and drain interaction events.
+ *
+ * Controlled trees require DVZ_GUI_TREE_CONTROLLED_EVENT_CAPACITY slots; a smaller capacity
+ * returns DVZ_ERROR before draw context or input is consumed. They emit input intents without
+ * mutating selection or expansion. Click flags are DvzKeyModifier; disclosure detail is requested
+ * expanded state. Key detail is a DvzKeyCode for arrows, Home, End, Page Up/Down, Enter, Space, or
+ * Escape. Hover/focus detail is 1 on entry and 0 on exit (row_key remains the affected key). At
+ * most eleven key intents, one click, one disclosure, one activation, and two hover/focus
+ * transitions each are emitted per draw; dropped is always zero. Native filter UI is omitted in
+ * controlled mode.
  *
  * @param gui gui
  * @param tree tree

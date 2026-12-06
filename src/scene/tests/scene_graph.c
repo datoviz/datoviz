@@ -34,6 +34,24 @@ int test_scene_graph(TstSuite* suite)
 
     TST_SCENE_GRAPH_SHARED_GPU_CASE(test_scene_point_emit_glsl_executes);
     TST_SCENE_GRAPH_SHARED_GPU_CASE(test_scene_sphere_emit_glsl_executes);
+    TST_CASE(test_scene_mesh_fragment_clip_consumers_retry);
+    TST_CASE(test_scene_mesh_fragment_clip_contract);
+    TST_CASE(test_scene_mesh_fragment_clip_shader_matrix);
+    TST_CASE(test_scene_indexed_item_state_shader_profile_matrix);
+    TST_CASE(test_scene_indexed_item_state_sparse_updates_reach_each_figure);
+    {
+        TstCaseDesc desc = tst_case_desc(
+            "test_scene_indexed_item_state_retries_after_volume_preparation_failure",
+            "test_scene_indexed_item_state_retries_after_volume_preparation_failure",
+            test_scene_indexed_item_state_retries_after_volume_preparation_failure);
+        desc.tags = tags;
+        desc.resources = TST_RES_CPU | TST_RES_GLOBAL_STATE | TST_RES_LOG_CAPTURE;
+        desc.isolation = TST_ISOLATION_EXCLUSIVE;
+        tst_suite_add_case(suite, desc);
+    }
+    TST_CASE(test_scene_indexed_item_state_buffer_copies_and_updates_atomically);
+    TST_CASE(test_scene_indexed_item_state_buffer_rejects_invalid_cardinality);
+    TST_CASE(test_scene_indexed_item_state_mesh_binding_copies_and_unbinds);
     TST_CASE(test_scene_panel_title_lifecycle);
     TST_CASE(test_scene_panel_title_emission);
     TST_CASE(test_scene_sphere_mode);
@@ -49,6 +67,9 @@ int test_scene_graph(TstSuite* suite)
     TST_CASE(test_scene_splat_emit_instanced_quads);
     TST_CASE(test_scene_point_emit_glsl_native_points);
     TST_CASE(test_scene_point_style_emits_glsl_and_wgsl);
+    TST_CASE(test_scene_point_wboit_shader_contract);
+    TST_CASE(test_scene_point_wboit_wgsl_packets);
+    TST_SCENE_GRAPH_GPU_CASE(test_scene_point_wboit_glsl_executes);
     TST_CASE(test_scene_point_filled_no_stroke_uses_fill_shader);
     TST_CASE(test_scene_marker_api_and_emit_glsl);
     TST_CASE(test_scene_pixel_emit_glsl_native_square_points);
@@ -60,6 +81,7 @@ int test_scene_graph(TstSuite* suite)
     TST_CASE(test_scene_primitive_triangle_list_emit_wgsl);
     TST_CASE(test_scene_mesh_indexed_default_color_emits_draw_indexed);
     TST_CASE(test_scene_mesh_geometry_replacement_uses_logical_index_count);
+    TST_CASE(test_scene_dense_geometry_empty_restore);
     TST_SCENE_GRAPH_SHARED_GPU_CASE(test_scene_mesh_unbound_texcoords_growth_executes);
     TST_CASE(test_scene_mesh_geometry_unchanged_indices_skip_upload);
     TST_CASE(test_scene_mesh_geometry_replacement_switches_indexing);
@@ -70,6 +92,8 @@ int test_scene_graph(TstSuite* suite)
     TST_CASE(test_scene_mesh_instance_transform_emits_instanced_draw);
     TST_CASE(test_scene_mesh_emits_depth_attachment);
     TST_CASE(test_scene_textured_mesh_emits_texture_pipeline);
+    TST_CASE(test_scene_sampled_plane_alpha_contract);
+    TST_CASE(test_scene_sampled_plane_wgsl);
     TST_CASE(test_scene_indexed_primitive_emits_draw_indexed);
     TST_CASE(test_scene_shared_index_buffer_emits_one_upload);
     TST_SCENE_GRAPH_SHARED_GPU_CASE(test_scene_mesh_glsl_executes);
@@ -186,6 +210,7 @@ int test_scene_graph(TstSuite* suite)
     TST_CASE(test_scene_visual_alpha_mode_emits_depth_peel_drp2);
     TST_CASE(test_scene_visual_alpha_mode_requires_wboit_capabilities);
     TST_CASE(test_scene_visual_alpha_mode_emits_wboit_drp2);
+    TST_CASE(test_scene_wboit_wgsl_composition);
     TST_CASE(test_scene_splat_alpha_mode_emits_wboit_drp2);
     TST_CASE(test_scene_drp2_contract_checker_rejects_pipeline_drift);
     TST_CASE(test_scene_drp2_contract_checker_rejects_raster_drift);

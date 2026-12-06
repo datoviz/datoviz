@@ -129,6 +129,7 @@ typedef struct DvzSceneVisualDesc
     uint64_t material_buffer_id;
     uint64_t panel_light_buffer_id;
     uint64_t item_state_style_buffer_id;
+    uint64_t item_state_words_buffer_id;
     uint64_t image_texture_id;
     bool image_pixel_space;
     bool image_nearest_sampler;
@@ -147,6 +148,8 @@ typedef struct DvzSceneVisualDesc
     bool depth_cue_enabled;
     bool point_style_enabled;
     bool has_item_state;
+    bool has_indexed_item_state;
+    bool has_fragment_clip;
     bool volume_transfer_rgba;
     DvzColorRole volume_color_role;
     bool scene_occluded;
@@ -154,6 +157,8 @@ typedef struct DvzSceneVisualDesc
     bool volume_occluded;
     DvzVolumeOcclusionDesc volume_occlusion;
     DvzVolumeState volume_state;
+    // Query-only RG32 input: integer token and float alpha bits.
+    bool query_explicit_ids;
     bool has_item_range;
     uint32_t item_range_first;
     uint32_t item_range_count;
@@ -222,18 +227,21 @@ typedef struct DvzSceneVisualShaderDesc
 
 
 
+// Several vertex attributes may share one resource binding. Match the runtime attribute limit.
+#define DVZ_SCENE_MAX_VERTEX_ATTRS 16
+
 typedef struct DvzSceneVisualPipelineDesc
 {
     uint32_t vertex_buffer_count;
     DvzPrimitiveTopology topology;
     uint32_t binding_count;
     uint32_t attr_count;
-    uint32_t strides[DVZ_SCENE_MAX_NODE_RESOURCES];
-    uint32_t step_modes[DVZ_SCENE_MAX_NODE_RESOURCES];
-    uint32_t bindings[DVZ_SCENE_MAX_NODE_RESOURCES];
-    uint32_t locations[DVZ_SCENE_MAX_NODE_RESOURCES];
-    DvzFormat formats[DVZ_SCENE_MAX_NODE_RESOURCES];
-    uint32_t offsets[DVZ_SCENE_MAX_NODE_RESOURCES];
+    uint32_t strides[DVZ_SCENE_MAX_VERTEX_ATTRS];
+    uint32_t step_modes[DVZ_SCENE_MAX_VERTEX_ATTRS];
+    uint32_t bindings[DVZ_SCENE_MAX_VERTEX_ATTRS];
+    uint32_t locations[DVZ_SCENE_MAX_VERTEX_ATTRS];
+    DvzFormat formats[DVZ_SCENE_MAX_VERTEX_ATTRS];
+    uint32_t offsets[DVZ_SCENE_MAX_VERTEX_ATTRS];
     bool needs_common_layout;
     bool needs_image_layout;
     bool uses_textured_mesh_layout;
@@ -242,6 +250,7 @@ typedef struct DvzSceneVisualPipelineDesc
     bool needs_volume_layout;
     bool needs_material_layout;
     bool needs_item_state_style_layout;
+    bool needs_indexed_item_state_layout;
     bool needs_scene_occlusion_layout;
     bool needs_ambient_visibility_layout;
     bool has_depth_state;
@@ -293,6 +302,7 @@ typedef struct DvzSceneVisualBindDesc
     uint64_t panel_light_buffer_id;
     bool uses_item_state_style_set1;
     uint64_t item_state_style_buffer_id;
+    uint64_t item_state_words_buffer_id;
     bool uses_scene_occlusion_set2;
     uint64_t scene_occlusion_depth_texture_id;
     DvzSceneOcclusionDesc scene_occlusion;

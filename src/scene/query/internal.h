@@ -29,7 +29,6 @@
 /*************************************************************************************************/
 
 #define DVZ_SCENE_QUERY_PAYLOAD_WORDS 4
-#define DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT 8
 
 
 
@@ -104,8 +103,17 @@ struct DvzSceneQueryBuildContext
     const DvzPendingQueryRequest* pending;
     const DvzCapabilitySnapshot* caps;
     DvzQueryProfile profile;
+    uint32_t identity_base;
     vec2 request_ndc;
 };
+
+
+typedef struct DvzSceneQueryIdentity
+{
+    uint32_t id;
+    float alpha;
+} DvzSceneQueryIdentity;
+
 
 
 struct DvzSceneQueryScratch
@@ -113,8 +121,11 @@ struct DvzSceneQueryScratch
     DvzFramePlan* plan;
     vec3* query_positions;
     vec2* query_texcoords;
+    vec2* query_fragment_clip;
     DvzColor* query_colors;
     uint32_t* query_ids;
+    DvzSceneQueryIdentity* query_identity;
+    float* query_alpha;
     float* query_position_start;
     float* query_position_curr;
     float* query_position_end;
@@ -163,13 +174,30 @@ struct DvzSceneQueryReadoutContext
 };
 
 
+typedef struct DvzSceneQueryAppend
+{
+    DvzFramePlanVisualMeta metadata;
+    DvzMVP mvp;
+    DvzSceneViewportUniform viewport;
+} DvzSceneQueryAppend;
+
+typedef bool (*DvzSceneQueryIdentityCount)(
+    const DvzSceneQueryBuildContext* ctx, uint32_t* out_count);
+typedef bool (*DvzSceneQueryAppendIdentity)(
+    const DvzSceneQueryBuildContext* ctx, DvzFramePlan* plan, uint32_t slot,
+    DvzSceneQueryPlan* retained, DvzSceneQueryAppend* out);
+
 struct DvzSceneQueryFamilyOps
 {
     const char* name;
     DvzSceneVisualFamily family;
     DvzSceneQueryEligible eligible;
+    // Private GPU depth eligibility is independent of semantic selection capabilities.
+    DvzSceneQueryEligible navigation_depth_eligible;
     DvzSceneQuerySupportsProfile supports_profile;
     DvzSceneQueryBuild build;
+    DvzSceneQueryIdentityCount identity_count;
+    DvzSceneQueryAppendIdentity append_identity;
     DvzSceneQueryExecute execute;
     DvzSceneQueryRejectUnsupported reject_unsupported;
     DvzSceneQueryDecode decode;
@@ -221,6 +249,9 @@ bool _dvz_scene_query_framebuffer_position(
 DvzVisual* _dvz_scene_query_candidate_visual(const DvzPanel* panel, uint32_t capability);
 
 const DvzSceneQueryFamilyOps* _dvz_scene_query_family_ops_for_visual(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzQueryRequest* request);
+
+const DvzSceneQueryFamilyOps* _dvz_scene_query_family_ops_for_navigation_depth(
     const DvzPanel* panel, const DvzVisual* visual, const DvzQueryRequest* request);
 
 bool _dvz_scene_query_item_target_eligible(
@@ -309,3 +340,20 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_volume_ops(void);
 const DvzSceneQueryFamilyOps* _dvz_scene_query_text_ops(void);
 
 const DvzSceneQueryFamilyOps* _dvz_scene_query_glyph_ops(void);
+
+bool _dvz_scene_query_append_identity_uploads(
+    DvzFramePlan* plan, uint32_t slot, const DvzSceneQueryPlan* source,
+    DvzSceneQueryAppend* out);
+bool _dvz_scene_query_dense_identity_count(
+    const DvzSceneQueryBuildContext* ctx, uint32_t* out_count);
+bool _dvz_scene_query_process_composed(
+    DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
+    const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
+    const vec2 request_ndc, DvzQueryResult* result);
+
+// Prepare retained color alpha; material factors apply only to material-shaded families.
+bool _scene_query_color_alpha(
+    const DvzVisual* visual, uint64_t count, bool material, float** out_alpha);
+
+bool _scene_query_dense_inputs_supported(
+    const DvzVisual* visual, const char* const* names, uint32_t count);

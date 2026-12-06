@@ -15,6 +15,7 @@ making v0.4 implementation depend on speculative public APIs.
 5. [VISUAL_MODIFIERS.md](VISUAL_MODIFIERS.md): v0.5+ visual-wide and item-state modifier semantics, capability rules, and reactive-endpoint pressure.
 6. [MESH_PART_STATE.md](MESH_PART_STATE.md): early-v0.5 candidate for independently transformed, styled, visible, and pickable indexed parts within one retained mesh visual.
 7. [ASYNC_QUERY_EXECUTION.md](ASYNC_QUERY_EXECUTION.md): early-v0.5 bounded submission, later-frame completion, freshness, scheduling, and lifetime contract for interactive GPU queries.
+8. [VISUAL_RENDER_PATHS.md](VISUAL_RENDER_PATHS.md): post-v0.4 semantic visual render paths, Slug/triangulation pressure tests, capability-driven selection, and future ray-work integration.
 
 
 ## Semantic Resources
@@ -47,3 +48,9 @@ making v0.4 implementation depend on speculative public APIs.
    rendering specs.
 6. [COMPOSITION_LAYER_RENDERING.md](COMPOSITION_LAYER_RENDERING.md): post-v0.4 plan for preserving
    underlay/data/overlay ordering across opaque and transparent render passes.
+
+## Presentation And Recording
+
+1. [COLORBAR_TYPOGRAPHY_AND_LAYOUT.md](COLORBAR_TYPOGRAPHY_AND_LAYOUT.md): configurable native colorbar text styles, measured reserves, and semantic title placement.
+2. [NATIVE_VIDEO_WORKFLOW.md](NATIVE_VIDEO_WORKFLOW.md): thin Python recording ergonomics and discoverable direct-video recipes using the existing native pipeline.
+3. [CACHED_VIDEO_OVERLAYS.md](CACHED_VIDEO_OVERLAYS.md): native presentation iteration over cached scientific frames, with explicit invalidation and deterministic export.

@@ -88,6 +88,7 @@ sections:
       - features_builtin_shapes_3d
       - features_isolines
       - features_lighting
+      - features_indexed_item_state
       - features_selection_mesh_instances
     groups:
       - title: Scene & Layout
@@ -149,6 +150,7 @@ sections:
         examples:
           - features_lighting
           - features_mesh_texture
+          - features_sampled_planes
           - features_material_mesh
       - title: Rendering Techniques
         examples:
@@ -157,6 +159,7 @@ sections:
           - features_technique_ao
           - features_technique_msaa
           - features_technique_transparency
+          - features_scientific_wboit
           - features_alpha_blending
           - features_technique_depth_test
       - title: Interaction & Selection
@@ -164,6 +167,7 @@ sections:
           - features_picking
           - features_selection_pixel
           - features_selection_sphere
+          - features_indexed_item_state
           - features_selection_mesh_instances
       - title: Animation & Updates
         examples:
@@ -211,6 +215,7 @@ sections:
         examples:
           - features_lighting
           - features_mesh_texture
+          - features_sampled_planes
           - features_technique_ao
           - features_technique_depth_cue
       - title: Animation & Interaction

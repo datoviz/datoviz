@@ -38,6 +38,7 @@
 #include "query/internal.h"
 #include "annotation/text_visual_bridge.h"
 #include "text/text_internal.h"
+#include "_visual_pipeline_internal.h"
 
 
 
@@ -155,6 +156,11 @@ static bool _selection_desc_validate(const DvzSelectionDesc* desc)
     if (!DVZ_STRUCT_VALID(desc, DvzSelectionDesc, DVZ_SELECTION_DESC_KNOWN_FLAGS))
     {
         log_error("invalid DvzSelectionDesc ABI prologue");
+        return false;
+    }
+    if ((desc->selection_flags & ~(uint32_t)DVZ_SELECTION_FLAGS_NO_CARD) != 0)
+    {
+        log_error("unsupported selection flags");
         return false;
     }
     return true;
@@ -324,6 +330,11 @@ static int _item_interaction_queue_query(
         &interaction->scene->pending_queries[interaction->scene->pending_query_count - 1];
     pending->item_interaction = interaction;
     pending->item_interaction_kind = query_kind;
+    if (query_kind == DVZ_ITEM_INTERACTION_QUERY_HOVER)
+    {
+        interaction->hover_query_input_revision = interaction->panel->figure->query_input_revision;
+        interaction->hover_needs_refresh = false;
+    }
     return 0;
 }
 
@@ -418,7 +429,9 @@ static bool _item_state_visual_supports(const DvzVisual* visual)
     if (visual == NULL)
         return false;
     if (visual->type == DVZ_VISUAL_TYPE_MESH)
-        return _visual_family_state(visual)->field == NULL;
+        return _visual_family_state(visual)->field == NULL &&
+               _visual_family_state(visual)->item_state_bank == NULL &&
+               !_scene_visual_has_dense_attr(visual, "fragment_clip");
     return visual->type == DVZ_VISUAL_TYPE_POINT || visual->type == DVZ_VISUAL_TYPE_PIXEL ||
            visual->type == DVZ_VISUAL_TYPE_MARKER || visual->type == DVZ_VISUAL_TYPE_SPHERE;
 }
@@ -732,6 +745,20 @@ static int _item_state_sync_visual(DvzScene* scene, DvzVisual* visual)
         return -1;
     }
 
+    // Hover and selection styling must preserve authored item-state bits.
+    if (item_state_idx >= 0)
+    {
+        const DvzVisualAttr* attr = &visual->attrs[item_state_idx];
+        if (attr->data != NULL && attr->item_size == sizeof(uint32_t) &&
+            attr->item_count == item_count)
+        {
+            const uint32_t* authored = (const uint32_t*)attr->data;
+            for (uint32_t i = 0; i < item_count; i++)
+                states[i] =
+                    authored[i] & ~(uint32_t)(DVZ_ITEM_STATE_HOVERED | DVZ_ITEM_STATE_SELECTED);
+        }
+    }
+
     uint64_t visual_id = _scene_visual_public_id(scene, visual);
     bool any_state = false;
     for (uint32_t item_index = 0; item_index < item_count; item_index++)
@@ -782,6 +809,8 @@ int _scene_item_state_sync(DvzScene* scene, const char* reason)
     if (!_scene_visual_mutation_allowed(scene, reason != NULL ? reason : "update item_state"))
         return -1;
 
+    bool was_syncing = scene->syncing_item_state;
+    scene->syncing_item_state = true;
     int res = 0;
     for (uint32_t i = 0; i < scene->visual_count; i++)
     {
@@ -791,6 +820,7 @@ int _scene_item_state_sync(DvzScene* scene, const char* reason)
         if (_item_state_sync_visual(scene, visual) != 0)
             res = -1;
     }
+    scene->syncing_item_state = was_syncing;
     return res;
 }
 
@@ -1814,7 +1844,7 @@ DvzSelectionDesc dvz_selection_desc(void)
         DVZ_STRUCT_INIT_FIELDS(DvzSelectionDesc),
         .mode = DVZ_SELECT_REPLACE,
         .target = DVZ_SCENE_TARGET_NONE,
-        .selection_flags = 0,
+        .selection_flags = DVZ_SELECTION_FLAGS_NONE,
     };
 }
 
@@ -1842,7 +1872,8 @@ DvzSelection* dvz_selection(DvzScene* scene, const DvzSelectionDesc* desc)
     selection->scene = scene;
     selection->desc = desc != NULL ? *desc : dvz_selection_desc();
     selection->visual_style = dvz_selection_visual_style();
-    selection->card_enabled = true;
+    selection->card_enabled =
+        (selection->desc.selection_flags & DVZ_SELECTION_FLAGS_NO_CARD) == 0;
     return selection;
 }
 
@@ -2460,6 +2491,7 @@ static void _item_interaction_suspend_hover(DvzItemInteraction* interaction)
 {
     ANN(interaction);
     interaction->hover_suspended = true;
+    interaction->hover_needs_refresh = true;
     if (interaction->hover != NULL)
         dvz_hover_clear(interaction->hover);
 
@@ -2483,6 +2515,36 @@ static void _item_interaction_suspend_hover(DvzItemInteraction* interaction)
 
 
 /**
+ * Queue one latest stationary-hover refresh for each eligible panel in a changed figure.
+ *
+ * @param figure figure with updated query inputs
+ */
+void _scene_item_interaction_refresh_queries(DvzFigure* figure)
+{
+    if (figure == NULL)
+        return;
+    for (uint32_t i = 0; i < figure->panel_count; i++)
+    {
+        DvzItemInteraction* interaction = figure->panels[i].item_interaction;
+        if (interaction == NULL || !interaction->active || !interaction->desc.hover_enabled ||
+            interaction->hover == NULL || !interaction->hover_pointer_valid ||
+            interaction->hover_suspended || interaction->hover_buttons != 0 ||
+            interaction->hover_dragging)
+            continue;
+        if (!interaction->hover_needs_refresh &&
+            interaction->hover_query_input_revision == figure->query_input_revision)
+            continue;
+        (void)_item_interaction_queue_query(
+            interaction,
+            interaction->hover_figure_position[0] - interaction->panel->desc.x * figure->width,
+            interaction->hover_figure_position[1] - interaction->panel->desc.y * figure->height,
+            DVZ_ITEM_INTERACTION_QUERY_HOVER);
+    }
+}
+
+
+
+/**
  * Apply a panel-local pointer event to an item interaction controller.
  *
  * @param interaction the item interaction
@@ -2493,6 +2555,26 @@ bool _scene_item_interaction_pointer(DvzItemInteraction* interaction, const DvzP
 {
     if (interaction == NULL || ev == NULL || !interaction->active)
         return false;
+    DvzFigure* figure = interaction->panel->figure;
+    if (ev->type == DVZ_POINTER_EVENT_CANCEL)
+    {
+        _item_interaction_suspend_hover(interaction);
+        interaction->hover_buttons = 0;
+        interaction->hover_dragging = false;
+        interaction->hover_pointer_valid = false;
+        return false;
+    }
+    if (figure != NULL && ev->type != DVZ_POINTER_EVENT_CLICK)
+    {
+        double width = interaction->panel->desc.width * figure->width;
+        double height = interaction->panel->desc.height * figure->height;
+        interaction->hover_pointer_valid =
+            ev->pos[0] >= 0 && ev->pos[1] >= 0 && ev->pos[0] < width && ev->pos[1] < height;
+        interaction->hover_figure_position[0] =
+            ev->pos[0] + interaction->panel->desc.x * figure->width;
+        interaction->hover_figure_position[1] =
+            ev->pos[1] + interaction->panel->desc.y * figure->height;
+    }
     uint32_t button =
         ev->button >= DVZ_POINTER_BUTTON_LEFT && ev->button <= DVZ_POINTER_BUTTON_RIGHT
             ? 1u << ev->button
@@ -2511,6 +2593,14 @@ bool _scene_item_interaction_pointer(DvzItemInteraction* interaction, const DvzP
         interaction->hover_buttons &= ~button;
     else if (ev->type == DVZ_POINTER_EVENT_DRAG_STOP)
         interaction->hover_dragging = false;
+
+    if ((ev->type == DVZ_POINTER_EVENT_RELEASE || ev->type == DVZ_POINTER_EVENT_DRAG_STOP) &&
+        interaction->hover_buttons == 0 && !interaction->hover_dragging &&
+        interaction->hover_pointer_valid)
+    {
+        interaction->hover_suspended = false;
+        _scene_item_interaction_refresh_queries(figure);
+    }
 
     if (ev->type == DVZ_POINTER_EVENT_MOVE && interaction->desc.hover_enabled &&
         interaction->hover != NULL)
@@ -2541,6 +2631,11 @@ bool _scene_item_interaction_pointer(DvzItemInteraction* interaction, const DvzP
  */
 void _scene_item_interaction_pointer_leave(DvzItemInteraction* interaction)
 {
+    if (interaction != NULL && interaction->active)
+    {
+        interaction->hover_pointer_valid = false;
+        interaction->hover_suspended = true;
+    }
     if (interaction == NULL || !interaction->active || !interaction->desc.clear_hover_on_miss ||
         interaction->hover == NULL)
     {

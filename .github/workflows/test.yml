@@ -78,6 +78,7 @@ jobs:
           version: '4.0.17'
       - name: Test Python tooling
         run: |
+          PYTHON=python just ctypes
           PYTHON=python just ctypes-check
           python -m pytest testing tools/tests -q
       - name: Check shaderc runtime

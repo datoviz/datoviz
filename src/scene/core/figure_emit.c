@@ -33,6 +33,7 @@
 #include "core/_scene_resource_key.h"
 #include "annotation/prepare_internal.h"
 #include "core/figure_emit_internal.h"
+#include "core/panel_diagnostics.h"
 #include "core/frame_artifact_internal.h"
 #include "core/frame_trace_internal.h"
 #include "domain/field_internal.h"
@@ -572,6 +573,32 @@ static bool _scene_panel_has_pending_visual_work(const DvzPanel* panel)
     for (uint32_t i = 0; i < panel->visual_count; i++)
     {
         const DvzVisual* visual = panel->visuals[i].visual;
+        if (visual != NULL && visual->visible)
+        {
+            uint32_t index = (uint32_t)(visual - visual->scene->visuals);
+            const char* names[2] = {"state_index", "fragment_clip"};
+            for (uint32_t slot = 0; slot < 2; slot++)
+            {
+                int ai = _attr_index(visual, names[slot]);
+                if (ai >= 0 && visual->attrs[ai].data != NULL &&
+                    (panel->figure->typed_attr_visual_ids[index] != visual->id ||
+                     panel->figure->typed_attr_consumed[index][slot] != visual->attrs[ai].version))
+                    return true;
+            }
+        }
+        if (visual != NULL && visual->visible &&
+            _visual_family_state(visual)->item_state_bank != NULL)
+        {
+            DvzItemStateBuffer* bank = _visual_family_state(visual)->item_state_bank;
+            DvzSceneBuffer* buffers[2] = {bank->words, bank->style};
+            for (uint32_t bi = 0; bi < 2; bi++)
+            {
+                uint32_t idx = (uint32_t)(buffers[bi] - visual->scene->buffers);
+                if (panel->figure->item_state_consumed_ids[idx] != buffers[bi]->id ||
+                    panel->figure->item_state_consumed[idx] != buffers[bi]->content_revision)
+                    return true;
+            }
+        }
         if (_scene_visual_has_pending_render_work(visual))
             return true;
         if (visual != NULL && visual->type == DVZ_VISUAL_TYPE_TEXT)
@@ -638,6 +665,26 @@ static void _scene_commit_emit_success(DvzFigure* figure)
             DvzVisual* visual = panel->visuals[vi].visual;
             if (visual == NULL || !visual->visible)
                 continue;
+            uint32_t visual_index = (uint32_t)(visual - figure->scene->visuals);
+            const char* typed_names[2] = {"state_index", "fragment_clip"};
+            for (uint32_t slot = 0; slot < 2; slot++)
+            {
+                int ai = _attr_index(visual, typed_names[slot]);
+                if (ai >= 0 && visual->attrs[ai].data != NULL)
+                    figure->typed_attr_consumed[visual_index][slot] = visual->attrs[ai].version;
+            }
+            figure->typed_attr_visual_ids[visual_index] = visual->id;
+            DvzItemStateBuffer* bank = _visual_family_state(visual)->item_state_bank;
+            if (bank != NULL)
+            {
+                DvzSceneBuffer* buffers[2] = {bank->words, bank->style};
+                for (uint32_t bi = 0; bi < 2; bi++)
+                {
+                    uint32_t idx = (uint32_t)(buffers[bi] - figure->scene->buffers);
+                    figure->item_state_consumed[idx] = buffers[bi]->content_revision;
+                    figure->item_state_consumed_ids[idx] = buffers[bi]->id;
+                }
+            }
             for (uint32_t ai = 0; ai < visual->attr_count; ai++)
             {
                 visual->attrs[ai].dirty_item_count = 0;
@@ -826,15 +873,27 @@ DvzDrp2CommandStream* _scene_figure_emit_stream_ex(
         return NULL;
     }
 
+    _scene_panel_diagnostics_begin(figure);
     bool panels_ok = true;
     uint32_t graph_report_start = dvz_diagnostic_report_count(report);
     for (uint32_t pi = 0; pi < figure->panel_count; pi++)
-        panels_ok =
-            _scene_emit_panel_render_caps(figure, pi, plan, figure_id, caps, report) && panels_ok;
+    {
+        uint32_t first_node = plan->count;
+        uint64_t panel_start = 0;
+        if (figure->panel_diagnostics_enabled)
+            panel_start = dvz_time_monotonic_ns();
+        bool panel_ok =
+            _scene_emit_panel_render_caps(figure, pi, plan, figure_id, caps, report);
+        if (figure->panel_diagnostics_enabled)
+            _scene_panel_diagnostics_record(
+                figure, pi, plan, first_node, dvz_time_monotonic_ns() - panel_start, panel_ok);
+        panels_ok = panel_ok && panels_ok;
+    }
     if (!panels_ok)
     {
         if (dvz_diagnostic_report_count(report) == graph_report_start)
             (void)dvz_diagnostic_report_add(report, "scene FramePlan graph emission failed");
+        _scene_panel_diagnostics_finish(figure, false);
         dvz_frame_plan_destroy(plan);
         return NULL;
     }
@@ -860,6 +919,7 @@ DvzDrp2CommandStream* _scene_figure_emit_stream_ex(
                     report, dvz_diagnostic_report_get_severity(&contract_report, i), message);
             }
         }
+        _scene_panel_diagnostics_finish(figure, false);
         dvz_frame_plan_destroy(plan);
         return NULL;
     }
@@ -886,6 +946,7 @@ DvzDrp2CommandStream* _scene_figure_emit_stream_ex(
         figure->scene->buffer_retirement_count = 0;
         _scene_commit_emit_success(figure);
     }
+    _scene_panel_diagnostics_finish(figure, stream != NULL);
     if (figure->emit_timing_enabled)
     {
         timing->emit_ns = dvz_time_monotonic_ns() - phase_start;

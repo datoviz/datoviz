@@ -495,7 +495,9 @@ static bool _contract_pipeline_has_material_layout(
            _contract_pipeline_has_layout_label(
                stream, command, "_bgl_mesh_textured_lights_v1") ||
            _contract_pipeline_has_layout_label(
-               stream, command, "_bgl_item_state_style_lights_v1");
+               stream, command, "_bgl_item_state_style_lights_v1") ||
+           _contract_pipeline_has_layout_label(
+               stream, command, "_bgl_indexed_item_state_lights_v1");
 }
 
 
@@ -529,7 +531,8 @@ static bool _contract_validate_drp2_pipeline_layouts(
         ok = false;
     }
     if ((mask & DVZ_SCENE_BIND_GROUP_REQUIREMENT_IMAGE) != 0 &&
-        !_contract_pipeline_has_layout_label(stream, command, "_bgl_img"))
+        !_contract_pipeline_has_layout_label(stream, command, "_bgl_img") &&
+        !_contract_pipeline_has_layout_label(stream, command, "_bgl_mesh_textured_lights_v1"))
     {
         _contract_report(report, "DRP2 pipeline missing image bind-group layout");
         ok = false;

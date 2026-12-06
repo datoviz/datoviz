@@ -46,6 +46,7 @@
 #include "domain/field_internal.h"
 #include "helpers.h"
 #include "test_scene.h"
+#include "sampled_plane_utils.h"
 #include "testing.h"
 #include "text/internal.h"
 #include "text/text_internal.h"
@@ -3439,17 +3440,19 @@ int test_app_offscreen_has_nonblank_pixels(TstContext* suite, const TstCase* ite
  * @param miter_limit miter limit
  * @param camera optional perspective camera descriptor
  * @param out output capture whose RGBA storage is owned by the caller
+ * @param projected optional output projected centerline in capture pixels
+ * @param alpha authored path alpha; partial alpha selects source-over blending
  * @return 0 on success, -1 when GPU setup is unavailable
  */
 static int _app_capture_path(
     TstContext* suite, uint32_t point_count, vec3* positions, float stroke_width,
     DvzSegmentCap start_cap, DvzSegmentCap end_cap, DvzPathJoin join, float miter_limit,
-    const DvzCameraDesc* camera, AppRgbaCapture* out)
+    const DvzCameraDesc* camera, AppRgbaCapture* out, vec2* projected, uint8_t alpha)
 {
     ANN(suite);
     ANN(positions);
     ANN(out);
-    AT(point_count >= 2 && point_count <= 3);
+    AT(point_count >= 2 && point_count <= 16);
     *out = (AppRgbaCapture){0};
 
     DvzScene* scene = dvz_scene();
@@ -3464,12 +3467,15 @@ static int _app_capture_path(
 
     DvzVisual* visual = dvz_path(scene, 0);
     AT(visual != NULL);
-    DvzColor colors[3] = {
-        {255, 0, 0, 255},
-        {255, 0, 0, 255},
-        {255, 0, 0, 255},
-    };
-    float widths[3] = {stroke_width, stroke_width, stroke_width};
+    DvzColor colors[16] = {0};
+    float widths[16] = {0};
+    for (uint32_t i = 0; i < point_count; i++)
+    {
+        colors[i] = dvz_color_rgba(255, 0, 0, alpha);
+        widths[i] = stroke_width;
+    }
+    AT(dvz_visual_set_alpha_mode(
+           visual, alpha == 255 ? DVZ_ALPHA_OPAQUE : DVZ_ALPHA_BLENDED) == DVZ_OK);
     AT(dvz_visual_set_data(visual, "position", positions, point_count) == DVZ_OK);
     AT(dvz_visual_set_data(visual, "color", colors, point_count) == DVZ_OK);
     AT(dvz_visual_set_data(visual, "stroke_width_px", widths, point_count) == DVZ_OK);
@@ -3493,6 +3499,22 @@ static int _app_capture_path(
     ANN(out->rgba);
     AT(out->width == 96);
     AT(out->height == 96);
+    if (projected != NULL)
+    {
+        DvzMVP mvp = {0};
+        _scene_panel_apply_mvp(panel, &mvp);
+        for (uint32_t i = 0; i < point_count; i++)
+        {
+            vec4 world = {positions[i][0], positions[i][1], positions[i][2], 1.0f};
+            vec4 model = {0}, view = {0}, clip = {0};
+            glm_mat4_mulv(mvp.model, world, model);
+            glm_mat4_mulv(mvp.view, model, view);
+            glm_mat4_mulv(mvp.proj, view, clip);
+            AT(clip[3] > 0.0f);
+            projected[i][0] = 48.0f * (1.0f + clip[0] / clip[3]);
+            projected[i][1] = 48.0f * (1.0f - clip[1] / clip[3]);
+        }
+    }
 
     dvz_app_destroy(app);
     dvz_scene_destroy(scene);
@@ -3523,7 +3545,7 @@ int test_app_offscreen_path_clips_behind_camera(TstContext* suite, const TstCase
     AppRgbaCapture capture = {0};
     if (_app_capture_path(
             suite, 2, positions, 12.0f, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT,
-            DVZ_PATH_JOIN_ROUND, 4.0f, &camera, &capture) != 0)
+            DVZ_PATH_JOIN_ROUND, 4.0f, &camera, &capture, NULL, 255) != 0)
     {
         log_warn("behind-camera path clipping test skipped: GPU context creation failed");
         tst_skip(suite, "GPU context creation failed");
@@ -3573,7 +3595,7 @@ int test_app_offscreen_path_preserves_lateral_stroke_overlap(
     AppRgbaCapture capture = {0};
     if (_app_capture_path(
             suite, 2, positions, 16.0f, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT,
-            DVZ_PATH_JOIN_ROUND, 4.0f, NULL, &capture) != 0)
+            DVZ_PATH_JOIN_ROUND, 4.0f, NULL, &capture, NULL, 255) != 0)
     {
         log_warn("lateral path stroke overlap test skipped: GPU context creation failed");
         tst_skip(suite, "GPU context creation failed");
@@ -3617,7 +3639,7 @@ int test_app_offscreen_path_preserves_rotated_cap_overlap(
     AppRgbaCapture capture = {0};
     if (_app_capture_path(
             suite, 2, positions, 16.0f, DVZ_SEGMENT_CAP_SQUARE, DVZ_SEGMENT_CAP_BUTT,
-            DVZ_PATH_JOIN_ROUND, 4.0f, NULL, &capture) != 0)
+            DVZ_PATH_JOIN_ROUND, 4.0f, NULL, &capture, NULL, 255) != 0)
     {
         log_warn("rotated path cap overlap test skipped: GPU context creation failed");
         tst_skip(suite, "GPU context creation failed");
@@ -3665,7 +3687,7 @@ int test_app_offscreen_path_preserves_miter_join_overlap(
     AppRgbaCapture capture = {0};
     if (_app_capture_path(
             suite, 3, positions, 8.0f, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT,
-            DVZ_PATH_JOIN_MITER, 4.0f, NULL, &capture) != 0)
+            DVZ_PATH_JOIN_MITER, 4.0f, NULL, &capture, NULL, 255) != 0)
     {
         log_warn("path miter overlap test skipped: GPU context creation failed");
         tst_skip(suite, "GPU context creation failed");
@@ -3762,6 +3784,144 @@ int test_app_offscreen_path_join_has_no_center_gap(TstContext* suite, const TstC
     dvz_scene_destroy(scene);
     return 0;
 }
+
+
+/**
+ * Measure pixel distance to one projected authored segment, including repeated endpoints.
+ *
+ * @param a segment start
+ * @param b segment end
+ * @param x pixel center x
+ * @param y pixel center y
+ * @return shortest pixel distance
+ */
+static float _app_path_segment_distance(const vec2 a, const vec2 b, float x, float y)
+{
+    float dx = b[0] - a[0], dy = b[1] - a[1];
+    float length2 = dx * dx + dy * dy;
+    float t = length2 > 0.0f ? ((x - a[0]) * dx + (y - a[1]) * dy) / length2 : 0.0f;
+    t = fminf(fmaxf(t, 0.0f), 1.0f);
+    return hypotf(x - a[0] - t * dx, y - a[1] - t * dy);
+}
+
+
+
+/**
+ * Bound round strokes by their authored centerline and require solid interior coverage.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_app_offscreen_path_round_degenerate_envelope(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    // Duplicate channel sites, subpixel edges, near reversals, and a point-only path.
+    vec3 paths[][6] = {
+        {{-0.6f, -0.4f, 0}, {-0.6f, -0.4f, 0}, {0, 0, 0},
+         {0, 0, 0}, {0.6f, 0.4f, 0}, {0.6f, 0.4f, 0}},
+        {{-0.4f, -0.3f, 0}, {0, 0, 0}, {-0.4f, -0.29f, 0},
+         {-0.4f, -0.29f, 0}, {0.4f, 0.6f, 0}, {0.4f, 0.6f, 0}},
+        {{-0.6f, -0.4f, 0}, {0, 0, 0}, {0.00001f, 0.00002f, 0},
+         {0.00002f, 0.00001f, 0}, {0.6f, 0.4f, 0}, {0.6f, 0.4f, 0}},
+        {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}},
+        {{-0.4f, -0.3f, 0}, {0, 0, 1.0f}, {-0.2f, -0.145f, 1.5f},
+         {-0.2f, -0.145f, 1.5f}, {0.4f, 0.6f, 0}, {0.4f, 0.6f, 0}},
+        {{-0.6f, -0.4f, 0}, {0, 0, 0}, {-0.6f, -0.4f, 0},
+         {-0.6f, -0.4f, 0}, {0, 0, 0}, {-0.6f, -0.4f, 0}},
+    };
+    DvzCameraDesc camera = dvz_camera_desc();
+    camera.view.eye[2] = 3.0f;
+    camera.projection.fov_y = GLM_PI_4f;
+    const float stroke_width = 7.0f;
+    for (uint32_t k = 0; k < sizeof(paths) / sizeof(paths[0]); k++)
+    {
+        AppRgbaCapture capture = {0};
+        vec2 projected[6] = {0};
+        if (_app_capture_path(
+                suite, 6, paths[k], stroke_width, DVZ_SEGMENT_CAP_ROUND,
+                DVZ_SEGMENT_CAP_ROUND, DVZ_PATH_JOIN_ROUND, 4.0f,
+                k == 4 ? &camera : NULL, &capture, projected, 255) != 0)
+        {
+            tst_skip(suite, "GPU context creation failed");
+            return 0;
+        }
+        uint32_t interior = 0;
+        for (uint32_t y = 0; y < capture.height; y++)
+        {
+            for (uint32_t x = 0; x < capture.width; x++)
+            {
+                float distance = INFINITY;
+                for (uint32_t i = 0; i + 1 < 6; i++)
+                    distance = fminf(distance, _app_path_segment_distance(
+                        projected[i], projected[i + 1], x + 0.5f, y + 0.5f));
+                const uint8_t* px = _pixel_at(capture.rgba, capture.width, capture.height, x, y);
+                if (px[0] > 5)
+                    AT(distance <= stroke_width * 0.5f + 1.5f);
+                if (distance < stroke_width * 0.5f - 1.5f)
+                {
+                    if (px[0] <= 120)
+                        log_warn("round capsule case %u pixel (%u,%u) distance %.3f red %u",
+                                 k, x, y, distance, px[0]);
+                    AT(px[0] > 120);
+                    interior++;
+                }
+            }
+        }
+        AT(interior > 0);
+        dvz_free(capture.rgba);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Ensure ordinary translucent round joins apply alpha once after subdivision and duplication.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_app_offscreen_path_round_alpha_subdivision(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+    vec3 line[2] = {{-0.6f, -0.3f, 0}, {0.6f, 0.3f, 0}};
+    vec3 subdivided[7] = {
+        {-0.6f, -0.3f, 0}, {-0.6f, -0.3f, 0}, {-0.3f, -0.15f, 0},
+        {0, 0, 0}, {0, 0, 0}, {0.3f, 0.15f, 0}, {0.6f, 0.3f, 0},
+    };
+    AppRgbaCapture baseline = {0}, split = {0};
+    if (_app_capture_path(
+            suite, 2, line, 9.0f, DVZ_SEGMENT_CAP_ROUND, DVZ_SEGMENT_CAP_ROUND,
+            DVZ_PATH_JOIN_ROUND, 4.0f, NULL, &baseline, NULL, 128) != 0)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+    AT(_app_capture_path(
+           suite, 7, subdivided, 9.0f, DVZ_SEGMENT_CAP_ROUND, DVZ_SEGMENT_CAP_ROUND,
+           DVZ_PATH_JOIN_ROUND, 4.0f, NULL, &split, NULL, 128) == 0);
+    uint32_t colored = 0;
+    for (uint32_t i = 0; i < 96 * 96; i++)
+    {
+        // A subdivision is a representation change; no bright join disks,
+        // dark seams, or doubled source alpha may appear in the captured stroke.
+        AT(abs((int)baseline.rgba[4 * i] - (int)split.rgba[4 * i]) <= 2);
+        if (baseline.rgba[4 * i] > 40)
+            colored++;
+    }
+    AT(colored > 0);
+    dvz_free(baseline.rgba);
+    dvz_free(split.rgba);
+    return 0;
+}
+
 
 
 /**
@@ -8103,6 +8263,136 @@ int test_app_offscreen_standard_emissive_survives_unlit_scene(
 }
 
 
+typedef struct AppQueryAfterSubmitProbe
+{
+    DvzVisual* points;
+    uint32_t callback_count;
+    bool query_ready;
+    DvzQueryResult result;
+    int mutation_status;
+} AppQueryAfterSubmitProbe;
+
+
+/**
+ * Observe this frame's query before mutating geometry for the following frame.
+ *
+ * @param view view whose frame was submitted
+ * @param user_data test-owned observation state
+ */
+static void _app_query_after_submit_callback(DvzView* view, void* user_data)
+{
+    (void)view;
+    AppQueryAfterSubmitProbe* probe = (AppQueryAfterSubmitProbe*)user_data;
+    ANN(probe);
+    probe->callback_count++;
+    probe->query_ready = dvz_scene_poll_query(probe->points->scene, &probe->result);
+    vec3 next_position[1] = {{0.75f, 0.0f, 0.0f}};
+    probe->mutation_status = dvz_visual_set_data(probe->points, "position", next_position, 1);
+}
+
+
+/**
+ * Retry unsent geometry uploads and query them before a callback changes the following frame.
+ *
+ * @param suite active test context
+ * @param item active test descriptor
+ * @return zero on success
+ */
+int test_app_offscreen_query_observes_submitted_geometry_before_callback(
+    TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    ANN(figure);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){.width = 1, .height = 1});
+    ANN(panel);
+    DvzVisual* points = dvz_point(scene, 0);
+    ANN(points);
+    dvz_visual_set_query_capabilities(points, DVZ_QUERY_CAPABILITY_ITEM);
+    vec3 initial_position[1] = {{-0.75f, 0.0f, 0.0f}};
+    DvzColor color[1] = {{255, 255, 255, 255}};
+    float size[1] = {16.0f};
+    AT(dvz_visual_set_data(points, "position", initial_position, 1) == 0);
+    AT(dvz_visual_set_data(points, "color", color, 1) == 0);
+    AT(dvz_visual_set_data(points, "size", size, 1) == 0);
+    AT(dvz_panel_add_visual(panel, points, NULL) == 0);
+    DvzApp* app = _app_test_create(suite, scene);
+    if (app == NULL)
+    {
+        tst_skip(suite, "GPU context failed");
+        dvz_scene_destroy(scene);
+        return 0;
+    }
+    DvzView* view = dvz_view_offscreen(app, figure, 64, 64);
+    ANN(view);
+    AT(dvz_view_render_once(view) == DVZ_CANVAS_FRAME_READY);
+    DvzCanvas* canvas = dvz_view_canvas(view);
+    ANN(canvas);
+    uint32_t capture_width = 0;
+    uint32_t capture_height = 0;
+    unsigned char* rgba = NULL;
+    AT(dvz_canvas_capture_rgba(canvas, &capture_width, &capture_height, &rgba) == DVZ_OK);
+    AT(capture_width == 64 && capture_height == 64);
+    ANN(rgba);
+    const uint32_t center = 4 * (32 * 64 + 32);
+    AT(rgba[center] < 100 && rgba[center + 1] < 100 && rgba[center + 2] < 100);
+    dvz_free(rgba);
+    rgba = NULL;
+
+    vec3 position[1] = {{0.0f, 0.0f, 0.0f}};
+    AT(dvz_visual_set_data(points, "position", position, 1) == 0);
+    AT(dvz_panel_query_px(
+           panel, 32.0, 32.0,
+           &(DvzQueryRequest){DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 101,
+                              .target = DVZ_SCENE_TARGET_ITEM}) == 0);
+    AppQueryAfterSubmitProbe probe = {.points = points, .mutation_status = -1};
+    AT(dvz_view_set_frame_callback(view, _app_query_after_submit_callback, &probe) == DVZ_OK);
+    const uint64_t submitted_before_failure = canvas->timeline_value;
+    dvz_canvas_test_force_offscreen_submit_status(canvas, VK_ERROR_INITIALIZATION_FAILED);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_view_render_once(view) < 0);
+    AT(canvas->timeline_value == submitted_before_failure);
+    AT(probe.callback_count == 0);
+    AT(scene->pending_query_count == 1);
+    AT(dvz_view_render_once(view) == DVZ_CANVAS_FRAME_READY);
+    AT(canvas->timeline_value > submitted_before_failure);
+    AT(probe.callback_count == 1);
+    AT(probe.query_ready);
+    AT(probe.result.request_id == 101);
+    AT(probe.result.hit);
+    AT(probe.result.resolved_id == 0);
+    AT(probe.mutation_status == 0);
+    AT(scene->pending_query_count == 0);
+
+    // Query geometry has its own upload path. Check the actual submitted color target too:
+    // retained CPU data has already moved right, while this frame must show the retried center.
+    AT(dvz_canvas_capture_rgba(canvas, &capture_width, &capture_height, &rgba) == DVZ_OK);
+    AT(capture_width == 64 && capture_height == 64);
+    ANN(rgba);
+    AT(rgba[center] > 200 && rgba[center + 1] > 200 && rgba[center + 2] > 200);
+    dvz_free(rgba);
+    rgba = NULL;
+
+    AT(dvz_view_set_frame_callback(view, NULL, NULL) == DVZ_OK);
+    AT(dvz_panel_query_px(
+           panel, 32.0, 32.0,
+           &(DvzQueryRequest){DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 102,
+                              .target = DVZ_SCENE_TARGET_ITEM}) == 0);
+    AT(dvz_view_render_once(view) == DVZ_CANVAS_FRAME_READY);
+    DvzQueryResult result = {0};
+    AT(dvz_scene_poll_query(scene, &result));
+    AT(result.request_id == 102);
+    AT(!result.hit);
+    AT(!dvz_scene_poll_query(scene, &result));
+    dvz_app_destroy(app);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
 /**
  * Ensure app-owned request execution stays steady across repeated query frames.
  *
@@ -10729,6 +11019,319 @@ int test_app_offscreen_volume_depth_occluded_by_primitive(TstContext* suite, con
 }
 
 
+/**
+ * Prove masked sampled-plane holes, cutoff equality, and retained alpha updates affect depth.
+ *
+ * @param suite the active test context
+ * @param item the active test case
+ * @return 0 on success
+ */
+int test_app_offscreen_sampled_plane_mask_depth(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+    const uint8_t pixels[16] = {
+        255, 0, 0, 0, 255, 0, 0, 64, 255, 0, 0, 128, 255, 0, 0, 255,
+    };
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 128, 64, 0);
+    ANN(figure);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0, 0, 1, 1});
+    ANN(panel);
+    DvzVisual* plane = _test_sampled_plane(scene, pixels, -0.4f, DVZ_ALPHA_MASK);
+    ANN(plane);
+    AT(dvz_panel_add_visual(panel, plane, NULL) == DVZ_OK);
+    // Draw the background second to prove surviving plane fragments wrote depth.
+    DvzVisual* background = _app_primitive_add_quad(
+        scene, panel, -0.9f, 0.9f, -0.9f, 0.9f, 0.4f,
+        (DvzColor){0, 0, 255, 255}, DVZ_ALPHA_OPAQUE, true);
+    ANN(background);
+    DvzApp* app = _app_test_create(suite, scene);
+    if (app == NULL)
+    {
+        tst_skip(suite, "app offscreen capture unavailable");
+        dvz_scene_destroy(scene);
+        return 0;
+    }
+    DvzView* view = dvz_view_offscreen(app, figure, 128, 64);
+    ANN(view);
+    DvzCanvas* canvas = dvz_view_canvas(view);
+    ANN(canvas);
+    const float cutoffs[] = {128.0f / 255.0f, 0.0f, 1.0f, 0.5f, 0.0f, 0.12f};
+    const float opacities[] = {1, 1, 1, 0.5f, 1, 0.5f};
+    const float base_alphas[] = {1, 1, 1, 1, 0, 0.5f};
+    const uint8_t vertex_alphas[] = {255, 255, 255, 255, 255, 128};
+    const bool expected[6][4] = {
+        {false, false, true, true}, {false, true, true, true},
+        {false, false, false, true}, {false, false, false, true},
+        {false, false, false, false}, {false, false, false, true},
+    };
+    const uint32_t xs[4] = {24, 48, 80, 104};
+    for (uint32_t c = 0; c < DVZ_ARRAY_COUNT(cutoffs); c++)
+    {
+        AT(dvz_visual_set_alpha_cutoff(plane, cutoffs[c]) == DVZ_OK);
+        DvzMaterialDesc material = dvz_material_desc();
+        material.model = DVZ_MATERIAL_MODEL_UNLIT;
+        material.alpha_mode = DVZ_ALPHA_MASK;
+        material.opacity = opacities[c];
+        material.base_color_factor[3] = base_alphas[c];
+        AT(dvz_visual_set_material(plane, &material) == DVZ_OK);
+        DvzColor colors[4] = {0};
+        for (uint32_t v = 0; v < 4; v++)
+            colors[v] = (DvzColor){255, 255, 255, vertex_alphas[c]};
+        AT(dvz_visual_set_data(plane, "color", colors, 4) == DVZ_OK);
+        dvz_app_run(app, 2);
+        uint32_t width = 0, height = 0;
+        uint8_t* rgba = NULL;
+        AT(_app_ao_capture(canvas, &width, &height, &rgba));
+        AT(width == 128 && height == 64);
+        for (uint32_t x = 0; x < 4; x++)
+        {
+            const uint8_t* pixel = _pixel_at(rgba, width, height, xs[x], 32);
+            AT(pixel[expected[c][x] ? 0 : 2] > 200);
+            AT(pixel[expected[c][x] ? 2 : 0] < 30);
+        }
+        dvz_free(rgba);
+    }
+    dvz_app_destroy(app);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Capture sampled and ordinary WBOIT layers behind a narrow opaque occluder.
+ *
+ * @param suite the active test context
+ * @param reverse whether the transparent layers are attached in reverse order
+ * @param zero_alpha whether the sampled layer has zero material opacity
+ * @param hidden whether the sampled layer is hidden
+ * @return captured pixels, or an unavailable-capture marker
+ */
+static AppRgbaCapture _app_sampled_plane_wboit_capture(
+    TstContext* suite, bool reverse, bool zero_alpha, bool hidden)
+{
+    AppRgbaCapture out = {0};
+    const uint8_t pixels[16] = {
+        255, 0, 0, 0, 255, 0, 0, 64, 0, 255, 0, 128, 0, 255, 0, 255,
+    };
+    DvzScene* scene = dvz_scene();
+    if (scene == NULL)
+        return out;
+    DvzFigure* figure = dvz_figure(scene, 128, 64, 0);
+    DvzPanel* panel = figure != NULL ? dvz_panel(figure, &(DvzPanelDesc){0, 0, 1, 1}) : NULL;
+    if (panel != NULL)
+        dvz_panel_set_background_color(panel, dvz_color_from_unit(0, 0, 0, 1));
+    DvzVisual* plane = panel != NULL ? _test_sampled_plane(scene, pixels, -0.2f, DVZ_ALPHA_WBOIT) : NULL;
+    if (plane == NULL)
+        goto cleanup;
+    if (zero_alpha)
+    {
+        DvzMaterialDesc material = dvz_material_desc();
+        material.model = DVZ_MATERIAL_MODEL_UNLIT;
+        material.alpha_mode = DVZ_ALPHA_WBOIT;
+        material.opacity = 0;
+        if (dvz_visual_set_material(plane, &material) != DVZ_OK)
+            goto cleanup;
+    }
+    if (dvz_visual_set_visible(plane, !hidden) != DVZ_OK)
+        goto cleanup;
+    if (!reverse && dvz_panel_add_visual(panel, plane, NULL) != DVZ_OK)
+        goto cleanup;
+    DvzVisual* blue = _app_primitive_add_quad(
+        scene, panel, -0.9f, 0.9f, -0.9f, 0.9f, 0.2f,
+        (DvzColor){0, 0, 255, 128}, DVZ_ALPHA_WBOIT, true);
+    if (blue == NULL || (reverse && dvz_panel_add_visual(panel, plane, NULL) != DVZ_OK))
+        goto cleanup;
+    DvzVisual* occluder = _app_primitive_add_quad(
+        scene, panel, -0.06f, 0.06f, -0.9f, 0.9f, -0.6f,
+        (DvzColor){255, 255, 255, 255}, DVZ_ALPHA_OPAQUE, true);
+    if (occluder == NULL)
+        goto cleanup;
+    DvzApp* app = _app_test_create(suite, scene);
+    if (app == NULL)
+    {
+        out.skipped = true;
+        out.skip_reason = "app offscreen capture unavailable";
+        goto cleanup;
+    }
+    DvzView* view = dvz_view_offscreen(app, figure, 128, 64);
+    if (view != NULL)
+    {
+        // Explicit redraws exercise retained depth reuse, including read-only WBOIT stores.
+        for (uint32_t frame = 0; frame < 3; frame++)
+        {
+            if (dvz_view_request_frame(view) != DVZ_OK ||
+                dvz_view_render_once(view) != DVZ_CANVAS_FRAME_READY)
+            {
+                dvz_app_destroy(app);
+                goto cleanup;
+            }
+        }
+        _app_ao_capture(dvz_view_canvas(view), &out.width, &out.height, &out.rgba);
+    }
+    dvz_app_destroy(app);
+cleanup:
+    dvz_scene_destroy(scene);
+    return out;
+}
+
+
+
+/**
+ * Prove sampled WBOIT evaluation, order independence, zero alpha, and opaque occlusion.
+ *
+ * @param suite the active test context
+ * @param item the active test case
+ * @return 0 on success
+ */
+int test_app_offscreen_sampled_plane_wboit(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+    AppRgbaCapture forward = _app_sampled_plane_wboit_capture(suite, false, false, false);
+    if (forward.skipped)
+    {
+        tst_skip(suite, forward.skip_reason);
+        return 0;
+    }
+    ANN(forward.rgba);
+    AppRgbaCapture reverse = _app_sampled_plane_wboit_capture(suite, true, false, false);
+    ANN(reverse.rgba);
+    AT(forward.width == reverse.width && forward.height == reverse.height);
+    uint32_t max_delta = 0;
+    for (uint32_t i = 0; i < 4 * forward.width * forward.height; i++)
+    {
+        uint32_t delta = (uint32_t)abs((int)forward.rgba[i] - (int)reverse.rgba[i]);
+        max_delta = delta > max_delta ? delta : max_delta;
+    }
+    AT(max_delta <= 2);
+    const uint8_t* hole = _pixel_at(forward.rgba, forward.width, forward.height, 24, 32);
+    const uint8_t* red = _pixel_at(forward.rgba, forward.width, forward.height, 48, 32);
+    const uint8_t* green = _pixel_at(forward.rgba, forward.width, forward.height, 80, 32);
+    const uint8_t* opaque = _pixel_at(forward.rgba, forward.width, forward.height, 64, 32);
+    AT(hole[0] < 20 && hole[1] < 20 && hole[2] > 80);
+    AT(red[0] > 40 && red[1] < 20 && red[2] > 80);
+    AT(green[0] < 20 && green[1] > 80 && green[2] > 80);
+    AT(opaque[0] > 240 && opaque[1] > 240 && opaque[2] > 240);
+    AppRgbaCapture zero = _app_sampled_plane_wboit_capture(suite, false, true, false);
+    AppRgbaCapture hidden = _app_sampled_plane_wboit_capture(suite, false, false, true);
+    ANN(zero.rgba);
+    ANN(hidden.rgba);
+    AT(zero.width == hidden.width && zero.height == hidden.height);
+    AT(memcmp(zero.rgba, hidden.rgba, 4 * zero.width * zero.height) == 0);
+    dvz_free(forward.rgba);
+    dvz_free(reverse.rgba);
+    dvz_free(zero.rgba);
+    dvz_free(hidden.rgba);
+    return 0;
+}
+
+
+/**
+ * Preserve ordinary textured-mesh material and cue evaluation through WBOIT.
+ *
+ * @param suite the active test context
+ * @param item the active test case
+ * @return 0 on success
+ */
+int test_app_offscreen_sampled_plane_material(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+    const uint8_t pixels[16] = {
+        128, 64, 32, 255, 64, 128, 32, 255, 32, 64, 128, 255, 128, 128, 64, 255,
+    };
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 128, 64, 0);
+    ANN(figure);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0, 0, 1, 1});
+    ANN(panel);
+    dvz_panel_set_background_color(panel, dvz_color_from_unit(0, 0, 0, 1));
+    DvzVisual* plane = _test_sampled_plane(scene, pixels, 0.4f, DVZ_ALPHA_OPAQUE);
+    ANN(plane);
+    AT(dvz_panel_add_visual(panel, plane, NULL) == DVZ_OK);
+    DvzApp* app = _app_test_create(suite, scene);
+    if (app == NULL)
+    {
+        tst_skip(suite, "app offscreen capture unavailable");
+        dvz_scene_destroy(scene);
+        return 0;
+    }
+    DvzView* view = dvz_view_offscreen(app, figure, 128, 64);
+    ANN(view);
+    DvzCanvas* canvas = dvz_view_canvas(view);
+    ANN(canvas);
+    uint8_t uncued_center[4] = {0};
+    for (uint32_t c = 0; c < 3; c++)
+    {
+        DvzMaterialDesc material = dvz_phong_material_desc();
+        material.model = c == 0 ? DVZ_MATERIAL_MODEL_UNLIT : DVZ_MATERIAL_MODEL_PHONG;
+        material.base_color_factor[0] = 0.7f;
+        material.base_color_factor[1] = 0.8f;
+        material.base_color_factor[2] = 0.9f;
+        AT(dvz_visual_set_material(plane, &material) == DVZ_OK);
+        DvzDepthCueDesc cue = dvz_depth_cue_desc();
+        cue.mode = DVZ_DEPTH_CUE_FADE_TO_BACKGROUND;
+        cue.far_depth = 0.4f;
+        cue.strength = 0.75f;
+        cue.background_color[0] = cue.background_color[1] = cue.background_color[2] = 0.0f;
+        AT(dvz_visual_set_depth_cue(plane, c == 2 ? &cue : NULL) == DVZ_OK);
+        dvz_app_run(app, 2);
+        uint32_t width = 0, height = 0;
+        uint8_t* ordinary = NULL;
+        uint8_t* transparent = NULL;
+        AT(_app_ao_capture(canvas, &width, &height, &ordinary));
+        AT(dvz_visual_set_alpha_mode(plane, DVZ_ALPHA_WBOIT) == DVZ_OK);
+        dvz_app_run(app, 2);
+        uint32_t oit_width = 0, oit_height = 0;
+        AT(_app_ao_capture(canvas, &oit_width, &oit_height, &transparent));
+        AT(width == oit_width && height == oit_height);
+        const uint8_t* center = _pixel_at(ordinary, width, height, 80, 32);
+        AT(center[0] > 10 || center[1] > 10 || center[2] > 10);
+        if (c == 1)
+            memcpy(uncued_center, center, sizeof(uncued_center));
+        if (c == 2)
+        {
+            // A positive cue contrast prevents ordinary/OIT equality from hiding a dropped cue.
+            int uncued_rgb = uncued_center[0] + uncued_center[1] + uncued_center[2];
+            int cued_rgb = center[0] + center[1] + center[2];
+            AT(cued_rgb + 20 < uncued_rgb);
+            AT(center[3] == uncued_center[3]);
+        }
+        uint32_t max_delta = 0;
+        for (uint32_t i = 0; i < 4 * width * height; i++)
+        {
+            uint32_t delta = (uint32_t)abs((int)ordinary[i] - (int)transparent[i]);
+            max_delta = delta > max_delta ? delta : max_delta;
+        }
+        AT(max_delta <= 2);
+        dvz_free(ordinary);
+        dvz_free(transparent);
+        if (c == 2)
+        {
+            AT(dvz_visual_set_depth_cue(plane, NULL) == DVZ_OK);
+            dvz_app_run(app, 2);
+            uint8_t* restored = NULL;
+            AT(_app_ao_capture(canvas, &width, &height, &restored));
+            center = _pixel_at(restored, width, height, 80, 32);
+            for (uint32_t channel = 0; channel < 4; channel++)
+                AT(abs((int)center[channel] - (int)uncued_center[channel]) <= 2);
+            dvz_free(restored);
+        }
+    }
+    dvz_app_destroy(app);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
 #endif
 
 
@@ -10779,6 +11382,9 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_point_depth_orders_overlap);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_wboit_mesh_order_independent_layers);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_wboit_nonzero_panel_origin);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_sampled_plane_mask_depth);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_sampled_plane_wboit);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_sampled_plane_material);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_opaque_sphere_alpha_preserves_coverage);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_source_over_mesh_depth_and_blend);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_additive_mesh_blend);
@@ -10797,6 +11403,8 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_preserves_miter_join_overlap);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_join_has_no_center_gap);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_join_modes_are_ordered);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_round_degenerate_envelope);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_round_alpha_subdivision);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_closed_star_seam_has_pixels);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_pixel_square_has_nonblank_pixels);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_points_edl_renders);
@@ -10831,6 +11439,7 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_image_retained_render_second_frame);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_resize_reuses_runtime_with_mesh_and_image);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_query_request_steady_state);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_query_observes_submitted_geometry_before_callback);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_gsp_first_slice_smoke);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_gsp_image_nearest_point_no_stroke_smoke);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_two_panel_points_light_both_halves);

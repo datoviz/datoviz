@@ -15,14 +15,14 @@ Common workflows:
 - [Python raw ctypes](../ctypes.md)
 - [Qt hosted rendering](../../how-to/embed-in-qt.md)
 
-Functions: 27
+Functions: 28
 Types: 0
 
 ## Symbol Groups
 
 | Group | Functions | Types | Headers |
 | --- | ---: | ---: | --- |
-| [Ffi](#ffi) | 27 | 0 | `include/datoviz/ffi.h` |
+| [Ffi](#ffi) | 28 | 0 | `include/datoviz/ffi.h` |
 
 ??? info "Grouped function index"
 
@@ -49,6 +49,7 @@ Types: 0
     | [`dvz_ffi_overlay_card_desc()`](#dvz_ffi_overlay_card_desc) | `include/datoviz/ffi.h` |
     | [`dvz_ffi_overlay_card_style()`](#dvz_ffi_overlay_card_style) | `include/datoviz/ffi.h` |
     | [`dvz_ffi_panel_background_desc()`](#dvz_ffi_panel_background_desc) | `include/datoviz/ffi.h` |
+    | [`dvz_ffi_panel_title_desc()`](#dvz_ffi_panel_title_desc) | `include/datoviz/ffi.h` |
     | [`dvz_ffi_phong_material_desc()`](#dvz_ffi_phong_material_desc) | `include/datoviz/ffi.h` |
     | [`dvz_ffi_polygon_desc()`](#dvz_ffi_polygon_desc) | `include/datoviz/ffi.h` |
     | [`dvz_ffi_reference_grid_desc()`](#dvz_ffi_reference_grid_desc) | `include/datoviz/ffi.h` |
@@ -349,7 +350,7 @@ _Bool dvz_ffi_overlay_card_desc(
 | return | `_Bool` | true on success, false when out is NULL |
 | `out` | [`DvzOverlayCardDesc`](scene.md#type-dvzoverlaycarddesc) * | output descriptor |
 
-_Declared in `include/datoviz/ffi.h`:320._
+_Declared in `include/datoviz/ffi.h`:329._
 
 #### `dvz_ffi_overlay_card_style()` { #dvz_ffi_overlay_card_style .dvz-api-function }
 
@@ -366,7 +367,7 @@ _Bool dvz_ffi_overlay_card_style(
 | return | `_Bool` | true on success, false when out is NULL |
 | `out` | [`DvzOverlayCardStyle`](scene.md#type-dvzoverlaycardstyle) * | output descriptor |
 
-_Declared in `include/datoviz/ffi.h`:311._
+_Declared in `include/datoviz/ffi.h`:320._
 
 #### `dvz_ffi_panel_background_desc()` { #dvz_ffi_panel_background_desc .dvz-api-function }
 
@@ -384,6 +385,23 @@ _Bool dvz_ffi_panel_background_desc(
 | `out` | [`DvzPanelBackgroundDesc`](scene.md#type-dvzpanelbackgrounddesc) * | output descriptor |
 
 _Declared in `include/datoviz/ffi.h`:248._
+
+#### `dvz_ffi_panel_title_desc()` { #dvz_ffi_panel_title_desc .dvz-api-function }
+
+Initialize a panel title descriptor through a pointer-based ABI.
+
+```c
+_Bool dvz_ffi_panel_title_desc(
+    DvzPanelTitleDesc * out
+);
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| return | `_Bool` | whether the output pointer was valid |
+| `out` | [`DvzPanelTitleDesc`](scene.md#type-dvzpaneltitledesc) * | descriptor output |
+
+_Declared in `include/datoviz/ffi.h`:302._
 
 #### `dvz_ffi_phong_material_desc()` { #dvz_ffi_phong_material_desc .dvz-api-function }
 
@@ -451,7 +469,7 @@ _Bool dvz_ffi_scale_bar_desc(
 | return | `_Bool` | true on success, false when out is NULL |
 | `out` | [`DvzScaleBarDesc`](scene.md#type-dvzscalebardesc) * | output descriptor |
 
-_Declared in `include/datoviz/ffi.h`:302._
+_Declared in `include/datoviz/ffi.h`:311._
 
 #### `dvz_ffi_standard_material_desc()` { #dvz_ffi_standard_material_desc .dvz-api-function }
 

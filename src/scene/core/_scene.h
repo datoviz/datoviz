@@ -42,6 +42,7 @@
 #define DVZ_SCENE_MAX_GRID_ROWS  32
 #define DVZ_SCENE_MAX_GRID_COLS  32
 #define DVZ_SCENE_MAX_PANELS     64
+#define DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT 12
 #define DVZ_SCENE_MAX_VISUALS    256
 #define DVZ_SCENE_MAX_LIGHTS     64
 #define DVZ_SCENE_MAX_COMPOSITES 128
@@ -1078,6 +1079,10 @@ struct DvzItemInteraction
     uint32_t hover_buttons;
     bool hover_dragging;
     bool hover_suspended;
+    bool hover_pointer_valid;
+    bool hover_needs_refresh;
+    double hover_figure_position[2];
+    uint64_t hover_query_input_revision;
     bool active;
 };
 
@@ -1437,12 +1442,20 @@ struct DvzPendingQueryRequest
     DvzQueryRequest request;
     DvzItemInteraction* item_interaction;
     uint32_t item_interaction_kind;
+    bool navigation_depth;
+    DvzScene* navigation_scene; /* borrowed parent owning this pending request */
+    DvzId navigation_controller_id;
+    uint64_t navigation_pan_epoch;
+    uint64_t navigation_query_input_revision;
+    DvzMVP navigation_mvp;
+    vec4 navigation_panel_rect;
 };
 
 
 struct DvzQueuedQueryResult
 {
     DvzPanel* panel;
+    uint64_t query_input_revision;
     uint64_t freshness_serial;
     DvzQueryResult result;
 };
@@ -1464,10 +1477,12 @@ struct DvzSceneRequestExecutor
     DvzDrp2RuntimeConfig runtime_cfg;
     DvzSceneVisualFamily query_static_cache_family;
     DvzVisual* query_static_cache_visual;
-    uint64_t query_static_cache_keys[8];
+    uint64_t query_static_cache_keys[DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT];
     uint32_t query_static_cache_key_count;
+    bool active_query_composed;
     DvzSceneVisualFamily active_query_family;
     DvzSceneTargetKind active_query_target;
+    DvzQueryProfile active_query_profile;
     uint32_t runtime_create_count;
     uint32_t emitter_create_count;
     uint32_t query_static_cache_upload_count;
@@ -1499,6 +1514,16 @@ struct DvzSampledField
 };
 
 
+struct DvzItemStateBuffer
+{
+    DvzScene* scene;
+    DvzSceneBuffer* words;
+    DvzSceneBuffer* style;
+    uint32_t slot_count;
+    uint64_t* slot_revisions;
+};
+
+
 struct DvzSceneBuffer
 {
     DvzScene* scene;
@@ -1510,6 +1535,7 @@ struct DvzSceneBuffer
     uint64_t extent_revision;
     uint64_t lifecycle_revision;
     bool dirty;
+    DvzItemStateBuffer* item_state_bank;
 };
 
 
@@ -1547,6 +1573,7 @@ typedef struct DvzSceneMaterialParams DvzSceneMaterialParams;
 struct DvzSceneMaterialParams
 {
     float params[4];
+    // Model, opacity, effective-alpha cutoff, and DvzAlphaMode; shared shader ABI.
     float model[4];
     float base_color_factor[4];
     float standard_params[4];
@@ -1588,6 +1615,7 @@ struct DvzSceneMaterialState
     DvzMaterialModel model;
     DvzAlphaMode alpha_mode;
     float opacity;
+    float alpha_cutoff;
     float base_color_factor[4];
     float ambient;
     float diffuse;
@@ -1661,6 +1689,7 @@ struct DvzPathStrokeGpuCache
     DvzColor* color;
     float* line_width;
     uint32_t* path_flags;
+    // Per vertex: cumulative distance, start xyz/radius, end xyz/radius.
     float* path_distance;
     uint32_t* indices;
     uint64_t point_count;
@@ -1684,6 +1713,8 @@ struct DvzPathState
     DvzSegmentCap cap_end;
     DvzPathJoin join;
     float miter_limit;
+    float gap_start_px;
+    float gap_end_px;
     DvzPathGpuCache gpu;
 };
 
@@ -1798,6 +1829,7 @@ struct DvzVisualBinding
 struct DvzVisualFamilyState
 {
     DvzPrimitiveTopology topology;
+    DvzItemStateBuffer* item_state_bank;
     DvzVisualBinding bindings[DVZ_SCENE_MAX_VISUAL_BINDINGS];
     DvzSampledField* field;
     char             field_slot[32];
@@ -1831,6 +1863,7 @@ struct DvzVisualFamilyState
     DvzVolumeState         volume;
     uint64_t               labels_realized_version;
     uint64_t               volume_realized_version;
+    uint64_t fragment_clip_validation[6];
 };
 
 
@@ -2090,6 +2123,7 @@ struct DvzPanel
     DvzGridCell grid_cell;
     DvzSceneTechniqueState techniques;
     DvzScenePanelLights lights;
+    uint64_t composition_ns;
 
     uint32_t       visual_count;
     DvzPanelAttach visuals[DVZ_SCENE_MAX_VISUALS];
@@ -2204,6 +2238,36 @@ typedef struct DvzSceneEmitTiming
 } DvzSceneEmitTiming;
 
 
+typedef struct DvzScenePanelDiagnostic
+{
+    bool has_previous;
+    uint64_t generation;
+    uint64_t elapsed_ns;
+    uint64_t composition_ns;
+    uint64_t planned_node_count;
+    uint64_t render_node_count;
+    uint64_t draw_count;
+    uint64_t upload_count;
+    uint64_t uniform_upload_count;
+    uint64_t resource_upload_count;
+    uint64_t prelude_upload_count;
+    uint64_t prelude_uniform_upload_count;
+    uint64_t prelude_resource_upload_count;
+    uint64_t observed_frame_revision; /* figure-scoped trigger; never a panel invalidation key */
+    uint64_t observed_query_revision;
+    uint64_t observed_view_revision;
+    uint64_t observed_mvp_signature;
+    uint64_t observed_layout_signature;
+    uint64_t observed_membership_signature;
+    uint64_t observed_visual_signature;
+    uint64_t observed_adornment_signature;
+    uint64_t observed_light_revision;
+    uint32_t change_mask; /* unknown-frame bit means no panel-local cause was observed */
+    bool panel_planning_succeeded;
+    bool stream_emitted;
+} DvzScenePanelDiagnostic;
+
+
 struct DvzFigure
 {
     DvzScene*  scene;
@@ -2228,11 +2292,19 @@ struct DvzFigure
     uint64_t artifact_resource_version;
     uint64_t artifact_frame_index;
     uint64_t frame_revision;
+    uint64_t query_input_revision;
+    uint64_t item_state_consumed[DVZ_SCENE_MAX_BUFFERS];
+    DvzId item_state_consumed_ids[DVZ_SCENE_MAX_BUFFERS];
 
     char* last_frame_plan_trace;
     bool has_last_frame_plan_trace;
     bool emit_timing_enabled;
     DvzSceneEmitTiming last_emit_timing;
+    uint64_t typed_attr_consumed[DVZ_SCENE_MAX_VISUALS][2];
+    DvzId typed_attr_visual_ids[DVZ_SCENE_MAX_VISUALS];
+    bool panel_diagnostics_enabled;
+    uint64_t panel_diagnostics_generation;
+    DvzScenePanelDiagnostic panel_diagnostics[DVZ_SCENE_MAX_PANELS];
 };
 
 
@@ -2291,6 +2363,7 @@ struct DvzScene
 
     uint32_t buffer_count;
     DvzSceneBuffer buffers[DVZ_SCENE_MAX_BUFFERS];
+    DvzItemStateBuffer item_state_banks[DVZ_SCENE_MAX_BUFFERS];
 
     uint32_t buffer_retirement_count;
     DvzSceneBufferRetirement buffer_retirements[DVZ_SCENE_MAX_BUFFER_RETIREMENTS];
@@ -2334,6 +2407,7 @@ struct DvzScene
     uint32_t hover_count;
     DvzHover hovers[DVZ_SCENE_MAX_HOVERS];
 
+    bool syncing_item_state;
     uint32_t item_interaction_count;
     DvzItemInteraction item_interactions[DVZ_SCENE_MAX_ITEM_INTERACTIONS];
 

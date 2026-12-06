@@ -73,6 +73,8 @@ static void _query_mark_static_upload(
 {
     ANN(executor);
     ANN(plan);
+    _Static_assert(sizeof(executor->query_static_cache_keys) == sizeof(plan->static_cache_keys),
+                   "query cache producer and executor key capacities must agree");
     if (
         !plan->mark_static_cache_uploaded || plan->static_cache_visual == NULL ||
         plan->static_cache_key_count > DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT)
@@ -126,14 +128,18 @@ static void _query_result_init(
  * @param executor retained query executor
  * @param family query visual family
  * @param target query target
+ * @param profile selected payload profile
  */
 static void _query_executor_reset_for_schema(
-    DvzSceneRequestExecutor* executor, DvzSceneVisualFamily family, DvzSceneTargetKind target)
+    DvzSceneRequestExecutor* executor, DvzSceneVisualFamily family, DvzSceneTargetKind target,
+    DvzQueryProfile profile)
 {
     ANN(executor);
     if (
-        executor->active_query_family != DVZ_SCENE_VISUAL_FAMILY_NONE &&
-        (executor->active_query_family != family || executor->active_query_target != target))
+        executor->active_query_composed ||
+        (executor->active_query_family != DVZ_SCENE_VISUAL_FAMILY_NONE &&
+        (executor->active_query_family != family || executor->active_query_target != target ||
+         executor->active_query_profile != profile)))
     {
         _scene_request_executor_destroy(executor);
     }
@@ -211,11 +217,14 @@ bool _dvz_scene_query_process_pending(
         return true;
     }
 
-    /* FACE results currently carry no comparable depth value. Executing one
+    if (_dvz_scene_query_process_composed(
+            figure, runtime, executor, caps, pending, request_ndc, out_result))
+        return true;
+
+    /* Requests declined by the composed identity pass (for example TRIANGLE
+     * targets) still have no comparable depth across visuals. Executing one
      * query per visual and returning the first hit would make the answer
-     * depend on attachment order rather than rendered visibility. A combined
-     * query/depth path is required before this can be advertised for
-     * overlapping visuals; fail closed until then. */
+     * depend on attachment order rather than rendered visibility; fail closed. */
     if (pending->request.target == DVZ_SCENE_TARGET_FACE ||
         pending->request.target == DVZ_SCENE_TARGET_TRIANGLE)
     {
@@ -243,6 +252,7 @@ bool _dvz_scene_query_process_pending(
     }
 
     bool native_attempted = false;
+    DvzVisual* navigation_visual = NULL;
     uint32_t order[DVZ_SCENE_MAX_VISUALS] = {0};
     _scene_panel_visual_order(pending->panel, order);
     for (int32_t oi = (int32_t)pending->panel->visual_count - 1; oi >= 0; oi--)
@@ -253,12 +263,16 @@ bool _dvz_scene_query_process_pending(
             continue;
         if (attach->controller_mode == DVZ_CONTROLLER_FIXED)
             continue;
-        if ((visual->query_capabilities & capability) == 0)
+        if (!pending->navigation_depth && (visual->query_capabilities & capability) == 0)
             continue;
-        const DvzSceneQueryFamilyOps* ops =
-            _dvz_scene_query_family_ops_for_visual(pending->panel, visual, &pending->request);
+        const DvzSceneQueryFamilyOps* ops = pending->navigation_depth
+            ? _dvz_scene_query_family_ops_for_navigation_depth(
+                  pending->panel, visual, &pending->request)
+            : _dvz_scene_query_family_ops_for_visual(pending->panel, visual, &pending->request);
         if (ops == NULL || ops->build == NULL || ops->decode == NULL)
             continue;
+        if (navigation_visual == NULL)
+            navigation_visual = visual;
         native_attempted = true;
         if (_dvz_scene_query_execute_family(
                 figure, runtime, executor, caps, pending, request_ndc, out_result->profile,
@@ -270,7 +284,8 @@ bool _dvz_scene_query_process_pending(
         }
     }
 
-    DvzVisual* visual = _dvz_scene_query_candidate_visual(pending->panel, capability);
+    DvzVisual* visual = pending->navigation_depth
+        ? navigation_visual : _dvz_scene_query_candidate_visual(pending->panel, capability);
     if (visual == NULL)
     {
         out_result->status = DVZ_QUERY_STATUS_NO_CAPABLE_VISUAL;
@@ -358,12 +373,26 @@ bool _dvz_scene_query_execute_family(
         out_result->status = DVZ_QUERY_STATUS_UNSUPPORTED_QUERY_PROFILE;
         return true;
     }
+    if (ops->identity_count != NULL)
+    {
+        uint32_t count = 0;
+        if (!ops->identity_count(&build, &count))
+        {
+            out_result->status = DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY;
+            return true;
+        }
+        if (count == 0)
+        {
+            out_result->status = DVZ_QUERY_STATUS_MISS;
+            return true;
+        }
+    }
     if (runtime == NULL)
     {
         out_result->status = DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
         return true;
     }
-    _query_executor_reset_for_schema(executor, ops->family, pending->request.target);
+    _query_executor_reset_for_schema(executor, ops->family, pending->request.target, profile);
     if (!_scene_request_executor_prepare(executor, runtime))
     {
         out_result->status = DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
@@ -371,12 +400,18 @@ bool _dvz_scene_query_execute_family(
     }
     executor->active_query_family = ops->family;
     executor->active_query_target = pending->request.target;
+    executor->active_query_profile = profile;
 
     DvzSceneQueryPlan plan = {0};
     uint64_t phase_start = executor->timing_enabled ? dvz_time_monotonic_ns() : 0;
     if (!ops->build(&build, &plan))
     {
         _scene_query_scratch_destroy(&plan.scratch);
+        if (ops->identity_count != NULL)
+        {
+            out_result->status = DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
+            return true;
+        }
         return false;
     }
     if (executor->timing_enabled)

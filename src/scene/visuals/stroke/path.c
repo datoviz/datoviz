@@ -72,6 +72,23 @@ static bool _path_stroke_required_attrs(const DvzVisual* visual, uint64_t* out_c
 
 
 /**
+ * Compare authored coordinates exactly without a squared-distance underflow tolerance.
+ *
+ * @param position flat vec3 position array
+ * @param i0 first point index
+ * @param i1 second point index
+ * @return whether the coordinates are equal
+ */
+static bool _path_stroke_same_point(const float* position, uint64_t i0, uint64_t i1)
+{
+    return position[3 * i0 + 0] == position[3 * i1 + 0] &&
+           position[3 * i0 + 1] == position[3 * i1 + 1] &&
+           position[3 * i0 + 2] == position[3 * i1 + 2];
+}
+
+
+
+/**
  * Return the Euclidean distance between two path points.
  *
  * @param position flat vec3 position array
@@ -116,6 +133,7 @@ static bool _path_stroke_subpath_is_closed(const float* position, uint64_t offse
 /**
  * Return the previous adjacency point for one path endpoint.
  *
+ * @param position flat vec3 position array
  * @param point_idx endpoint point index
  * @param offset first point index of the subpath
  * @param length subpath point count
@@ -123,12 +141,20 @@ static bool _path_stroke_subpath_is_closed(const float* position, uint64_t offse
  * @return previous adjacency point index
  */
 static uint64_t _path_stroke_prev_index(
-    uint64_t point_idx, uint64_t offset, uint32_t length, bool closed)
+    const float* position, uint64_t point_idx, uint64_t offset, uint32_t length, bool closed)
 {
-    if (closed && point_idx == offset)
-        return offset + length - 2;
-    if (point_idx > offset)
-        return point_idx - 1;
+    uint64_t candidate = point_idx;
+    for (uint32_t step = 0; step + 1 < length; step++)
+    {
+        if (candidate > offset)
+            candidate--;
+        else if (closed)
+            candidate = offset + length - 2;
+        else
+            return point_idx;
+        if (!_path_stroke_same_point(position, candidate, point_idx))
+            return candidate;
+    }
     return point_idx;
 }
 
@@ -137,6 +163,7 @@ static uint64_t _path_stroke_prev_index(
 /**
  * Return the next adjacency point for one path endpoint.
  *
+ * @param position flat vec3 position array
  * @param point_idx endpoint point index
  * @param offset first point index of the subpath
  * @param length subpath point count
@@ -144,13 +171,20 @@ static uint64_t _path_stroke_prev_index(
  * @return next adjacency point index
  */
 static uint64_t _path_stroke_next_index(
-    uint64_t point_idx, uint64_t offset, uint32_t length, bool closed)
+    const float* position, uint64_t point_idx, uint64_t offset, uint32_t length, bool closed)
 {
-    const uint64_t end = offset + length;
-    if (closed && point_idx + 1 == end)
-        return offset + 1;
-    if (point_idx + 1 < end)
-        return point_idx + 1;
+    uint64_t candidate = point_idx;
+    for (uint32_t step = 0; step + 1 < length; step++)
+    {
+        if (candidate + 1 < offset + length)
+            candidate++;
+        else if (closed)
+            candidate = offset + 1;
+        else
+            return point_idx;
+        if (!_path_stroke_same_point(position, candidate, point_idx))
+            return candidate;
+    }
     return point_idx;
 }
 
@@ -274,7 +308,9 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
         !_path_stroke_cache_resize((void**)&cache->color, vertex_count, sizeof(DvzColor)) ||
         !_path_stroke_cache_resize((void**)&cache->line_width, vertex_count, sizeof(float)) ||
         !_path_stroke_cache_resize((void**)&cache->path_flags, vertex_count, sizeof(uint32_t)) ||
-        !_path_stroke_cache_resize((void**)&cache->path_distance, vertex_count, sizeof(float)) ||
+        !_path_stroke_cache_resize(
+            (void**)&cache->path_distance, vertex_count,
+            DVZ_PATH_VERTEX_DATA_FLOATS * sizeof(float)) ||
         !_path_stroke_cache_resize((void**)&cache->indices, index_count, sizeof(uint32_t)))
     {
         log_error("failed to allocate path visual derived GPU cache");
@@ -293,22 +329,37 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
         uint32_t length = subpath_count > 0 ? subpath_lengths[sp] : (uint32_t)point_count;
         bool closed = _path_stroke_subpath_is_closed(position, offset, length);
         float cumulative = 0.0f;
+        bool has_extent = false;
+        for (uint32_t i = 0; i + 1 < length; i++)
+            has_extent = has_extent ||
+                         !_path_stroke_same_point(position, offset + i, offset + i + 1);
+        closed = closed && has_extent;
         for (uint32_t i = 0; i + 1 < length; i++)
         {
             uint64_t i0 = offset + i;
             uint64_t i1 = i0 + 1;
-            uint64_t prev_idx = _path_stroke_prev_index(i0, offset, length, closed);
-            uint64_t next_idx = _path_stroke_next_index(i1, offset, length, closed);
+            float edge_length = _path_stroke_point_distance(position, i0, i1);
+            // Keep source rows and endpoint styles intact. Only the derived
+            // zero-length edges disappear; a point-only subpath keeps one disk.
+            if (_path_stroke_same_point(position, i0, i1) && (has_extent || i > 0))
+                continue;
+            uint64_t prev_idx = _path_stroke_prev_index(position, i0, offset, length, closed);
+            uint64_t next_idx = _path_stroke_next_index(position, i1, offset, length, closed);
             bool has_prev = prev_idx != i0;
             bool has_next = next_idx != i1;
-            float edge_length = _path_stroke_point_distance(position, i0, i1);
             for (uint32_t j = 0; j < 4; j++)
             {
                 bool endpoint_end = j >= 2;
                 bool side_negative = j == 1 || j == 2;
                 uint64_t point_idx = endpoint_end ? i1 : i0;
-                bool subpath_start = !closed && point_idx == offset;
-                bool subpath_end = !closed && point_idx + 1 == offset + length;
+                // Coincident open endpoints retain the authored first/last
+                // style; interior nonzero edges retain their own endpoint styles.
+                if (!closed && !has_prev && !endpoint_end)
+                    point_idx = offset;
+                if (!closed && !has_next && endpoint_end)
+                    point_idx = offset + length - 1;
+                bool subpath_start = !closed && !has_prev && !endpoint_end;
+                bool subpath_end = !closed && !has_next && endpoint_end;
                 uint64_t dst = 4 * segment + j;
                 dvz_memcpy(
                     &cache->position_prev[3 * dst], 3 * sizeof(float), &position[3 * prev_idx],
@@ -327,7 +378,18 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
                 cache->line_width[dst] = line_width[point_idx];
                 cache->path_flags[dst] = _path_stroke_vertex_flags(
                     side_negative, endpoint_end, has_prev, has_next, subpath_start, subpath_end);
-                cache->path_distance[dst] = endpoint_end ? cumulative + edge_length : cumulative;
+                cache->path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * dst] =
+                    endpoint_end ? cumulative + edge_length : cumulative;
+                float* endpoint_data = &cache->path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * dst];
+                dvz_memcpy(
+                    endpoint_data + 1, 3 * sizeof(float), position + 3 * offset,
+                    3 * sizeof(float));
+                dvz_memcpy(
+                    endpoint_data + 5, 3 * sizeof(float), position + 3 * (offset + length - 1),
+                    3 * sizeof(float));
+                const bool use_gaps = !closed && visual->type == DVZ_VISUAL_TYPE_PATH;
+                endpoint_data[4] = use_gaps ? _visual_family_state(visual)->path.gap_start_px : 0;
+                endpoint_data[8] = use_gaps ? _visual_family_state(visual)->path.gap_end_px : 0;
             }
             cache->indices[6 * segment + 0] = (uint32_t)(4 * segment + 0);
             cache->indices[6 * segment + 1] = (uint32_t)(4 * segment + 1);
@@ -341,9 +403,9 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
         offset += length;
     }
     cache->point_count = point_count;
-    cache->segment_count = segment_count;
-    cache->vertex_count = vertex_count;
-    cache->index_count = index_count;
+    cache->segment_count = segment;
+    cache->vertex_count = 4 * segment;
+    cache->index_count = 6 * segment;
     cache->dirty = false;
     return true;
 }

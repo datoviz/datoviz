@@ -914,10 +914,82 @@ async function smokeAnimatedWasmPage(
     return "animation did not advance after pointer movement";
   })()`);
   requireOk(pointerContinuity === true, `${path}: ${pointerContinuity}`);
-  await page.screenshotCanvas(screenshotPath, {
-    width: CAPTURE_CANVAS_WIDTH,
-    height: CAPTURE_CANVAS_HEIGHT,
-  });
+  let indexedCapture = null;
+  if (expectedScenarioId === 'features_indexed_item_state') {
+    const changed = await page.evaluate(`(async () => {
+      const session = window.__datovizWasmSession;
+      const scene = window.__datovizWasmScene;
+      const canvas = document.querySelector("#viewport");
+      session.demo = {...session.demo, animate: false};
+      session.stopAnimationLoop();
+      await session.renderQueue;
+      scene.scenarioFrame(0, 1 / 60);
+      await session.render();
+      await scene.gpu.device.queue.onSubmittedWorkDone();
+      // Read the retained presentation through the actual presentation shader into an owned
+      // texture. The canvas swapchain texture may expire while awaiting GPU completion.
+      const snapshot = async () => {
+        const device = scene.gpu.device;
+        const present = scene.runtime.state.browserPresent;
+        const record = present.current;
+        const resources = present.resources;
+        const width = record.width, height = record.height;
+        const bytesPerRow = Math.ceil(width * 4 / 256) * 256;
+        const target = device.createTexture({size: [width, height], format: scene.gpu.format,
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC});
+        const readback = device.createBuffer({size: bytesPerRow * height,
+          usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ});
+        const group = device.createBindGroup({layout: resources.bindGroupLayout, entries: [
+          {binding: 0, resource: record.texture.createView()},
+          {binding: 1, resource: resources.sampler},
+        ]});
+        const encoder = device.createCommandEncoder();
+        const pass = encoder.beginRenderPass({colorAttachments: [{view: target.createView(),
+          loadOp: "clear", storeOp: "store", clearValue: {r: 0, g: 0, b: 0, a: 1}}]});
+        pass.setPipeline(resources.pipeline); pass.setBindGroup(0, group); pass.draw(3); pass.end();
+        encoder.copyTextureToBuffer({texture: target}, {buffer: readback, bytesPerRow}, [width, height]);
+        device.queue.submit([encoder.finish()]);
+        await readback.mapAsync(GPUMapMode.READ);
+        const bytes = new Uint8Array(readback.getMappedRange());
+        const rgba = new Uint8ClampedArray(width * height * 4);
+        const sums = [0, 0];
+        const bgra = scene.gpu.format.startsWith("bgra");
+        for (let y = 0; y < height; y++)
+          for (let x = 0; x < width; x++) {
+            const src = y * bytesPerRow + x * 4, dst = (y * width + x) * 4;
+            rgba[dst] = bytes[src + (bgra ? 2 : 0)]; rgba[dst + 1] = bytes[src + 1];
+            rgba[dst + 2] = bytes[src + (bgra ? 0 : 2)]; rgba[dst + 3] = bytes[src + 3];
+            if (x % 2 === 0 && y % 2 === 0)
+              sums[x < width / 2 ? 0 : 1] += rgba[dst] + rgba[dst + 1] + rgba[dst + 2];
+          }
+        readback.unmap(); readback.destroy(); target.destroy();
+        const copy = document.createElement("canvas"); copy.width = width; copy.height = height;
+        copy.getContext("2d").putImageData(new ImageData(rgba, width, height), 0, 0);
+        return {sums, dataUrl: copy.toDataURL("image/png")};
+      };
+      const before = (await snapshot()).sums;
+      scene.scenarioFrame(1.1, 1 / 60);
+      await session.render();
+      await scene.gpu.device.queue.onSubmittedWorkDone();
+      const captured = await snapshot();
+      const after = captured.sums;
+      return {before, after, dataUrl: captured.dataUrl, changed: after[0] < before[0] - 1000 && after[1] > before[1] + 1000};
+    })()`);
+    requireOk(changed.changed, `${path}: sparse indexed-state brightness mismatch ${JSON.stringify({before: changed.before, after: changed.after})}`);
+    indexedCapture = Buffer.from(changed.dataUrl.split(",")[1], "base64");
+  }
+
+  if (indexedCapture !== null) {
+    await writeFile(screenshotPath, indexedCapture);
+    const coverage = assertPngNonblank(indexedCapture, screenshotPath);
+    requireOk(coverage.width === CAPTURE_CANVAS_WIDTH && coverage.height === CAPTURE_CANVAS_HEIGHT,
+      `${path}: indexed presentation capture has unexpected dimensions`);
+  } else {
+    await page.screenshotCanvas(screenshotPath, {
+      width: CAPTURE_CANVAS_WIDTH,
+      height: CAPTURE_CANVAS_HEIGHT,
+    });
+  }
   await page.evaluate(`(() => {
     window.__datovizWasmSession?.stopAnimationLoop();
   })()`);
@@ -1155,6 +1227,9 @@ async function main() {
         ['features_controller_arcball', { label: 'Arcball Controller' }],
         ['features_panel_mixed_2d_3d', { label: 'Mixed 2D and 3D Panels' }],
         ['features_mesh_texture', { label: 'Textured Mesh' }],
+        ['features_sampled_planes', { label: 'Sampled Planes' }],
+        ['features_indexed_item_state', { label: 'Indexed Item State', kind: 'animated' }],
+        ['features_scientific_wboit', { label: 'Scientific 3D Transparency', kind: 'animated' }],
         ['features_reference_grid', { label: 'Reference Grid' }],
         ['features_bounds_overlay', { label: 'Bounds Overlay' }],
         ['composites_graph', { label: 'Graph Composite' }],
@@ -1547,6 +1622,9 @@ async function main() {
       ['features_camera_manual', 'Manual Camera', 'webgpu_live_camera_manual.png', 'camera-manual'],
       ['features_controller_arcball', 'Arcball Controller', 'webgpu_live_controller_arcball.png', 'controller-arcball'],
       ['features_mesh_texture', 'Textured Mesh', 'webgpu_live_mesh_texture.png', 'mesh-texture'],
+      ['features_sampled_planes', 'Sampled Planes', 'webgpu_live_sampled_planes.png', 'sampled-planes'],
+      ['features_indexed_item_state', 'Indexed Item State', 'webgpu_live_indexed_item_state.png', 'indexed-item-state'],
+      ['features_scientific_wboit', 'Scientific 3D Transparency', 'webgpu_live_scientific_wboit.png', 'scientific-wboit'],
       ['features_reference_grid', 'Reference Grid', 'webgpu_live_reference_grid.png', 'reference-grid'],
       ['features_bounds_overlay', 'Bounds Overlay', 'webgpu_live_bounds_overlay.png', 'bounds-overlay'],
       ['features_panel_multi', 'Multiple Panels', 'webgpu_live_panel_multi.png', 'multi-panel'],
@@ -1619,14 +1697,13 @@ async function main() {
     ];
     for (const [id, label, filename, shortLabel, limitations] of promotedLiveRoutes) {
       try {
-        const result = await smokeWasmPage(
-          page,
-          baseUrl,
-          `/examples/webgpu/live.html?id=${id}`,
-          `Rendered ${label}`,
-          join(artifactsDir, filename),
-          limitations,
-        );
+        const result = id === 'features_indexed_item_state'
+          ? await smokeAnimatedWasmPage(page, baseUrl, `/examples/webgpu/live.html?id=${id}`,
+              `Rendered ${label}`, join(artifactsDir, filename), id, limitations)
+          : await smokeWasmPage(
+              page, baseUrl, `/examples/webgpu/live.html?id=${id}`,
+              `Rendered ${label}`, join(artifactsDir, filename), limitations);
+
         console.log(passLine(`live ${shortLabel}: ${result.initialStatus}`));
       } catch (error) {
         if (!isSkippableWebGpuInstanceLoss(error.message)) {

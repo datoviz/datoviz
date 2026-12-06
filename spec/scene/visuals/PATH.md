@@ -34,6 +34,10 @@ The implemented path supports:
    paths, while `segment` remains the independent endpoint-pair stroke pipeline;
 10. GPU-backed item picking for stroked paths.
 
+Retained positions and styles preserve every authored row. Stroked lowering omits exact zero-length edges and uses distinct neighbors for joins; an all-identical subpath retains one degenerate stroke. Coincident open endpoints use the original first/last styles, while interior nonzero edges use their authored endpoint styles. GPU query IDs keep the original edge numbering across omitted edges.
+
+Round joins use bounded screen-space segment capsules with a shared bisector boundary between ordinary adjacent segments, so subdivision does not accumulate authored alpha. Exact reversals and nonadjacent self-intersections retain layered overlap behavior. Color and query coverage use the same geometry and linear screen-space interpolation. Alpha-mode changes preserve family-owned cap, join, and miter parameters.
+
 `stroke_width_px` is the public attribute name. The current retained storage and shader width input
 still use the historical internal name `line_width`.
 
@@ -161,6 +165,15 @@ families grow rendered caps.
 
 Setting both to the same value is equivalent to a single cap parameter.
 Use `cap_end = triangle_out` with `cap_start = butt` for directed paths (arrow at end only).
+
+
+### Endpoint disk gaps
+
+`dvz_path_set_endpoint_gaps(visual, start_px, end_px)` sets finite nonnegative disk radii in logical screen pixels, defaulting to zero. Each open stroked subpath uses its original authored first and last positions as disk centers. Every segment excludes the union of these disks, including later segments that return into an endpoint disk. The original positions, retained rows, adjacency, cap styles, and depth testing are unchanged.
+
+Coverage is zero through each positive radius and transitions to full stroke coverage over one physical pixel outside it. Overlapping disks may hide a short path completely. A zero radius bypasses the mask. Closed subpaths and primitive line-strip paths ignore gaps. An original endpoint behind the camera or outside its near/far depth interval contributes no disk; lateral offscreen endpoints remain eligible. Authored relationships to markers are explicit: changing marker size or visibility must update the gap style separately.
+
+Native color, picking, integer query, and surface-depth variants share disk coverage. WGSL color shaders use the same mask and packed vertex layout. Query targets use logical panel dimensions, so query style lowering applies user scale while render uploads apply device and user scale.
 
 
 ### `join`

@@ -1,15 +1,19 @@
 #version 450
 
 #include "stroke.glsl"
+#include "path_gap.glsl"
 
 layout(location = 0) in vec4 fragColor;
-layout(location = 1) in vec2 fragCoord;
+layout(location = 1) noperspective in vec2 fragCoord;
 layout(location = 2) in float fragLength;
-layout(location = 3) in float fragLineWidth;
+layout(location = 3) noperspective in float fragLineWidth;
 layout(location = 4) in float fragHasPrev;
 layout(location = 5) in float fragHasNext;
-layout(location = 6) in vec2 fragBevelDistance;
+layout(location = 6) noperspective in vec2 fragBevelDistance;
 layout(location = 7) in float fragJoinSplitDistance;
+
+layout(location = 8) noperspective in vec3 fragGapStart;
+layout(location = 9) noperspective in vec3 fragGapEnd;
 
 layout(location = 0) out vec4 outColor;
 
@@ -29,6 +33,13 @@ void main()
     float distance = fragCoord.y;
     float alpha = dvz_stroke_alpha(distance, fragLineWidth);
     int joinType = int(round(material.params.z));
+    // Bias the shared boundary identically on both sides. Request-centered
+    // queries can put a pixel exactly on a joint; interpolation roundoff must
+    // not make both adjacent segments reject that pixel.
+    const float splitBoundary = -1e-4;
+    if (joinType == 1 &&
+        (fragBevelDistance.x < splitBoundary || fragBevelDistance.y >= splitBoundary))
+        discard;
     float aa = 1.0;
     if (fragCoord.x < 0.0)
     {
@@ -90,6 +101,7 @@ void main()
             distance = fragBevelDistance.y - miterClip;
         alpha = dvz_stroke_alpha(distance, fragLineWidth);
     }
+    alpha *= dvz_path_endpoint_coverage(fragGapStart, fragGapEnd);
     if (alpha <= 0.0)
         discard;
     outColor = fragColor;

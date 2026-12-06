@@ -112,7 +112,7 @@ bool _scene_visual_shader_desc_resolve(
     ANN(out);
     dvz_memset(out, sizeof(DvzSceneVisualShaderDesc), 0, sizeof(DvzSceneVisualShaderDesc));
     if (wboit_accumulation &&
-        (visual->has_item_state ||
+        ((visual->has_item_state && !visual->has_indexed_item_state) ||
          _scene_visual_alpha_eligibility_error(visual->kind, DVZ_ALPHA_WBOIT) != NULL))
         return false;
 
@@ -151,9 +151,12 @@ bool _scene_visual_shader_desc_apply_query_pick(
     bool path_query =
         visual->kind == DVZ_SCENE_VISUAL_DESC_PATH &&
         color_target_format == DVZ_FORMAT_R32_UINT;
+    bool primitive_depth_query =
+        visual->kind == DVZ_SCENE_VISUAL_DESC_PRIMITIVE && visual->query_explicit_ids &&
+        color_target_format == DVZ_FORMAT_R32G32_UINT;
     bool primitive_query =
         visual->kind == DVZ_SCENE_VISUAL_DESC_PRIMITIVE &&
-        color_target_format == DVZ_FORMAT_R32_UINT;
+        (color_target_format == DVZ_FORMAT_R32_UINT || primitive_depth_query);
     bool labels_query =
         (visual->kind == DVZ_SCENE_VISUAL_DESC_LABELS_SINT ||
          visual->kind == DVZ_SCENE_VISUAL_DESC_LABELS_UINT) &&
@@ -181,8 +184,16 @@ bool _scene_visual_shader_desc_apply_query_pick(
         query_shader = DVZ_SCENE_BUILTIN_SHADER_SEGMENT_QUERY_U32;
     else if (path_query)
         query_shader = DVZ_SCENE_BUILTIN_SHADER_PATH_QUERY_U32;
+    else if (primitive_depth_query)
+        query_shader = visual->has_fragment_clip
+                           ? DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_DEPTH_RG32_CLIP
+                           : DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_DEPTH_RG32;
     else if (primitive_query)
-        query_shader = DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_U32;
+        query_shader = visual->query_explicit_ids
+                           ? (visual->has_fragment_clip
+                                  ? DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_VALID_U32_CLIP
+                                  : DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_VALID_U32)
+                           : DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_U32;
     else if (
         visual->kind == DVZ_SCENE_VISUAL_DESC_PIXEL ||
         visual->kind == DVZ_SCENE_VISUAL_DESC_MARKER)
@@ -204,32 +215,50 @@ bool _scene_visual_shader_desc_apply_query_pick(
     else if (volume_query_rg32)
         query_shader = DVZ_SCENE_BUILTIN_SHADER_VOLUME_QUERY_RG32;
 
-    if (!_shader_key_append(shader->fragment_key, sizeof(shader->fragment_key), "_query_u32") ||
-        !_shader_key_append(shader->pipeline_key, sizeof(shader->pipeline_key), "_query_u32"))
+    if (visual->has_fragment_clip &&
+        (!_shader_key_append(shader->vertex_key, sizeof(shader->vertex_key), "_clip") ||
+         !_shader_key_append(shader->fragment_key, sizeof(shader->fragment_key), "_clip") ||
+         !_shader_key_append(shader->pipeline_key, sizeof(shader->pipeline_key), "_clip")))
+        return false;
+
+    const char* query_suffix = primitive_depth_query ? "_query_depth_rg32" : "_query_u32";
+    if (!_shader_key_append(shader->fragment_key, sizeof(shader->fragment_key), query_suffix) ||
+        !_shader_key_append(shader->pipeline_key, sizeof(shader->pipeline_key), query_suffix))
     {
         return false;
     }
 
-    if (
-        point_like || visual->kind == DVZ_SCENE_VISUAL_DESC_SPHERE ||
+    if (point_like || visual->kind == DVZ_SCENE_VISUAL_DESC_SPHERE ||
         query_shader == DVZ_SCENE_BUILTIN_SHADER_SEGMENT_QUERY_U32 ||
         query_shader == DVZ_SCENE_BUILTIN_SHADER_PATH_QUERY_U32 ||
-        query_shader == DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_U32)
+        query_shader == DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_U32 ||
+        query_shader == DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_VALID_U32 ||
+        query_shader == DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_VALID_U32_CLIP ||
+        primitive_depth_query)
     {
         if (!_shader_key_append(shader->vertex_key, sizeof(shader->vertex_key), "_query_u32"))
+            return false;
+        if (visual->query_explicit_ids &&
+            (!_shader_key_append(shader->vertex_key, sizeof(shader->vertex_key), "_valid") ||
+             !_shader_key_append(shader->fragment_key, sizeof(shader->fragment_key), "_valid") ||
+             !_shader_key_append(shader->pipeline_key, sizeof(shader->pipeline_key), "_valid")))
             return false;
         shader->vertex_glsl = _builtin_shader_glsl(query_shader, false);
         shader->vertex_wgsl = _builtin_shader_wgsl(query_shader, false);
         shader->vertex_spirv_key =
-            query_shader == DVZ_SCENE_BUILTIN_SHADER_SPHERE_QUERY_U32
-                ? "sphere_query_u32_vert"
-            : query_shader == DVZ_SCENE_BUILTIN_SHADER_SEGMENT_QUERY_U32
-                ? "segment_query_u32_vert"
-            : query_shader == DVZ_SCENE_BUILTIN_SHADER_PATH_QUERY_U32 ? "path_query_u32_vert"
+            query_shader == DVZ_SCENE_BUILTIN_SHADER_SPHERE_QUERY_U32    ? "sphere_query_u32_vert"
+            : query_shader == DVZ_SCENE_BUILTIN_SHADER_SEGMENT_QUERY_U32 ? "segment_query_u32_vert"
+            : query_shader == DVZ_SCENE_BUILTIN_SHADER_PATH_QUERY_U32    ? "path_query_u32_vert"
+            : (query_shader == DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_VALID_U32_CLIP ||
+               query_shader == DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_DEPTH_RG32_CLIP)
+                ? "primitive_query_valid_u32_clip_vert"
+            : (query_shader == DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_VALID_U32 ||
+               query_shader == DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_DEPTH_RG32)
+                ? "primitive_query_valid_u32_vert"
             : query_shader == DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_U32
                 ? "primitive_query_u32_vert"
-            : query_shader == DVZ_SCENE_BUILTIN_SHADER_PIXEL_QUERY_U32 ? "pixel_pick_vert"
-                                                                       : "point_pick_vert";
+            : query_shader == DVZ_SCENE_BUILTIN_SHADER_PIXEL_QUERY_U32 ? "pixel_query_u32_vert"
+                                                                       : "point_query_u32_vert";
     }
 
     shader->fragment_glsl = _builtin_shader_glsl(query_shader, true);
@@ -240,6 +269,14 @@ bool _scene_visual_shader_desc_apply_query_pick(
         shader->fragment_spirv_key = "segment_query_u32_frag";
     else if (query_shader == DVZ_SCENE_BUILTIN_SHADER_PATH_QUERY_U32)
         shader->fragment_spirv_key = "path_query_u32_frag";
+    else if (query_shader == DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_DEPTH_RG32_CLIP)
+        shader->fragment_spirv_key = "primitive_query_depth_rg32_clip_frag";
+    else if (query_shader == DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_DEPTH_RG32)
+        shader->fragment_spirv_key = "primitive_query_depth_rg32_frag";
+    else if (query_shader == DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_VALID_U32_CLIP)
+        shader->fragment_spirv_key = "primitive_query_valid_u32_clip_frag";
+    else if (query_shader == DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_VALID_U32)
+        shader->fragment_spirv_key = "primitive_query_valid_u32_frag";
     else if (query_shader == DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_U32)
         shader->fragment_spirv_key = "primitive_query_u32_frag";
     else if (query_shader == DVZ_SCENE_BUILTIN_SHADER_PIXEL_QUERY_U32)
@@ -521,8 +558,9 @@ bool _scene_visual_shader_desc_apply_pass_policy(
     ANN(out_segment_coverage_blend);
 
     if (_scene_visual_alpha_eligibility_error(visual->kind, alpha_mode) != NULL ||
-        (visual->has_item_state && (alpha_mode == DVZ_ALPHA_WBOIT ||
-                                   alpha_mode == DVZ_ALPHA_DEPTH_PEEL)))
+        (visual->has_item_state &&
+         ((alpha_mode == DVZ_ALPHA_WBOIT && !visual->has_indexed_item_state) ||
+          alpha_mode == DVZ_ALPHA_DEPTH_PEEL)))
         return false;
 
     bool depth_peel_pass = provider == DVZ_SCENE_WORK_PROVIDER_DEPTH_PEEL_INIT ||

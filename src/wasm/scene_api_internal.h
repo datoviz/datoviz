@@ -64,7 +64,7 @@
 #define DVZ_WASM_VISUAL_SPHERE           10
 #define DVZ_WASM_VISUAL_TEXT             11
 #define DVZ_WASM_VISUAL_LABELS           12
-#define DVZ_WASM_API_SCENARIO_COUNT      92
+#define DVZ_WASM_API_SCENARIO_COUNT      95
 #define DVZ_WASM_QUERY_RESOURCE_ID_BASE  20000
 #define DVZ_WASM_QUERY_OBJECT_ID_BASE    40000
 #define DVZ_WASM_QUERY_TRANSIENT_ID_BASE 60000
@@ -152,6 +152,7 @@ struct DvzWasmApiScene
     uint64_t resource_version;
     uint64_t frame_index;
     DvzPendingQueryRequest query_pending;
+    uint64_t query_input_revision;
     DvzSceneQueryBuildContext query_build;
     DvzSceneQueryPlan query_plan;
     DvzQueryResult query_result;

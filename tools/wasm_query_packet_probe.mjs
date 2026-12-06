@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 
 import { pathToFileURL } from "node:url";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { decodeDrp2Packet } from "../web/drp2/packet.js";
 
 const modulePath = process.argv[2] ?? "build-wasm-scene/wasm/datoviz_wasm_scene.mjs";
-const createModule = (await import(pathToFileURL(resolve(modulePath)))).default;
-const Module = await createModule();
+const resolvedModulePath = resolve(modulePath);
+const createModule = (await import(pathToFileURL(resolvedModulePath))).default;
+const Module = await createModule({
+  locateFile: (name) => resolve(dirname(resolvedModulePath), name),
+});
 
 const DVZ_FORMAT_R8G8B8A8_UNORM = 37;
 const DVZ_DRP2_PACKET_SETUP = 1;
@@ -63,7 +66,16 @@ try {
     Module._dvz_wasm_api_set_canvas_format(scene, DVZ_FORMAT_R8G8B8A8_UNORM) === 0,
     "canvas format setup failed",
   );
-  requireOk(Module._dvz_wasm_api_scenario_create(scene, 1) === 0, "point scenario creation failed");
+  const scenarioCount = Module._dvz_wasm_api_scenario_count();
+  let scenarioIndex = -1;
+  for (let i = 0; i < scenarioCount; i++) {
+    if (Module.UTF8ToString(Module._dvz_wasm_api_scenario_id(i)) === "features_picking") {
+      scenarioIndex = i;
+      break;
+    }
+  }
+  requireOk(scenarioIndex >= 0, "missing picking scenario");
+  requireOk(Module._dvz_wasm_api_scenario_create(scene, scenarioIndex) === 0, "picking scenario creation failed");
   const figure = Module._dvz_wasm_api_scenario_figure(scene);
   requireOk(figure !== 0, "point scenario has no figure");
 
@@ -105,12 +117,12 @@ try {
   );
   const pipeline = setup.commands.find((command) => command.cmd === "CreateRenderPipeline");
   requireOk(pipeline !== undefined, "query setup packet did not create a render pipeline");
-  const attributeLocations = (pipeline.vertex_buffers ?? [])
+  const idAttribute = (pipeline.vertex_buffers ?? [])
     .flatMap((buffer) => buffer.attributes ?? [])
-    .map((attribute) => attribute.shader_location);
+    .find((attribute) => attribute.shader_location === 1);
   requireOk(
-    !attributeLocations.includes(1),
-    "point query pipeline still advertises unused color attribute",
+    idAttribute?.format === "uint32x2",
+    "point query pipeline does not expose its explicit integer identity attribute",
   );
   requireOk(
     frame.commands.some((command) => command.cmd === "CopyTextureToBuffer"),
@@ -133,6 +145,28 @@ try {
   );
   requireOk(renderFrame.frame_index > queryFrameIndex, "normal packet frame did not advance after query");
   requireOk(Module._dvz_wasm_api_query_active(scene) === 1, "normal packet emit cleared active query");
+
+  requireOk(
+    Module._dvz_wasm_api_resize(scene, figure, 272, 256, 272, 256, 1, 1) === 0,
+    "query snapshot resize failed",
+  );
+  const staleBytes = Module._malloc(4);
+  try {
+    Module.HEAPU32[staleBytes / 4] = 1;
+    requireOk(Module._dvz_wasm_api_query_resolve(scene, staleBytes, 4) === 0, "stale query delivery failed");
+  } finally {
+    Module._free(staleBytes);
+  }
+  requireOk(Module._dvz_wasm_api_query_active(scene) === 0, "stale query retained active readback");
+  requireOk(Module._dvz_wasm_api_scenario_post_frame(scene) === 0, "stale query post-frame failed");
+  requireOk(Module._dvz_wasm_api_emit_packets(scene, figure) === 0, "post-stale normal packet emit failed");
+  const postStaleSetup = packet(scene, DVZ_DRP2_PACKET_SETUP);
+  requireOk(
+    !postStaleSetup.commands.some((command) => command.cmd === "CreateRenderPipeline" &&
+      (command.vertex_buffers ?? []).some((buffer) =>
+        (buffer.attributes ?? []).some((attribute) => attribute.shader_location === 5))),
+    "stale identity readback created a hover item-state pipeline",
+  );
 
   console.log(
     `query_packets setup=${querySetupSize} ` +

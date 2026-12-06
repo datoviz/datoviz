@@ -14,16 +14,25 @@
 /*  Includes                                                                                     */
 /*************************************************************************************************/
 
+#include <math.h>
 #include <string.h>
 
-#include "_assertions.h"
+#include "../../drp2/_stream.h"
 #include "../query/internal.h"
 #include "../visuals/image/internal.h"
-#include "domain/field_internal.h"
+#include "_assertions.h"
+#include "_log.h"
+#include "visuals/stroke/internal.h"
+#include "core/scene_notify_internal.h"
+#include "controller_internal.h"
 #include "datoviz/drp2.h"
+#include "datoviz/geom.h"
 #include "datoviz/scene/panzoom.h"
 #include "datoviz/vk/gpu_ctx.h"
+#include "domain/field_internal.h"
+#include "frame_plan/emit.h"
 #include "helpers.h"
+#include "interaction/internal.h"
 #include "test_scene.h"
 #include "testing.h"
 
@@ -2502,6 +2511,255 @@ int test_scene_path_query_resolves_item(TstContext* suite, const TstCase* item)
     AT(query.item_id == 1);
     AT(!dvz_scene_poll_query(scene, &query));
 
+    // A 28px start disk crosses the first 24px segment and must also mask the
+    // second segment. Overlapping disks erase short paths; zero restores them.
+    const float radii[][2] = {{28, 0}, {28, 0}, {0, 20}, {30, 30}, {0, 0}};
+    const double samples[] = {32, 44, 48, 32, 32};
+    const bool hits[] = {false, true, false, false, true};
+    for (uint32_t i = 0; i < 5; i++)
+    {
+        AT(dvz_path_set_endpoint_gaps(path, radii[i][0], radii[i][1]) == DVZ_OK);
+        DvzQueryRequest request = {
+            DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 80 + i,
+            .target = DVZ_SCENE_TARGET_ITEM};
+        AT(dvz_panel_query_px(panel, samples[i], 32, &request) == DVZ_OK);
+        AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+        AT(dvz_scene_poll_query(scene, &query));
+        AT(query.request_id == 80 + i);
+        AT(query.hit == hits[i]);
+    }
+
+
+    // Queries use logical panel pixels even at a device scale of two. User
+    // scale affects gaps; panel offset must not enter endpoint distances.
+    figure->device_scale_x = 2;
+    figure->device_scale_y = 2;
+    panel->desc.x = 0.25f;
+    panel->desc.y = 0.25f;
+    panel->desc.width = 0.5f;
+    panel->desc.height = 0.5f;
+    const float users[] = {1, 2, 1};
+    const float gap[] = {10, 10, 10};
+    const double sample_x[] = {16, 16, 24};
+    const bool scaled_hits[] = {true, false, true};
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        figure->user_scale = users[i];
+        AT(dvz_path_set_endpoint_gaps(path, gap[i], 0) == DVZ_OK);
+        DvzQueryRequest request = {
+            DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 90 + i,
+            .target = DVZ_SCENE_TARGET_ITEM};
+        AT(dvz_panel_query_px(panel, sample_x[i], 16, &request) == DVZ_OK);
+        AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+        AT(dvz_scene_poll_query(scene, &query));
+        if (query.hit != scaled_hits[i])
+            log_warn("scaled gap query %u user=%g hit=%d status=%d",
+                     i, users[i], query.hit, query.status);
+        AT(query.hit == scaled_hits[i]);
+    }
+    figure->device_scale_x = figure->device_scale_y = figure->user_scale = 1;
+    panel->desc = (DvzPanelDesc){0, 0, 1, 1};
+    // A near/far-clipped authored endpoint must not erase the visible remainder.
+    const float hidden_depths[] = {-2, 2};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        path_position[0][2] = hidden_depths[i];
+        AT(dvz_visual_set_data(path, "position", path_position, 3) == DVZ_OK);
+        AT(dvz_path_set_endpoint_gaps(path, 100, 0) == DVZ_OK);
+        DvzQueryRequest request = {
+            DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 95 + i,
+            .target = DVZ_SCENE_TARGET_ITEM};
+        AT(dvz_panel_query_px(panel, 48, 32, &request) == DVZ_OK);
+        AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+        AT(dvz_scene_poll_query(scene, &query));
+        AT(query.hit);
+    }
+
+    AT(dvz_gpu_ctx_error_count(ctx) == 0);
+    dvz_scene_destroy(scene);
+    dvz_drp2_runtime_destroy(runtime);
+    dvz_gpu_ctx_destroy(ctx);
+    return 0;
+}
+
+
+
+/**
+ * Preserve retained rows, endpoint styles, and authored edge IDs when duplicates are lowered.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_path_duplicate_lowering_preserves_source(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzVisual* path = dvz_path(scene, 0);
+    ANN(path);
+    vec3 positions[9] = {
+        {-0.5f, 0, 0}, {-0.5f, 0, 0}, {0, 0.5f, 0}, {0, 0.5f, 0},
+        {0.5f, 0, 0}, {0.5f, 0, 0}, {0.75f, 0.75f, 0},
+        {0.75f, 0.75f, 0}, {0.75f, 0.75f, 0},
+    };
+    DvzColor colors[9] = {0};
+    float widths[9] = {0};
+    for (uint32_t i = 0; i < 9; i++)
+    {
+        colors[i] = dvz_color_rgba(10 + i, 0, 0, 255);
+        widths[i] = 2.0f + (float)i;
+    }
+    uint32_t lengths[2] = {6, 3};
+    AT(dvz_visual_set_data(path, "position", positions, 9) == DVZ_OK);
+    AT(dvz_visual_set_data(path, "color", colors, 9) == DVZ_OK);
+    AT(dvz_visual_set_data(path, "stroke_width_px", widths, 9) == DVZ_OK);
+    AT(dvz_path_set_subpaths(path, 2, lengths) == DVZ_OK);
+    AT(dvz_path_set_endpoint_gaps(path, 15, 8) == DVZ_OK);
+    AT(_path_stroke_cache_rebuild(path));
+    const DvzPathGpuCache* cache = &_visual_family_state(path)->path.gpu;
+    AT(cache->point_count == 9 && cache->segment_count == 3);
+    AT(cache->vertex_count == 12 && cache->index_count == 18);
+    // The first/last coincident source rows remain the open path's styles.
+    AC(cache->line_width[0], widths[0], 1e-6);
+    AC(cache->line_width[6], widths[5], 1e-6);
+    AT(memcmp(&cache->color[0], &colors[0], sizeof(DvzColor)) == 0);
+    AT(memcmp(&cache->color[6], &colors[5], sizeof(DvzColor)) == 0);
+    AC(cache->position_next[0], positions[4][0], 1e-6);
+    AC(cache->position_prev[12], positions[1][0], 1e-6);
+    const DvzVisualAttr* retained = &path->attrs[_attr_index(path, "position")];
+    AT(retained->item_count == 9);
+    AT(memcmp(retained->data, positions, sizeof(positions)) == 0);
+    DvzSceneQueryScratch scratch = {0};
+    uint64_t vertex_count = 0, index_count = 0;
+    AT(_path_stroke_query_geometry(path, &scratch, &vertex_count, &index_count));
+    AT(vertex_count == cache->vertex_count && index_count == cache->index_count);
+    AT(scratch.query_ids[0] == 2 && scratch.query_ids[4] == 4 && scratch.query_ids[8] == 6);
+    AC(scratch.query_line_width[0], widths[0], 1e-6);
+    AC(scratch.query_line_width[6], widths[5], 1e-6);
+    AT(memcmp(scratch.query_position_start, cache->position_prev, 12 * sizeof(vec3)) == 0);
+    AT(memcmp(scratch.query_position_next, cache->position_next, 12 * sizeof(vec3)) == 0);
+
+    AT(memcmp(scratch.query_path_distance, cache->path_distance,
+              cache->vertex_count * DVZ_PATH_VERTEX_DATA_FLOATS * sizeof(float)) == 0);
+    for (uint64_t row = 0; row < cache->vertex_count; row++)
+    {
+        const float* data = cache->path_distance + DVZ_PATH_VERTEX_DATA_FLOATS * row;
+        uint32_t first = row < 8 ? 0 : 6;
+        uint32_t last = row < 8 ? 5 : 8;
+        AT(memcmp(data + 1, positions[first], sizeof(vec3)) == 0);
+        AT(memcmp(data + 5, positions[last], sizeof(vec3)) == 0);
+        AC(data[4], 15, 1e-6);
+        AC(data[8], 8, 1e-6);
+    }
+    _scene_query_scratch_destroy(&scratch);
+
+    // A repeated first/last sentinel suppresses both disks for the entire ring.
+    for (uint32_t k = 0; k < 3; k++)
+        positions[5][k] = positions[0][k];
+    AT(dvz_visual_set_data(path, "position", positions, 9) == DVZ_OK);
+    AT(_path_stroke_cache_rebuild(path));
+    for (uint64_t row = 0; row < 12; row++)
+    {
+        AC(cache->path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * row + 4], 0, 1e-6);
+        AC(cache->path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * row + 8], 0, 1e-6);
+    }
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Require round path queries to cover the same bounded capsules as rendered strokes.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_path_query_round_degenerate_coverage(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_QUERY_REQUIRE_VKLITE(suite);
+
+    DvzGpuCtxConfig gpu_cfg = dvz_testing_gpu_ctx_config(suite);
+    VkPhysicalDeviceVulkan13Features features13 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    features13.dynamicRendering = true;
+    features13.synchronization2 = true;
+    dvz_gpu_ctx_config_features13(&gpu_cfg, &features13);
+    DvzGpuCtx* ctx = dvz_gpu_ctx(&gpu_cfg);
+    if (ctx == NULL)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    ANN(figure);
+    DvzPanel* panel = dvz_panel_full(figure);
+    ANN(panel);
+    DvzVisual* path = dvz_path(scene, 0);
+    ANN(path);
+    vec3 positions[6] = {
+        {-0.6f, -0.3f, 0}, {-0.6f, -0.3f, 0}, {0, 0, 0},
+        {-0.6f, -0.29f, 0}, {-0.6f, -0.29f, 0}, {-0.60001f, -0.29001f, 0},
+    };
+    DvzColor colors[6] = {0};
+    float widths[6] = {0};
+    for (uint32_t i = 0; i < 6; i++)
+    {
+        colors[i] = dvz_color_rgba(255, 0, 0, 255);
+        widths[i] = 12.0f;
+    }
+    dvz_visual_set_query_capabilities(path, DVZ_QUERY_CAPABILITY_ITEM);
+    AT(dvz_visual_set_data(path, "position", positions, 6) == DVZ_OK);
+    AT(dvz_visual_set_data(path, "color", colors, 6) == DVZ_OK);
+    AT(dvz_visual_set_data(path, "stroke_width_px", widths, 6) == DVZ_OK);
+    AT(dvz_path_set_join(path, DVZ_PATH_JOIN_ROUND, 4.0f) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, path, NULL) == DVZ_OK);
+
+    DvzDrp2RuntimeConfig runtime_cfg =
+        dvz_drp2_runtime_vklite_config(dvz_gpu_ctx_device(ctx), dvz_gpu_ctx_alloc(ctx));
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&runtime_cfg);
+    ANN(runtime);
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.shader_format_glsl = true;
+
+    // The reversal at (32,32) must include its outer round disk. Samples more
+    // than the stroke radius plus AA away from every edge must still miss.
+    const double points[][2] = {
+        {32, 32}, {35, 32}, {32, 28}, {33, 35}, {35, 34},
+        {40, 32}, {32, 22}, {43, 42}, {10, 20}, {50, 50},
+    };
+    for (uint32_t i = 0; i < 10; i++)
+    {
+        DvzQueryRequest request = {
+            DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 100 + i,
+            .target = DVZ_SCENE_TARGET_ITEM};
+        AT(dvz_panel_query_px(panel, points[i][0], points[i][1], &request) == DVZ_OK);
+    }
+    AT(dvz_figure_process_queries(figure, runtime, &caps) == 10);
+    for (uint32_t i = 0; i < 10; i++)
+    {
+        DvzQueryResult result = {0};
+        AT(dvz_scene_poll_query(scene, &result));
+        AT(result.request_id == 100 + i);
+        if (result.hit != (i < 5))
+            log_warn("round path query sample %u (%g,%g) hit %d status %d",
+                     i, points[i][0], points[i][1], result.hit, result.status);
+        AT(result.hit == (i < 5));
+        if (result.hit)
+        {
+            AT(result.visual_family == DVZ_SCENE_VISUAL_FAMILY_PATH);
+            AT(result.item_id < 5);
+        }
+        else
+            AT(result.status == DVZ_QUERY_STATUS_MISS);
+    }
     dvz_scene_destroy(scene);
     dvz_drp2_runtime_destroy(runtime);
     dvz_gpu_ctx_destroy(ctx);
@@ -2869,8 +3127,8 @@ int test_scene_mesh_query_resolves_item(TstContext* suite, const TstCase* item)
     DvzSceneQueryTiming timing = {0};
     AT(_dvz_scene_query_timing_get(scene, &timing));
     AT(timing.derived_vertex_count == 6);
-    AT(timing.static_upload_bytes == 6 * (sizeof(vec3) + sizeof(uint32_t)));
-    AT(timing.retained_resource_bytes == 6 * (sizeof(vec3) + sizeof(uint32_t)));
+    AT(timing.static_upload_bytes == 6 * (sizeof(vec3) + sizeof(DvzSceneQueryIdentity)));
+    AT(timing.retained_resource_bytes == 6 * (sizeof(vec3) + sizeof(DvzSceneQueryIdentity)));
     AT(timing.static_upload_count == 1);
     AT(timing.submitted_count == 1);
     AT(timing.completed_count == 1);
@@ -2897,8 +3155,8 @@ int test_scene_mesh_query_resolves_item(TstContext* suite, const TstCase* item)
     AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
     AT(_dvz_scene_query_timing_get(scene, &timing));
     AT(timing.derived_vertex_count == 6);
-    AT(timing.static_upload_bytes == 6 * (sizeof(vec3) + sizeof(uint32_t)));
-    AT(timing.retained_resource_bytes == 6 * (sizeof(vec3) + sizeof(uint32_t)));
+    AT(timing.static_upload_bytes == 6 * (sizeof(vec3) + sizeof(DvzSceneQueryIdentity)));
+    AT(timing.retained_resource_bytes == 6 * (sizeof(vec3) + sizeof(DvzSceneQueryIdentity)));
     AT(timing.static_upload_count == 1);
     AT(dvz_scene_poll_query(scene, &query));
     AT(query.hit);
@@ -2923,7 +3181,7 @@ int test_scene_mesh_query_resolves_item(TstContext* suite, const TstCase* item)
     AT(_dvz_scene_query_timing_get(scene, &timing));
     AT(timing.derived_vertex_count == 6);
     AT(timing.static_upload_bytes == 0);
-    AT(timing.retained_resource_bytes == 6 * (sizeof(vec3) + sizeof(uint32_t)));
+    AT(timing.retained_resource_bytes == 6 * (sizeof(vec3) + sizeof(DvzSceneQueryIdentity)));
     AT(timing.static_upload_count == 0);
     AT(dvz_scene_poll_query(scene, &query));
     AT(query.hit);
@@ -2942,13 +3200,19 @@ int test_scene_mesh_query_resolves_item(TstContext* suite, const TstCase* item)
     AT(query.face_id == 1);
     AT(scene->query_executor.query_static_cache_upload_count == 2);
 
-    /* FACE identity is not yet comparable across visuals. The executor must
-     * reject this ambiguous scene instead of returning whichever attachment
-     * happens to be visited first. */
+    // Composed FACE queries select the nearest mesh independently of attachment order.
     DvzVisual* overlapping_mesh = dvz_mesh(scene, 0);
     ANN(overlapping_mesh);
     dvz_visual_set_query_capabilities(overlapping_mesh, DVZ_QUERY_CAPABILITY_FACE);
-    AT(dvz_visual_set_data_many(overlapping_mesh, mesh_updates, 2) == 0);
+    vec3 nearer_positions[6];
+    memcpy(nearer_positions, mesh_pos, sizeof(nearer_positions));
+    for (uint32_t i = 0; i < 6; i++)
+        nearer_positions[i][2] = -.2f;
+    DvzVisualDataUpdate nearer_updates[] = {
+        {.attr_name = "position", .data = nearer_positions, .item_count = 6},
+        {.attr_name = "normal", .data = mesh_normals, .item_count = 6},
+    };
+    AT(dvz_visual_set_data_many(overlapping_mesh, nearer_updates, 2) == 0);
     AT(dvz_panel_add_visual(panel, overlapping_mesh, NULL) == 0);
     AT(dvz_panel_query_px(
            panel, 48.0, 32.0,
@@ -2958,8 +3222,10 @@ int test_scene_mesh_query_resolves_item(TstContext* suite, const TstCase* item)
     AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
     AT(dvz_scene_poll_query(scene, &query));
     AT(query.request_id == 89);
-    AT(!query.hit);
-    AT(query.status == DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY);
+    AT(query.hit);
+    AT(query.status == DVZ_QUERY_STATUS_HIT);
+    AT(query.visual_id == _scene_visual_public_id(scene, overlapping_mesh));
+    AT(query.face_id == 1);
 
     AT(dvz_visual_set_target_link_keys(
            mesh, DVZ_SCENE_TARGET_FACE, channel, NULL, 0) == DVZ_OK);
@@ -4379,6 +4645,1227 @@ int test_scene_query_processes_item_and_pixel_results(TstContext* suite, const T
  * @param suite the active test suite
  * @return 0 on success
  */
+/**
+ * Prove composed scientific queries use GPU depth through retained identity and geometry changes.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_scene_query_scientific_composition(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_QUERY_REQUIRE_VKLITE(suite);
+    DvzGpuCtxConfig config = dvz_testing_gpu_ctx_config(suite);
+    VkPhysicalDeviceVulkan13Features features = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+        .dynamicRendering = true, .synchronization2 = true,
+    };
+    dvz_gpu_ctx_config_features13(&config, &features);
+    DvzGpuCtx* ctx = dvz_gpu_ctx(&config);
+    if (ctx == NULL)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    DvzVisual* mesh_a = dvz_mesh(scene, 0);
+    DvzVisual* mesh_b = dvz_mesh(scene, 0);
+    DvzGeometry* geometry = dvz_geometry(4, 6);
+    dvec3 positions[4] = {{-.8, -.8, .2}, {-.8, .8, .2}, {.8, -.8, .2}, {.8, .8, .2}};
+    DvzIndex indices[6] = {0, 1, 2, 2, 1, 3};
+    memcpy(geometry->positions, positions, sizeof(positions));
+    memcpy(geometry->indices, indices, sizeof(indices));
+    for (uint32_t i = 0; i < 4; i++)
+        geometry->colors[i] = dvz_color_rgba(255, 255, 255, 255);
+    AT(dvz_mesh_set_geometry(mesh_a, geometry) == DVZ_OK);
+    for (uint32_t i = 0; i < 4; i++)
+        geometry->positions[i][2] = 0;
+    AT(dvz_mesh_set_geometry(mesh_b, geometry) == DVZ_OK);
+    uint64_t mesh_b_id = _scene_visual_public_id(scene, mesh_b);
+    uint64_t index_id = _visual_family_state(mesh_b)->buffer->id;
+    dvz_visual_set_query_capabilities(mesh_a, DVZ_QUERY_CAPABILITY_ITEM | DVZ_QUERY_CAPABILITY_FACE);
+    dvz_visual_set_query_capabilities(mesh_b, DVZ_QUERY_CAPABILITY_ITEM | DVZ_QUERY_CAPABILITY_FACE);
+    AT(dvz_panel_add_visual(panel, mesh_a, NULL) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, mesh_b, NULL) == DVZ_OK);
+    DvzLinkChannel* channel = dvz_link_channel(scene, "scientific");
+    uint64_t keys[2] = {315, UINT64_C(0xFFFFFFFFFFFFFEC5)};
+    AT(dvz_visual_set_target_link_keys(mesh_b, DVZ_SCENE_TARGET_FACE, channel, keys, 2) == DVZ_OK);
+    DvzDrp2RuntimeConfig runtime_config =
+        dvz_drp2_runtime_vklite_config(dvz_gpu_ctx_device(ctx), dvz_gpu_ctx_alloc(ctx));
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&runtime_config);
+    DvzQueryRequest request = dvz_query_request();
+    request.target = DVZ_SCENE_TARGET_FACE;
+    _dvz_scene_query_timing_enable(scene, true);
+    DvzQueryResult result = {0};
+    for (uint32_t reverse = 0; reverse < 2; reverse++)
+    {
+        AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+        AT(result.hit && result.visual_id == mesh_b_id && result.face_id == 1);
+        AT(result.link_key == keys[1]);
+        AT(scene->query_executor.last_timing.submitted_count == 1);
+        AT(scene->query_executor.runtime_create_count == 1);
+        DvzPanelAttach swapped = panel->visuals[0];
+        panel->visuals[0] = panel->visuals[1];
+        panel->visuals[1] = swapped;
+    }
+    uint32_t resource_count = scene->query_executor.emitter->resources.count;
+    uint32_t object_count = scene->query_executor.emitter->objects.count;
+    for (uint32_t repeat = 0; repeat < 16; repeat++)
+    {
+        AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+        AT(result.hit && result.visual_id == mesh_b_id && result.link_key == keys[1]);
+        AT(scene->query_executor.emitter->resources.count == resource_count);
+        AT(scene->query_executor.emitter->objects.count == object_count);
+        AT(scene->query_executor.last_timing.submitted_count == 1);
+    }
+    keys[1] = UINT64_C(0x8000000000000001);
+    AT(dvz_visual_set_target_link_keys(mesh_b, DVZ_SCENE_TARGET_FACE, channel, keys, 2) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(result.link_key == keys[1]);
+    AT(dvz_scene_buffer_set_data(_visual_family_state(mesh_b)->buffer, NULL, 0) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.visual_id == _scene_visual_public_id(scene, mesh_a));
+    AT(dvz_scene_buffer_set_data(_visual_family_state(mesh_a)->buffer, NULL, 0) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(!result.hit && result.status == DVZ_QUERY_STATUS_MISS);
+    AT(dvz_mesh_set_geometry(mesh_b, geometry) == DVZ_OK);
+    AT(_visual_family_state(mesh_b)->buffer->id == index_id);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.visual_id == mesh_b_id && result.link_key == keys[1]);
+    DvzGeometry* smaller = dvz_geometry(3, 3);
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        memcpy(smaller->positions[i], geometry->positions[indices[i + 3]], sizeof(dvec3));
+        smaller->indices[i] = i;
+        smaller->colors[i] = dvz_color_rgba(255, 255, 255, 255);
+    }
+    AT(dvz_mesh_set_geometry(mesh_b, smaller) == DVZ_OK);
+    AT(dvz_visual_set_target_link_keys(mesh_b, DVZ_SCENE_TARGET_FACE, channel, &keys[1], 1) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.visual_id == mesh_b_id && result.face_id == 0 && result.link_key == keys[1]);
+    DvzGeometry empty = {0};
+    AT(dvz_mesh_set_geometry(mesh_b, &empty) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(!result.hit && result.status == DVZ_QUERY_STATUS_MISS);
+    AT(dvz_mesh_set_geometry(mesh_b, geometry) == DVZ_OK);
+    AT(dvz_visual_set_target_link_keys(mesh_b, DVZ_SCENE_TARGET_FACE, channel, keys, 2) == DVZ_OK);
+    mat4 transform = GLM_MAT4_IDENTITY_INIT;
+    transform[3][0] = 2;
+    AT(dvz_visual_set_transform(mesh_b, transform) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(!result.hit);
+    transform[3][0] = 0;
+    AT(dvz_visual_set_transform(mesh_b, transform) == DVZ_OK);
+    AT(dvz_visual_set_visible(mesh_b, false) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(!result.hit);
+    AT(dvz_visual_set_visible(mesh_b, true) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.link_key == keys[1]);
+
+    DvzVisual* point = dvz_point(scene, 0);
+    DvzVisual* sphere = dvz_sphere(scene, 0);
+    vec3 item_position[1] = {{.5f, 0, -.4f}};
+    DvzColor item_color[1] = {{255, 0, 0, 255}};
+    float point_size[1] = {12}, sphere_size[1] = {.1f};
+    DvzVisualDataUpdate updates[3] = {
+        {.attr_name = "position", .data = item_position, .item_count = 1},
+        {.attr_name = "color", .data = item_color, .item_count = 1},
+        {.attr_name = "size", .data = point_size, .item_count = 1},
+    };
+    AT(dvz_visual_set_data_many(point, updates, 3) == DVZ_OK);
+    item_position[0][2] = -.2f;
+    updates[2].data = sphere_size;
+    AT(dvz_visual_set_data_many(sphere, updates, 3) == DVZ_OK);
+    dvz_visual_set_query_capabilities(point, DVZ_QUERY_CAPABILITY_ITEM);
+    dvz_visual_set_query_capabilities(sphere, DVZ_QUERY_CAPABILITY_ITEM);
+    AT(dvz_panel_add_visual(panel, point, NULL) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, sphere, NULL) == DVZ_OK);
+    AT(dvz_visual_set_link_keys(point, channel, &keys[0], 1) == DVZ_OK);
+    AT(dvz_visual_set_link_keys(sphere, channel, &keys[1], 1) == DVZ_OK);
+    request.target = DVZ_SCENE_TARGET_ITEM;
+    for (uint32_t reverse = 0; reverse < 2; reverse++)
+    {
+        AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+        AT(result.hit && result.visual_id == _scene_visual_public_id(scene, point));
+        AT(result.item_id == 0 && result.link_key == keys[0]);
+        DvzPanelAttach swapped = panel->visuals[2];
+        panel->visuals[2] = panel->visuals[3];
+        panel->visuals[3] = swapped;
+    }
+    DvzVisualDataUpdate cleared[3] = {
+        {.attr_name = "position"}, {.attr_name = "color"}, {.attr_name = "size"},
+    };
+    AT(dvz_visual_set_data_many(point, cleared, 3) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.visual_id == _scene_visual_public_id(scene, sphere));
+    item_position[0][2] = -.4f;
+    updates[2].data = point_size;
+    AT(dvz_visual_set_data_many(point, updates, 3) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.visual_id == _scene_visual_public_id(scene, point));
+    AT(result.item_id == 0 && result.link_key == keys[0]);
+    AT(dvz_visual_set_visible(point, false) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.visual_id == _scene_visual_public_id(scene, sphere));
+    AT(result.item_id == 0 && result.link_key == keys[1]);
+    AT(dvz_visual_set_visible(sphere, false) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.visual_id == mesh_b_id);
+    scene->test.force_readback_download_failure = true;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(!result.hit && result.status == DVZ_QUERY_STATUS_READBACK_FAILED);
+    scene->test.force_readback_download_failure = false;
+    DvzSampledField* sampled = dvz_sampled_field(
+        scene, &(DvzSampledFieldDesc){DVZ_STRUCT_INIT_FIELDS(DvzSampledFieldDesc),
+            .dim = DVZ_FIELD_DIM_2D, .format = DVZ_FIELD_FORMAT_RGBA8_UNORM,
+            .semantic = DVZ_FIELD_SEMANTIC_COLOR, .width = 1, .height = 1, .depth = 1});
+    AT(dvz_visual_set_field(mesh_b, "texture", sampled) == DVZ_OK);
+    DvzAlphaMode excluded[] = {DVZ_ALPHA_OPAQUE, DVZ_ALPHA_MASK, DVZ_ALPHA_BLENDED, DVZ_ALPHA_WBOIT};
+    for (uint32_t i = 0; i < 4; i++)
+    {
+        AT(dvz_visual_set_alpha_mode(mesh_b, excluded[i]) == DVZ_OK);
+        AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+        AT(!result.hit && result.status == DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY);
+        AT(dvz_visual_set_visible(mesh_a, false) == DVZ_OK);
+        AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+        AT(!result.hit && result.status == DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY);
+        AT(dvz_visual_set_visible(mesh_a, true) == DVZ_OK);
+    }
+    AT(dvz_gpu_ctx_error_count(ctx) == 0);
+    dvz_geometry_destroy(smaller);
+    dvz_geometry_destroy(geometry);
+    dvz_scene_destroy(scene);
+    dvz_drp2_runtime_destroy(runtime);
+    dvz_gpu_ctx_destroy(ctx);
+    return 0;
+}
+
+
+
+/**
+ * Reject unavailable or oversized query input ranges before token mapping or geometry allocation.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_scene_query_dense_inputs_no_phantom(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzVisual* point = dvz_point(scene, 0);
+    vec3 position[1] = {{0, 0, 0}};
+    AT(dvz_visual_set_data(point, "position", position, 1) == DVZ_OK);
+    DvzPendingQueryRequest pending = {0};
+    pending.request.target = DVZ_SCENE_TARGET_ITEM;
+    DvzSceneQueryBuildContext context = {.visual = point, .pending = &pending};
+    const DvzSceneQueryFamilyOps* point_ops = _dvz_scene_query_point_ops();
+    uint32_t count = 0;
+    DvzQueryStatus status = DVZ_QUERY_STATUS_MISS;
+    DvzVisualAttr* positions = &point->attrs[_attr_index(point, "position")];
+    void* payload = positions->data;
+    positions->data = NULL;
+    AT(!point_ops->identity_count(&context, &count));
+    AT(point_ops->reject_unsupported(point, &pending.request, &status));
+    AT(status == DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY);
+    positions->data = payload;
+
+    DvzVisual* mesh = dvz_mesh(scene, 0);
+    DvzGeometry* geometry = dvz_geometry(3, 3);
+    for (uint32_t i = 0; i < 3; i++)
+        geometry->indices[i] = i;
+    AT(dvz_mesh_set_geometry(mesh, geometry) == DVZ_OK);
+    mat4 transform = GLM_MAT4_IDENTITY_INIT;
+    AT(dvz_visual_set_data(mesh, "instance_transform", transform, 1) == DVZ_OK);
+    const DvzSceneQueryFamilyOps* mesh_ops = _dvz_scene_query_mesh_ops();
+    context.visual = mesh;
+    DvzVisualAttr* transforms = &mesh->attrs[_attr_index(mesh, "instance_transform")];
+    transforms->item_count = (uint64_t)UINT32_MAX + 1;
+    AT(!mesh_ops->identity_count(&context, &count));
+    pending.request.target = DVZ_SCENE_TARGET_FACE;
+    AT(!mesh_ops->identity_count(&context, &count));
+    transforms->item_count = 1;
+    DvzSceneBuffer* index = _visual_family_state(mesh)->buffer;
+    payload = index->data;
+    index->data = NULL;
+    AT(!mesh_ops->identity_count(&context, &count));
+    AT(mesh_ops->reject_unsupported(mesh, &pending.request, &status));
+    AT(status == DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY);
+    index->data = payload;
+    uint64_t size = index->desc.byte_size;
+    index->desc.byte_size = 0;
+    AT(mesh_ops->identity_count(&context, &count) && count == 0);
+    pending.request.target = DVZ_SCENE_TARGET_ITEM;
+    AT(mesh_ops->identity_count(&context, &count) && count == 0);
+    index->desc.byte_size = size;
+    dvz_geometry_destroy(geometry);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+/**
+ * Render a normal scene frame and read its center pixel independently of identity queries.
+ *
+ * @param runtime retained normal-render runtime
+ * @param figure figure to render
+ * @param color output center RGBA pixel
+ * @return whether rendering and readback succeeded
+ */
+static bool _query_test_center_pixel(DvzDrp2Runtime* runtime, DvzFigure* figure, uint8_t color[4])
+{
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.shader_format_glsl = true;
+    DvzDiagnosticReport report = {0};
+    dvz_diagnostic_report_init(&report);
+    DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+    cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+    cfg.color_target_format = DVZ_FORMAT_R8G8B8A8_UNORM;
+    cfg.target_width = 64;
+    cfg.target_height = 64;
+    DvzDrp2CommandStream* frame = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+    if (frame == NULL)
+        return false;
+    uint64_t target = 0;
+    for (uint32_t i = 0; i < dvz_drp2_stream_count(frame); i++)
+    {
+        const DvzDrp2Command* command = dvz_drp2_stream_get(frame, i);
+        if (command->type == DVZ_DRP2_COMMAND_BEGIN_RENDER_PASS)
+            target = command->u.begin_render_pass.texture_id;
+    }
+    bool ok = runtime != NULL && target != 0 && dvz_drp2_runtime_execute(runtime, frame).ok;
+    DvzDrp2CommandStream* copy = dvz_drp2_stream();
+    uint8_t pixels[64 * 64 * 4] = {0};
+    ok = ok && copy != NULL &&
+         dvz_drp2_stream_create_buffer(
+             copy, 9201, sizeof(pixels),
+             DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_MAP_READ) &&
+         dvz_drp2_stream_begin_command_encoder(copy, 9202) &&
+         dvz_drp2_stream_copy_texture_to_buffer(copy, 9202, target, 9201, 0, 64, 64, 64 * 4, 64) &&
+         dvz_drp2_stream_finish_command_encoder(copy, 9202, 9203) &&
+         dvz_drp2_stream_queue_submit(copy, 9203, 9204) &&
+         dvz_drp2_runtime_execute(runtime, copy).ok &&
+         dvz_drp2_runtime_download_buffer(runtime, 9201, 0, sizeof(pixels), pixels);
+    if (ok)
+        memcpy(color, &pixels[4 * (32 * 64 + 32)], 4);
+    _test_scene_stream_destroy(copy);
+    _test_scene_stream_destroy(frame);
+    return ok;
+}
+
+
+/**
+ * Verify GPU face/depth payloads track the winning visible mesh in both projection modes.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_scene_query_mesh_gpu_depth(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    TST_SCENE_QUERY_REQUIRE_VKLITE(suite);
+    DvzGpuCtxConfig config = dvz_testing_gpu_ctx_config(suite);
+    VkPhysicalDeviceVulkan13Features features = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+        .dynamicRendering = true, .synchronization2 = true,
+    };
+    dvz_gpu_ctx_config_features13(&config, &features);
+    DvzGpuCtx* ctx = dvz_gpu_ctx(&config);
+    if (ctx == NULL)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+    DvzDrp2RuntimeConfig runtime_config =
+        dvz_drp2_runtime_vklite_config(dvz_gpu_ctx_device(ctx), dvz_gpu_ctx_alloc(ctx));
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&runtime_config);
+    ANN(runtime);
+    for (uint32_t orthographic = 0; orthographic < 2; orthographic++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 160, 120, 0);
+        DvzPanel* panel = dvz_panel_full(figure);
+        DvzCameraDesc camera = dvz_camera_desc();
+        glm_vec3_copy((vec3){0, 0, 3}, camera.view.eye);
+        glm_vec3_zero(camera.view.target);
+        glm_vec3_copy((vec3){0, 1, 0}, camera.view.up);
+        camera.projection.type = orthographic ? DVZ_CAMERA_ORTHOGRAPHIC : DVZ_CAMERA_PERSPECTIVE;
+        camera.projection.fov_y = 0.8f;
+        camera.projection.near_clip = 0.1f;
+        camera.projection.far_clip = 20.0f;
+        AT(dvz_panel_set_camera_desc(panel, &camera) == DVZ_OK);
+        DvzVisual* front = dvz_mesh(scene, 0);
+        DvzVisual* back = dvz_mesh(scene, 0);
+        vec3 positions[6] = {
+            {-1, -1, 0}, {-1, 1, 0}, {1, -1, 0},
+            {1, -1, 0}, {-1, 1, 0}, {1, 1, 0},
+        };
+        DvzColor colors[6];
+        vec2 fragment_clip[6];
+        for (uint32_t i = 0; i < 6; i++)
+        {
+            colors[i] = dvz_color_rgba(255, 255, 255, 255);
+            glm_vec2_copy((vec2){1, 1}, fragment_clip[i]);
+        }
+        DvzVisualDataUpdate updates[] = {
+            {.attr_name = "position", .data = positions, .item_count = 6},
+            {.attr_name = "color", .data = colors, .item_count = 6},
+        };
+        AT(dvz_visual_set_data_many(front, updates, 2) == DVZ_OK);
+        AT(dvz_visual_set_data_many(back, updates, 2) == DVZ_OK);
+        AT(dvz_mesh_set_fragment_clip(front, (const vec2*)fragment_clip, 6) == DVZ_OK);
+        mat4 transform = GLM_MAT4_IDENTITY_INIT;
+        transform[3][0] = 0.15f;
+        transform[3][2] = 0.5f;
+        AT(dvz_visual_set_transform(front, transform) == DVZ_OK);
+        AT(dvz_visual_set_query_capabilities(front, DVZ_QUERY_CAPABILITY_FACE) == DVZ_OK);
+        AT(dvz_visual_set_query_capabilities(back, DVZ_QUERY_CAPABILITY_FACE) == DVZ_OK);
+        AT(dvz_panel_add_visual(panel, front, NULL) == DVZ_OK);
+        AT(dvz_panel_add_visual(panel, back, NULL) == DVZ_OK);
+        uint64_t front_id = _scene_visual_public_id(scene, front);
+        uint64_t back_id = _scene_visual_public_id(scene, back);
+        DvzMVP mvp = {0};
+        _scene_panel_apply_mvp(panel, &mvp);
+        vec4 clip = {0};
+        glm_mat4_mulv(mvp.view, (vec4){0.2f, 0.1f, 0.5f, 1}, clip);
+        glm_mat4_mulv(mvp.proj, clip, clip);
+        double x = (1 + clip[0] / clip[3]) * 80;
+        double y = (1 - clip[1] / clip[3]) * 60;
+        // Common shader mapping converts projection NDC [-1,1] into GPU depth [0,1].
+        double expected_depth = 0.5 * (clip[2] / clip[3] + 1);
+        DvzQueryRequest request = dvz_query_request();
+        request.target = DVZ_SCENE_TARGET_FACE;
+        request.profile = DVZ_QUERY_PROFILE_U64_RG32;
+        DvzQueryResult result = {0};
+        for (uint32_t reverse = 0; reverse < 2; reverse++)
+        {
+            AT(dvz_panel_query_now_px(panel, runtime, x, y, &request, &result) == DVZ_OK);
+            AT(result.status == DVZ_QUERY_STATUS_HIT && result.visual_id == front_id);
+            AT(result.has_depth);
+            AC(result.depth, expected_depth, 2e-6);
+            DvzPanelAttach swapped = panel->visuals[0];
+            panel->visuals[0] = panel->visuals[1];
+            panel->visuals[1] = swapped;
+        }
+        // Both directions of an R32/RG32 schema change must use the correct attachment format.
+        request.profile = DVZ_QUERY_PROFILE_U32_R32;
+        AT(dvz_panel_query_now_px(panel, runtime, x, y, &request, &result) == DVZ_OK);
+        AT(result.hit && !result.has_depth && result.visual_id == front_id);
+        request.profile = DVZ_QUERY_PROFILE_U64_RG32;
+        AT(dvz_panel_query_now_px(panel, runtime, x, y, &request, &result) == DVZ_OK);
+        AT(result.has_depth);
+        AC(result.depth, expected_depth, 2e-6);
+        // A fully clipped nearer surface must leave the farther GPU depth in the payload.
+        for (uint32_t i = 0; i < 6; i++)
+            fragment_clip[i][0] = -1;
+        AT(dvz_mesh_set_fragment_clip(front, (const vec2*)fragment_clip, 6) == DVZ_OK);
+        AT(dvz_panel_query_now_px(panel, runtime, x, y, &request, &result) == DVZ_OK);
+        AT(result.hit && result.visual_id == back_id && result.has_depth);
+        AT(result.depth > expected_depth);
+        for (uint32_t i = 0; i < 6; i++)
+        {
+            fragment_clip[i][0] = 1;
+            colors[i].a = 0;
+        }
+        AT(dvz_mesh_set_fragment_clip(front, (const vec2*)fragment_clip, 6) == DVZ_OK);
+        AT(dvz_visual_set_data(front, "color", colors, 6) == DVZ_OK);
+        AT(dvz_panel_query_now_px(panel, runtime, x, y, &request, &result) == DVZ_OK);
+        AT(result.hit && result.visual_id == back_id && result.has_depth);
+        for (uint32_t i = 0; i < 6; i++)
+            colors[i].a = 255;
+        AT(dvz_visual_set_data(front, "color", colors, 6) == DVZ_OK);
+        // Hide the back mesh to exercise the single-family path and its cached uploads.
+        AT(dvz_visual_set_visible(back, false) == DVZ_OK);
+        for (uint32_t repeat = 0; repeat < 2; repeat++)
+        {
+            AT(dvz_panel_query_now_px(panel, runtime, x, y, &request, &result) == DVZ_OK);
+            AT(result.hit && result.visual_id == front_id && result.has_depth);
+            AC(result.depth, expected_depth, 2e-6);
+        }
+        // Navigation includes context meshes without making them public semantic pick targets.
+        AT(dvz_visual_set_query_capabilities(front, 0) == DVZ_OK);
+        AT(dvz_panel_query_now_px(panel, runtime, x, y, &request, &result) == DVZ_OK);
+        AT(!result.hit && result.status == DVZ_QUERY_STATUS_NO_CAPABLE_VISUAL);
+        DvzPendingQueryRequest pending = {
+            .panel = panel, .x = x, .y = y, .request = request, .navigation_depth = true,
+        };
+        DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+        AT(_dvz_scene_query_process_pending(
+            figure, runtime, &scene->query_executor, &caps, &pending, &result));
+        AT(result.hit && result.visual_id == front_id && result.has_depth);
+        AC(result.depth, expected_depth, 2e-6);
+        AT(dvz_visual_set_visible(back, true) == DVZ_OK);
+        AT(dvz_visual_set_query_capabilities(back, 0) == DVZ_OK);
+        AT(_dvz_scene_query_process_pending(
+            figure, runtime, &scene->query_executor, &caps, &pending, &result));
+        AT(result.hit && result.visual_id == front_id && result.has_depth);
+        AC(result.depth, expected_depth, 2e-6);
+        dvz_scene_destroy(scene);
+    }
+    AT(dvz_gpu_ctx_error_count(ctx) == 0);
+    dvz_drp2_runtime_destroy(runtime);
+    dvz_gpu_ctx_destroy(ctx);
+    return 0;
+}
+
+
+
+/**
+ * Drive the actual private GPU-depth pan bridge and reproject the grabbed surface.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_scene_query_mesh_depth_drives_pan(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    TST_SCENE_QUERY_REQUIRE_VKLITE(suite);
+    DvzGpuCtxConfig config = dvz_testing_gpu_ctx_config(suite);
+    VkPhysicalDeviceVulkan13Features features = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+        .dynamicRendering = true, .synchronization2 = true,
+    };
+    dvz_gpu_ctx_config_features13(&config, &features);
+    DvzGpuCtx* ctx = dvz_gpu_ctx(&config);
+    if (ctx == NULL)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+    DvzDrp2RuntimeConfig runtime_config =
+        dvz_drp2_runtime_vklite_config(dvz_gpu_ctx_device(ctx), dvz_gpu_ctx_alloc(ctx));
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&runtime_config);
+    ANN(runtime);
+    const float dollies[] = {0, 1, 2, 3.1f};
+    for (uint32_t scenario = 0; scenario < 2; scenario++)
+    {
+        for (uint32_t zoom_index = 0; zoom_index < 4; zoom_index++)
+        {
+            DvzScene* scene = dvz_scene();
+            DvzFigure* figure = dvz_figure(scene, 400, 300, 0);
+            DvzPanel* panel = dvz_panel_full(figure);
+            DvzCameraDesc camera = dvz_camera_desc();
+            glm_vec3_copy((vec3){0, 0, 3}, camera.view.eye);
+            glm_vec3_zero(camera.view.target);
+            glm_vec3_copy((vec3){0, 1, 0}, camera.view.up);
+            camera.projection.type = scenario ? DVZ_CAMERA_ORTHOGRAPHIC : DVZ_CAMERA_PERSPECTIVE;
+            camera.projection.fov_y = 0.72f;
+            camera.projection.ortho_height = 4;
+            camera.projection.near_clip = 0.01f;
+            camera.projection.far_clip = 100;
+            AT(dvz_panel_set_camera_desc(panel, &camera) == DVZ_OK);
+            DvzController* controller = dvz_arcball(scene, NULL);
+            DvzArcball* arcball = dvz_controller_arcball(controller);
+            AT(dvz_panel_bind_controller(panel, controller, DVZ_DIM_MASK_XYZ) == DVZ_OK);
+            AT(dvz_arcball_zoom(arcball, expf(dollies[zoom_index])) == DVZ_OK);
+            DvzInputRouter* router = dvz_input_router();
+            AT(dvz_panel_connect_input(panel, router) == DVZ_OK);
+            float surface_z = zoom_index == 3 ? -0.5f : 0.5f;
+            vec3 positions[6] = {
+                {-1, -1, surface_z}, {-1, 1, surface_z}, {1, -1, surface_z},
+                {1, -1, surface_z}, {-1, 1, surface_z}, {1, 1, surface_z},
+            };
+            DvzColor colors[6];
+            for (uint32_t i = 0; i < 6; i++)
+                colors[i] = dvz_color_rgba(255, 255, 255, 100);
+            DvzVisualDataUpdate updates[] = {
+                {.attr_name = "position", .data = positions, .item_count = 6},
+                {.attr_name = "color", .data = colors, .item_count = 6},
+            };
+            DvzVisual* surface = dvz_mesh(scene, 0);
+            AT(dvz_visual_set_data_many(surface, updates, 2) == DVZ_OK);
+            AT(dvz_visual_set_alpha_mode(surface, DVZ_ALPHA_WBOIT) == DVZ_OK);
+            AT(dvz_visual_set_query_capabilities(surface, 0) == DVZ_OK);
+            AT(dvz_panel_add_visual(panel, surface, NULL) == DVZ_OK);
+            // A second context surface exercises composed GPU depth without semantic capabilities.
+            for (uint32_t i = 0; i < 6; i++)
+                positions[i][2] = -1;
+            DvzVisual* back = dvz_mesh(scene, 0);
+            AT(dvz_visual_set_data_many(back, updates, 2) == DVZ_OK);
+            AT(dvz_visual_set_query_capabilities(back, 0) == DVZ_OK);
+            AT(dvz_panel_add_visual(panel, back, NULL) == DVZ_OK);
+            vec3 anchor = {0, 0, surface_z};
+            DvzMVP before = {0};
+            _scene_panel_apply_mvp(panel, &before);
+            double before_x = 0, before_y = 0;
+            AT(_test_query_project_visible(&before, anchor, 400, 300, &before_x, &before_y));
+            DvzInputEvent event = {0};
+            event.type = DVZ_INPUT_EVENT_POINTER;
+            event.content.pointer.type = DVZ_POINTER_EVENT_PRESS;
+            event.content.pointer.button = DVZ_POINTER_BUTTON_RIGHT;
+            glm_vec2_copy((vec2){(float)before_x, (float)before_y}, event.content.pointer.pos);
+            dvz_input_emit_event(router, &event);
+            AT(scene->pending_query_count == 0 && !arcball->pan_depth_pending);
+            event.content.pointer.type = DVZ_POINTER_EVENT_DRAG_START;
+            dvz_input_emit_event(router, &event);
+            AT(scene->pending_query_count == 1 && arcball->pan_depth_pending);
+            event.content.pointer.type = DVZ_POINTER_EVENT_DRAG;
+            event.content.pointer.content.d.is_press_valid = true;
+            glm_vec2_copy((vec2){(float)before_x, (float)before_y},
+                          event.content.pointer.content.d.press_pos);
+            for (uint32_t part = 1; part <= 2; part++)
+            {
+                glm_vec2_copy((vec2){20.0f * part, -15.0f * part},
+                              event.content.pointer.content.d.shift);
+                event.content.pointer.pos[0] = (float)before_x + 20.0f * part;
+                event.content.pointer.pos[1] = (float)before_y - 15.0f * part;
+                dvz_input_emit_event(router, &event);
+                AC(arcball->pan[0], 0, 1e-6f);
+                AC(arcball->pan[1], 0, 1e-6f);
+            }
+            // Queue an unrelated public result after the private request; it must remain pollable.
+            DvzQueryRequest public_request = dvz_query_request();
+            public_request.request_id = 987;
+            public_request.target = DVZ_SCENE_TARGET_ITEM;
+            AT(dvz_panel_query_px(panel, 5, 5, &public_request) == DVZ_OK);
+            AT(dvz_figure_process_queries(figure, runtime, NULL) == 2);
+            AT(!arcball->pan_depth_pending && arcball->pan_plane_active);
+            DvzMVP after = {0};
+            _scene_panel_apply_mvp(panel, &after);
+            double after_x = 0, after_y = 0;
+            AT(_test_query_project_visible(&after, anchor, 400, 300, &after_x, &after_y));
+            AC(after_x - before_x, 40, 2e-3);
+            AC(after_y - before_y, -30, 2e-3);
+            DvzQueryResult public_result = {0};
+            AT(dvz_scene_poll_query(scene, &public_result));
+            AT(public_result.request_id == 987);
+            AT(public_result.status == DVZ_QUERY_STATUS_NO_CAPABLE_VISUAL);
+            AT(!dvz_scene_poll_query(scene, &public_result));
+            event.content.pointer.type = DVZ_POINTER_EVENT_DRAG_STOP;
+            dvz_input_emit_event(router, &event);
+            AT(!arcball->pan_plane_active);
+            dvz_scene_destroy(scene);
+            dvz_input_router_destroy(router);
+        }
+    }
+    AT(dvz_gpu_ctx_error_count(ctx) == 0);
+    dvz_drp2_runtime_destroy(runtime);
+    dvz_gpu_ctx_destroy(ctx);
+    return 0;
+}
+
+
+
+/**
+ * Verify optional mesh color and public point/pixel size aliases reach canonical GPU query inputs.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_scene_query_optional_color_and_size_aliases(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    TST_SCENE_QUERY_REQUIRE_VKLITE(suite);
+    DvzGpuCtxConfig config = dvz_testing_gpu_ctx_config(suite);
+    VkPhysicalDeviceVulkan13Features features = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+        .dynamicRendering = true,
+        .synchronization2 = true,
+    };
+    dvz_gpu_ctx_config_features13(&config, &features);
+    DvzGpuCtx* ctx = dvz_gpu_ctx(&config);
+    if (ctx == NULL)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+    DvzDrp2RuntimeConfig runtime_config =
+        dvz_drp2_runtime_vklite_config(dvz_gpu_ctx_device(ctx), dvz_gpu_ctx_alloc(ctx));
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&runtime_config);
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    DvzVisual* mesh = dvz_mesh(scene, 0);
+    vec3 positions[6] = {
+        {-.8f, -.8f, 0}, {-.8f, .8f, 0}, {.8f, -.8f, 0},
+        {.8f, -.8f, 0},  {-.8f, .8f, 0}, {.8f, .8f, 0},
+    };
+    DvzIndex indices[6] = {0, 1, 2, 3, 4, 5};
+    AT(dvz_visual_set_data(mesh, "position", positions, 6) == DVZ_OK);
+    DvzSceneBuffer* index = dvz_scene_buffer(
+        scene, &(DvzSceneBufferDesc){
+                   DVZ_STRUCT_INIT_FIELDS(DvzSceneBufferDesc),
+                   .usage = DVZ_SCENE_BUFFER_USAGE_INDEX, .stride = sizeof(DvzIndex)});
+    AT(dvz_scene_buffer_set_data(index, indices, sizeof(indices)) == DVZ_OK);
+    AT(dvz_visual_set_buffer(mesh, "index", index) == DVZ_OK);
+    AT(dvz_visual_set_query_capabilities(mesh, DVZ_QUERY_CAPABILITY_FACE) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, mesh, NULL) == DVZ_OK);
+    // Only positions and indices were authored; the renderer's canonical white color is retained.
+    DvzVisualDataView color_view = {0};
+    AT(dvz_visual_data(mesh, "color", &color_view) == DVZ_OK);
+    AT(_visual_family_state(mesh)->mesh_default_color);
+    AT(color_view.item_count == 6 && color_view.item_size == sizeof(DvzColor));
+    const DvzColor* colors = color_view.data;
+    for (uint32_t i = 0; i < 6; i++)
+        AT(colors[i].a == 255);
+    AT(_attr_index(mesh, "normal") < 0);
+    DvzQueryRequest request = dvz_query_request();
+    request.target = DVZ_SCENE_TARGET_FACE;
+    DvzQueryResult result = {0};
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.face_id == 1);
+    uint8_t rendered[4] = {0};
+    AT(_query_test_center_pixel(runtime, figure, rendered));
+    AT(rendered[0] > 200 && rendered[1] > 200 && rendered[2] > 200);
+    // Shrink and restore the generated color together with an uncolored mesh's positions.
+    AT(dvz_visual_set_data(mesh, "position", &positions[3], 3) == DVZ_OK);
+    AT(dvz_scene_buffer_set_data(index, indices, 3 * sizeof(DvzIndex)) == DVZ_OK);
+    AT(dvz_visual_data(mesh, "color", &color_view) == DVZ_OK && color_view.item_count == 3);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.face_id == 0);
+    AT(dvz_visual_set_data(mesh, "position", positions, 6) == DVZ_OK);
+    AT(dvz_scene_buffer_set_data(index, indices, sizeof(indices)) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.face_id == 1);
+    // Unlit item-state decoration does not activate the material alpha used by lit fragments.
+    DvzMaterialDesc material = dvz_material_desc();
+    material.model = DVZ_MATERIAL_MODEL_UNLIT;
+    material.opacity = 0;
+    material.base_color_factor[3] = 0;
+    AT(dvz_visual_set_material(mesh, &material) == DVZ_OK);
+    uint32_t item_state = DVZ_ITEM_STATE_NONE;
+    AT(dvz_visual_set_data(mesh, "item_state", &item_state, 1) == DVZ_OK);
+    AT(_scene_item_state_sync(scene, "initialize neutral mesh item-state style") == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.face_id == 1);
+    AT(_query_test_center_pixel(runtime, figure, rendered));
+    AT(rendered[0] > 200 && rendered[1] > 200 && rendered[2] > 200);
+    // Adding normals selects the material-evaluating shader and must invalidate alpha uploads.
+    vec3 normals[6] = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1},
+                       {0, 0, 1}, {0, 0, 1}, {0, 0, 1}};
+    AT(dvz_visual_set_data(mesh, "normal", normals, 6) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(!result.hit && result.status == DVZ_QUERY_STATUS_MISS);
+    AT(_query_test_center_pixel(runtime, figure, rendered));
+    AT(rendered[0] == 0 && rendered[1] == 0 && rendered[2] == 0);
+    material.opacity = 1;
+    material.base_color_factor[3] = 1;
+    AT(dvz_visual_set_material(mesh, &material) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.face_id == 1);
+    AT(_query_test_center_pixel(runtime, figure, rendered));
+    AT(rendered[0] > 200 && rendered[1] > 200 && rendered[2] > 200);
+    AT(dvz_visual_set_visible(mesh, false) == DVZ_OK);
+    request.target = DVZ_SCENE_TARGET_ITEM;
+    const DvzVisualType types[2] = {DVZ_VISUAL_TYPE_POINT, DVZ_VISUAL_TYPE_PIXEL};
+    const char* aliases[2] = {"diameter_px", "pixel_size_px"};
+    vec3 position[1] = {{0, 0, 0}};
+    DvzColor color[1] = {{255, 0, 0, 255}};
+    float size[1] = {16};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        DvzVisual* visual =
+            types[i] == DVZ_VISUAL_TYPE_POINT ? dvz_point(scene, 0) : dvz_pixel(scene, 0);
+        DvzVisualDataUpdate data[3] = {
+            {.attr_name = "position", .data = position, .item_count = 1},
+            {.attr_name = "color", .data = color, .item_count = 1},
+            {.attr_name = aliases[i], .data = size, .item_count = 1},
+        };
+        AT(dvz_visual_set_data_many(visual, data, 3) == DVZ_OK);
+        AT(_attr_index(visual, aliases[i]) == _attr_index(visual, "size"));
+        AT(strcmp(visual->attrs[_attr_index(visual, "size")].name, "size") == 0);
+        AT(dvz_visual_set_query_capabilities(visual, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+        AT(dvz_panel_add_visual(panel, visual, NULL) == DVZ_OK);
+        AT(dvz_panel_query_now_px(panel, runtime, 32, 32, &request, &result) == DVZ_OK);
+        AT(result.hit && result.visual_id == _scene_visual_public_id(scene, visual));
+        AT(dvz_visual_set_visible(visual, false) == DVZ_OK);
+    }
+    AT(dvz_gpu_ctx_error_count(ctx) == 0);
+    dvz_scene_destroy(scene);
+    dvz_drp2_runtime_destroy(runtime);
+    dvz_gpu_ctx_destroy(ctx);
+    return 0;
+}
+
+
+/**
+ * Verify composed depth ignores zero effective alpha and preserves integer identities.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_scene_query_effective_alpha(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    TST_SCENE_QUERY_REQUIRE_VKLITE(suite);
+    DvzGpuCtxConfig config = dvz_testing_gpu_ctx_config(suite);
+    VkPhysicalDeviceVulkan13Features features = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+        .dynamicRendering = true,
+        .synchronization2 = true,
+    };
+    dvz_gpu_ctx_config_features13(&config, &features);
+    DvzGpuCtx* ctx = dvz_gpu_ctx(&config);
+    if (ctx == NULL)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+    DvzDrp2RuntimeConfig runtime_config =
+        dvz_drp2_runtime_vklite_config(dvz_gpu_ctx_device(ctx), dvz_gpu_ctx_alloc(ctx));
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&runtime_config);
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    DvzVisual* mesh = dvz_mesh(scene, 0);
+    DvzVisual* sphere = dvz_sphere(scene, 0);
+    DvzVisual* point = dvz_point(scene, 0);
+    vec3 positions[6] = {
+        {-.8f, -.8f, .2f}, {-.8f, .8f, .2f}, {.8f, -.8f, .2f},
+        {.8f, -.8f, .2f},  {-.8f, .8f, .2f}, {.8f, .8f, .2f},
+    };
+    vec3 normals[6] = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}};
+    DvzColor colors[6];
+    for (uint32_t i = 0; i < 6; i++)
+        colors[i] = dvz_color_rgba(255, 255, 255, 255);
+    DvzVisualDataUpdate mesh_data[] = {
+        {.attr_name = "position", .data = positions, .item_count = 6},
+        {.attr_name = "normal", .data = normals, .item_count = 6},
+        {.attr_name = "color", .data = colors, .item_count = 6},
+    };
+    AT(dvz_visual_set_data_many(mesh, mesh_data, 3) == DVZ_OK);
+    vec3 point_position[1] = {{0, 0, -.4f}};
+    vec3 sphere_position[1] = {{0, 0, 0}};
+    DvzColor color[1] = {{255, 0, 0, 255}};
+    float point_size[1] = {16}, radius[1] = {.15f};
+    DvzVisualDataUpdate point_data[] = {
+        {.attr_name = "position", .data = point_position, .item_count = 1},
+        {.attr_name = "color", .data = color, .item_count = 1},
+        {.attr_name = "size", .data = point_size, .item_count = 1},
+    };
+    DvzVisualDataUpdate sphere_data[] = {
+        {.attr_name = "position", .data = sphere_position, .item_count = 1},
+        {.attr_name = "color", .data = color, .item_count = 1},
+        {.attr_name = "size", .data = radius, .item_count = 1},
+    };
+    AT(dvz_visual_set_data_many(point, point_data, 3) == DVZ_OK);
+    AT(dvz_visual_set_data_many(sphere, sphere_data, 3) == DVZ_OK);
+    AT(dvz_visual_set_query_capabilities(
+           mesh, DVZ_QUERY_CAPABILITY_ITEM | DVZ_QUERY_CAPABILITY_FACE) == DVZ_OK);
+    AT(dvz_visual_set_query_capabilities(point, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    AT(dvz_visual_set_query_capabilities(sphere, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, point, NULL) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, sphere, NULL) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, mesh, NULL) == DVZ_OK);
+    DvzQueryRequest request = dvz_query_request();
+    request.target = DVZ_SCENE_TARGET_ITEM;
+    DvzQueryResult result = {0};
+    AT(dvz_panel_query_now_px(panel, runtime, 32, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.visual_id == _scene_visual_public_id(scene, point));
+    color[0].a = 0;
+    AT(dvz_visual_set_data(point, "color", color, 1) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 32, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.visual_id == _scene_visual_public_id(scene, sphere));
+    // A zero-opacity sphere must not retain depth in the normal renderer either.
+    DvzMaterialDesc material = dvz_material_desc();
+    material.model = DVZ_MATERIAL_MODEL_UNLIT;
+    AT(dvz_visual_set_material(sphere, &material) == DVZ_OK);
+    AT(dvz_visual_set_visible(point, false) == DVZ_OK);
+    uint8_t pixel[4] = {0};
+    AT(_query_test_center_pixel(runtime, figure, pixel));
+    AT(pixel[0] > 200 && pixel[1] < 30 && pixel[2] < 30);
+    material.opacity = 0;
+    AT(dvz_visual_set_material(sphere, &material) == DVZ_OK);
+    AT(_query_test_center_pixel(runtime, figure, pixel));
+    AT(pixel[0] > 0 && pixel[0] == pixel[1] && pixel[1] == pixel[2]);
+    AT(dvz_visual_set_visible(point, true) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 32, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.visual_id == _scene_visual_public_id(scene, mesh));
+    material.opacity = 1;
+    material.base_color_factor[3] = 0;
+    AT(dvz_visual_set_material(mesh, &material) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 32, 32, &request, &result) == DVZ_OK);
+    AT(!result.hit && result.status == DVZ_QUERY_STATUS_MISS);
+    material.base_color_factor[3] = 1;
+    AT(dvz_visual_set_material(mesh, &material) == DVZ_OK);
+    for (uint32_t i = 0; i < 6; i++)
+        colors[i].a = 0;
+    AT(dvz_visual_set_data(mesh, "color", colors, 6) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 32, 32, &request, &result) == DVZ_OK);
+    AT(!result.hit && result.status == DVZ_QUERY_STATUS_MISS);
+    // A face has a flat identity while its alpha interpolates independently.
+    colors[5].a = 255;
+    AT(dvz_visual_set_data(mesh, "color", colors, 6) == DVZ_OK);
+    request.target = DVZ_SCENE_TARGET_FACE;
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.face_id == 1);
+    AT(dvz_panel_query_now_px(panel, runtime, 16, 32, &request, &result) == DVZ_OK);
+    AT(!result.hit && result.status == DVZ_QUERY_STATUS_MISS);
+    // Material and color changes invalidate cached single-mesh validity uploads.
+    material.opacity = 0;
+    AT(dvz_visual_set_material(mesh, &material) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(!result.hit);
+    material.opacity = 1;
+    AT(dvz_visual_set_material(mesh, &material) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.face_id == 1);
+    // Scalar NaNs use the visual upload's transparent color lowering.
+    DvzVisual* scalar = dvz_point(scene, 0);
+    AT(dvz_visual_set_attr_format(scalar, "color", DVZ_VISUAL_ATTR_FORMAT_SCALAR_F32) == DVZ_OK);
+    float value[1] = {NAN};
+    point_data[1].data = value;
+    AT(dvz_visual_set_data_many(scalar, point_data, 3) == DVZ_OK);
+    AT(dvz_visual_set_query_capabilities(scalar, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, scalar, NULL) == DVZ_OK);
+    request.target = DVZ_SCENE_TARGET_ITEM;
+    AT(dvz_panel_query_now_px(panel, runtime, 32, 32, &request, &result) == DVZ_OK);
+    AT(!result.hit || result.visual_id != _scene_visual_public_id(scene, scalar));
+    value[0] = .5f;
+    AT(dvz_visual_set_data(scalar, "color", value, 1) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 32, 32, &request, &result) == DVZ_OK);
+    AT(result.hit && result.visual_id == _scene_visual_public_id(scene, scalar));
+    DvzPointStyleDesc style = dvz_point_style_desc();
+    style.aspect = DVZ_SHAPE_ASPECT_STROKE;
+    style.stroke_width_px = 2;
+    AT(dvz_point_set_style(scalar, &style) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 32, 32, &request, &result) == DVZ_OK);
+    AT(result.status == DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY);
+    AT(dvz_visual_set_visible(point, false) == DVZ_OK);
+    AT(dvz_visual_set_visible(sphere, false) == DVZ_OK);
+    AT(dvz_visual_set_visible(mesh, false) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 32, 32, &request, &result) == DVZ_OK);
+    AT(result.status == DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY);
+    style = dvz_point_style_desc();
+    AT(dvz_point_set_style(scalar, &style) == DVZ_OK);
+    AT(dvz_visual_set_visible(scalar, false) == DVZ_OK);
+    AT(dvz_visual_set_visible(mesh, true) == DVZ_OK);
+    material.model = DVZ_MATERIAL_MODEL_LIMB;
+    AT(dvz_visual_set_material(mesh, &material) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 32, 32, &request, &result) == DVZ_OK);
+    AT(result.status == DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY);
+    AT(dvz_visual_set_visible(mesh, false) == DVZ_OK);
+    AT(dvz_visual_set_visible(sphere, true) == DVZ_OK);
+    AT(dvz_visual_set_material(sphere, &material) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 32, 32, &request, &result) == DVZ_OK);
+    AT(result.status == DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY);
+    AT(dvz_gpu_ctx_error_count(ctx) == 0);
+    dvz_scene_destroy(scene);
+    dvz_drp2_runtime_destroy(runtime);
+    dvz_gpu_ctx_destroy(ctx);
+    return 0;
+}
+
+
+/**
+ * Prove stationary hover consumes current GPU identities while preserving committed selection.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_scene_query_stationary_hover_updates(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_QUERY_REQUIRE_VKLITE(suite);
+    DvzGpuCtxConfig config = dvz_testing_gpu_ctx_config(suite);
+    VkPhysicalDeviceVulkan13Features features = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+        .dynamicRendering = true, .synchronization2 = true,
+    };
+    dvz_gpu_ctx_config_features13(&config, &features);
+    DvzGpuCtx* ctx = dvz_gpu_ctx(&config);
+    if (ctx == NULL)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+    DvzDrp2RuntimeConfig runtime_config =
+        dvz_drp2_runtime_vklite_config(dvz_gpu_ctx_device(ctx), dvz_gpu_ctx_alloc(ctx));
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&runtime_config);
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    DvzVisual* point = dvz_point(scene, 0);
+    AT(dvz_visual_set_query_capabilities(point, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    vec3 position[1] = {{0, 0, 0}};
+    DvzColor color[1] = {{255, 0, 0, 255}};
+    float size[1] = {12};
+    DvzVisualDataUpdate updates[3] = {
+        {.attr_name = "position", .data = position, .item_count = 1},
+        {.attr_name = "color", .data = color, .item_count = 1},
+        {.attr_name = "size", .data = size, .item_count = 1},
+    };
+    AT(dvz_visual_set_data_many(point, updates, 3) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, point, NULL) == DVZ_OK);
+    DvzLinkChannel* channel = dvz_link_channel(scene, "stationary");
+    uint64_t key[1] = {315};
+    AT(dvz_visual_set_link_keys(point, channel, key, 1) == DVZ_OK);
+    DvzItemInteraction* interaction = dvz_item_interaction(panel, NULL);
+    DvzPointerEvent move = {.type = DVZ_POINTER_EVENT_MOVE, .pos = {32, 32}};
+    AT(_scene_item_interaction_pointer(interaction, &move));
+    AT(dvz_figure_process_queries(figure, runtime, NULL) == 1);
+    DvzQueryResult query = {0};
+    AT(dvz_scene_poll_query(scene, &query));
+    AT(query.hit && query.link_key == key[0]);
+    AT(interaction->hover->has_item);
+    AT(dvz_selection_apply_query(interaction->selection, &query) == DVZ_OK);
+    AT(dvz_selection_count(interaction->selection) == 1);
+    uint64_t input_revision = figure->query_input_revision;
+    for (uint32_t frame = 0; frame < 8; frame++)
+    {
+        _scene_notify_request_frame(figure);
+        AT(dvz_figure_process_queries(figure, runtime, NULL) == 0);
+        AT(scene->pending_query_count == 0);
+        AT(figure->query_input_revision == input_revision);
+    }
+
+    position[0][0] = 2;
+    AT(dvz_visual_set_data(point, "position", position, 1) == DVZ_OK);
+    AT(scene->pending_query_count == 1);
+    AT(dvz_figure_process_queries(figure, runtime, NULL) == 1);
+    AT(dvz_scene_poll_query(scene, &query));
+    AT(!query.hit && query.status == DVZ_QUERY_STATUS_MISS);
+    AT(!interaction->hover->has_item);
+    AT(dvz_selection_count(interaction->selection) == 1);
+    position[0][0] = 0;
+    AT(dvz_visual_set_data(point, "position", position, 1) == DVZ_OK);
+    AT(dvz_figure_process_queries(figure, runtime, NULL) == 1);
+    AT(dvz_scene_poll_query(scene, &query));
+    AT(query.hit && interaction->hover->has_item);
+    key[0] = UINT64_C(0x8000000000000001);
+    AT(dvz_visual_set_link_keys(point, channel, key, 1) == DVZ_OK);
+    AT(dvz_figure_process_queries(figure, runtime, NULL) == 1);
+    AT(dvz_scene_poll_query(scene, &query));
+    AT(query.hit && query.link_key == key[0]);
+    AT(interaction->hover->item.link_key == key[0]);
+    AT(dvz_selection_count(interaction->selection) == 1);
+
+    DvzQueryRequest manual = dvz_query_request();
+    manual.request_id = 37;
+    manual.target = DVZ_SCENE_TARGET_ITEM;
+    AT(dvz_panel_query_px(panel, 32, 32, &manual) == DVZ_OK);
+    AT(dvz_figure_process_queries(figure, runtime, NULL) == 1);
+    AT(dvz_visual_set_visible(point, false) == DVZ_OK);
+    // A completed request from old query inputs cannot become a current hit when polled later.
+    AT(!dvz_scene_poll_query(scene, &query));
+    AT(dvz_figure_process_queries(figure, runtime, NULL) == 1);
+    AT(dvz_scene_poll_query(scene, &query));
+    AT(!query.hit && !interaction->hover->has_item);
+    AT(dvz_selection_count(interaction->selection) == 1);
+    AT(dvz_visual_set_visible(point, true) == DVZ_OK);
+    AT(dvz_figure_process_queries(figure, runtime, NULL) == 1);
+    AT(dvz_scene_poll_query(scene, &query));
+    AT(query.hit && interaction->hover->has_item);
+
+    color[0].a = 0;
+    AT(dvz_visual_set_data(point, "color", color, 1) == DVZ_OK);
+    AT(dvz_figure_process_queries(figure, runtime, NULL) == 1);
+    AT(dvz_scene_poll_query(scene, &query));
+    AT(!query.hit && !interaction->hover->has_item);
+    AT(dvz_selection_count(interaction->selection) == 1);
+    color[0].a = 255;
+    AT(dvz_visual_set_data(point, "color", color, 1) == DVZ_OK);
+    AT(dvz_figure_process_queries(figure, runtime, NULL) == 1);
+    AT(dvz_scene_poll_query(scene, &query));
+    AT(query.hit && interaction->hover->has_item);
+
+    DvzPointerEvent press = {
+        .type = DVZ_POINTER_EVENT_PRESS, .button = DVZ_POINTER_BUTTON_LEFT, .pos = {32, 32}};
+    (void)_scene_item_interaction_pointer(interaction, &press);
+    AT(!interaction->hover->has_item);
+    position[0][0] = 2;
+    AT(dvz_visual_set_data(point, "position", position, 1) == DVZ_OK);
+    AT(dvz_figure_process_queries(figure, runtime, NULL) == 0);
+    DvzPointerEvent drag = {
+        .type = DVZ_POINTER_EVENT_DRAG, .button = DVZ_POINTER_BUTTON_LEFT, .pos = {32, 32}};
+    (void)_scene_item_interaction_pointer(interaction, &drag);
+    DvzPointerEvent release = {
+        .type = DVZ_POINTER_EVENT_RELEASE, .button = DVZ_POINTER_BUTTON_LEFT, .pos = {32, 32}};
+    (void)_scene_item_interaction_pointer(interaction, &release);
+    AT(scene->pending_query_count == 0);
+    release.type = DVZ_POINTER_EVENT_DRAG_STOP;
+    (void)_scene_item_interaction_pointer(interaction, &release);
+    AT(scene->pending_query_count == 1);
+    AT(dvz_figure_process_queries(figure, runtime, NULL) == 1);
+    AT(dvz_scene_poll_query(scene, &query));
+    AT(!query.hit && !interaction->hover->has_item);
+    AT(dvz_selection_count(interaction->selection) == 1);
+    AT(scene->pending_query_count == 0);
+    AT(dvz_gpu_ctx_error_count(ctx) == 0);
+    dvz_scene_destroy(scene);
+    dvz_drp2_runtime_destroy(runtime);
+    dvz_gpu_ctx_destroy(ctx);
+    return 0;
+}
+
+
+
+int test_scene_mesh_fragment_clip_queries(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_QUERY_REQUIRE_VKLITE(suite);
+    DvzGpuCtxConfig gpu_cfg = dvz_testing_gpu_ctx_config(suite);
+    VkPhysicalDeviceVulkan13Features features13 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    features13.dynamicRendering = true;
+    features13.synchronization2 = true;
+    dvz_gpu_ctx_config_features13(&gpu_cfg, &features13);
+    DvzGpuCtx* ctx = dvz_gpu_ctx(&gpu_cfg);
+    AT(ctx != NULL);
+    DvzDrp2RuntimeConfig runtime_cfg =
+        dvz_drp2_runtime_vklite_config(dvz_gpu_ctx_device(ctx), dvz_gpu_ctx_alloc(ctx));
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&runtime_cfg);
+    AT(runtime != NULL);
+    DvzAlphaMode modes[] = {DVZ_ALPHA_OPAQUE, DVZ_ALPHA_BLENDED, DVZ_ALPHA_WBOIT};
+    for (uint32_t lit = 0; lit < 2; lit++)
+        for (uint32_t mode = 0; mode < 3; mode++)
+        {
+            DvzScene* scene = dvz_scene();
+            DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+            DvzPanel* panel = dvz_panel_full(figure);
+            DvzVisual* mesh = dvz_mesh(scene, 0);
+            dvz_visual_set_query_capabilities(
+                mesh, DVZ_QUERY_CAPABILITY_ITEM | DVZ_QUERY_CAPABILITY_FACE);
+            vec3 pos[6] = {{-.8f, -.8f, 0}, {.8f, -.8f, 0}, {0, .8f, 0},
+                           {-.8f, -.8f, 0}, {.8f, -.8f, 0}, {0, .8f, 0}};
+            vec3 normals[6] = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}};
+            DvzColor colors[6];
+            for (uint32_t i = 0; i < 6; i++)
+                colors[i] = (DvzColor){255, 255, 255, 255};
+            DvzIndex indices[6] = {0, 1, 2, 3, 4, 5};
+            // Identical complete footprints lie exactly on the generic signed boundary.
+            // Only the second presentation includes +0 and -0, regardless of facing.
+            vec2 clip[6] = {{-0.f, 0}, {0, 0}, {0, 0}, {0, 1}, {-0.f, 1}, {0, 1}};
+            AT(dvz_visual_set_data(mesh, "position", pos, 6) == DVZ_OK);
+            AT(dvz_visual_set_data(mesh, "color", colors, 6) == DVZ_OK);
+            if (lit)
+                AT(dvz_visual_set_data(mesh, "normal", normals, 6) == DVZ_OK);
+            AT(dvz_visual_set_index_data(mesh, indices, 6) == DVZ_OK);
+            AT(dvz_mesh_set_fragment_clip(mesh, (const vec2*)clip, 6) == DVZ_OK);
+            for (uint32_t revision = 0; revision < 3; revision++)
+                AT(dvz_mesh_set_fragment_clip(mesh, (const vec2*)clip, 6) == DVZ_OK);
+
+            DvzItemStateBufferDesc desc = dvz_item_state_buffer_desc();
+            desc.slot_count = 2;
+            DvzItemStateBuffer* bank = dvz_item_state_buffer(scene, &desc);
+            uint32_t slots[6] = {0, 0, 0, 1, 1, 1};
+            AT(dvz_visual_set_item_state_buffer(mesh, bank, slots, 6) == DVZ_OK);
+            AT(dvz_visual_set_alpha_mode(mesh, modes[mode]) == DVZ_OK);
+            AT(dvz_panel_add_visual(panel, mesh, NULL) == DVZ_OK);
+            _dvz_scene_query_timing_enable(scene, true);
+            DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+            caps.shader_format_glsl = true;
+            for (uint32_t facing = 0; facing < 2; facing++)
+            {
+                if (facing)
+                {
+                    for (uint32_t i = 0; i < 6; i++)
+                        pos[i][0] = -pos[i][0];
+                    AT(dvz_visual_set_data(mesh, "position", pos, 6) == DVZ_OK);
+                }
+                AT(dvz_panel_query_px(
+                       panel, 32, 32,
+                       &(DvzQueryRequest){
+                           DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 101 + facing,
+                           .target = DVZ_SCENE_TARGET_FACE}) == DVZ_OK);
+                AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+                DvzQueryResult result = {0};
+                AT(dvz_scene_poll_query(scene, &result));
+                AT(result.hit && result.face_id == 1);
+            }
+            uint64_t query_revision = figure->query_input_revision;
+            uint64_t uploads = scene->query_executor.query_static_cache_upload_count;
+            AT(scene->query_executor.query_static_cache_key_count == DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT);
+            uint32_t slot = 1, word = DVZ_ITEM_STATE_HOVERED;
+            AT(dvz_item_state_buffer_update(bank, &slot, &word, 1) == DVZ_OK);
+            AT(figure->query_input_revision == query_revision);
+            DvzItemStateVisualStyle style = dvz_item_state_visual_style();
+            style.visual_flags = DVZ_ITEM_STATE_VISUAL_ALPHA;
+            style.alpha = 0;
+            AT(dvz_item_state_buffer_style(bank, NULL, &style, false) == DVZ_OK);
+            AT(figure->query_input_revision == query_revision);
+            AT(dvz_panel_query_px(
+                   panel, 32, 32,
+                   &(DvzQueryRequest){
+                       DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 110,
+                       .target = DVZ_SCENE_TARGET_FACE}) == DVZ_OK);
+            AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+            DvzQueryResult result = {0};
+            AT(dvz_scene_poll_query(scene, &result));
+            AT(result.hit && result.face_id == 1);
+            // Several spatial requests and bank updates reuse the same authored profile.
+            for (uint32_t repeat = 0; repeat < 3; repeat++)
+            {
+                word = repeat % 2 ? DVZ_ITEM_STATE_SELECTED : DVZ_ITEM_STATE_HOVERED;
+                AT(dvz_item_state_buffer_update(bank, &slot, &word, 1) == DVZ_OK);
+                AT(dvz_panel_query_px(panel, 30 + repeat, 32,
+                       &(DvzQueryRequest){DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest),
+                           .request_id = 120 + repeat, .target = DVZ_SCENE_TARGET_FACE}) == DVZ_OK);
+                AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+                AT(dvz_scene_poll_query(scene, &result));
+                AT(result.hit && result.face_id == 1);
+                AT(scene->query_executor.query_static_cache_key_count == DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT);
+                AT(scene->query_executor.query_static_cache_upload_count == uploads);
+                DvzSceneQueryTiming timing = {0};
+                AT(_dvz_scene_query_timing_get(scene, &timing));
+                AT(timing.static_upload_count == 0 && timing.static_upload_bytes == 0);
+            }
+
+            // Authored clip replacement and clearing invalidate retained query coverage.
+            for (uint32_t i = 3; i < 6; i++)
+                clip[i][1] = 0;
+            AT(dvz_mesh_set_fragment_clip(mesh, (const vec2*)clip, 6) == DVZ_OK);
+            AT(dvz_panel_query_px(
+                   panel, 32, 32,
+                   &(DvzQueryRequest){
+                       DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 113,
+                       .target = DVZ_SCENE_TARGET_FACE}) == DVZ_OK);
+            AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+            AT(dvz_scene_poll_query(scene, &result));
+            AT(!result.hit);
+            AT(scene->query_executor.query_static_cache_upload_count == uploads + 1);
+            AT(dvz_mesh_set_fragment_clip(mesh, NULL, 0) == DVZ_OK);
+            AT(dvz_panel_query_px(
+                   panel, 32, 32,
+                   &(DvzQueryRequest){
+                       DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 114,
+                       .target = DVZ_SCENE_TARGET_FACE}) == DVZ_OK);
+            AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+            AT(dvz_scene_poll_query(scene, &result));
+            AT(result.hit);
+            AT(scene->query_executor.query_static_cache_upload_count == uploads + 2);
+            // Authored zero alpha remains ineligible even when decoration is hovered.
+            for (uint32_t i = 0; i < 6; i++)
+                colors[i].a = 0;
+            AT(dvz_visual_set_data(mesh, "color", colors, 6) == DVZ_OK);
+            AT(dvz_panel_query_px(
+                   panel, 32, 32,
+                   &(DvzQueryRequest){
+                       DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 112,
+                       .target = DVZ_SCENE_TARGET_FACE}) == DVZ_OK);
+            AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+            AT(dvz_scene_poll_query(scene, &result));
+            AT(!result.hit);
+            for (uint32_t i = 0; i < 6; i++)
+                colors[i].a = 255;
+            AT(dvz_visual_set_data(mesh, "color", colors, 6) == DVZ_OK);
+            AT(dvz_panel_query_px(panel, 32, 32,
+                   &(DvzQueryRequest){DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest),
+                       .request_id = 130, .target = DVZ_SCENE_TARGET_ITEM}) == DVZ_OK);
+            AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+            AT(dvz_scene_poll_query(scene, &result));
+            AT(result.hit && result.item_id == 0);
+            dvz_scene_destroy(scene);
+        }
+    dvz_drp2_runtime_destroy(runtime);
+    dvz_gpu_ctx_destroy(ctx);
+    return 0;
+}
+
+
 int test_scene_query(TstSuite* suite)
 {
     ANN(suite);
@@ -4388,6 +5875,7 @@ int test_scene_query(TstSuite* suite)
     TST_GROUP("query");
 
     TST_CASE(test_scene_query_registry_covers_active_visual_families);
+    TST_CASE(test_scene_query_dense_inputs_no_phantom);
     TST_CASE(test_scene_query_rejects_untyped_render_plan);
     TST_CASE(test_scene_query_queue_processes_native_results);
     TST_CASE(test_scene_query_queue_coalesces_pending_requests);
@@ -4419,10 +5907,19 @@ int test_scene_query(TstSuite* suite)
     TST_SCENE_QUERY_GPU_CASE(test_scene_sphere_query_preserves_camera_arcball_y_orientation);
     TST_SCENE_QUERY_GPU_CASE(test_scene_segment_query_resolves_item);
     TST_SCENE_QUERY_GPU_CASE(test_scene_path_query_resolves_item);
+    TST_SCENE_QUERY_GPU_CASE(test_scene_path_query_round_degenerate_coverage);
+    TST_CASE(test_scene_path_duplicate_lowering_preserves_source);
     TST_SCENE_QUERY_GPU_CASE(test_scene_vector_query_resolves_straight_item);
     TST_SCENE_QUERY_GPU_CASE(test_scene_vector_query_resolves_curved_item);
     TST_SCENE_QUERY_GPU_CASE(test_scene_primitive_query_resolves_item);
     TST_SCENE_QUERY_GPU_CASE(test_scene_mesh_query_resolves_item);
+    TST_SCENE_QUERY_GPU_CASE(test_scene_mesh_fragment_clip_queries);
+    TST_SCENE_QUERY_GPU_CASE(test_scene_query_scientific_composition);
+    TST_SCENE_QUERY_GPU_CASE(test_scene_query_mesh_gpu_depth);
+    TST_SCENE_QUERY_GPU_CASE(test_scene_query_mesh_depth_drives_pan);
+    TST_SCENE_QUERY_GPU_CASE(test_scene_query_stationary_hover_updates);
+    TST_SCENE_QUERY_GPU_CASE(test_scene_query_effective_alpha);
+    TST_SCENE_QUERY_GPU_CASE(test_scene_query_optional_color_and_size_aliases);
     TST_SCENE_QUERY_GPU_CASE(test_scene_mesh_query_resolves_instance_item);
     TST_SCENE_QUERY_GPU_CASE(test_scene_image_query_resolves_item);
     TST_SCENE_QUERY_GPU_CASE(test_scene_volume_query_resolves_item);

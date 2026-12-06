@@ -25,6 +25,7 @@
 #include "datoviz/math/_cglm.h"
 #include "_scene.h"
 #include "frame_demand_internal.h"
+#include "pan_anchor_internal.h"
 #include "core/scene_notify_internal.h"
 #include "datoviz/scene.h"
 #include "interaction/internal.h"
@@ -254,7 +255,7 @@ static void _scene_notify_controller_figures(const DvzController* controller)
         for (uint32_t pi = 0; pi < figure->panel_count; pi++)
             bound = bound || _scene_panel_has_controller(&figure->panels[pi], controller);
         if (bound)
-            _scene_notify_request_frame(figure);
+            _scene_notify_query_input_changed(figure);
     }
 }
 
@@ -312,7 +313,7 @@ static void _scene_controller_detach_from_panels(DvzController* controller)
     }
 
     for (uint32_t i = 0; i < affected_count; i++)
-        _scene_notify_request_frame(affected[i]);
+        _scene_notify_query_input_changed(affected[i]);
 }
 
 
@@ -514,21 +515,45 @@ static void _scene_controller_link_copy_arcball(
 {
     ANN(source);
     ANN(target);
+    float previous_zoom = target->zoom;
+    vec2 previous_pan_delta = {
+        target->pan[0] - target->pan_center[0], target->pan[1] - target->pan_center[1]};
     if ((components & DVZ_CONTROLLER_LINK_ROTATION) != 0)
     {
         mat4 model = GLM_MAT4_IDENTITY_INIT;
         dvz_arcball_model(source, model);
+        _dvz_arcball_orbit_translation(target, target->orbit_translation);
+        target->orbit_active = false;
         glm_mat4_copy(model, target->mat);
         glm_quat_identity(target->rotation);
         target->interacting = false;
     }
     if ((components & DVZ_CONTROLLER_LINK_PAN) != 0)
     {
+        vec3 translation = {0};
+        _dvz_arcball_orbit_translation(source, translation);
+        if (!target->orbit_active)
+            glm_vec3_copy(source->orbit_pivot, target->orbit_pivot);
+        _dvz_arcball_orbit_translation_set(target, translation);
         glm_vec2_copy(source->pan, target->pan);
         glm_vec2_copy(source->pan_center, target->pan_center);
     }
     if ((components & DVZ_CONTROLLER_LINK_ZOOM) != 0)
+    {
         target->zoom = source->zoom;
+        if (!(source->flags & DVZ_ARCBALL_FLAGS_PROJECTION_ZOOM) &&
+            (source->flags & DVZ_ARCBALL_FLAGS_SCREEN_PAN) &&
+            (target->flags & DVZ_ARCBALL_FLAGS_SCREEN_PAN))
+            glm_vec2_copy(source->zoom_offset, target->zoom_offset);
+    }
+    if ((target->flags & DVZ_ARCBALL_FLAGS_PROJECTION_ZOOM) &&
+        (components & (DVZ_CONTROLLER_LINK_PAN | DVZ_CONTROLLER_LINK_ZOOM)))
+    {
+        float ratio = previous_zoom / target->zoom;
+        for (uint32_t i = 0; i < 2; i++)
+            target->pan_center[i] = target->pan[i] -
+                (target->interacting && !target->orbit_active ? previous_pan_delta[i] * ratio : 0);
+    }
 }
 
 
@@ -737,6 +762,19 @@ static void _scene_controller_links_propagate_from(DvzController* source)
 
 
 /**
+ * Publish a resolved private navigation pan through the ordinary controller links.
+ *
+ * @param controller controller whose retained pan was resolved
+ */
+void _scene_controller_navigation_pan_changed(DvzController* controller)
+{
+    _scene_controller_links_propagate_from(controller);
+    _scene_notify_controller_figures(controller);
+}
+
+
+
+/**
  * Apply one camera controller state to all bound panel cameras.
  *
  * @param controller the controller
@@ -799,12 +837,16 @@ static void _scene_panel_local_pointer(
     *out = *ev;
     out->pos[0] -= x;
     out->pos[1] -= y;
-    if (ev->type == DVZ_POINTER_EVENT_DRAG || ev->type == DVZ_POINTER_EVENT_DRAG_STOP)
+    if (ev->type == DVZ_POINTER_EVENT_DRAG_START || ev->type == DVZ_POINTER_EVENT_DRAG ||
+        ev->type == DVZ_POINTER_EVENT_DRAG_STOP)
     {
         out->content.d.press_pos[0] -= x;
         out->content.d.press_pos[1] -= y;
-        out->content.d.last_pos[0] -= x;
-        out->content.d.last_pos[1] -= y;
+        if (ev->type != DVZ_POINTER_EVENT_DRAG_START)
+        {
+            out->content.d.last_pos[0] -= x;
+            out->content.d.last_pos[1] -= y;
+        }
     }
 }
 
@@ -848,12 +890,15 @@ static void _scene_panel_pointer_to_figure_coordinates(
     (void)dvz_figure_window_to_layout(
         panel->figure, ev->pos[0], ev->pos[1], window_width, window_height, content_scale_x,
         content_scale_y, &out->pos[0], &out->pos[1]);
-    if (ev->type == DVZ_POINTER_EVENT_DRAG || ev->type == DVZ_POINTER_EVENT_DRAG_STOP)
+    if (ev->type == DVZ_POINTER_EVENT_DRAG_START || ev->type == DVZ_POINTER_EVENT_DRAG ||
+        ev->type == DVZ_POINTER_EVENT_DRAG_STOP)
     {
         (void)dvz_figure_window_to_layout(
             panel->figure, ev->content.d.press_pos[0], ev->content.d.press_pos[1],
             window_width, window_height, content_scale_x, content_scale_y,
             &out->content.d.press_pos[0], &out->content.d.press_pos[1]);
+        if (ev->type == DVZ_POINTER_EVENT_DRAG_START)
+            return;
         (void)dvz_figure_window_to_layout(
             panel->figure, ev->content.d.last_pos[0], ev->content.d.last_pos[1],
             window_width, window_height, content_scale_x, content_scale_y,
@@ -891,6 +936,8 @@ static bool _scene_panel_pointer_targets(
 {
     ANN(panel);
     ANN(ev);
+    if (ev->type == DVZ_POINTER_EVENT_CANCEL)
+        return true;
     if (captured && ev->type == DVZ_POINTER_EVENT_DRAG_STOP)
         return true;
 
@@ -900,7 +947,8 @@ static bool _scene_panel_pointer_targets(
     float h = 0.0f;
     _scene_panel_pixel_rect(panel, &x, &y, &w, &h);
     vec2 pos = {ev->pos[0], ev->pos[1]};
-    if (ev->type == DVZ_POINTER_EVENT_DRAG && ev->content.d.is_press_valid)
+    if ((ev->type == DVZ_POINTER_EVENT_DRAG_START || ev->type == DVZ_POINTER_EVENT_DRAG) &&
+        ev->content.d.is_press_valid)
     {
         pos[0] = ev->content.d.press_pos[0];
         pos[1] = ev->content.d.press_pos[1];
@@ -944,6 +992,7 @@ static bool _scene_panel_dispatch_pointer_controller(
 
     bool consumed = false;
     bool links_propagated = false;
+    bool deferred_pan = false;
     DvzPanzoom* transient_panzoom_interaction = NULL;
     bool old_panzoom_interacting = false;
     DvzArcball* transient_arcball_interaction = NULL;
@@ -990,6 +1039,8 @@ static bool _scene_panel_dispatch_pointer_controller(
         vec2 old_size = {arcball->viewport_size[0], arcball->viewport_size[1]};
         mat4 old_view = GLM_MAT4_IDENTITY_INIT;
         glm_mat4_copy(arcball->view, old_view);
+        mat4 old_projection = GLM_MAT4_IDENTITY_INIT;
+        glm_mat4_copy(arcball->projection, old_projection);
         bool old_has_view = arcball->has_view;
         DvzPointerEvent local = {0};
         _scene_panel_local_pointer(ev, x, y, &local);
@@ -1009,22 +1060,26 @@ static bool _scene_panel_dispatch_pointer_controller(
             glm_mat4_identity(camera_mvp.view);
             glm_mat4_identity(camera_mvp.proj);
             dvz_camera_mvp(panel->camera, &camera_mvp);
-            _dvz_arcball_view(arcball, camera_mvp.view);
+            _dvz_arcball_camera(arcball, camera_mvp.view, camera_mvp.proj);
         }
         else
         {
             _dvz_arcball_clear_view(arcball);
         }
         consumed = dvz_arcball_pointer(arcball, &local);
+        if (consumed)
+            _scene_arcball_pan_anchor_begin(panel, controller, &local);
+        deferred_pan = arcball->pan_depth_pending;
         if (transient_interaction && consumed)
             arcball->interacting = true;
-        if (consumed)
+        if (consumed && !deferred_pan)
         {
             _scene_controller_links_propagate_from(controller);
             links_propagated = true;
         }
         glm_vec2_copy(old_size, arcball->viewport_size);
         glm_mat4_copy(old_view, arcball->view);
+        glm_mat4_copy(old_projection, arcball->projection);
         arcball->has_view = old_has_view;
         break;
     }
@@ -1075,7 +1130,9 @@ static bool _scene_panel_dispatch_pointer_controller(
     default:
         break;
     }
-    if (consumed)
+    if (consumed && deferred_pan)
+        _scene_notify_request_frame(panel->figure);
+    else if (consumed)
     {
         if (!links_propagated)
             _scene_controller_links_propagate_from(controller);
@@ -1117,7 +1174,8 @@ static bool _scene_panel_dispatch_pointer(DvzPanel* panel, const DvzPointerEvent
     {
         bool inside = _scene_panel_pointer_targets(panel, ev, false);
         // Finish captured gestures even when the pointer was released outside the panel.
-        bool finish = ev->type == DVZ_POINTER_EVENT_RELEASE ||
+        bool finish = ev->type == DVZ_POINTER_EVENT_CANCEL ||
+                      ev->type == DVZ_POINTER_EVENT_RELEASE ||
                       ev->type == DVZ_POINTER_EVENT_DRAG_STOP;
         if (inside || finish)
         {
@@ -1396,6 +1454,14 @@ DvzControllerLink* dvz_controller_link(
         return NULL;
     if (!_scene_controller_link_components_valid(source, target, components))
         return NULL;
+    if ((components & DVZ_CONTROLLER_LINK_PAN) && source->arcball != NULL &&
+        target->arcball != NULL &&
+        ((source->arcball->flags ^ target->arcball->flags) & DVZ_ARCBALL_FLAGS_SCREEN_PAN))
+        return NULL;
+    if ((components & (DVZ_CONTROLLER_LINK_PAN | DVZ_CONTROLLER_LINK_ZOOM)) &&
+        source->arcball != NULL && target->arcball != NULL &&
+        ((source->arcball->flags ^ target->arcball->flags) & DVZ_ARCBALL_FLAGS_PROJECTION_ZOOM))
+        return NULL;
 
     DvzControllerLink* link = NULL;
     for (uint32_t i = 0; i < scene->controller_link_count; i++)
@@ -1652,7 +1718,7 @@ DvzResult dvz_panel_bind_controller(DvzPanel* panel, DvzController* controller, 
     default:
         return -1;
     }
-    _scene_notify_request_frame(panel->figure);
+    _scene_notify_query_input_changed(panel->figure);
     return 0;
 }
 

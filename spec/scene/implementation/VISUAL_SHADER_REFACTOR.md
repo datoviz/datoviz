@@ -24,9 +24,12 @@ Locations and bindings must match `_scene_visual_pipeline_desc()` and shader sou
 | Point/pixel picking | `0`: `vec3 position`, `2`: `float size`; item id is derived from vertex index |
 | Marker | `0`: `vec3 position`, `1`: `rgba8 color`, `2`: `float size`, `3`: `float angle`, `4`: `uint32 shape` |
 | Primitive/mesh/path-strip | `0`: `vec3 position`, `1`: `rgba8 color`, optional `2`: `vec3 normal` |
-| Segment/path-stroke | `0`: `vec3 start`, `1`: `vec3 end`, `2`: `rgba8 color`, `3`: `float width` |
+| Segment | `0`: `vec3 start`, `1`: `vec3 end`, `2`: `rgba8 color`, `3`: `float width` |
+| Path stroke / curved vector | `0..3`: `vec3 previous/start/end/next`, `4`: `rgba8 color`, `5`: `float width`, `6`: `uint flags`, `7`: `float distance`, `8..9`: `vec4 original endpoint xyz/disk radius` |
 | Image | `0`: `vec3 position`, `1`: `vec2 texcoord` |
 | Volume | `0`: `vec3 position`, `1`: `vec3 texcoord` |
+
+Path attributes `7..9` share resource binding `7` with a 36-byte stride and byte offsets `0`, `4`, and `20`. This keeps eight buffers while allowing ten attributes. Closed paths and curved vectors store zero disk radii. Endpoint deltas use linear screen interpolation, including request-centered query projections; the endpoint centers always come from the whole authored subpath.
 
 Use the same `DvzFormat`, stride, binding, and location in shader inputs and DRP2 pipeline metadata.
 Picking variants may intentionally drop color/material bindings; keep that special case explicit.
@@ -42,6 +45,8 @@ Set ordering is part of the scene shader ABI and is mirrored by `src/scene/_scen
 | `1` | Image | `0`: sampled texture, `1`: sampler |
 | `1` | Volume | `0`: volume texture, `1`: sampler, `2`: volume/state uniform, `3`: optional depth texture, `4`: scalar transfer texture |
 | `2` | Scene occlusion | `0`: depth texture, `1`: sampler, `2`: occlusion uniform |
+
+`DvzSceneMaterialParams.model` stores material model, opacity, effective-alpha cutoff and `DvzAlphaMode` in its four float lanes. The cutoff is independently retained, defaults to 0.5, and does not change the public material descriptor or uniform size. `scene_alpha.glsl` and `scene_alpha.wgsl` share positive-alpha validity and masked cutoff comparison; family evaluators must supply effective alpha before any participating color or depth product is written.
 
 Only one set-1 layout is used by a visual pipeline. Scene occlusion moves to set `2` when another set
 `1` layout is already present. Fixed-controller visuals still use set `0`, but with identity MVP data.
@@ -157,3 +162,9 @@ Run the narrowest useful loop, then broaden only as needed:
 - Use `DVZ_DRP2_TRACE=1` or `DVZ_DRP2_TRACE=full` when investigating unexpected app-frame stream churn.
 
 For docs-only updates, do not touch source code; record changed documentation files in the final summary.
+
+## Indexed item-state ABI
+
+Ordinary untextured indexed triangle meshes with a typed state bank use vertex location `7` as a per-vertex `uint32_t` bank index. Set `1` retains material at binding `0`, shared item-state style at binding `1`, panel lights at binding `4`, and adds a read-only vertex-stage storage buffer of packed `uint32_t` words at binding `2`. The indexed layout has a separate persistent layout/cache identity from the existing dense instance-state layout. `indexed_item_state`, `lit_indexed_item_state`, `wboit_indexed_item_state`, and `wboit_lit_indexed_item_state` are distinct semantic pipeline variants. Picking/query shaders omit this decoration lookup and preserve authored alpha/geometry inputs.
+
+Authored mesh fragment coverage appends a per-vertex `vec2` at location `8`, a perspective distance at varying location `5`, and a flat include-zero `uint` at varying location `6`. Covered stock opaque/blended/WBOIT and explicit-identity query variants share the exact positive-or-inclusive-zero predicate. GLSL wrappers share stock bodies and the coverage helper; WGSL variants share the predicate and state-style helpers. Covered variants and cache keys are distinct, while material, bank, and light bindings retain their existing ABI.

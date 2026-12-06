@@ -1916,13 +1916,38 @@ DVZ_EXPORT bool dvz_visual_depth_test(const DvzVisual* visual);
  * This controls which transparency path the scene planner should use for the visual. Use
  * DVZ_ALPHA_BLENDED for ordinary source-over alpha blending, DVZ_ALPHA_WBOIT for weighted
  * blended order-independent transparency, and DVZ_ALPHA_DEPTH_PEEL for the depth-peeling
- * order-independent transparency path.
+ * order-independent transparency path. DVZ_ALPHA_MASK uses the retained alpha cutoff on
+ * supported textured meshes; discarded fragments do not write color or depth.
  *
  * @param visual the visual
  * @param mode the alpha handling mode
  * @return 0 on success, -1 on error
  */
 DVZ_EXPORT DvzResult dvz_visual_set_alpha_mode(DvzVisual* visual, DvzAlphaMode mode);
+
+
+/**
+ * Set the effective-alpha cutoff used by DVZ_ALPHA_MASK.
+ *
+ * The cutoff defaults to 0.5 and must be finite and in [0, 1]. Masked fragments with effective
+ * alpha below the cutoff are discarded; equality survives. Effective zero alpha is always
+ * discarded. Setting a material preserves this independently retained cutoff. Mask support
+ * currently requires a textured mesh; unsupported families and products fail validation.
+ *
+ * @param visual the visual
+ * @param cutoff effective-alpha cutoff
+ * @return 0 on success, -1 on invalid input or forbidden mutation
+ */
+DVZ_EXPORT DvzResult dvz_visual_set_alpha_cutoff(DvzVisual* visual, float cutoff);
+
+
+/**
+ * Return the retained effective-alpha cutoff.
+ *
+ * @param visual the visual
+ * @return effective-alpha cutoff
+ */
+DVZ_EXPORT float dvz_visual_alpha_cutoff(const DvzVisual* visual);
 
 
 /**
@@ -2318,6 +2343,8 @@ DVZ_EXPORT DvzResult dvz_visual_set_strings(
  * attributes, such as point position/color/size. All updates are validated before any existing
  * attribute payload is replaced. Every update in the batch must use the same item_count, and any
  * existing dense per-item attribute with a different item_count must also be included in the batch.
+ * Zero item counts clear the payload; data may be NULL for these updates. Include every populated
+ * per-item attribute when clearing a visual. Later nonempty batches restore the same visual.
  * Retained mutation is legal after frame artifact creation; changes are reflected only in later
  * artifacts.
  *
@@ -3061,6 +3088,27 @@ DVZ_EXPORT DvzVisual* dvz_primitive(
  */
 DVZ_EXPORT DvzVisual* dvz_mesh(DvzScene* scene, uint32_t flags);
 
+/**
+ * Copy authored per-vertex fragment coverage for an ordinary triangle mesh.
+ *
+ * Each vec2 stores signed distance and an exact 0/1 zero-inclusion flag. The distance is
+ * perspective-interpolated; positive fragments survive, negative fragments are discarded,
+ * and zero survives only when the triangle's flag is one. Flags must agree at all vertices
+ * of each triangle. NULL with vertex_count zero clears coverage. No epsilon is applied.
+ *
+ * Supported: untextured, noninstanced OPAQUE/BLENDED/WBOIT meshes, optionally with an indexed
+ * state bank. Dense item_state, MASK, depth peeling and scene-depth production/consumption
+ * conflict. Index data must be CPU-backed and must not advertise storage usage.
+ * These authored coverage inputs affect both rendering and FACE/ITEM identity queries.
+ *
+ * @param mesh the mesh
+ * @param clip copied float32 [vertex_count,2] values, or NULL to clear
+ * @param vertex_count exact position count, or zero when clearing
+ * @return DVZ_OK on success, DVZ_ERROR without mutation on invalid input
+ */
+DVZ_EXPORT DvzResult
+dvz_mesh_set_fragment_clip(DvzVisual* mesh, const vec2* clip, uint32_t vertex_count);
+
 
 /**
  * Upload a CPU geometry object into a mesh visual.
@@ -3734,6 +3782,23 @@ DVZ_EXPORT DvzVisual* dvz_path(DvzScene* scene, uint32_t flags);
  */
 DVZ_EXPORT DvzResult
 dvz_path_set_caps(DvzVisual* visual, DvzSegmentCap start_cap, DvzSegmentCap end_cap);
+
+/**
+ * Exclude disks around each open stroked subpath's authored endpoints.
+ *
+ * All segments exclude the union of the endpoint disks, including later returns into a disk.
+ * Radii use logical screen pixels, default to zero, and must be finite and nonnegative.
+ * Coverage is zero through the radius and feathers over one physical pixel outside it.
+ * Closed subpaths and primitive line-strip paths ignore these gaps. An endpoint outside the
+ * camera's near/far depth interval contributes no disk. Positions and depth testing are unchanged.
+ *
+ * @param visual path visual
+ * @param start_px start disk radius in logical pixels
+ * @param end_px end disk radius in logical pixels
+ * @return DVZ_OK on success, or an error on invalid input or forbidden mutation
+ */
+DVZ_EXPORT DvzResult dvz_path_set_endpoint_gaps(DvzVisual* visual, float start_px, float end_px);
+
 
 
 /**

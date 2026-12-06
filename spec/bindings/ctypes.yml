@@ -132,6 +132,8 @@ layout_records:
     - DvzGuideLayout
     - DvzGuiDataEvent
     - DvzGuiDataStyle
+    - DvzGuiTreeTextSpan
+    - DvzGuiTreeAnnotation
     - DvzGuiTableColumnDesc
     - DvzInteropBufferExport
     - DvzInteropBufferExportConfig
@@ -271,12 +273,17 @@ concrete_records:
 callback_functions:
   subscription:
     - dvz_anim_timer
+    - dvz_view_post
+  subscription_id:
     - dvz_input_subscribe_event
     - dvz_input_subscribe_keyboard
     - dvz_input_subscribe_pointer
     - dvz_input_subscribe_resize
     - dvz_input_subscribe_scale
-    - dvz_view_post
+    - dvz_window_subscribe_host_input
+  unsubscribe_id:
+    - dvz_input_unsubscribe
+    - dvz_window_unsubscribe_host_input
   setter:
     - dvz_canvas_set_draw_callback
     - dvz_view_set_frame_callback
@@ -460,6 +467,37 @@ array_facade:
         count_from: shape0
         lifetime: copied_before_return
 
+  dvz_item_state_buffer_update:
+    groups:
+      - pointer_arg: slots
+        count_arg: update_count
+        count_from: shape0
+        dtype: uint32
+        lifetime: copied_before_return
+      - pointer_arg: words
+        count_arg: update_count
+        count_from: shape0
+        dtype: uint32
+        lifetime: copied_before_return
+
+  dvz_visual_set_item_state_buffer:
+    groups:
+      - pointer_arg: indices
+        count_arg: vertex_count
+        count_from: shape0
+        dtype: uint32
+        lifetime: copied_before_return
+
+  dvz_mesh_set_fragment_clip:
+    groups:
+      - pointer_arg: clip
+        count_arg: vertex_count
+        count_from: shape0
+        dtype: float32
+        shape_tail: [2]
+        nullable: true
+        lifetime: copied_before_return
+
   dvz_visual_set_index_data:
     groups:
       - pointer_arg: indices
@@ -473,6 +511,12 @@ array_facade:
 
   dvz_gui_tree_set_swatches:
     special: gui_tree_set_swatches
+
+  dvz_gui_tree_set_projection:
+    special: gui_tree_set_projection
+
+  dvz_gui_tree_set_annotations:
+    special: gui_tree_set_annotations
 
   dvz_gui_tree_set_styles:
     special: gui_tree_set_styles

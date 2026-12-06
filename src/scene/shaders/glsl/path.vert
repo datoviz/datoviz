@@ -2,6 +2,8 @@
 
 #include "common.glsl"
 #include "stroke.glsl"
+#define DVZ_PATH_GAP_VERTEX
+#include "path_gap.glsl"
 
 layout(set = 1, binding = 0) uniform SceneMaterial {
     vec4 params;
@@ -22,15 +24,20 @@ layout(location = 4) in vec4 inColor;
 layout(location = 5) in float inLineWidth;
 layout(location = 6) in uint inPathFlags;
 layout(location = 7) in float inPathDistance;
+layout(location = 8) in vec4 inEndpointStart;
+layout(location = 9) in vec4 inEndpointEnd;
 
 layout(location = 0) out vec4 fragColor;
-layout(location = 1) out vec2 fragCoord;
+layout(location = 1) noperspective out vec2 fragCoord;
 layout(location = 2) out float fragLength;
-layout(location = 3) out float fragLineWidth;
+layout(location = 3) noperspective out float fragLineWidth;
 layout(location = 4) out float fragHasPrev;
 layout(location = 5) out float fragHasNext;
-layout(location = 6) out vec2 fragBevelDistance;
+layout(location = 6) noperspective out vec2 fragBevelDistance;
 layout(location = 7) out float fragJoinSplitDistance;
+
+layout(location = 8) noperspective out vec3 fragGapStart;
+layout(location = 9) noperspective out vec3 fragGapEnd;
 
 const uint SIDE_NEGATIVE = 0x01u;
 const uint ENDPOINT_END = 0x02u;
@@ -63,6 +70,8 @@ float computeU(vec2 p0, vec2 p1, vec2 p)
 
 void main()
 {
+    fragGapStart = vec3(0.0);
+    fragGapEnd = vec3(0.0);
     bool sideNegative = (inPathFlags & SIDE_NEGATIVE) != 0u;
     bool endpointEnd = (inPathFlags & ENDPOINT_END) != 0u;
     bool hasPrev = (inPathFlags & HAS_PREV) != 0u;
@@ -174,6 +183,14 @@ void main()
             pixel = p1 - capExtension * v1 + side * capHalfWidth * n1;
             fragCoord = vec2(-capExtension, side * capHalfWidth);
         }
+        else if (joinType == 1)
+        {
+            // A round join is the union of segment capsules. Its support is
+            // bounded even when neighbours coincide or reverse direction.
+            float extension = joinPrev ? halfWidth : 0.0;
+            pixel = p1 - extension * v1 + side * halfWidth * n1;
+            fragCoord = vec2(-extension, side * halfWidth);
+        }
         else
         {
             pixel = p1 + side * lengthStart * miterStart;
@@ -189,6 +206,12 @@ void main()
             pixel = p2 + capExtension * v1 + side * capHalfWidth * n1;
             fragCoord = vec2(lengthPx + capExtension, side * capHalfWidth);
         }
+        else if (joinType == 1)
+        {
+            float extension = joinNext ? halfWidth : 0.0;
+            pixel = p2 + extension * v1 + side * halfWidth * n1;
+            fragCoord = vec2(lengthPx + extension, side * halfWidth);
+        }
         else
         {
             pixel = p2 + side * lengthEnd * miterEnd;
@@ -196,6 +219,8 @@ void main()
         }
     }
 
+    fragGapStart = dvz_path_endpoint_delta(pixel, inEndpointStart);
+    fragGapEnd = dvz_path_endpoint_delta(pixel, inEndpointEnd);
     vec4 referenceClip = endpointEnd ? p2Clip : p1Clip;
     gl_Position = topLeftPixelToDeviceClip(pixel, referenceClip);
 
@@ -212,6 +237,19 @@ void main()
                                   : -startDistance;
     fragBevelDistance.y = hasNext ? (endpointEnd ? -side * d1 * endDistance : -endDistance)
                                   : -endDistance;
+    if (joinType == 1)
+    {
+        // Adjacent capsules share one hard bisector boundary, so coverage and
+        // authored alpha are applied once. A true reversal has no bisector;
+        // keep its bounded retracing geometry instead of erasing a branch.
+        vec2 startSplit = v0 + v1;
+        vec2 endSplit = v1 + v2;
+        fragBevelDistance = vec2(1.0, -1.0);
+        if (joinPrev && length(startSplit) > 1e-3 && lengthPx > 1e-6)
+            fragBevelDistance.x = dot(pixel - p1, normalize(startSplit));
+        if (joinNext && length(endSplit) > 1e-3 && lengthPx > 1e-6)
+            fragBevelDistance.y = dot(pixel - p2, normalize(endSplit));
+    }
     fragLength = lengthPx;
     fragLineWidth = strokeWidth;
     fragHasPrev = hasPrev ? 1.0 : 0.0;

@@ -24,12 +24,13 @@
 #include "_scene_resource_key.h"
 #include "_shader_registry.h"
 #include "_technique.h"
+#include "_visual_internal.h"
 #include "_visual_pipeline.h"
 #include "_visual_pipeline_internal.h"
-#include "render_contract/render_contract.h"
-#include "registry/registry.h"
-#include "scene_emit/visual_lowering.h"
 #include "datoviz/drp2/enums.h"
+#include "registry/registry.h"
+#include "render_contract/render_contract.h"
+#include "scene_emit/visual_lowering.h"
 
 
 /*************************************************************************************************/
@@ -46,12 +47,14 @@
 const char* _scene_visual_alpha_eligibility_error(
     DvzSceneVisualDescKind kind, DvzAlphaMode alpha_mode)
 {
-    if (alpha_mode == DVZ_ALPHA_MASK)
-        return "alpha mask requires cutoff semantics, which are not implemented";
+    if (alpha_mode == DVZ_ALPHA_MASK && kind != DVZ_SCENE_VISUAL_DESC_TEXTURED_MESH)
+        return "alpha mask requires family-conformant effective-alpha cutoff semantics; "
+               "currently supported only for textured mesh visuals";
     if (alpha_mode == DVZ_ALPHA_WBOIT &&
-        kind != DVZ_SCENE_VISUAL_DESC_PRIMITIVE && kind != DVZ_SCENE_VISUAL_DESC_SPLAT)
+        kind != DVZ_SCENE_VISUAL_DESC_PRIMITIVE && kind != DVZ_SCENE_VISUAL_DESC_SPLAT &&
+        kind != DVZ_SCENE_VISUAL_DESC_POINT && kind != DVZ_SCENE_VISUAL_DESC_TEXTURED_MESH)
         return "WBOIT requires family-conformant accumulation shaders; currently supported "
-               "only for ordinary mesh/primitive and splat visuals";
+               "only for ordinary mesh/primitive, point, textured mesh and splat visuals";
     if (alpha_mode == DVZ_ALPHA_DEPTH_PEEL && kind != DVZ_SCENE_VISUAL_DESC_PRIMITIVE)
         return "depth peeling requires family-conformant coverage and bounds shaders; "
                "currently supported only for ordinary mesh/primitive visuals";
@@ -72,8 +75,16 @@ const char* _scene_visual_technique_eligibility_error(const DvzVisual* visual)
     DvzVisualLowering lowering = {0};
     if (!_scene_visual_lowering_resolve(visual, &lowering))
         return "visual family lowering is unavailable";
+    if (visual->ops != NULL && visual->ops->eligibility_error != NULL)
+    {
+        const char* family_error = visual->ops->eligibility_error(visual);
+        if (family_error != NULL)
+            return family_error;
+    }
     if (visual->paint)
     {
+        if (_visual_family_state(visual)->item_state_bank != NULL)
+            return "ordered paint does not support indexed item-state banks";
         if (visual->material.depth_cue_enabled)
             return "ordered paint does not support depth cueing";
         if (lowering.renderable_kind == DVZ_RENDERABLE_VOLUME_PROXY)
@@ -93,13 +104,33 @@ const char* _scene_visual_technique_eligibility_error(const DvzVisual* visual)
     const char* error = _scene_visual_alpha_eligibility_error(lowering.desc_kind, visual->alpha_mode);
     if (error != NULL)
         return error;
+    bool indexed_state = _visual_family_state(visual)->item_state_bank != NULL;
+    if (indexed_state)
+    {
+        int pos = _attr_index(visual, "position");
+        int indices = _attr_index(visual, "state_index");
+        const DvzVisualFamilyState* state = _visual_family_state(visual);
+        if (lowering.desc_kind != DVZ_SCENE_VISUAL_DESC_PRIMITIVE || state->field != NULL ||
+            state->buffer == NULL || state->topology != DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST ||
+            _scene_visual_has_dense_attr(visual, "instance_transform") ||
+            _scene_visual_has_dense_attr(visual, "item_state") || pos < 0 || indices < 0 ||
+            visual->attrs[pos].item_count != visual->attrs[indices].item_count)
+            return "indexed state requires an ordinary indexed triangle mesh with exact vertex "
+                   "indices";
+        if ((visual->alpha_mode != DVZ_ALPHA_OPAQUE && visual->alpha_mode != DVZ_ALPHA_BLENDED &&
+             visual->alpha_mode != DVZ_ALPHA_WBOIT) ||
+            visual->scene_occluder)
+            return "indexed state supports OPAQUE/BLENDED/WBOIT only and excludes scene-occlusion "
+                   "production";
+    }
     bool item_state = _scene_visual_has_dense_attr(visual, "item_state");
     bool instanced = _scene_visual_has_dense_attr(visual, "instance_transform");
     if (item_state && (visual->alpha_mode == DVZ_ALPHA_WBOIT ||
                        visual->alpha_mode == DVZ_ALPHA_DEPTH_PEEL))
         return "OIT shaders do not preserve mesh item-state visibility and styling";
     if (visual->scene_occluder && (item_state || instanced))
-        return "scene occlusion depth does not preserve item-state coverage or instanced transforms";
+        return "scene occlusion depth does not preserve item-state coverage or instanced "
+               "transforms";
     if (visual->scene_occluder && lowering.desc_kind != DVZ_SCENE_VISUAL_DESC_PRIMITIVE &&
         lowering.desc_kind != DVZ_SCENE_VISUAL_DESC_VOLUME)
         return "scene occlusion requires family-conformant depth coverage; currently supported "
@@ -196,7 +227,7 @@ void _scene_visual_pass_caps_resolve(
         kind == DVZ_SCENE_VISUAL_DESC_LABELS_UINT;
     out->uses_glyph_set = kind == DVZ_SCENE_VISUAL_DESC_GLYPH;
     out->uses_volume_set = volume;
-    out->supports_depth_cue = (primitive && has_normals) || point_like || sphere;
+    out->supports_depth_cue = (raster_mesh && has_normals) || point_like || sphere;
     out->depth_cue_enabled = out->supports_depth_cue && depth_cue_enabled;
 
     const bool surface_layer = baseline_layer == DVZ_SCENE_VISUAL_LAYER_SURFACE_OPAQUE ||
@@ -310,7 +341,8 @@ bool _scene_visual_default_pass_caps(
         visual->material.depth_cue_enabled, visual->depth_test_enabled, ops->baseline_layer,
         ops->baseline_product_caps, ops->baseline_phase_participation, out);
     if (_scene_visual_has_dense_attr(visual, "item_state") ||
-        _scene_visual_has_dense_attr(visual, "instance_transform"))
+        _scene_visual_has_dense_attr(visual, "instance_transform") ||
+        _scene_visual_has_dense_attr(visual, "fragment_clip"))
     {
         out->eligible_for_gbuffer = false;
         out->product_caps &= ~(uint32_t)DVZ_SCENE_VISUAL_PRODUCT_CAP_PRODUCE_SURFACE_NORMAL;
@@ -475,7 +507,7 @@ bool _scene_visual_pass_caps_from_desc(
         visual->kind, alpha_mode, controller_mode, visual->has_normal,
         visual->material_buffer_id != 0, visual->depth_cue_enabled, visual->depth_test_enabled,
         baseline_layer, baseline_product_caps, baseline_phase_participation, out);
-    if (visual->has_item_state || visual->has_instance_transform)
+    if (visual->has_item_state || visual->has_instance_transform || visual->has_fragment_clip)
     {
         out->eligible_for_gbuffer = false;
         out->product_caps &= ~(uint32_t)DVZ_SCENE_VISUAL_PRODUCT_CAP_PRODUCE_SURFACE_NORMAL;

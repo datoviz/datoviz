@@ -8,9 +8,9 @@ generated in Vulkan-capable environments and should not be committed accidentall
 
 ## Evidence Counts
 
-- Reviewed public C examples generated for the website: 119
-- Examples declaring screenshot validation: 107
-- Examples that should have video or motion evidence: 8
+- Reviewed public C examples generated for the website: 122
+- Examples declaring screenshot validation: 110
+- Examples that should have video or motion evidence: 10
 
 ## Commands
 
@@ -49,6 +49,7 @@ and should be committed through that submodule, not copied into the main reposit
 | [Fly Controller](features/controller-fly.md) | [`examples/c/features/controller_fly.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/controller_fly.c) | `supported` | `smoke+interaction+screenshot` |
 | [Turntable Controller](features/controller-turntable.md) | [`examples/c/features/controller_turntable.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/controller_turntable.c) | `supported` | `smoke+interaction+screenshot` |
 | [Textured Mesh](features/mesh-texture.md) | [`examples/c/features/mesh_texture.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/mesh_texture.c) | `supported` | `smoke+interaction+screenshot` |
+| [Sampled Planes](features/sampled-planes.md) | [`examples/c/features/sampled_planes.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/sampled_planes.c) | `supported` | `smoke+interaction+screenshot+video` |
 | [Mesh Materials](features/material-mesh.md) | [`examples/c/features/material_mesh.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/material_mesh.c) | `supported` | `smoke+screenshot` |
 | [Lighting](features/lighting.md) | [`examples/c/features/lighting.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/lighting.c) | `supported` | `smoke+screenshot` |
 | [User Scale](features/user-scale.md) | [`examples/c/features/user_scale.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/user_scale.c) | `supported` | `smoke+interaction+screenshot` |
@@ -62,6 +63,7 @@ and should be committed through that submodule, not copied into the main reposit
 | [View-Space Ambient Occlusion](features/technique-ao.md) | [`examples/c/features/technique_ao.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/technique_ao.c) | `supported` | `smoke+screenshot` |
 | [Multisample Antialiasing](features/technique-msaa.md) | [`examples/c/features/technique_msaa.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/technique_msaa.c) | `supported` | `smoke+screenshot` |
 | [Depth Cue](features/technique-depth-cue.md) | [`examples/c/features/technique_depth_cue.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/technique_depth_cue.c) | `supported` | `smoke+screenshot` |
+| [Scientific 3D Transparency](features/scientific-wboit.md) | [`examples/c/features/scientific_wboit.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/scientific_wboit.c) | `supported` | `smoke+interaction+screenshot+video` |
 | [Transparency Order](features/technique-transparency.md) | [`examples/c/features/technique_transparency.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/technique_transparency.c) | `supported` | `smoke+screenshot` |
 | [Guide Lines](features/guide-lines.md) | [`examples/c/features/guide_lines.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/guide_lines.c) | `supported` | `smoke+screenshot` |
 | [Guide Spans](features/guide-spans.md) | [`examples/c/features/guide_spans.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/guide_spans.c) | `supported` | `smoke+screenshot` |
@@ -93,6 +95,7 @@ and should be committed through that submodule, not copied into the main reposit
 | [Picking](features/picking.md) | [`examples/c/features/picking.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/picking.c) | `supported` | `smoke+interaction+screenshot` |
 | [Pixel Selection](features/selection-pixel.md) | [`examples/c/features/selection_pixel.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/selection_pixel.c) | `supported` | `smoke+interaction+screenshot` |
 | [Sphere Selection](features/selection-sphere.md) | [`examples/c/features/selection_sphere.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/selection_sphere.c) | `supported` | `smoke+interaction+screenshot` |
+| [Indexed Item State](features/indexed-item-state.md) | [`examples/c/features/indexed_item_state.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/indexed_item_state.c) | `supported` | `smoke+animation+screenshot` |
 | [Mesh Instance Selection](features/selection-mesh-instances.md) | [`examples/c/features/selection_mesh_instances.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/selection_mesh_instances.c) | `supported` | `smoke+interaction+screenshot` |
 | [Isolines](features/isolines.md) | [`examples/c/features/isolines.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/isolines.c) | `supported` | `smoke+screenshot` |
 | [Builtin Shapes 2D](features/builtin-shapes-2d.md) | [`examples/c/features/builtin_shapes_2d.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/builtin_shapes_2d.c) | `supported` | `smoke+screenshot` |

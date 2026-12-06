@@ -25,6 +25,7 @@
 #include "datoviz/input/router.h"
 #include "datoviz/window.h"
 #include "window_internal.h"
+#include "_window_wake.h"
 
 
 
@@ -574,7 +575,7 @@ void _dvz_window_metrics_resolve(
  * @param window window whose router receives the resize event
  * @param metrics normalized metrics snapshot
  */
-void _dvz_window_backend_emit_metrics(DvzWindow* window, const DvzWindowMetrics* metrics)
+void _dvz_window_apply_metrics(DvzWindow* window, const DvzWindowMetrics* metrics)
 {
     ANN(window);
     ANN(metrics);
@@ -596,6 +597,20 @@ void _dvz_window_backend_emit_metrics(DvzWindow* window, const DvzWindowMetrics*
         .content_scale_y = metrics->device_scale.y,
     };
     dvz_input_emit_resize(window->router, &resize);
+}
+
+
+
+/**
+ * Send backend metric changes through the same capture boundary as other originals.
+ * @param window owning host
+ * @param metrics complete resolved metrics
+ */
+void _dvz_window_backend_emit_metrics(DvzWindow* window, const DvzWindowMetrics* metrics)
+{
+    DvzHostInputEvent event = {.type = DVZ_HOST_INPUT_METRICS, .metrics = *metrics,
+                              .timestamp_ns = dvz_input_timestamp_ns()};
+    (void)dvz_window_emit_host_input(window, &event, DVZ_HOST_INPUT_LIVE);
 }
 
 
@@ -808,6 +823,7 @@ dvz_window_create(DvzWindowHost* host, DvzBackend backend, const DvzWindowConfig
     if (window->gesture_handler == NULL)
     {
         dvz_input_router_destroy(window->router);
+        dvz_free(window->input_subscriptions);
         dvz_free(window);
         return NULL;
     }
@@ -821,11 +837,13 @@ dvz_window_create(DvzWindowHost* host, DvzBackend backend, const DvzWindowConfig
         slot->available = false;
         dvz_pointer_gesture_handler_destroy(window->gesture_handler);
         dvz_input_router_destroy(window->router);
+        dvz_free(window->input_subscriptions);
         dvz_free(window);
         if (slot->backend.type != DVZ_BACKEND_OFFSCREEN)
             return dvz_window_create(host, DVZ_BACKEND_OFFSCREEN, &chosen);
         return NULL;
     }
+    window->frame_pending = false;
     _window_array_add(host, window);
     return window;
 }
@@ -845,6 +863,7 @@ void dvz_window_destroy(DvzWindow* window)
     dvz_pointer_gesture_handler_destroy(window->gesture_handler);
     window->gesture_handler = NULL;
     dvz_input_router_destroy(window->router);
+    dvz_free(window->input_subscriptions);
     _window_array_remove(window->host, window);
     dvz_free(window);
 }
@@ -1004,6 +1023,23 @@ void dvz_window_host_wait_timeout(DvzWindowHost* host, double seconds)
         sleep_us = 1000;
     dvz_sleep_us(sleep_us);
     _window_host_clear_frame_pending(host);
+}
+
+
+
+/**
+ * Interrupt the native event wait without inspecting mutable window or GUI registries.
+ *
+ * GLFW is the native blocking event backend; headless waits are bounded polling and wrapped
+ * hosts retain their explicit view request callback. This may be called from a worker while
+ * the owning host is alive, and deliberately does not mutate per-window frame demand.
+ *
+ * @param host live app window host
+ */
+void _dvz_window_host_wake(DvzWindowHost* host)
+{
+    ANN(host);
+    _dvz_window_glfw_wake();
 }
 
 
@@ -1238,4 +1274,45 @@ void dvz_window_backend_emit_scale(DvzWindow* window, float content_scale_x, flo
     DvzInputScaleEvent scale = {
         .content_scale_x = content_scale_x, .content_scale_y = content_scale_y};
     dvz_input_emit_scale(window->router, &scale);
+}
+
+
+
+/**
+ * Fit native content bounds to the available decorated monitor workarea.
+ *
+ * @param bounds in/out x, y, width, height in native window coordinates
+ * @param workarea monitor x, y, width, height
+ * @param frame left, top, right, bottom decoration widths
+ */
+void _dvz_window_fit_workarea(
+    int32_t bounds[4], const int32_t workarea[4], const int32_t frame[4])
+{
+    ANN(bounds);
+    ANN(workarea);
+    ANN(frame);
+    if (workarea[2] <= 0 || workarea[3] <= 0)
+        return;
+    for (uint32_t axis = 0; axis < 2; axis++)
+    {
+        const int64_t leading = frame[axis] > 0 ? frame[axis] : 0;
+        const int64_t trailing = frame[axis + 2] > 0 ? frame[axis + 2] : 0;
+        const int64_t available = (int64_t)workarea[axis + 2] - leading - trailing;
+        const int32_t limit = available > 0 ? (int32_t)available : 1;
+        if (bounds[axis + 2] > limit)
+            bounds[axis + 2] = limit;
+        const int64_t low = (int64_t)workarea[axis] + leading;
+        const int64_t high = (int64_t)workarea[axis] + workarea[axis + 2] -
+                             bounds[axis + 2] - trailing;
+        int64_t position = bounds[axis];
+        if (position > high)
+            position = high;
+        if (position < low)
+            position = low;
+        if (position < INT32_MIN)
+            position = INT32_MIN;
+        if (position > INT32_MAX)
+            position = INT32_MAX;
+        bounds[axis] = (int32_t)position;
+    }
 }

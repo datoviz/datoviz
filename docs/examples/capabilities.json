@@ -3,11 +3,11 @@
   "source": "examples/c/MANIFEST.yaml",
   "generated_by": "tools/build_capabilities.py",
   "example_manifest": "docs/examples/examples.json",
-  "example_count": 119,
+  "example_count": 122,
   "categories": {
     "advanced": 6,
     "composite": 2,
-    "feature": 71,
+    "feature": 74,
     "runtime": 5,
     "showcase": 18,
     "start": 1,
@@ -17,7 +17,7 @@
     "diagnostic": 1,
     "experimental": 19,
     "prototype": 1,
-    "supported": 98
+    "supported": 101
   },
   "capabilities": {
     "composites": {
@@ -182,7 +182,7 @@
         ]
       },
       "synthetic": {
-        "count": 105,
+        "count": 108,
         "examples": [
           {
             "id": "features_basic_scene",
@@ -337,6 +337,14 @@
             "page": "features/mesh-texture.md"
           },
           {
+            "id": "features_sampled_planes",
+            "title": "Sampled Planes",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/sampled_planes.c",
+            "page": "features/sampled-planes.md"
+          },
+          {
             "id": "features_material_mesh",
             "title": "Mesh Materials",
             "category": "feature",
@@ -439,6 +447,14 @@
             "status": "supported",
             "source": "examples/c/features/technique_depth_cue.c",
             "page": "features/technique-depth-cue.md"
+          },
+          {
+            "id": "features_scientific_wboit",
+            "title": "Scientific 3D Transparency",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_wboit.c",
+            "page": "features/scientific-wboit.md"
           },
           {
             "id": "features_technique_transparency",
@@ -727,6 +743,14 @@
             "status": "supported",
             "source": "examples/c/features/selection_sphere.c",
             "page": "features/selection-sphere.md"
+          },
+          {
+            "id": "features_indexed_item_state",
+            "title": "Indexed Item State",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/indexed_item_state.c",
+            "page": "features/indexed-item-state.md"
           },
           {
             "id": "features_selection_mesh_instances",
@@ -1431,6 +1455,19 @@
           }
         ]
       },
+      "indexed-item-state": {
+        "count": 1,
+        "examples": [
+          {
+            "id": "features_indexed_item_state",
+            "title": "Indexed Item State",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/indexed_item_state.c",
+            "page": "features/indexed-item-state.md"
+          }
+        ]
+      },
       "input-events": {
         "count": 1,
         "examples": [
@@ -1743,6 +1780,19 @@
           }
         ]
       },
+      "sampled-plane-transparency": {
+        "count": 1,
+        "examples": [
+          {
+            "id": "features_sampled_planes",
+            "title": "Sampled Planes",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/sampled_planes.c",
+            "page": "features/sampled-planes.md"
+          }
+        ]
+      },
       "scale-bar": {
         "count": 1,
         "examples": [
@@ -1792,6 +1842,19 @@
             "status": "experimental",
             "source": "examples/c/features/compute_buffer_animation.c",
             "page": "features/compute-buffer-animation.md"
+          }
+        ]
+      },
+      "scientific-wboit": {
+        "count": 1,
+        "examples": [
+          {
+            "id": "features_scientific_wboit",
+            "title": "Scientific 3D Transparency",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_wboit.c",
+            "page": "features/scientific-wboit.md"
           }
         ]
       },
@@ -2192,7 +2255,7 @@
         ]
       },
       "arcball": {
-        "count": 12,
+        "count": 13,
         "examples": [
           {
             "id": "features_panel_mixed_2d_3d",
@@ -2201,6 +2264,14 @@
             "status": "experimental",
             "source": "examples/c/features/panel_mixed_2d_3d.c",
             "page": "features/panel-mixed-2d-3d.md"
+          },
+          {
+            "id": "features_scientific_wboit",
+            "title": "Scientific 3D Transparency",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_wboit.c",
+            "page": "features/scientific-wboit.md"
           },
           {
             "id": "visuals_mesh",
@@ -4251,6 +4322,19 @@
           }
         ]
       },
+      "retained-updates": {
+        "count": 1,
+        "examples": [
+          {
+            "id": "features_scientific_wboit",
+            "title": "Scientific 3D Transparency",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_wboit.c",
+            "page": "features/scientific-wboit.md"
+          }
+        ]
+      },
       "rgba8": {
         "count": 1,
         "examples": [
@@ -4330,6 +4414,19 @@
           }
         ]
       },
+      "sampled-plane": {
+        "count": 1,
+        "examples": [
+          {
+            "id": "features_scientific_wboit",
+            "title": "Scientific 3D Transparency",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_wboit.c",
+            "page": "features/scientific-wboit.md"
+          }
+        ]
+      },
       "scalar-field": {
         "count": 2,
         "examples": [
@@ -4378,8 +4475,16 @@
         ]
       },
       "scientific": {
-        "count": 10,
+        "count": 11,
         "examples": [
+          {
+            "id": "features_scientific_wboit",
+            "title": "Scientific 3D Transparency",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_wboit.c",
+            "page": "features/scientific-wboit.md"
+          },
           {
             "id": "showcases_scientific_plotting",
             "title": "Scientific Plotting Workflow",
@@ -4856,6 +4961,19 @@
             "status": "supported",
             "source": "examples/c/visuals/volume.c",
             "page": "visuals/volume.md"
+          }
+        ]
+      },
+      "transparency": {
+        "count": 1,
+        "examples": [
+          {
+            "id": "features_scientific_wboit",
+            "title": "Scientific 3D Transparency",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/scientific_wboit.c",
+            "page": "features/scientific-wboit.md"
           }
         ]
       },

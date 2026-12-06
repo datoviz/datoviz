@@ -34,6 +34,7 @@
 /*  Forward declarations                                                                         */
 /*************************************************************************************************/
 
+typedef struct DvzWindow DvzWindow;
 typedef struct DvzApp       DvzApp;
 typedef struct DvzAppCaptureConfig DvzAppCaptureConfig;
 typedef struct DvzAppConfig DvzAppConfig;
@@ -278,6 +279,8 @@ struct DvzViewDesc
 
     const char* title;
 
+    // Fit an interactive window to its monitor workarea at startup; offscreen sizes stay exact.
+    bool fit_workarea;
     bool has_position;
     int32_t x;
     int32_t y;
@@ -641,6 +644,13 @@ DVZ_EXPORT struct DvzCanvas* dvz_view_canvas(DvzView* view);
  * @return the input router, or NULL
  */
 DVZ_EXPORT struct DvzInputRouter* dvz_view_input(DvzView* view);
+
+/**
+ * Return the borrowed host window, or NULL after the view closes.
+ * @param view borrowed view valid until app destruction
+ * @return window valid until view close; never retain across an app pump
+ */
+DVZ_EXPORT DvzWindow* dvz_view_host_window(DvzView* view);
 
 
 /**
@@ -1136,6 +1146,21 @@ dvz_view_set_frame_callback(
 /*************************************************************************************************/
 
 /**
+ * Return the number of successful frame submissions for this view.
+ *
+ * Read on the app owning thread. The count starts at zero and advances only after a successful
+ * dvz_view_render_once() submission and its post-submit processing. Disabled, closed, skipped,
+ * and failed frames do not advance it. This is submission identity, not GPU completion or
+ * presentation proof; a blocking capture must establish completion separately.
+ *
+ * @param view the borrowed view, or NULL
+ * @return the per-view submission serial, or zero for NULL
+ */
+DVZ_EXPORT uint64_t dvz_view_render_serial(const DvzView* view);
+
+
+
+/**
  * Render one frame for a single view without polling any Datoviz-owned event loop.
  *
  * This is the primary hosted-loop primitive for Qt, SDL, Tk, IPython, and other integrations where
@@ -1157,6 +1182,20 @@ DVZ_EXPORT int dvz_view_render_once(DvzView* view);
  * error
  */
 DVZ_EXPORT int dvz_app_render_once(DvzApp* app);
+
+
+/**
+ * Advance one ordinary scheduler iteration with a bounded host wait.
+ *
+ * Uses the same invalidation, pacing and close policy as the interactive run loop. The timeout
+ * bounds event waiting only: rendering and callbacks may take longer. A zero timeout polls.
+ * Does not wait for GPU completion or reset/report frame timing. Call on the owner thread.
+ *
+ * @param app borrowed app
+ * @param timeout_seconds finite nonnegative maximum host wait in seconds
+ * @return submitted view-frame count, -2 when the exit policy stops the app, or -1 on error
+ */
+DVZ_EXPORT int dvz_app_step(DvzApp* app, double timeout_seconds);
 
 
 /**
