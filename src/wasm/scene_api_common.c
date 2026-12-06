@@ -27,7 +27,12 @@ DvzCapabilitySnapshot _wasm_capability_snapshot(void)
     caps.max_texture_dimension_2d = 4096;
     caps.max_bind_groups = 4;
     caps.max_vertex_buffers = 8;
-    caps.max_color_attachments = 1;
+    /* WebGPU core guarantees 8 color attachments and renderable, blendable, sampleable
+       rgba16float/r16float targets; scene WBOIT needs these. */
+    caps.max_color_attachments = 8;
+    caps.render_target_format_rgba16float = true;
+    caps.render_target_format_r16float = true;
+    caps.supports_render_target_sampling = true;
     caps.max_color_sample_count = 16;
     caps.max_depth_sample_count = 16;
     caps.shader_format_wgsl = true;
