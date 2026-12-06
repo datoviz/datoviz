@@ -93,6 +93,7 @@ typedef struct DvzTextAtlas         DvzTextAtlas;
 typedef struct DvzSymbolSet         DvzSymbolSet;
 typedef struct DvzAnnotation        DvzAnnotation;
 typedef struct DvzAnnotation        DvzScaleBar;
+typedef struct DvzAnnotation        DvzPanelTitle;
 typedef struct DvzGuideLine         DvzGuideLine;
 typedef struct DvzGuideSpan         DvzGuideSpan;
 typedef struct DvzBars              DvzBars;
@@ -532,6 +533,7 @@ typedef enum
     DVZ_GUIDE_KIND_LEGEND,
     DVZ_GUIDE_KIND_GUIDE_LINE,
     DVZ_GUIDE_KIND_GUIDE_SPAN,
+    DVZ_GUIDE_KIND_PANEL_TEXT,
 } DvzGuideKind;
 
 
@@ -553,6 +555,7 @@ typedef enum
     DVZ_GUIDE_ROLE_GUIDE_LINE,
     DVZ_GUIDE_ROLE_GUIDE_SPAN,
     DVZ_GUIDE_ROLE_GUIDE_LABEL,
+    DVZ_GUIDE_ROLE_PANEL_TITLE,
 } DvzGuideRole;
 
 
@@ -1608,6 +1611,19 @@ struct DvzTextLayout
     DvzTextAlign align;
 };
 typedef struct DvzTextLayout DvzTextLayout;
+
+
+struct DvzPanelTitleDesc
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    const char* text;
+    float reserve_px;
+    float gap_px;
+    uint32_t title_flags;
+};
+typedef struct DvzPanelTitleDesc DvzPanelTitleDesc;
+
 
 
 struct DvzAnnotationDesc

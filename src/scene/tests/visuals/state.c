@@ -3363,3 +3363,182 @@ int test_scene_artifact_allows_mutation_after_emit(TstContext* suite, const TstC
     dvz_scene_destroy(scene);
     return 0;
 }
+
+
+
+/**
+ * Check copied text, atomic mutation, stable identity and independent title reserves.
+ *
+ * @param suite test context
+ * @param item test metadata
+ * @return test status
+ */
+int test_scene_panel_title_lifecycle(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 800, 600, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    DvzPanelReserve base = {.left_px = 11, .right_px = 12, .top_px = 13, .bottom_px = 14};
+    AT(dvz_panel_set_reserve(panel, &base) == DVZ_OK);
+    DvzPanelReserve axis = {.left_px = 20, .bottom_px = 21};
+    DvzPanelReserve colorbar = {.right_px = 22};
+    DvzPanelReserve legend = {.top_px = 5};
+    _scene_panel_set_axis_reserve(panel, &axis);
+    _scene_panel_set_colorbar_reserve(panel, &colorbar);
+    _scene_panel_set_legend_reserve(panel, &legend);
+    DvzPanelReserve before = panel->reserve;
+
+    char text[] = "Panel overview";
+    DvzPanelTitleDesc desc = dvz_panel_title_desc();
+    desc.text = text;
+    DvzPanelTitleDesc invalid = desc;
+    invalid.struct_size = 0;
+    AT(dvz_panel_title(panel, &invalid) == NULL);
+    invalid = desc;
+    invalid.gap_px = -1;
+    AT(dvz_panel_title(panel, &invalid) == NULL);
+    invalid = desc;
+    invalid.reserve_px = NAN;
+    AT(dvz_panel_title(panel, &invalid) == NULL);
+    invalid = desc;
+    invalid.title_flags = 0x80000000u;
+    AT(dvz_panel_title(panel, &invalid) == NULL);
+    invalid = desc;
+    invalid.text = "two\nlines";
+    AT(dvz_panel_title(panel, &invalid) == NULL);
+    AT(scene->annotation_count == 0);
+
+    DvzPanelTitle* title = dvz_panel_title(panel, &desc);
+    AT(title != NULL);
+    DvzId id = dvz_panel_title_id(title);
+    AT(id != DVZ_ID_NONE);
+    text[0] = 'X';
+    AT(strcmp(title->text, "Panel overview") == 0);
+    AT(dvz_panel_title(panel, &desc) == NULL);
+    AC(panel->reserve.top_px, before.top_px + 33.6f, 0.001f);
+    AC(panel->reserve.left_px, before.left_px, 0.001f);
+    AC(panel->reserve.right_px, before.right_px, 0.001f);
+    AC(panel->reserve.bottom_px, before.bottom_px, 0.001f);
+
+    uint64_t version = title->version;
+    AT(dvz_panel_title_set_layout(title, 10000, 6) == DVZ_ERROR);
+    AT(title->version == version);
+    AT(dvz_panel_title_set_text(title, "Changed title") == DVZ_OK);
+    AT(dvz_panel_title_id(title) == id);
+    AT(strcmp(title->text, "Changed title") == 0);
+    AT(dvz_panel_title_set_visible(title, false) == DVZ_OK);
+    AT(!title->title_visible);
+    AC(panel->reserve.top_px, before.top_px + 33.6f, 0.001f);
+    AT(dvz_panel_title_set_visible(title, true) == DVZ_OK);
+    DvzTextStyle style = dvz_text_style();
+    style.size_px = 24;
+    AT(dvz_panel_title_set_style(title, &style) == DVZ_OK);
+    AC(panel->reserve.top_px, before.top_px + 40.8f, 0.001f);
+    style.size_px = 1000;
+    AT(dvz_panel_title_set_style(title, &style) == DVZ_ERROR);
+    AC(title->style.size_px, 24.0f, 0.001f);
+    AT(dvz_panel_title_set_layout(title, 50, 8) == DVZ_OK);
+    AC(panel->reserve.top_px, before.top_px + 50.0f, 0.001f);
+    AT(dvz_panel_title_set_text(title, NULL) == DVZ_OK);
+    AC(panel->reserve.top_px, before.top_px, 0.001f);
+    AT(dvz_panel_title_set_text(title, "Restored") == DVZ_OK);
+    AC(panel->reserve.top_px, before.top_px + 50.0f, 0.001f);
+    dvz_panel_title_destroy(title);
+    AT(dvz_panel_title_id(title) == DVZ_ID_NONE);
+    AT(panel->title == NULL);
+    AC(panel->reserve.top_px, before.top_px, 0.001f);
+    AC(panel->reserve.left_px, before.left_px, 0.001f);
+    AT(dvz_panel_title_set_text(title, "Destroyed") == DVZ_ERROR);
+    title = dvz_panel_title(panel, &desc);
+    AT(title != NULL);
+    AT(dvz_panel_title_id(title) != id);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Check title text realization, guide hits, resize, visibility and snapshot ownership.
+ *
+ * @param suite test context
+ * @param item test metadata
+ * @return test status
+ */
+int test_scene_panel_title_emission(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 800, 600, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    DvzPanelTitleDesc desc = dvz_panel_title_desc();
+    desc.text = "Retained title";
+    DvzPanelTitle* title = dvz_panel_title(panel, &desc);
+    AT(title != NULL);
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.supports_color_blending = true;
+    DvzDiagnosticReport report;
+    dvz_diagnostic_report_init(&report);
+    DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+    cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+    DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+    if (stream == NULL)
+        for (uint32_t i = 0; i < dvz_diagnostic_report_count(&report); i++)
+            dvz_fprintf(stderr, "%s\n", dvz_diagnostic_report_get(&report, i));
+    AT(stream != NULL);
+    AT(title->visual != NULL);
+    AT(dvz_visual_id(title->visual) != title->id);
+    AT(!title->placement.depth_test);
+    AT(title->placement.anchor == DVZ_SCENE_ANCHOR_PANEL_TOP);
+    _test_scene_stream_destroy(stream);
+
+    DvzPanelFrameSnapshot* snapshot = dvz_panel_resolve_frame(panel);
+    AT(snapshot != NULL);
+    uint32_t count = dvz_panel_frame_guide_count(snapshot);
+    DvzGuideLayout layout = {0};
+    bool found = false;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        AT(dvz_panel_frame_guide_layout(snapshot, i, &layout));
+        if (layout.guide_id == title->id)
+        {
+            found = true;
+            break;
+        }
+    }
+    AT(found);
+    AT(layout.kind == DVZ_GUIDE_KIND_PANEL_TEXT);
+    AT(layout.role == DVZ_GUIDE_ROLE_PANEL_TITLE);
+    AC(layout.anchor_px[0], 400.0f, 0.001f);
+    DvzGuideHit hit = {0};
+    AT(dvz_panel_frame_guide_hit(snapshot, layout.box_px.x + layout.box_px.width / 2,
+                               layout.box_px.y + layout.box_px.height / 2, &hit));
+    AT(hit.guide_id == title->id);
+    AT(dvz_panel_frame_contribution_count(snapshot) > 0);
+    AT(dvz_panel_title_set_text(title, "Updated title") == DVZ_OK);
+    AT(strcmp(layout.label, "Retained title") == 0);
+    AT(dvz_figure_resize(figure, 1200, 900) == DVZ_OK);
+    DvzPanelFrameSnapshot* resized = dvz_panel_resolve_frame(panel);
+    AT(dvz_panel_frame_id(resized) != dvz_panel_frame_id(snapshot));
+    AT(dvz_panel_frame_guide_layout(resized, dvz_panel_frame_guide_count(resized) - 1, &layout));
+    AT(layout.guide_id == title->id);
+    AC(layout.anchor_px[0], 600.0f, 0.001f);
+    AT(strcmp(layout.label, "Updated title") == 0);
+    AT(dvz_panel_title_set_visible(title, false) == DVZ_OK);
+    DvzPanelFrameSnapshot* hidden = dvz_panel_resolve_frame(panel);
+    AT(dvz_panel_frame_guide_count(hidden) + 1 == dvz_panel_frame_guide_count(resized));
+    AT(dvz_panel_frame_contribution_count(hidden) == 0);
+    AT(dvz_panel_title_set_visible(title, true) == DVZ_OK);
+    cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_WGSL;
+    stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+    AT(stream != NULL);
+    _test_scene_stream_destroy(stream);
+    dvz_panel_frame_unref(snapshot);
+    dvz_panel_frame_unref(resized);
+    dvz_panel_frame_unref(hidden);
+    dvz_scene_destroy(scene);
+    return 0;
+}

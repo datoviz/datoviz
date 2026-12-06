@@ -861,6 +861,8 @@ DvzPanel* dvz_panel(DvzFigure* figure, const DvzPanelDesc* desc)
     panel->axis_reserve   = (DvzPanelReserve){0};
     panel->colorbar_reserve = (DvzPanelReserve){0};
     panel->legend_reserve = (DvzPanelReserve){0};
+    panel->title_reserve = (DvzPanelReserve){0};
+    panel->title = NULL;
     panel->reserve        = (DvzPanelReserve){0};
     panel->padding        = (DvzPanelReserve){0};
     panel->view2d_enabled = false;

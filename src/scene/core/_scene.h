@@ -500,6 +500,12 @@ void _scene_panel_set_axis_reserve(DvzPanel* panel, const DvzPanelReserve* reser
 
 void _scene_panel_set_colorbar_reserve(DvzPanel* panel, const DvzPanelReserve* reserve);
 
+void _scene_panel_set_title_reserve(DvzPanel* panel, const DvzPanelReserve* reserve);
+
+void _scene_panel_refresh_title_reserve(DvzPanel* panel);
+
+bool _scene_panel_title_style_valid(const DvzAnnotation* title, const DvzTextStyle* style);
+
 void _scene_panel_set_legend_reserve(DvzPanel* panel, const DvzPanelReserve* reserve);
 
 void _scene_panel_refresh_axis_reserve(DvzPanel* panel);
@@ -1316,6 +1322,9 @@ struct DvzAnnotation
     uint64_t visual_atlas_generation;
     DvzRect visual_panel_rect;
     bool visual_panel_rect_set;
+    float title_reserve_px;
+    float title_gap_px;
+    bool title_visible;
     DvzScaleBarDesc scalebar;
     DvzUnits* scalebar_units_format;
     DvzVisual* scalebar_visual;
@@ -2088,6 +2097,8 @@ struct DvzPanel
     DvzPanelReserve axis_reserve;
     DvzPanelReserve colorbar_reserve;
     DvzPanelReserve legend_reserve;
+    DvzPanelReserve title_reserve;
+    DvzPanelTitle* title;
     DvzPanelReserve reserve;
     DvzPanelReserve padding;
     bool view2d_enabled;

@@ -34,6 +34,8 @@ int test_scene_graph(TstSuite* suite)
 
     TST_SCENE_GRAPH_SHARED_GPU_CASE(test_scene_point_emit_glsl_executes);
     TST_SCENE_GRAPH_SHARED_GPU_CASE(test_scene_sphere_emit_glsl_executes);
+    TST_CASE(test_scene_panel_title_lifecycle);
+    TST_CASE(test_scene_panel_title_emission);
     TST_CASE(test_scene_sphere_mode);
     TST_CASE(test_scene_sphere_analytic_shader_contract);
     TST_CASE(test_scene_segment_caps);

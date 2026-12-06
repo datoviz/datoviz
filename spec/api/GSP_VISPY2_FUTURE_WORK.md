@@ -6,11 +6,11 @@ Status: informative post-RC3 roadmap. This document records intended integration
 
 The qualified GSP and VisPy2 path already uses public Datoviz v0.4 APIs for retained visuals, View2D and View3D state, item queries, direct RGBA capture, offscreen rendering, and live navigation. Future work must preserve the Datoviz ownership boundary: GSP owns backend-neutral semantics, VisPy2 owns producer conveniences, and Datoviz owns retained rendering and native interaction primitives.
 
-The following items are intentionally deferred:
+Current integration status:
 
 | Item | Datoviz status | Release position |
 | --- | --- | --- |
-| Panel title | Generic annotations can render text, but there is no retained title role with automatic reserve, guide snapshot contribution, and guide hit behavior. | Post-RC3; not an RC3 gate. Promotion into RC4 requires an explicit maintainer decision. |
+| Panel title | RC4 source provides a retained title role, additive top reserve, copied text, style and visibility mutation, guide snapshots, and hit testing. | Maintainer-approved RC4 implementation; downstream exact-wheel and visual qualification remain separate. Published RC3 has no title API. |
 | Mesh-face query | Public `DVZ_SCENE_TARGET_FACE`, face identity, primitive identity, capability flags, bindings, and focused native tests exist for a single eligible mesh visual. | Datoviz fails closed when more than one eligible visual could answer FACE/TRIANGLE: the current per-visual query executor has no cross-visual depth comparison. A combined depth-aware query is required before scene-frontmost face identity can be advertised. |
 | Image sample query | Public `DVZ_SCENE_TARGET_SAMPLE` and `DVZ_SCENE_TARGET_PIXEL` can return sampled/display RGBA. | Supported only as sampled color/value until the identity contract below is implemented. |
 | Exact image texel identity | `DvzQueryResult` has `texel_id` and UVW fields, but the image query path does not currently populate a canonical texel coordinate or UVW. | Post-RC3 design and implementation. Do not infer texel identity from sampled RGBA. |
@@ -20,7 +20,7 @@ The following items are intentionally deferred:
 
 The preferred direction is a title-specific retained API implemented on the existing annotation and panel-layout machinery. Do not overload ordinary labels with implicit title detection, and do not add a broad plotting or generic panel-text API for the first slice.
 
-Proposed public shape:
+Implemented public shape:
 
 ```c
 typedef struct DvzAnnotation DvzPanelTitle;
@@ -40,11 +40,12 @@ DVZ_EXPORT DvzPanelTitle* dvz_panel_title(DvzPanel* panel, const DvzPanelTitleDe
 DVZ_EXPORT DvzId dvz_panel_title_id(const DvzPanelTitle* title);
 DVZ_EXPORT DvzResult dvz_panel_title_set_text(DvzPanelTitle* title, const char* text);
 DVZ_EXPORT DvzResult dvz_panel_title_set_style(DvzPanelTitle* title, const DvzTextStyle* style);
+DVZ_EXPORT DvzResult dvz_panel_title_set_layout(DvzPanelTitle* title, float reserve_px, float gap_px);
 DVZ_EXPORT DvzResult dvz_panel_title_set_visible(DvzPanelTitle* title, bool visible);
 DVZ_EXPORT void dvz_panel_title_destroy(DvzPanelTitle* title);
 ```
 
-The final API may use the existing annotation handle directly if that keeps ownership and bindings simpler, but the public contract must remain title-specific.
+The handle aliases the existing annotation type; creation and mutation use the title-specific entry points. Hiding keeps the top reserve to avoid layout jumps. Empty text and destruction release the title reserve.
 
 Required first-slice semantics:
 

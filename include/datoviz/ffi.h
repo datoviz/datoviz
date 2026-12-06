@@ -294,6 +294,15 @@ DVZ_EXPORT bool dvz_ffi_depth_cue_desc(DvzDepthCueDesc* out);
 
 
 /**
+ * Initialize a panel title descriptor through a pointer-based ABI.
+ *
+ * @param out descriptor output
+ * @return whether the output pointer was valid
+ */
+DVZ_EXPORT bool dvz_ffi_panel_title_desc(DvzPanelTitleDesc* out);
+
+
+/**
  * Initialize a default scale-bar descriptor through an out pointer.
  *
  * @param out output descriptor
