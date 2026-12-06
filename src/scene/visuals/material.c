@@ -55,7 +55,7 @@ void _material_params_default(DvzSceneMaterialParams* params)
     params->params[3] = 26.0f;
     params->model[0] = (float)DVZ_MATERIAL_MODEL_PHONG;
     params->model[1] = 1.0f;
-    params->model[2] = 0.5f;
+    params->model[2] = DVZ_ALPHA_CUTOFF_DEFAULT;
     params->base_color_factor[0] = 1.0f;
     params->base_color_factor[1] = 1.0f;
     params->base_color_factor[2] = 1.0f;
@@ -238,7 +238,7 @@ void _material_state_default(DvzSceneMaterialState* material, DvzVisualType visu
     DvzMaterialDesc desc = dvz_material_desc();
     _material_state_apply_desc(material, &desc);
     material->alpha_mode = DVZ_ALPHA_OPAQUE;
-    material->alpha_cutoff = 0.5f;
+    material->alpha_cutoff = DVZ_ALPHA_CUTOFF_DEFAULT;
     material->scalar_scale = 1.0f;
     material->point_style = dvz_point_style_desc();
     material->point_style_enabled = false;
@@ -452,8 +452,10 @@ void _material_params_sync_state(
     ANN(material);
     params->model[0] = (float)material->model;
     params->model[1] = material->opacity;
+    /* model.z/w carry the shared alpha-mask contract read by scene_alpha.glsl/.wgsl: the cutoff
+     * and a boolean mask flag, so shaders never depend on DvzAlphaMode numbering. */
     params->model[2] = material->alpha_cutoff;
-    params->model[3] = (float)material->alpha_mode;
+    params->model[3] = material->alpha_mode == DVZ_ALPHA_MASK ? 1.0f : 0.0f;
     params->base_color_factor[0] = material->base_color_factor[0];
     params->base_color_factor[1] = material->base_color_factor[1];
     params->base_color_factor[2] = material->base_color_factor[2];

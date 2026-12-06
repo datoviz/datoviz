@@ -20,8 +20,9 @@ void main()
 {
     vec4 color = evaluateMeshSurface(
         fragColor, fragNormal, fragUV, fragDepth, fragWorldPos, fragCameraPos);
-    if (!sceneAlphaValid(color.a, material.model))
+    if (!sceneAlphaCovered(color.a))
         discard;
+    color.a = sceneAlphaOutput(color.a);
 #ifdef DVZ_SCENE_OCCLUSION
     applySceneOcclusion(color);
 #endif

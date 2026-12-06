@@ -136,6 +136,8 @@ struct DvzVisualFamilyOps
 /*  Functions                                                                                    */
 /*************************************************************************************************/
 
+bool _scene_visual_item_state_alpha_supported(DvzSceneVisualDescKind kind, DvzAlphaMode alpha_mode);
+
 const char* _scene_visual_alpha_eligibility_error(
     DvzSceneVisualDescKind kind, DvzAlphaMode alpha_mode);
 

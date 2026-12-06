@@ -650,7 +650,7 @@ function expectSampledPlanesScenarioStreamShape(stream, label) {
     target.blend?.color?.src_factor === "one" && target.blend?.color?.dst_factor === "one"),
   `${label}: WBOIT attachments must accumulate additively`);
   const shaders = commandsOf(stream, "CreateShaderModule").map((shader) => shader.code).join("\n");
-  requireOk(shaders.includes("evaluate_mesh_surface") && shaders.includes("scene_alpha_valid"),
+  requireOk(shaders.includes("evaluate_mesh_surface") && shaders.includes("scene_alpha_covered"),
     `${label}: sampled alpha/material evaluation is absent`);
   requireOk(shaders.includes("scene_wboit_weight") && shaders.includes("1.0 - exp(-weight)"),
     `${label}: logarithmic accumulation/resolve is absent`);
@@ -734,7 +734,7 @@ function expectScientificWboitScenarioStreamShape(stream, label) {
     fragment.code.includes("scene_wboit_weight"), `${label}: point coverage lost in OIT`);
   const planeFragment = shaders.find((shader) => shader.id === plane.fragment_shader_module_id);
   requireOk(planeFragment?.code.includes("evaluate_mesh_surface") &&
-    planeFragment.code.includes("scene_alpha_valid") &&
+    planeFragment.code.includes("scene_alpha_covered") &&
     planeFragment.code.includes("textureSample(tex, samp, uv)") &&
     planeFragment.code.includes("scene_wboit_weight"),
     `${label}: sampled-plane texture/material alpha lost in OIT`);

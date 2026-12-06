@@ -1820,7 +1820,7 @@ int test_scene_sampled_plane_alpha_contract(TstContext* suite, const TstCase* it
         DvzSceneMaterialParams payload = {0};
         _material_params_upload_payload(plane, &payload);
         AC(payload.model[2], 0.25f, 1e-6);
-        AC(payload.model[3], (float)modes[m], 1e-6);
+        AC(payload.model[3], modes[m] == DVZ_ALPHA_MASK ? 1.0f : 0.0f, 1e-6);
         DvzPanelAttach attach = {.visual = plane};
         DvzSceneVisualPassCaps pass_caps = {0};
         AT(_scene_visual_pass_caps_from_visual(plane, &attach, &pass_caps));
@@ -1920,7 +1920,7 @@ int test_scene_sampled_plane_wgsl(TstContext* suite, const TstCase* item)
         char* json = dvz_drp2_stream_json(stream, "scene_sampled_plane_wgsl");
         ANN(json);
         AT(strstr(json, "evaluate_mesh_surface") != NULL);
-        AT(strstr(json, "scene_alpha_valid") != NULL);
+        AT(strstr(json, "scene_alpha_covered") != NULL);
         AT(strstr(json, "textureSample(tex, samp, uv)") != NULL);
         AT(strstr(json, "\"format\": \"glsl\"") == NULL);
         if (modes[m] == DVZ_ALPHA_WBOIT)

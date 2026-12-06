@@ -28,6 +28,9 @@ void main()
 #ifdef DVZ_SCENE_OCCLUSION
     applySceneOcclusion(color);
 #endif
+    // Hidden or zero-alpha fragments (including item-state alpha 0) contribute nothing.
+    if (!(color.a > 0.0))
+        discard;
     outAccum = sceneWboitAccum(color);
     outWeight = sceneWboitWeight(color.a);
 }

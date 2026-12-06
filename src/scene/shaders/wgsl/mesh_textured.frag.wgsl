@@ -16,8 +16,8 @@ fn main(input: FragmentIn) -> @location(0) vec4f {
     let color = evaluate_mesh_surface(
         input.color, input.normal, input.uv, input.depth,
         input.world_position, input.camera_position);
-    if (!scene_alpha_valid(color.a, material.model)) {
+    if (!scene_alpha_covered(color.a)) {
         discard;
     }
-    return color;
+    return vec4f(color.rgb, scene_alpha_output(color.a));
 }

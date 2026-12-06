@@ -17,6 +17,8 @@ struct FragmentOut {
 fn main(input: FragmentIn) -> FragmentOut {
     if (!mesh_fragment_covered(input.clip_distance, input.clip_include_zero)) { discard; }
     let color = semantic_color_to_linear(input.color);
+    // Hidden or zero-alpha fragments (including item-state alpha 0) contribute nothing.
+    if (!(color.a > 0.0)) { discard; }
     var output: FragmentOut;
     output.accum = scene_wboit_accum(color);
     output.weight = scene_wboit_weight(color.a);

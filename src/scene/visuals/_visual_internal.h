@@ -59,6 +59,9 @@ void _material_state_default(DvzSceneMaterialState* material, DvzVisualType visu
 bool _material_visual_supported(DvzVisualType visual_type);
 bool _material_model_valid(DvzMaterialModel model);
 bool _material_alpha_mode_valid(DvzAlphaMode mode);
+
+/* Default DVZ_ALPHA_MASK cutoff: keep effective alpha >= 0.5 (equality retained). */
+#define DVZ_ALPHA_CUTOFF_DEFAULT 0.5f
 bool _material_desc_valid(const DvzMaterialDesc* desc);
 void _material_state_apply_desc(DvzSceneMaterialState* material, const DvzMaterialDesc* desc);
 void _material_params_sync_state(

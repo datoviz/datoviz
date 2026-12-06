@@ -45,6 +45,7 @@
 #include "datoviz/window/backend.h"
 #include "domain/field_internal.h"
 #include "helpers.h"
+#include "scientific.h"
 #include "test_scene.h"
 #include "sampled_plane_utils.h"
 #include "testing.h"
@@ -11102,6 +11103,45 @@ int test_app_offscreen_sampled_plane_mask_depth(TstContext* suite, const TstCase
 
 
 
+
+/*************************************************************************************************/
+/*  RC4 scientific 3D shared harness                                                             */
+/*************************************************************************************************/
+
+void _test_scientific_add_gpu_case(
+    TstSuite* suite, const char* name, TstFunction test, const char* tags)
+{
+    ANN(suite);
+    ANN(name);
+    ANN(test);
+    TstCaseDesc desc = tst_case_desc(name, name, test);
+    desc.tags = tags;
+    desc.resources = TST_SCENE_APP_GPU_RES;
+    desc.isolation = TST_ISOLATION_SERIAL;
+    desc.fixture = TST_SCENE_APP_GPU_FIXTURE;
+    desc.fixture_scope = TST_FIXTURE_SCOPE_PROCESS;
+    desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
+    desc.setup = _app_gpu_validation_setup;
+    desc.teardown = _app_gpu_validation_teardown;
+    tst_suite_add_case(suite, desc);
+}
+
+
+
+DvzApp* _test_scientific_app(TstContext* suite, DvzScene* scene)
+{
+    ANN(suite);
+    ANN(scene);
+    if (!_scene_vklite_runtime_available())
+    {
+        tst_skip(suite, "Vulkan instance creation failed");
+        return NULL;
+    }
+    return _app_test_create(suite, scene);
+}
+
+
+
 /**
  * Capture sampled and ordinary WBOIT layers behind a narrow opaque occluder.
  *
@@ -11177,6 +11217,40 @@ static AppRgbaCapture _app_sampled_plane_wboit_capture(
 cleanup:
     dvz_scene_destroy(scene);
     return out;
+}
+
+
+
+TstScientificCapture _test_scientific_capture(
+    TstContext* suite, DvzScene* scene, DvzFigure* figure, uint32_t width, uint32_t height,
+    uint32_t frames)
+{
+    ANN(suite);
+    ANN(scene);
+    ANN(figure);
+    TstScientificCapture capture = {0};
+    DvzApp* app = _test_scientific_app(suite, scene);
+    if (app == NULL)
+    {
+        capture.skipped = true;
+        return capture;
+    }
+    DvzView* view = dvz_view_offscreen(app, figure, width, height);
+    if (view == NULL)
+    {
+        dvz_app_destroy(app);
+        return capture;
+    }
+    dvz_app_run(app, frames > 0 ? frames : 1);
+    DvzCanvas* canvas = dvz_view_canvas(view);
+    if (canvas == NULL || dvz_canvas_capture_rgba(
+                              canvas, &capture.width, &capture.height, &capture.rgba) != DVZ_OK)
+    {
+        dvz_free(capture.rgba);
+        capture.rgba = NULL;
+    }
+    dvz_app_destroy(app);
+    return capture;
 }
 
 
@@ -11329,6 +11403,24 @@ int test_app_offscreen_sampled_plane_material(TstContext* suite, const TstCase* 
     dvz_app_destroy(app);
     dvz_scene_destroy(scene);
     return 0;
+}
+
+
+
+void _test_scientific_capture_release(TstScientificCapture* capture)
+{
+    ANN(capture);
+    dvz_free(capture->rgba);
+    capture->rgba = NULL;
+}
+
+
+
+const uint8_t* _test_scientific_pixel(const TstScientificCapture* capture, uint32_t x, uint32_t y)
+{
+    ANN(capture);
+    ANN(capture->rgba);
+    return _pixel_at(capture->rgba, capture->width, capture->height, x, y);
 }
 
 
@@ -11487,6 +11579,12 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_volume_composite_renders_field);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_volume_label_composite_renders_category);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_volume_label_composite_renders_sparse_category);
+
+    TST_GROUP("scientific-3d");
+    _test_scientific_contracts_register(suite, tags);
+    _test_scientific_oit_register(suite, tags);
+    _test_scientific_points_register(suite, tags);
+    _test_scientific_planes_register(suite, tags);
 #endif
 
     return 0;

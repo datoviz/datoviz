@@ -64,6 +64,24 @@ const char* _scene_visual_alpha_eligibility_error(
 
 
 /**
+ * Return whether a family keeps dense item-state styling and visibility under an alpha mode.
+ *
+ * @param kind normalized visual descriptor kind
+ * @param alpha_mode requested alpha mode
+ * @return whether item-state shaders exist for that family and alpha mode
+ */
+bool _scene_visual_item_state_alpha_supported(DvzSceneVisualDescKind kind, DvzAlphaMode alpha_mode)
+{
+    if (alpha_mode == DVZ_ALPHA_DEPTH_PEEL)
+        return false;
+    if (alpha_mode == DVZ_ALPHA_WBOIT)
+        return kind == DVZ_SCENE_VISUAL_DESC_PRIMITIVE || kind == DVZ_SCENE_VISUAL_DESC_POINT;
+    return true;
+}
+
+
+
+/**
  * Describe unsupported technique requests using retained family lowering facts.
  *
  * @param visual retained visual
@@ -125,9 +143,9 @@ const char* _scene_visual_technique_eligibility_error(const DvzVisual* visual)
     }
     bool item_state = _scene_visual_has_dense_attr(visual, "item_state");
     bool instanced = _scene_visual_has_dense_attr(visual, "instance_transform");
-    if (item_state && (visual->alpha_mode == DVZ_ALPHA_WBOIT ||
-                       visual->alpha_mode == DVZ_ALPHA_DEPTH_PEEL))
-        return "OIT shaders do not preserve mesh item-state visibility and styling";
+    if (item_state && !_scene_visual_item_state_alpha_supported(lowering.desc_kind, visual->alpha_mode))
+        return "OIT shaders preserve item-state visibility and styling only for WBOIT "
+               "ordinary mesh/primitive and point visuals";
     if (visual->scene_occluder && (item_state || instanced))
         return "scene occlusion depth does not preserve item-state coverage or instanced "
                "transforms";

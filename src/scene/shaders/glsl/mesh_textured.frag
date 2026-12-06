@@ -19,9 +19,10 @@ void main()
 {
     outColor = evaluateMeshSurface(
         fragColor, fragNormal, fragUV, fragDepth, fragWorldPos, fragCameraPos);
-    if (!sceneAlphaValid(outColor.a, material.model)) {
+    if (!sceneAlphaCovered(outColor.a)) {
         discard;
     }
+    outColor.a = sceneAlphaOutput(outColor.a);
 #ifdef DVZ_SCENE_OCCLUSION
     applySceneOcclusion(outColor);
 #endif

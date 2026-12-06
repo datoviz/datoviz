@@ -84,8 +84,14 @@ int test_scene_point_wboit_shader_contract(TstContext* suite, const TstCase* ite
             AT(pipeline.topology == (backend == 0 ? DVZ_PRIMITIVE_TOPOLOGY_POINT_LIST
                                                   : DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST));
         }
+        /* Item state survives point WBOIT through the item-state vertex stage and the shared
+         * cue+style accumulation fragment, for both shader formats. */
         visual.has_item_state = true;
-        AT(!_scene_visual_shader_desc_resolve(&visual, false, true, "_wgsl", &shader));
+        AT(_scene_visual_shader_desc_resolve(&visual, false, true, "_wgsl", &shader));
+        AT(shader.vertex_wgsl != NULL && shader.fragment_wgsl != NULL);
+        AT(strstr(shader.vertex_glsl, "inItemState") != NULL);
+        AT(strcmp(shader.fragment_spirv_key, "point_cue_style_wboit_frag") == 0);
+        AT(strstr(shader.pipeline_key, "_item_state") != NULL);
     }
     AT(_scene_visual_alpha_eligibility_error(DVZ_SCENE_VISUAL_DESC_PIXEL, DVZ_ALPHA_WBOIT) !=
        NULL);

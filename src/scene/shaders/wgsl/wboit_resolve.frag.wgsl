@@ -1,3 +1,5 @@
+// datoviz-builtin-shader: scene wboit resolve fragment v1
+
 @group(0) @binding(0) var accum_texture: texture_2d<f32>;
 @group(0) @binding(1) var weight_texture: texture_2d<f32>;
 @group(0) @binding(2) var texture_sampler: sampler;

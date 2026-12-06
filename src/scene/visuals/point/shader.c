@@ -49,14 +49,18 @@ bool _scene_point_like_visual_shader_desc(
     bool pixel = visual->point_like_kind == DVZ_SCENE_POINT_LIKE_PIXEL;
     bool marker = visual->point_like_kind == DVZ_SCENE_POINT_LIKE_MARKER;
     bool point_like = point || pixel || marker;
-    if (!point_like ||
-        (wboit_accumulation && (!point || picking || visual->has_item_state)))
+    if (!point_like || (wboit_accumulation && (!point || picking)))
         return false;
 
     bool depth_cue = visual->depth_cue_enabled && (point || pixel);
     bool point_style = visual->point_style_enabled && point;
     bool item_state = visual->has_item_state && !picking && point_like;
 
+    /* Item-state WBOIT keeps the item-state vertex stage, whose (color, cue, size) outputs match
+     * the cue+style WBOIT fragment. Like the opaque item-state path, that one variant subsumes
+     * style and depth cue: point material params always carry the (default filled) style and
+     * a disabled cue has zero strength. */
+    bool item_state_wboit = item_state && wboit_accumulation;
     const char* suffix = picking                    ? "_pick"
                          : item_state               ? "_item_state"
                          : point_style && depth_cue ? "_cue_style"
@@ -93,7 +97,11 @@ bool _scene_point_like_visual_shader_desc(
         shader =
             depth_cue ? DVZ_SCENE_BUILTIN_SHADER_POINT_DEPTH_CUE : DVZ_SCENE_BUILTIN_SHADER_POINT;
 
-    if (wboit_accumulation)
+    if (item_state_wboit)
+    {
+        shader = DVZ_SCENE_BUILTIN_SHADER_POINT_STYLE_DEPTH_CUE_WBOIT;
+    }
+    else if (wboit_accumulation)
     {
         shader = point_style && depth_cue ? DVZ_SCENE_BUILTIN_SHADER_POINT_STYLE_DEPTH_CUE_WBOIT
                  : point_style           ? DVZ_SCENE_BUILTIN_SHADER_POINT_STYLE_WBOIT
@@ -101,9 +109,15 @@ bool _scene_point_like_visual_shader_desc(
                                          : DVZ_SCENE_BUILTIN_SHADER_POINT_WBOIT;
     }
     _scene_shader_desc_set_builtin(out, shader);
+    if (item_state_wboit)
+    {
+        out->vertex_glsl = _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_POINT_ITEM_STATE, false);
+        out->vertex_wgsl = _builtin_shader_wgsl(DVZ_SCENE_BUILTIN_SHADER_POINT_ITEM_STATE, false);
+    }
     _scene_shader_desc_set_identity(
         out, pixel ? "scene.pixel" : marker ? "scene.marker" : "scene.point",
-        wboit_accumulation         ? (point_style && depth_cue ? "style_depth_cue_wboit"
+        item_state_wboit           ? "item_state_wboit"
+        : wboit_accumulation       ? (point_style && depth_cue ? "style_depth_cue_wboit"
                                      : point_style            ? "style_wboit"
                                      : depth_cue              ? "depth_cue_wboit"
                                                               : "wboit")
@@ -150,7 +164,9 @@ bool _scene_point_like_visual_shader_desc(
         out->vertex_spirv_key = pixel || marker ? "pixel_pick_vert" : "point_pick_vert";
         out->fragment_spirv_key = pixel || marker ? "pixel_pick_frag" : "point_pick_frag";
     }
-    if (wboit_accumulation)
+    if (item_state_wboit)
+        out->fragment_spirv_key = "point_cue_style_wboit_frag";
+    else if (wboit_accumulation)
         out->fragment_spirv_key = point_style && depth_cue ? "point_cue_style_wboit_frag"
                                   : point_style           ? "point_style_wboit_frag"
                                   : depth_cue             ? "point_cue_wboit_frag"

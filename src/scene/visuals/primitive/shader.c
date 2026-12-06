@@ -147,32 +147,63 @@ bool _scene_primitive_visual_shader_desc(
     }
     if (wboit_accumulation)
     {
+        /* WBOIT keeps the shared accumulation fragment and swaps in the family vertex stage that
+         * carries instancing and dense item-state color/scale; hidden items arrive with zero alpha
+         * and are discarded by the accumulation shaders. */
+        bool wboit_item_state = visual->has_item_state;
         DvzSceneBuiltinShader shader =
             lit ? DVZ_SCENE_BUILTIN_SHADER_WBOIT_ACCUM_LIT : DVZ_SCENE_BUILTIN_SHADER_WBOIT_ACCUM;
+        const char* inst_tag = instanced ? "_inst" : "";
+        const char* state_tag = wboit_item_state ? "_item_state" : "";
         dvz_snprintf(
-            out->vertex_key, sizeof(out->vertex_key), "_vs_wboit_accum_n%u%s", lit ? 1u : 0u,
-            format_tag);
+            out->vertex_key, sizeof(out->vertex_key), "_vs_wboit_accum_n%u%s%s%s", lit ? 1u : 0u,
+            inst_tag, state_tag, format_tag);
         dvz_snprintf(
             out->fragment_key, sizeof(out->fragment_key), "_fs_wboit_accum_n%u%s", lit ? 1u : 0u,
             format_tag);
         dvz_snprintf(
-            out->pipeline_key, sizeof(out->pipeline_key), "_pipe_wboit_accum_t%u_n%u%s",
-            visual->topology, lit ? 1u : 0u, format_tag);
+            out->pipeline_key, sizeof(out->pipeline_key), "_pipe_wboit_accum_t%u_n%u%s%s%s",
+            visual->topology, lit ? 1u : 0u, inst_tag, state_tag, format_tag);
         _scene_shader_desc_set_builtin(out, shader);
-        if (instanced)
+        if (instanced || wboit_item_state)
         {
-            DvzSceneBuiltinShader vertex_shader =
-                lit ? DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT_INSTANCED
-                    : DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_INSTANCED;
+            DvzSceneBuiltinShader vertex_shader = DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE;
+            const char* vertex_spirv_key = NULL;
+            if (lit)
+            {
+                vertex_shader =
+                    instanced ? (wboit_item_state
+                                     ? DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT_INSTANCED_ITEM_STATE
+                                     : DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT_INSTANCED)
+                              : DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT_ITEM_STATE;
+                vertex_spirv_key =
+                    instanced ? (wboit_item_state ? "primitive_lit_instanced_item_state_vert"
+                                                  : "primitive_lit_instanced_vert")
+                              : "primitive_lit_item_state_vert";
+            }
+            else
+            {
+                vertex_shader =
+                    instanced ? (wboit_item_state
+                                     ? DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_INSTANCED_ITEM_STATE
+                                     : DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_INSTANCED)
+                              : DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_ITEM_STATE;
+                vertex_spirv_key =
+                    instanced ? (wboit_item_state ? "primitive_instanced_item_state_vert"
+                                                  : "primitive_instanced_vert")
+                              : "primitive_item_state_vert";
+            }
             out->vertex_glsl = _builtin_shader_glsl(vertex_shader, false);
             out->vertex_wgsl = _builtin_shader_wgsl(vertex_shader, false);
-            out->vertex_spirv_key =
-                lit ? "primitive_lit_instanced_vert" : "primitive_instanced_vert";
+            out->vertex_spirv_key = vertex_spirv_key;
         }
-        _scene_shader_desc_set_identity(
-            out, "scene.primitive",
-            instanced ? (lit ? "wboit_lit_instanced" : "wboit_instanced")
-                      : (lit ? "wboit_lit" : "wboit"));
+        const char* variant =
+            lit ? (instanced ? (wboit_item_state ? "wboit_lit_instanced_item_state"
+                                                 : "wboit_lit_instanced")
+                             : (wboit_item_state ? "wboit_lit_item_state" : "wboit_lit"))
+                : (instanced ? (wboit_item_state ? "wboit_instanced_item_state" : "wboit_instanced")
+                             : (wboit_item_state ? "wboit_item_state" : "wboit"));
+        _scene_shader_desc_set_identity(out, "scene.primitive", variant);
         return true;
     }
 

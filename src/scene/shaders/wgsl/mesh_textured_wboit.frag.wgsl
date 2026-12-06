@@ -17,12 +17,13 @@ struct FragmentOut {
 
 @fragment
 fn main(input: FragmentIn) -> FragmentOut {
-    let color = evaluate_mesh_surface(
+    let surface = evaluate_mesh_surface(
         input.color, input.normal, input.uv, input.depth,
         input.world_position, input.camera_position);
-    if (!scene_alpha_valid(color.a, material.model)) {
+    if (!scene_alpha_covered(surface.a)) {
         discard;
     }
+    let color = vec4f(surface.rgb, scene_alpha_output(surface.a));
     var output: FragmentOut;
     output.accum = scene_wboit_accum(color);
     output.weight = scene_wboit_weight(color.a);

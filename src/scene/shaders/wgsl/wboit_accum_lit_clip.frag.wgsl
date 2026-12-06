@@ -27,6 +27,8 @@ fn main(input: FragmentIn) -> FragmentOut {
     let cue = vec3f(input.depth, length(input.camera_position - input.world_position),
         length(input.world_position));
     let color = vec4f(apply_depth_cue(shaded.rgb, cue), clamp(shaded.a, 0.0, 1.0));
+    // Hidden or zero-alpha fragments (including item-state alpha 0) contribute nothing.
+    if (!(color.a > 0.0)) { discard; }
     var output: FragmentOut;
     output.accum = scene_wboit_accum(color);
     output.weight = scene_wboit_weight(color.a);

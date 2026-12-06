@@ -3236,13 +3236,22 @@ int test_scene_visual_technique_eligibility_inventory(TstContext* suite, const T
         ANN(ops);
         for (DvzAlphaMode mode = DVZ_ALPHA_OPAQUE; mode <= DVZ_ALPHA_MASK; mode++)
         {
-            const bool supported = mode != DVZ_ALPHA_MASK &&
-                (mode != DVZ_ALPHA_WBOIT || ops->desc_kind == DVZ_SCENE_VISUAL_DESC_PRIMITIVE ||
-                 ops->desc_kind == DVZ_SCENE_VISUAL_DESC_SPLAT ||
-                 ops->desc_kind == DVZ_SCENE_VISUAL_DESC_POINT) &&
-                (mode != DVZ_ALPHA_DEPTH_PEEL || ops->desc_kind == DVZ_SCENE_VISUAL_DESC_PRIMITIVE);
-            const char* error = _scene_visual_alpha_eligibility_error(ops->desc_kind, mode);
+            const DvzSceneVisualDescKind kind = ops->desc_kind;
+            const bool supported =
+                (mode != DVZ_ALPHA_MASK || kind == DVZ_SCENE_VISUAL_DESC_TEXTURED_MESH) &&
+                (mode != DVZ_ALPHA_WBOIT || kind == DVZ_SCENE_VISUAL_DESC_PRIMITIVE ||
+                 kind == DVZ_SCENE_VISUAL_DESC_SPLAT || kind == DVZ_SCENE_VISUAL_DESC_POINT ||
+                 kind == DVZ_SCENE_VISUAL_DESC_TEXTURED_MESH) &&
+                (mode != DVZ_ALPHA_DEPTH_PEEL || kind == DVZ_SCENE_VISUAL_DESC_PRIMITIVE);
+            const char* error = _scene_visual_alpha_eligibility_error(kind, mode);
             AT((error == NULL) == supported);
+            /* Item state survives WBOIT only for ordinary mesh/primitive and point visuals. */
+            const bool item_state_supported =
+                mode == DVZ_ALPHA_DEPTH_PEEL ? false
+                : mode == DVZ_ALPHA_WBOIT    ? (kind == DVZ_SCENE_VISUAL_DESC_PRIMITIVE ||
+                                             kind == DVZ_SCENE_VISUAL_DESC_POINT)
+                                             : true;
+            AT(_scene_visual_item_state_alpha_supported(kind, mode) == item_state_supported);
             DvzSceneVisualPassCaps caps = {0};
             _scene_visual_pass_caps_resolve(
                 ops->desc_kind, mode, DVZ_CONTROLLER_APPLY, true, true, false, true,
@@ -3269,8 +3278,70 @@ int test_scene_visual_technique_eligibility_inventory(TstContext* suite, const T
     AT(_scene_visual_shader_desc_resolve(&visual, false, true, "_glsl", &shader));
     AT(shader.fragment_glsl != NULL);
     AT(shader.fragment_wgsl != NULL);
-    visual.has_item_state = true;
-    AT(!_scene_visual_shader_desc_resolve(&visual, false, true, "_glsl", &shader));
+
+    /* Primitive WBOIT with item state keeps the accumulation fragment and swaps in the matching
+     * item-state vertex stage; every variant gets distinct cache keys and identities. */
+    const char* item_state_vertex_keys[4] = {
+        "primitive_item_state_vert",
+        "primitive_lit_item_state_vert",
+        "primitive_instanced_item_state_vert",
+        "primitive_lit_instanced_item_state_vert",
+    };
+    const char* item_state_variants[4] = {
+        "wboit_item_state",
+        "wboit_lit_item_state",
+        "wboit_instanced_item_state",
+        "wboit_lit_instanced_item_state",
+    };
+    char pipeline_keys[8][sizeof(shader.pipeline_key)] = {{0}};
+    char vertex_keys[8][sizeof(shader.vertex_key)] = {{0}};
+    for (uint32_t i = 0; i < 8; i++)
+    {
+        bool lit = (i & 1u) != 0;
+        bool instanced = (i & 2u) != 0;
+        bool item_state = (i & 4u) != 0;
+        visual = (DvzSceneVisualDesc){
+            .kind = DVZ_SCENE_VISUAL_DESC_PRIMITIVE,
+            .visual_type = DVZ_VISUAL_TYPE_PRIMITIVE,
+            .topology = DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+            .has_normal = lit,
+            .has_instance_transform = instanced,
+            .has_item_state = item_state,
+        };
+        AT(_scene_visual_shader_desc(&visual, false, true, "_glsl", &shader));
+        AT(shader.vertex_glsl != NULL);
+        AT(shader.fragment_glsl != NULL);
+        AT(strcmp(shader.builtin_family, "scene.primitive") == 0);
+        AT(strstr(shader.builtin_variant, "wboit") == shader.builtin_variant);
+        AT((strstr(shader.pipeline_key, "_item_state") != NULL) == item_state);
+        AT((strstr(shader.pipeline_key, "_inst") != NULL) == instanced);
+        if (item_state)
+        {
+            AT(strcmp(shader.vertex_spirv_key, item_state_vertex_keys[i & 3u]) == 0);
+            AT(strcmp(shader.builtin_variant, item_state_variants[i & 3u]) == 0);
+            AT(strstr(shader.vertex_glsl, "inItemState") != NULL);
+        }
+        else
+        {
+            AT(strstr(shader.vertex_glsl, "inItemState") == NULL);
+        }
+        dvz_snprintf(pipeline_keys[i], sizeof(pipeline_keys[i]), "%s", shader.pipeline_key);
+        dvz_snprintf(vertex_keys[i], sizeof(vertex_keys[i]), "%s", shader.vertex_key);
+        for (uint32_t j = 0; j < i; j++)
+        {
+            AT(strcmp(pipeline_keys[i], pipeline_keys[j]) != 0);
+            AT(strcmp(vertex_keys[i], vertex_keys[j]) != 0);
+        }
+    }
+
+    /* Item state is still rejected for depth peeling and for WBOIT families without it. */
+    visual = (DvzSceneVisualDesc){.kind = DVZ_SCENE_VISUAL_DESC_PRIMITIVE, .has_item_state = true};
+    AT(!_scene_visual_item_state_alpha_supported(visual.kind, DVZ_ALPHA_DEPTH_PEEL));
+    AT(!_scene_visual_item_state_alpha_supported(
+        DVZ_SCENE_VISUAL_DESC_SPLAT, DVZ_ALPHA_WBOIT));
+    AT(!_scene_visual_item_state_alpha_supported(
+        DVZ_SCENE_VISUAL_DESC_TEXTURED_MESH, DVZ_ALPHA_WBOIT));
+
     visual = (DvzSceneVisualDesc){.kind = DVZ_SCENE_VISUAL_DESC_SPLAT};
     AT(_scene_visual_shader_desc_resolve(&visual, false, true, "_wgsl", &shader));
     AT(shader.fragment_glsl != NULL);
@@ -3285,6 +3356,60 @@ int test_scene_visual_technique_eligibility_inventory(TstContext* suite, const T
     AT(shader.fragment_glsl != NULL);
     AT(shader.fragment_wgsl != NULL);
     AT(strcmp(shader.fragment_spirv_key, "mesh_textured_wboit_frag") == 0);
+
+    /* Point WBOIT (T02): only true points get an accumulation shader, with a WGSL route. */
+    visual = (DvzSceneVisualDesc){
+        .kind = DVZ_SCENE_VISUAL_DESC_POINT,
+        .point_like_kind = DVZ_SCENE_POINT_LIKE_POINT,
+    };
+    AT(_scene_visual_shader_desc_resolve(&visual, false, true, "_wgsl", &shader));
+    AT(shader.vertex_glsl != NULL);
+    AT(shader.fragment_glsl != NULL);
+    AT(shader.fragment_wgsl != NULL);
+    AT(strstr(shader.pipeline_key, "wboit") != NULL);
+    visual.kind = DVZ_SCENE_VISUAL_DESC_PIXEL;
+    visual.point_like_kind = DVZ_SCENE_POINT_LIKE_PIXEL;
+    AT(!_scene_visual_shader_desc_resolve(&visual, false, true, "_glsl", &shader));
+    visual.kind = DVZ_SCENE_VISUAL_DESC_MARKER;
+    visual.point_like_kind = DVZ_SCENE_POINT_LIKE_MARKER;
+    AT(!_scene_visual_shader_desc_resolve(&visual, false, true, "_glsl", &shader));
+    dvz_memset(pipeline_keys, sizeof(pipeline_keys), 0, sizeof(pipeline_keys));
+    for (uint32_t i = 0; i < 8; i++)
+    {
+        visual = (DvzSceneVisualDesc){
+            .kind = DVZ_SCENE_VISUAL_DESC_POINT,
+            .visual_type = DVZ_VISUAL_TYPE_POINT,
+            .point_like_kind = DVZ_SCENE_POINT_LIKE_POINT,
+            .has_item_state = (i & 1u) != 0,
+            .point_style_enabled = (i & 2u) != 0,
+            .depth_cue_enabled = (i & 4u) != 0,
+        };
+        AT(_scene_visual_shader_desc(&visual, false, true, "_glsl", &shader));
+        AT(shader.vertex_glsl != NULL);
+        AT(shader.fragment_glsl != NULL);
+        AT(strstr(shader.fragment_key, "wboit") != NULL);
+        AT(strstr(shader.pipeline_key, "wboit") != NULL);
+        AT(strstr(shader.builtin_variant, "wboit") != NULL);
+        AT((strstr(shader.vertex_glsl, "inItemState") != NULL) == visual.has_item_state);
+        /* Like the opaque path, the item-state variant subsumes style and depth cue. */
+        if (visual.has_item_state && i != 1u)
+        {
+            AT(strcmp(shader.pipeline_key, pipeline_keys[1]) == 0);
+            continue;
+        }
+        dvz_snprintf(pipeline_keys[i], sizeof(pipeline_keys[i]), "%s", shader.pipeline_key);
+        for (uint32_t j = 0; j < i; j++)
+        {
+            if (pipeline_keys[j][0] != '\0')
+                AT(strcmp(pipeline_keys[i], pipeline_keys[j]) != 0);
+        }
+    }
+
+    /* Textured mesh WBOIT (T03): GLSL and WGSL accumulation shaders. */
+    visual = (DvzSceneVisualDesc){.kind = DVZ_SCENE_VISUAL_DESC_TEXTURED_MESH};
+    AT(_scene_visual_shader_desc_resolve(&visual, false, true, "_wgsl", &shader));
+    AT(shader.fragment_glsl != NULL);
+    AT(shader.fragment_wgsl != NULL);
     return 0;
 }
 
@@ -3318,6 +3443,30 @@ int test_scene_visual_technique_eligibility_preflight(TstContext* suite, const T
     AT(dvz_panel_add_visual(panel, point, NULL) == DVZ_OK);
     DvzCapabilitySnapshot caps = dvz_capability_snapshot();
     DvzDiagnosticReport report;
+    /* Point WBOIT is eligible (T02); depth peeling and alpha mask are still rejected. */
+    AT(dvz_visual_set_alpha_mode(point, DVZ_ALPHA_WBOIT) == DVZ_OK);
+    dvz_diagnostic_report_init(&report);
+    AT(dvz_visual_validate(point, &report));
+    AT(dvz_diagnostic_report_count(&report) == 0);
+    {
+        /* WBOIT needs two blendable float color targets. */
+        DvzCapabilitySnapshot wboit_caps = caps;
+        wboit_caps.max_color_attachments = 2;
+        wboit_caps.render_target_format_rgba16float = true;
+        wboit_caps.render_target_format_r16float = true;
+        wboit_caps.supports_render_target_sampling = true;
+        wboit_caps.supports_color_blending = true;
+        DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+        cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+        cfg.target_width = 64;
+        cfg.target_height = 64;
+        dvz_diagnostic_report_init(&report);
+        DvzDrp2CommandStream* wboit_stream =
+            _test_scene_emit_stream_ex(figure, &wboit_caps, &report, &cfg);
+        AT(wboit_stream != NULL);
+        AT(dvz_diagnostic_report_count(&report) == 0);
+        _test_scene_stream_destroy(wboit_stream);
+    }
     const DvzAlphaMode modes[] = {DVZ_ALPHA_DEPTH_PEEL, DVZ_ALPHA_MASK};
     const char* reasons[] = {"coverage and bounds shaders", "cutoff semantics"};
     for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(modes); i++)
@@ -3370,8 +3519,9 @@ int test_scene_visual_technique_eligibility_preflight(TstContext* suite, const T
     AT(dvz_visual_set_data(mesh, "item_state", &state, 1) == DVZ_OK);
     AT(strstr(_scene_visual_technique_eligibility_error(mesh), "item-state") != NULL);
     AT(dvz_visual_set_scene_occluder(mesh, false) == DVZ_OK);
+    /* WBOIT preserves mesh item state (T01); depth peeling still rejects it. */
     AT(dvz_visual_set_alpha_mode(mesh, DVZ_ALPHA_WBOIT) == DVZ_OK);
-    AT(strstr(_scene_visual_technique_eligibility_error(mesh), "item-state") != NULL);
+    AT(_scene_visual_technique_eligibility_error(mesh) == NULL);
     AT(dvz_visual_set_alpha_mode(mesh, DVZ_ALPHA_DEPTH_PEEL) == DVZ_OK);
     AT(strstr(_scene_visual_technique_eligibility_error(mesh), "item-state") != NULL);
     AT(dvz_visual_set_alpha_mode(mesh, DVZ_ALPHA_OPAQUE) == DVZ_OK);
