@@ -108,6 +108,7 @@ typedef enum
     DVZ_SCENE_BUILTIN_SHADER_DEPTH_PEEL_FRONT_LIT,
     DVZ_SCENE_BUILTIN_SHADER_DEPTH_PEEL_BACK_LIT,
     DVZ_SCENE_BUILTIN_SHADER_DEPTH_PEEL_COMPOSITE,
+    DVZ_SCENE_BUILTIN_SHADER_COUNT,
 } DvzSceneBuiltinShader;
 
 
@@ -136,6 +137,8 @@ bool _emit_shader_spirv(
 char* _shader_glsl_variant(const char* glsl, const char* defines);
 
 void _shader_glsl_variant_destroy(char* glsl);
+
+const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bool fragment);
 
 const char* _builtin_shader_glsl(DvzSceneBuiltinShader shader, bool fragment);
 

@@ -1531,3 +1531,6 @@ int test_scene(TstSuite* suite);
 
 int test_scene_panel_title_lifecycle(TstContext* suite, const TstCase* item);
 int test_scene_panel_title_emission(TstContext* suite, const TstCase* item);
+
+int test_scene_builtin_shader_precompiled_variants(TstContext* suite, const TstCase* item);
+int test_scene_builtin_shader_missing_spirv_warns(TstContext* suite, const TstCase* item);

@@ -19,6 +19,7 @@
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_compat.h"
+#include "_log.h"
 #include "_shader_registry.h"
 #include "datoviz/drp2/stream.h"
 #include "datoviz/fileio/fileio.h"
@@ -96,7 +97,7 @@ static const char* _resource_wgsl(const char* key)
  * @param fragment whether to return the fragment-stage variant
  * @return the generated shader resource key, or NULL when unsupported
  */
-static const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bool fragment)
+const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bool fragment)
 {
     switch (shader)
     {
@@ -661,7 +662,11 @@ bool _emit_shader_spirv(
     {
         int n = dvz_snprintf(legacy_key, sizeof(legacy_key), "%s_legacy", spirv_key);
         if (n < 0 || (size_t)n >= sizeof(legacy_key))
+        {
+            log_warn("precompiled built-in shader key '%s' (%s, legacy sRGB) is too long; "
+                     "falling back to runtime GLSL compilation", spirv_key, stage);
             return _emit_shader(stream, id, stage, NULL, glsl, cfg);
+        }
         resource_key = legacy_key;
     }
     DvzSize spv_size = 0;
@@ -669,6 +674,9 @@ bool _emit_shader_spirv(
     if (spv != NULL && spv_size > 0)
         return dvz_drp2_stream_create_shader_module_spirv(
             stream, id, stage, spv, (uint64_t)spv_size);
+    // This path is requested only for built-ins. Custom shader compilation uses _emit_shader().
+    log_warn("precompiled built-in shader '%s' (%s) is missing; "
+             "falling back to runtime GLSL compilation", resource_key, stage);
 #else
     (void)spirv_key;
 #endif
