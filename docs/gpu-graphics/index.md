@@ -1,8 +1,8 @@
 # Modern GPU Graphics in Vulkan
 
-Datoviz is a GPU visualization engine for scientific data. With its Scene API, you create figures and panels from Python or C, add visuals such as points, lines, images or meshes, and supply your arrays. The [Quickstart](../start/quickstart.md) and the [first C program](../start/first-c-program.md) show how.
+This course teaches Vulkan and GPU graphics in C through Datoviz’s Vulkan wrapper. Raw Vulkan requires a lot of setup and verbose code, which can make it difficult to learn. The wrapper handles much of that work so you can learn the concepts step by step: shaders, buffers, pipelines, textures and drawing commands.
 
-This course teaches GPU graphics and Vulkan in C. You build a small renderer step by step, and Datoviz's native helpers take care of the platform setup.
+Datoviz is a scientific visualization library, but its low-level Vulkan layer can also be used for general-purpose graphics. This course uses that layer directly. You do not need any scientific visualization knowledge or previous Datoviz experience.
 
 <picture>
   <source media="(prefers-reduced-motion: no-preference)" srcset="../assets/gpu-graphics/16-mesh-animated.webp">
