@@ -1,6 +1,6 @@
 # Distribution Release Checklist
 
-Status: required checklist for every release candidate and final release. The platform and provider tables below describe the current v0.4 release scope; revise them explicitly when supported targets change. Exact RC3 candidate proof remains pending.
+Status: required checklist for every release candidate and final release. RC3 publication and exact installed-platform acceptance are complete; see [STATUS.md](STATUS.md). Apply the tables below to the next selected artifacts and claimed platforms. Official Qt provider-package acceptance remains RC4 work.
 
 Use this checklist against the exact candidate commit before live workflows or publication. Current blocker state belongs in [STATUS.md](STATUS.md); distribution decisions belong in [C_DISTRIBUTION.md](C_DISTRIBUTION.md).
 
@@ -86,11 +86,11 @@ The exact RC3 candidate must prove:
 1. The base `libdatoviz` and `datoviz` outputs use correct dependency names, install paths, run exports, and Windows DLL layout.
 2. Headless base-package tests import `datoviz` and `datoviz.raw` and create/destroy a raw scene without a Vulkan device.
 3. A clean macOS base-package prefix without Qt or a system Vulkan SDK resolves the conda-managed loader and MoltenVK ICD, creates a Vulkan instance, and completes an offscreen render.
-4. Supported hosted base-package tests are green before publication. Official `datoviz-qtbridge` artifacts default to RC4; any RC3 promotion requires an explicit maintainer scope decision and the exact provider proof below. Optional provider promotion must not block the base RC3 artifact campaign.
+4. Supported hosted base-package tests are green before publication. Official `datoviz-qtbridge` artifacts belong to RC4 and require the exact provider proof below.
 
 ## RC4 Qt provider matrix
 
-Compatible Vulkan-enabled Qt/PyQt are published upstream. RC4 remains the default allocation; if the maintainer explicitly promotes the provider into RC3, apply this same matrix to each claimed RC3 platform. The exact provider artifacts must prove:
+Compatible Vulkan-enabled Qt/PyQt are published upstream. Official provider-package acceptance belongs to RC4; source-hosting results and RC3 base-wheel acceptance are separate evidence. The exact provider artifacts must prove:
 
 1. Published Qt exposes the Vulkan-enabled QtGui surface on every claimed target and published PyQt exposes `QVulkanInstance` against that same Qt ABI/runtime.
 2. The macOS Qt-provider prefix resolves one conda-managed Vulkan loader and MoltenVK implementation rather than a standalone-wheel runtime payload.

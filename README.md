@@ -24,13 +24,13 @@ binding with `import datoviz as dvz` and pass NumPy arrays directly to supported
 
 ## Install
 
-Datoviz v0.4.0rc2 is the active published release candidate. Install the exact package from PyPI with:
+Datoviz v0.4.0rc3 is the active published release candidate. Install the exact package from PyPI with:
 
 ```sh
-python -m pip install --pre datoviz==0.4.0rc2
+python -m pip install --pre datoviz==0.4.0rc3
 ```
 
-RC2 supersedes RC1. In particular, macOS users should upgrade because the RC1 wheel has a native-window Vulkan-loader defect that RC2 fixes.
+RC3 adds the complete Vulkan course, rendering and interaction improvements, and cross-platform package checks. See the [release notes](https://datoviz.org/releases/v0.4.0rc3/). Source builds from `main` are unreleased RC4 development builds.
 
 After the final v0.4 release, the normal command will be:
 

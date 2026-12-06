@@ -60,9 +60,7 @@ Qt host bridge:
    binding for `QVulkanInstance::setVkInstance()` or `QVulkanInstance::vkInstance()`.
 2. Must be separate from core `libdatoviz`.
 3. Should be loaded by `datoviz.qt` only when PyQt hosting is requested.
-4. Is implemented but source-build-only in RC1: Qt/PyQt hosting works when a source-built provider,
-   Qt runtime, PyQt Vulkan binding surface, and platform WSI extensions are available. A packaged
-   provider is allocated to RC4 unless explicitly promoted by the maintainer.
+4. RC3 ships source-build hosting and missing-provider diagnostics, with Qt/PyQt outside the base package. Official split-provider artifacts remain RC4 work and require their own exact-package acceptance. Source hosting requires a built provider, compatible Qt/PyQt runtime and platform WSI support.
 5. Must diagnose missing bridge libraries, ABI mismatches, Qt runtime mismatches, unsupported
    PyQt/PySide bindings, and missing Vulkan platform support before creating hosted Datoviz views.
 

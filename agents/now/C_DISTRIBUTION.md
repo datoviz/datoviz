@@ -1,6 +1,6 @@
 # C/C++ Distribution And Integration
 
-Status: implemented distribution surface; current baseline wheels, conda and vcpkg checks pass, while final-source rebuild and freeze approval remain. The Vulkan-enabled Qt/PyQt runtime is now published; Datoviz split-package Linux and macOS provider proof is recorded, while Windows runtime proof is unavailable and blocked by dependency trust. RC3 promotion of the provider remains undecided. Provider intake updated: 2026-10-10; earlier source, wheel, and vendor diagnostics retain their recorded identities.
+Status: RC3 source and all six PyPI wheels are published with passing exact installed-platform checks. RC4 official Qt/PyQt provider-package acceptance remains open. Historical development packages below retain their original identities; use [STATUS.md](STATUS.md) for publication evidence.
 
 Use [DISTRIBUTION_RELEASE_CHECKLIST.md](DISTRIBUTION_RELEASE_CHECKLIST.md) for commands, [../../docs/how-to/c-integration.md](../../docs/how-to/c-integration.md) for users, [../../docs/reference/build-options.md](../../docs/reference/build-options.md) for build modes, and [STATUS.md](STATUS.md) for current release blockers.
 
@@ -26,16 +26,13 @@ An isolated manylinux builder rebuilt that snapshot as Release and produced `dat
 
 All three split conda outputs rebuilt from the same archive and passed their package tests. Clean indexed-channel solves preserve runtime dependency constraints; base-only rendering and shaderc pass without Qt, and [the provider retest](QT_MACOS_VULKAN_HANDOFF.md#linux-head-development-retest-2026-10-10) passes with published Qt/PyQt. Artifacts and logs remain under `/tmp/datoviz-development-*20261010*`; no artifact was published or staged. Source, wheel, and provider checks are Linux development evidence only. NVIDIA proof waits for the driver-mismatch reboot; macOS and Windows machines are unavailable.
 
-## Remaining RC3 Gates
+## Next Candidate Gates
 
-1. Build the final source bundle and six-wheel matrix from the exact RC3 commit; inspect native dependencies and pass Python, shaderc, CMake, rendering, and clean-install smokes.
-2. Validate the base conda outputs without making the optional Qt provider an RC3 gate; confirm dependency names, install paths, Windows DLL layout, and headless import/scene behavior.
-3. Validate the vcpkg overlay on Windows with vcpkg installed and replace release-source SHA512 placeholders only after exact asset publication.
-4. Decide checksum/signing policy and verify third-party notices and licenses.
+Repeat [the exact-artifact checklist](DISTRIBUTION_RELEASE_CHECKLIST.md) for the next selected source, wheels and base packages, including installed consumers, dependency/license audits, vcpkg, checksums and signing disposition. RC3 completion does not cover changed artifacts.
 
 ## Qt/PyQt Provider Status
 
-Upstream Vulkan-enabled Qt and compatible PyQt packages are published. Linux x86-64 and native macOS Apple Silicon split-package builds, fresh-prefix checks, and hosted rendering proof are recorded in [the current Qt/PyQt handoff](QT_MACOS_VULKAN_HANDOFF.md); those results apply to their recorded development package identities, not a frozen RC3 candidate. Windows package compilation completed, but Windows application control rejected conda's GLFW dependency before Python/provider runtime checks. The physical macOS and Windows machines are currently unavailable, so new native runtime checks remain pending. The maintainer is evaluating whether to promote the provider into RC3; keep that allocation undecided until explicitly resolved. Any promoted provider still needs exact-candidate proof on the claimed platforms. Do not present the earlier RC4 allocation as an active upstream-publication blocker.
+The official split provider remains RC4 work. Published upstream Qt/PyQt and source-hosted captures on Linux, macOS and Windows are established; exact split `libdatoviz`, `datoviz`, and `datoviz-qtbridge` package acceptance is separate. [The provider handoff](QT_MACOS_VULKAN_HANDOFF.md) retains the historical Windows dependency-trust limitation; resolve it or use another suitable host without changing security policy to obtain a pass.
 
 Homebrew, `.deb`, Spack, rpm, conan, Chocolatey, winget, MSYS2, nix, Docker distribution, and additional channels remain community-driven, post-v0.4, or optional unless release scope changes.
 

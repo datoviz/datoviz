@@ -97,6 +97,8 @@ When a task finishes:
 
 ## Current task index
 
+RC3 is published and RC4 is open for development. [The release handoff](../../agents/now/RELEASE.md) owns current sequencing; dated records below retain their original evidence and do not create release blockers. The Windows CUDA/Vulkan lane is scheduled RC4 work and remains non-blocking unless explicitly promoted.
+
 Current tracked task records in this directory:
 
 - `2026-05-06-doc-state-audit` — completed
@@ -116,5 +118,4 @@ Current tracked task records in this directory:
 - `2026-05-13-visual-attribute-sources` — completed planning record
 - `2026-08-02-windows-cuda-vulkan-interop` — planned RC4 engineering lane
 
-Update this index opportunistically when adding or superseding tasks; it does not need to be perfectly exhaustive
-for older history, but it should stay accurate for current and recent work.
+Update this index when adding or superseding tasks. Older history need not be exhaustive; current and recent entries should be accurate.

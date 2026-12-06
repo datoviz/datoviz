@@ -1,6 +1,6 @@
 # Modern GPU Graphics In Vulkan Course Execution
 
-Status: the overview, 16 substantive chapters, epilogue, canonical programs and generated previews are complete. The readability rollout and whole-course humanizer review are complete, and all eight added figures are accepted. The final consistency pass on 2026-11-22 checks navigation, figure references, terminology and rendered presentation. The completed Linux isolated-reader and native/installed-source runs retain their recorded revisions; no new package or platform run is claimed. Remaining gates are maintainer prose proofreading and exact post-RC2 artifact/platform proof. Updated: 2026-11-22.
+Status: the complete course ships in published RC3. The overview, 16 substantive chapters, epilogue, canonical programs, previews, readability/humanizer pass and all eight added figures are complete; maintainer proofreading was accepted on 2026-12-01. Exact RC3 installed-course checks pass on Linux, macOS and Windows. RC4 retains reader feedback, API/profile freeze, regenerated candidate previews and exact-candidate installed-course acceptance. Earlier dated review sections preserve their original scope.
 
 Use [../../spec/docs/VKLITE_GRAPHICS_TUTORIAL.md](../../spec/docs/VKLITE_GRAPHICS_TUTORIAL.md) for the durable contract, [the course overview](../../docs/gpu-graphics/index.md) for the current chapter sequence, and [../../spec/architecture/SHADER_TOOLCHAIN.md](../../spec/architecture/SHADER_TOOLCHAIN.md) for shader policy.
 
@@ -23,16 +23,16 @@ The reusable API work is complete: Canvas GPU-context augmentation and resolved 
 
 Official-package shaderc proof on supported platforms, package installation proof for the rewritten course, and platform-delivered live resize remain release evidence rather than new API design work.
 
-## Completed Revision And Remaining Review
+## Historical Revision And Review Queue
 
 The 2026-11-16 review and 2026-11-17 explanatory/learner passes are complete at the revisions below. The maintainer requested a continuation on 2026-11-18 using Claude Opus 5.5 at medium effort. That continuation reviews the current overview, all 16 substantive chapters and epilogue against the canonical programs, shaders and implementation. It is a static factual/editorial review, independently checked against source; it does not claim a new isolated-reader, physical-interaction or installed-package pass.
 
 `30ee8ea3a` implements the uniform-buffer/descriptor chapter and the 16-chapter sequence; `078bcb809` repairs the cumulative code path and mesh progression, and `fd65af119` makes the documented source setup independent of CUDA. On 2026-11-16, `just vulkan-course-check` verifies 16 chapters and 173 excerpts; `just vulkan-course-smoke` passes all 16 canonical steps with valid, reproducible captures. The strict documentation build generates all 18 media outputs.
 
-1. Obtain maintainer proofreading of all chapters, diagrams, exercises, previews, ownership explanations and package-first instructions.
+1. Maintainer proofreading of all chapters, diagrams, exercises, previews, ownership explanations and package-first instructions was accepted on 2026-12-01.
 2. The 2026-11-16 Claude review covered a fresh-clone reader run of all 16 chapters (all built and ran with zero validation errors), voice, clarity and correctness, consistency, learner experience and pacing. Must-fix findings landed in `3d2397637`; a concise template, voice and learner pass follows. Deferred past v0.4: reordering part 4 (upload, sampling, then uniform buffers), moving viewport/scissor from chapter 3 to 4, and a canvas format query before the first frame. The fresh-clone reader run covers the isolated-reader contract for the revised course except live input on a physical display (exercised under Xvfb with lavapipe) and hosted platforms. Repeat the reader pass after the revision pass lands.
    On 2026-11-17 the maintainer judged the concise pass too terse. Chapter 12 (`7f7ea430c`) is the approved model for a fuller explanatory pass over every chapter; follow [../rules/VULKAN_COURSE_STYLE.md](../rules/VULKAN_COURSE_STYLE.md). The explanatory pass landed for every chapter on 2026-11-17 (`49ad528eb`, `8f1aede6b`, `4ef3e423e`, `032e94afc`), followed by a consistency review and a fresh learner review whose fixes landed in `159a18228`. Open learner suggestions not taken: chapter 13 carries both UVs and the upload (moving UVs to 14 would make 13 invisible again), repeated build-and-run blocks, and the animation removed in 4, restored in 8 and removed again in 11.
-3. Validate exact installed artifacts and hosted/live behavior under the RC4 freeze below; retain the first official post-RC2 package gate for RC3.
+3. Validate the next exact installed artifacts and hosted/live behavior under the RC4 freeze below. The first official post-RC2 package gate is complete in RC3.
 
 Use generated geometry and a procedural asymmetric checkerboard. No committed Suzanne OBJ, PNG, `data` update, Blender recipe, or binary-asset approval is required for the course. Optional external-mesh polish is not a release blocker.
 
@@ -163,7 +163,7 @@ The pass covers all 18 course pages for chapter sequence, links and anchors, fig
 
 Two public presentation corrections follow: the overview diagram names the C program as the caller of vklite, and the epilogue replaces its remaining ASCII schematic with the same captioned Mermaid style used elsewhere. The epilogue now identifies vertex input and the two descriptor bindings explicitly. All original C/GLSL excerpts and canonical programs are unchanged. Humanizer covers these revised labels and explanations plus the updated agent records, rather than certifying untouched prose again.
 
-Source structure, all 230 synchronized excerpts, 19 SVG panels and two LaTeX equations, strict documentation generation, rendered links/navigation and desktop/mobile checks pass. Evidence remains ignored under `build/course-final/20261122/`. The [immediate RC3 checklist](STATUS.md#immediate-checklist-2026-11-22) separates remaining maintainer proofreading, media/pilot scope, candidate freeze, exact packages, platform evidence and publication. The accepted eight-figure review remains closed; the epilogue diagram is part of the current prose/presentation review.
+Source structure, all 230 synchronized excerpts, 19 SVG panels and two LaTeX equations, strict documentation generation, rendered links/navigation and desktop/mobile checks pass. Evidence remains ignored under `build/course-final/20261122/`. The [published RC3 status](STATUS.md#published-rc3-2026-12-06) separates remaining maintainer proofreading, media/pilot scope, candidate freeze, exact packages, platform evidence and publication. The accepted eight-figure review remains closed; the epilogue diagram is part of the current prose/presentation review.
 
 ## Course Overview And Sphere Preview, 2026-11-22
 

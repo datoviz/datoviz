@@ -1,6 +1,6 @@
 # Modern GPU Graphics In Vulkan Tutorial Contract
 
-Status: required final-v0.4 tutorial. All 16 substantive chapters plus an epilogue are implemented and pass in-tree synchronization, capture and media checks. The earlier 15-chapter baseline received independent reader proof, and a 2026-11-20 isolated-reader run passed the revised course on the Linux development-source path; maintainer acceptance and exact installed-artifact acceptance remain. Updated: 2026-11-21.
+Status: required final-v0.4 tutorial. All 16 substantive chapters plus an epilogue are implemented and pass in-tree synchronization, capture and media checks. The earlier 15-chapter baseline received independent reader proof, and a 2026-11-20 isolated-reader run passed the revised course on the Linux development-source path; maintainer acceptance and RC3 installed-artifact proof are complete at their recorded scope. RC4 exact-candidate and comprehensive interactive acceptance remain. Updated: 2026-12-06.
 
 Use [../../docs/architecture/vulkan_course_plan.md](../../docs/architecture/vulkan_course_plan.md) for the working chapter outline, [../../agents/now/VKLITE_GRAPHICS_TUTORIAL.md](../../agents/now/VKLITE_GRAPHICS_TUTORIAL.md) for current execution status, and [../../agents/rules/VULKAN_COURSE_STYLE.md](../../agents/rules/VULKAN_COURSE_STYLE.md) for chapter writing and presentation. This document owns the durable educational, abstraction, delivery, versioning, and validation contract.
 
@@ -12,7 +12,7 @@ Datoviz Canvas and vklite remove platform bootstrap and presentation boilerplate
 
 ## Release Contract
 
-RC3 was first scoped to the reusable tutorial-enabling API, the shader toolchain and chapters 1-3. The approved RC3 implementation instead delivers the complete course: that API and toolchain, all 16 substantive chapters, the epilogue, the course voice, code-growth model, ownership vocabulary, validation path and deterministic capture infrastructure, proven on development sources. RC3 still requires maintainer course acceptance and the first official post-RC2 package gate.
+RC3 was first scoped to the reusable tutorial-enabling API, the shader toolchain and chapters 1-3. The approved RC3 implementation instead delivers the complete course: that API and toolchain, all 16 substantive chapters, the epilogue, the course voice, code-growth model, ownership vocabulary, validation path and deterministic capture infrastructure, accepted by the maintainer and included in published RC3 with installed-course and shaderc/CMake consumer evidence at the recorded hosted-platform scope.
 
 RC4 owns exact acceptance of the full course: every chapter against exact candidate artifacts, exact-candidate preview media, installed-package validation, reader feedback and the frozen tutorial-facing API profile. Final v0.4.0 owns feedback-driven fixes, regenerated final media, release-pinned compatibility wording and publication; it is not a new API-design phase.
 
@@ -124,7 +124,7 @@ The repository must provide:
 9. public-header, generated binding, strict documentation, link, navigation, and compatibility checks at release checkpoints.
 10. a fresh isolated-reader pass using only the rendered public course, a fresh source clone or exact supported package, and stated platform prerequisites; the student project must live outside the source tree, every graphical chapter must produce inspected capture evidence, every documented interaction and recovery path must be exercised, and the complete pass must report no course-caused failure or ambiguity.
 
-RC3 must prove every chapter and the enabling API from installed development artifacts; the 2026-11-20 Linux isolated-reader run provides installed development-consumer evidence for the Linux source-install path, without establishing fresh-clone dependency or official-package proof. The first official package newer than RC2 must pass the wheel course smoke before package-first instructions lose their version warning. RC4 repeats every chapter against exact candidate artifacts and freezes the API profile. Any course-caused failure or ambiguity in the isolated-reader pass requires a correction followed by another complete pass with a fresh independent reader. Final accepts only blocker or feedback-driven changes.
+The historical RC3 development gate required every chapter and the enabling API from installed development artifacts; the 2026-11-20 Linux isolated-reader run provides installed development-consumer evidence for the Linux source-install path, without establishing fresh-clone dependency or official-package proof. Published RC3 supplies the first official post-RC2 package proof; package-first instructions must retain accurate minimum-version guidance. RC4 repeats every chapter against exact candidate artifacts and freezes the API profile. Any course-caused failure or ambiguity in the isolated-reader pass requires a correction followed by another complete pass with a fresh independent reader. Final accepts only blocker or feedback-driven changes.
 
 ## Non-Goals
 

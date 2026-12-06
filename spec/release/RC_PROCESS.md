@@ -3,6 +3,8 @@
 Use explicit release candidates. Each RC should have a written scope, known issues, validation matrix, generated artifacts, migration/status notes, and feedback request.
 
 
+Current cycle, updated 2026-12-06: RC3 is published at `8508abfe464e808cda7409b7ec27e82cb82eac8e`; RC4 is open for development. RC1–RC3 sections retain their historical acceptance contracts. See [the release handoff](../../agents/now/RELEASE.md) for completed evidence and current sequencing.
+
 ## RC1: API And Architecture Candidate
 
 Exit criteria:
@@ -70,6 +72,8 @@ Exit criteria:
 9. only recorded release, tutorial, or scientific-profile blockers remain before final v0.4.0 or an RC5 decision.
 10. non-volume scientific 3D composition required by the native profile is integrated and passes its acceptance checks, while the existing bounded volume behavior remains intact; advanced volume work may be deferred.
 11. the focused [paint-query and WebGPU device-lifecycle slice](../scene/slices/RC4_PAINT_QUERY_DEVICE_LIFECYCLE.md) delivers composed GPU semantic paint queries and generation-safe device replacement/recovery for claimed paths, with shared coverage/order, stale-result rejection, bounded failure, and backend-specific acceptance evidence. Broader WebGPU parity and optional bars/bands migration remain separately scoped.
+12. full WebGPU GTAO parity passes the browser semantic matrix in the [lighting slice](../scene/slices/RC3_LIGHTING_FOUNDATION_SLICE.md), without implying broader advanced-technique parity.
+13. the [release communication approval contract](RELEASE_AUTOMATION.md#release-communication-approval-rc4) is implemented in the existing release tools and verified before tag, draft, or publication approval requests.
 
 
 ## RC5: Conditional Scientific-Profile Gap Closure

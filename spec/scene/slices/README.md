@@ -62,11 +62,11 @@ Each implementation slice should answer these questions before code starts:
 8. Which example or smoke target proves the slice outside isolated tests?
 
 
-## Current Implementation Order
+## Slice Dependencies
 
-The accepted [polygon paint contract](../semantics/POLYGON_PAINT.md) ships its existing rendering correction in RC3 with panel-wide unsupported rendered paint queries. Preserve local evidence and record browser proof or the exact approved narrowly scoped browser-validation exclusion separately from canonical-media approval. Composed GPU picking and WebGPU device-lifecycle architecture belong to the [RC4 slice](RC4_PAINT_QUERY_DEVICE_LIFECYCLE.md).
+The accepted [polygon paint contract](../semantics/POLYGON_PAINT.md) shipped its rendering correction in RC3 with panel-wide unsupported rendered paint queries. Its recorded RC3 proof is complete. Composed GPU picking and WebGPU device lifecycle remain the [RC4 slice](RC4_PAINT_QUERY_DEVICE_LIFECYCLE.md).
 
-Use this order unless a concrete user task changes priority:
+The order below records architectural dependencies, not a second RC4 queue. Use [the current inventory](../../../agents/now/RC4_PLAN.md) for admitted work. Text, axes, colorbars and annotation implementations already exist; do not treat these dependency notes as missing-feature claims. Legend and richer readout work remain deferred unless explicitly admitted.
 
 1. Carry the completed [RC3_LIGHTING_FOUNDATION_SLICE.md](RC3_LIGHTING_FOUNDATION_SLICE.md) through exact-candidate native and browser validation without expanding it into full PBR.
 2. Prove text, axes, colorbars, label annotations, and scale bars in the release example/fixture set.

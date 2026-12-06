@@ -141,7 +141,7 @@ The local exact-wheel pass now exercises native partial-layout snapshot aggregat
 
 ## Recommended sequence
 
-1. Keep RC3 focused on its existing artifact, platform, documentation, and maintainer-review gates.
+1. Preserve published RC3 qualification at its recorded scope; use the current release handoff to decide which integration work enters RC4.
 2. Let GSP implement and qualify mesh-face picking against the unchanged exact Datoviz wheel.
 3. Preserve the exact-wheel mixed-panel capture gate and add a live mixed-panel interaction case when the downstream harness can exercise native input; add Datoviz APIs only if that qualification exposes a concrete engine gap.
 4. Implement the panel-title slice only after explicit release-scope approval.

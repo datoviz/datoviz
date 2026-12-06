@@ -2,7 +2,7 @@
 > - **Status:** `STAGED ROADMAP / OPTIONAL RC4 FOUNDATIONS AND v0.5+ FEATURES`
 > - **Updated on:** `2026-08-13`
 > - **Purpose:** define reusable sampling, logical-view, incremental-update, streaming, and structured-surface capabilities motivated by rolling sampled data without introducing a waterfall-specific resource or runtime path.
-> - **Release boundary:** RC3 admits no new sampled-field runtime scope and has no frozen candidate identity; sampler-addressing and multi-region-update foundations may land as non-blocking RC4 work before the API freeze; logical field views, asynchronous streaming extensions, and GPU-displaced structured surfaces remain post-v0.4 work.
+> - **Release boundary:** RC3 is published with no new sampled-field runtime scope; sampler-addressing and multi-region-update foundations may land as non-blocking RC4 work before the API freeze; logical field views, asynchronous streaming extensions, and GPU-displaced structured surfaces remain post-v0.4 work.
 
 # Sampled-Field Views And Incremental Updates
 

@@ -1,6 +1,6 @@
 # Shader Toolchain And Runtime Compilation
 
-Status: implemented v0.4 architecture and release contract. Official-package and supported-platform proof remain RC3 gates; RC4 owns exact-artifact course proof and freeze. Updated: 2026-09-17.
+Status: implemented v0.4 architecture and release contract. RC3 official-package and supported-platform proof is complete at its recorded scope; RC4 owns renewed exact-artifact course proof and freeze. Updated: 2026-12-06.
 
 ## Decision
 
@@ -102,7 +102,7 @@ Do not log a generic hardcoded source name such as a fixture path for unrelated 
 
 ## Validation
 
-Implemented local proof covers items 1-7 below. RC3 still requires official-package and supported-platform proof for items 8-10:
+The published RC3 campaign records official-package and supported-platform proof for the contract below at its accepted scope. RC4 must repeat affected checks against its own exact candidate; RC3 evidence does not close that gate:
 
 1. focused tests for valid vertex, fragment, and compute compilation;
 2. tests for empty source, invalid stage, malformed GLSL, real source filenames, absent provider, incompatible provider where practical, and correct result cleanup;

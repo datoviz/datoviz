@@ -230,7 +230,7 @@ RC1/RC2 history and the current packaging allocation:
    files are present and skip it without failing the core build when they are absent.
 3. RC1 and RC2 have no packaged bridge provider. Their Qt/PyQt path is source-build-only, and `datoviz[qt]` alone is insufficient because that extra installs PyQt6 but not the native bridge.
 4. Local developers and RC testers use `DATOVIZ_QTBRIDGE_LIBRARY` or an installed provider location to point `datoviz.qt` at a source-built bridge.
-5. The first official split conda provider is allocated to RC4. It keeps PyQt, Qt and the bridge on one managed runtime. RC3 keeps base packages independent of Qt and preserves source-build hosting and missing-provider diagnostics; provider promotion requires an explicit maintainer decision.
+5. The first official split conda provider is allocated to RC4. It keeps PyQt, Qt and the bridge on one managed runtime. RC3 keeps base packages independent of Qt and preserves source-build hosting and missing-provider diagnostics; RC4 provider publication requires exact-package acceptance and explicit maintainer approval.
 6. PyPI provider wheels can be considered only after the bridge ABI, Qt runtime-version policy,
    wheel repair behavior, and failure diagnostics are proven on every target OS.
 
@@ -241,7 +241,7 @@ layout consequences.
 
 ## Split Provider Release Route
 
-The bridge is a provider artifact outside the base wheel. The following official-provider work is allocated to RC4 unless explicitly promoted:
+The bridge is a provider artifact outside the base wheel. The following official-provider work remains allocated to RC4; it was not shipped in RC3:
 
 1. Require published Qt packages whose QtGui build exposes Vulkan and the public `QVulkanInstance` headers on every claimed target; a locally injected feedstock artifact does not satisfy the release gate.
 2. Require a published PyQt6 build against that Qt runtime whose native and cross-built artifacts expose `QVulkanInstance` and `QWindow.setVulkanInstance()`; do not disable the regression test to accommodate an older non-Vulkan Qt artifact.

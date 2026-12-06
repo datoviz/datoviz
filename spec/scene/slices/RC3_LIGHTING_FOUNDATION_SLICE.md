@@ -1,6 +1,6 @@
 # RC3 Lighting Foundation Slice
 
-Status: native foundation validated at `8fd98715e`; full WebGPU GTAO parity allocated to RC4 by maintainer decision on 2026-12-01. RC3 remains unfrozen.
+Status: native foundation validated at `8fd98715e`; full WebGPU GTAO parity allocated to RC4 by maintainer decision on 2026-12-01. RC3 is published at `8508abfe464e808cda7409b7ec27e82cb82eac8e`; its native foundation and baseline browser scope are closed.
 
 This slice makes the smallest pre-final lighting correction that prevents a later PBR rearchitecture. It separates panel lighting from visual materials and separates direct from indirect illumination in the shared shader contract. It does not implement full PBR, image-based lighting, or the optional multi-light showcase.
 

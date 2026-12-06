@@ -1,6 +1,8 @@
 # Qt/PyQt macOS Vulkan Handoff
 
-Status: Vulkan-enabled Qt and PyQt are published; Linux and native macOS Apple Silicon split-package proof against the published runtime is complete. RC3 promotion is under evaluation; native Windows runtime proof is blocked by host application control, and frozen-candidate provider proof remains pending. Updated: 2026-10-10.
+Current allocation, 2026-12-06: RC3 is published. Source-hosted captures pass on Linux, macOS and Windows; official split conda provider-package acceptance remains RC4 work. Upstream Vulkan-enabled Qt/PyQt are published. The dated RC3 promotion proposals and machine-unavailability statements below are historical; they do not block the published release. Complete the [provider matrix](DISTRIBUTION_RELEASE_CHECKLIST.md#rc4-qt-provider-matrix) against exact packages before official provider publication.
+
+Historical checkpoint, 2026-10-10: Linux and native macOS Apple Silicon split-package proof against the published runtime passed. RC3 promotion was under evaluation; native Windows provider runtime proof was blocked by host application control. These package results retain their recorded identities.
 
 This handoff records the verified local Qt, PyQt, and Datoviz provider artifacts; the published feedstock pull requests; the expected dependency-order CI failures; and the remaining maintainer and exact-artifact sequence. Upstream feedstock work remains in sibling repositories, not the Datoviz source tree.
 
@@ -57,7 +59,7 @@ The provider resolves Qt 6.11.1 build 2 and PyQt6 6.11.0 build 5. Under Xvfb/Mes
 
 ## Next Available Platform Checks
 
-The [development follow-up queue](STATUS.md#next-development-checks) is authoritative while RC3 remains unfrozen. On macOS availability, rebuild the current development packages against published Qt/PyQt and repeat all package tests, clean base rendering without Qt, bridge/version/instance identity, Cocoa surface creation, managed loader/MoltenVK identity, rendering and resize, missing-provider diagnostics, teardown, and human interaction acceptance. Record architecture and OS floor; do not extend Apple Silicon results to Intel or minimum-macOS runtime without running them.
+The [development follow-up queue](STATUS.md#next-development-checks) is authoritative for the next provider candidate. On macOS availability, rebuild the current development packages against published Qt/PyQt and repeat all package tests, clean base rendering without Qt, bridge/version/instance identity, Cocoa surface creation, managed loader/MoltenVK identity, rendering and resize, missing-provider diagnostics, teardown, and human interaction acceptance. Record architecture and OS floor; do not extend Apple Silicon results to Intel or minimum-macOS runtime without running them.
 
 On Windows availability, resolve the recorded GLFW trust restriction through a trusted distribution or suitable host before repeating Python and bridge package tests. Then run clean-prefix base and PyQt rendering, verify loader/instance identity and validation output, and confirm visible rendering, resize, interaction, normal close, and reopen on the intended GPUs. Compilation and dependency solves remain insufficient runtime proof. Keep the unresolved AMD/NVIDIA visible-canvas check in [the Windows handoff](HANDOFF_WINDOWS_VALIDATION.md). Repeat these affected checks against exact candidate packages only after the maintainer finishes proofreading and chooses a freeze.
 

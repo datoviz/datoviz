@@ -1,6 +1,6 @@
 # Native Test GPU Selection Handoff
 
-Status: automated implementation and Linux plus source-checkout Windows AMD/NVIDIA validation complete; visible Windows asymmetry and exact-candidate physical proof remain. Updated: 2026-08-03.
+Status: numeric GPU-selection implementation and recorded Linux/Windows source checks are complete. RC3 attended platform gates also pass; [the Windows handoff](HANDOFF_WINDOWS_VALIDATION.md) distinguishes default-device acceptance from per-GPU manual coverage. Historical findings below do not reopen a published RC3 gate.
 
 ## Implemented Contract
 

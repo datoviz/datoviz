@@ -1,6 +1,6 @@
 # Public Documentation Visual Pilot Review
 
-Status: four-page pilot implemented and awaiting maintainer review; broad rollout has not started. Updated: 2026-08-03.
+Status: the maintainer accepted the four-page pilot on 2026-12-01; it is now deployed with RC3 documentation. Broad rollout has not started and is optional. The review criteria below record the accepted pilot and the separate rollout decision.
 
 The completed pilot establishes a reusable visual language for public conceptual documentation without changing scene/runtime semantics or adding a diagram dependency. Review the rendered site at desktop and mobile widths before applying the system broadly.
 
@@ -15,9 +15,9 @@ The completed pilot establishes a reusable visual language for public conceptual
 
 Reusable components live in `docs/stylesheets/content.css`: `dvz-doc-hero`, `dvz-output-example`, `dvz-step-flow`, `dvz-layer-diagram`, `dvz-object-diagram`, `dvz-sequence`, and `dvz-audience-grid`.
 
-## Maintainer Review Needed
+## Accepted Pilot Review Criteria
 
-Please review:
+The accepted pilot was reviewed for:
 
 1. visual density and whether each page has at most one dominant teaching visual;
 2. cyan/mint/amber/rose status vocabulary and accessibility without color;

@@ -1,8 +1,8 @@
 # Datoviz v0.4 Documentation Status
 
-Status: course proofreading and current local documentation are accepted as of 2026-12-01. The cross-platform RC3 readiness package is complete and awaits maintainer review; frozen-artifact proof and website publication remain separate. Earlier implementation and media evidence retains its recorded source identity.
+Status: RC3 is published and the website is deployed as of 2026-12-06. Course proofreading, all eight figures and the four-page visual pilot are accepted. Exact RC3 installed-course checks pass on Linux, macOS and Windows. RC4 course/API acceptance and final documentation remain open; historical development evidence retains its recorded identity.
 
-Use [RELEASE.md](RELEASE.md) for sequencing, [STATUS.md](STATUS.md) for repo-wide blockers, and `spec/docs/` plus `spec/release/` for durable policy. This file is the sole active RC3 documentation inventory.
+Use [RELEASE.md](RELEASE.md) for sequencing, [STATUS.md](STATUS.md) for repo-wide blockers, and `spec/docs/` plus `spec/release/` for durable policy. This file tracks documentation acceptance; [RC4_PLAN.md](RC4_PLAN.md) consolidates the active queue.
 
 ## Maintainer Acceptance, 2026-12-01
 
@@ -58,19 +58,16 @@ The switcher owns visible label activation and saves genuine user choices. A fai
 
 The permanent `just doc-languages-browser-check` command passes end to end across all 118 mixed pages on desktop and 19 mobile layouts, observing all 105 generated Python source inclusions. It exercises real pointer clicks, hidden sections, keyboard input, storage, navigation and stale-fragment history; all 12 auxiliary source panes pass too. Five additional browser scenarios pass, including storage-blocked fallback and preservation of OS choices and C-only pages. Focused Chrome and Firefox activation tests also pass. The Linux PR workflow installs Playwright Chromium and runs the browser command after the documentation build; that CI change has not yet run remotely.
 
-Authored Python AST/public-symbol and C identifier/arity checks pass. Native checks execute and render all six Python axes fragments, and exercise the new timer callbacks, LUT/stops and NumPy uploads. Evidence stays ignored under `build/doc-languages/`. No public API, binding, runtime or media changes are involved. The language fixes await maintainer checking; the accepted diagrams and videos do not need another review.
+Authored Python AST/public-symbol and C identifier/arity checks pass. Native checks execute and render all six Python axes fragments, and exercise the new timer callbacks, LUT/stops and NumPy uploads. Evidence stays ignored under `build/doc-languages/`. No public API, binding, runtime or media changes are involved. The current documentation was accepted on 2026-12-01 and is now deployed; the recorded language checks retain their original source scope.
 
-## Remaining RC3 Documentation Work
+## Post-RC3 Documentation Queue
 
-The [immediate RC3 checklist](STATUS.md#immediate-checklist-2026-11-22) gives the order and ownership of the remaining gates. All eight added course figures, course proofreading and the current four-page public-documentation pilot are accepted.
+RC3 proofreading, figure and pilot acceptance, release notes, exact installed-course proof and website deployment are complete. Preserve those decisions. Historical review paragraphs above retain their original scope; they do not reopen accepted work.
 
-1. Preserve the accepted current documentation and four-page visual pilot for RC3. Broader rollout is outside the readiness campaign; do not reopen accepted reviews because historical handoffs still say pending.
-2. The maintainer accepted the 2026-11-21 readability pilot in chapters 1-4. The full readability rollout and explicit humanizer/consistency review of chapters 1-17 and the overview are complete and validated (see [the course queue](VKLITE_GRAPHICS_TUTORIAL.md)); the complete course ships in RC3. Maintainer proofreading and the current local presentation are accepted. Tutorial API freeze and exact-package/platform proof remain separate.
-3. Preserve the accepted polygon rendering direction and completed comparison; canonical polygon/choropleth images have not been promoted. Prepare the exact destination/hash and publication action for any remaining canonical replacements. For the three small raster residuals, tie any existing maintainer acceptance to the exact candidate provenance or obtain a scoped disposition; do not reopen the accepted benign general review. Keep RC3 unsupported paint queries and browser validation scope explicit; composed picking and device lifecycle are RC4 work.
-4. Review the local RC3 release-notes draft; finalize its exact identity, validation evidence, and release-specific known issues only when artifact scope is fixed.
-5. Review exact outreach drafts before any dataset-author or public GitHub communication.
-
-The 2026-10-11 Qt/PyQt documentation draft corrects the completed upstream publication state, documents the indexed local-channel install and managed Vulkan ownership, and records the Windows trust limitation. [Provider promotion gates](QT_MACOS_VULKAN_HANDOFF.md#proposed-rc3-provider-scope-2026-10-11) keep RC4 as the default allocation and require an explicit decision plus exact-platform proof for any RC3 promotion; provider promotion must not block base RC3. If promoted, review final channel, version, platform claims, and release-note wording after candidate proof.
+1. Complete [the RC4 documentation gate](#rc4-documentation-gate), including reader feedback, the tutorial-facing and advanced-interface compatibility profile, exact-candidate previews and installed chapters.
+2. Keep canonical polygon/choropleth replacement and the three raster residuals tied to exact provenance and approval in [the gallery record](GALLERY_REFERENCE_REVIEW.md). Published RC3 acceptance does not approve different image bytes or a `data` update.
+3. Keep official Qt/PyQt channel, version and platform wording aligned with exact [provider-package acceptance](QT_MACOS_VULKAN_HANDOFF.md). Base-wheel and source-hosting success do not establish this package proof.
+4. Review exact outreach drafts before dataset-author or public GitHub communication. Broader visual rollout is optional and needs its own scope decision.
 
 ## PR #132 Disposition
 
@@ -116,8 +113,6 @@ The private WIP documentation now references the real public release URLs, rathe
 
 The published set passes 19 Chromium/Firefox browser cases covering all six video streams, four public WebP posters, the compiled WIP homepage, automatic/forced H.264 selection, seeking, looping, mobile viewport, reduced motion and data saving. Eighteen HTTP byte-range responses cover the start, middle and end of each video and match the approved bytes. Browser fixtures supplied private HTML/CSS; all media/poster requests used real public GitHub/CDN responses without interception. Safari/iPhone and physical mobile devices remain untested. Earlier 184 focused tests, strict hermetic/mirror/public-URL documentation builds and 18 complete-set private-mirror cases remain preparation evidence, separate from the public delivery checks.
 
-The deterministic local binary backup remains SHA-256 `79bd239426ea54e45e49e8db3b7ae81709105d453aadd2e5478f122272cded7a`; it was not uploaded. The deferred website draft uses the actual public v0.4 preview baseline and preserves the existing v0.3 archive. It references all ten public media URLs and excludes the homepage binary subtree; other gallery/WebGPU assets retain their current pipeline. Recheck the current website baseline before any eventual deployment.
-
-Website deployment remains unapproved: `publication_authorized` is deliberately false and guards the website action, independently of the completed media-release approval. The live homepage bytes, website branch and Pages configuration were unchanged by media publication. Do not update datoviz.org during release preparation. RC3 is not frozen; obtain separate final website approval when the release is ready.
+The deterministic local binary backup remains SHA-256 `79bd239426ea54e45e49e8db3b7ae81709105d453aadd2e5478f122272cded7a`; it was not uploaded. The earlier held website draft and `publication_authorized: false` describe preparation before approval. Website source `d9e1df126d3f2ef8f229dcf8a1961f4da454b2eb` is now deployed, with all 15 live checks passing. Future website changes still require approval of their exact final content and action.
 
 The hosted-media preparation also corrected localhost preview handling: the local availability inventory gates local files only, while external URLs retain their exact identity without a local cache-busting query. Focused browser policy checks cover hosted sources with an empty local inventory, missing-local poster fallback, playback controls, reduced motion/data saving, mobile layout and actual AV1 decode.

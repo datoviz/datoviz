@@ -1,6 +1,6 @@
 # Scientific 3D Profile Handoff
 
-Status: narrow RC3 implementation locally complete at `d0e904705`, 2026-10-13; RC4 profile delivery and exact-candidate acceptance remain pending. The required native non-volume target and RC4/RC5/final boundaries are in [the profile slice](../../spec/scene/slices/V04_SCIENTIFIC_3D_PROFILE.md). This record separates source inspection from delivered behavior; it does not close a release gate. Preserve [current release evidence](STATUS.md) and its recorded revisions.
+Status: narrow RC3 correctness and diagnostic guards are shipped in published RC3. Required RC4 profile delivery and exact-candidate acceptance remain open. The native non-volume target and RC4/RC5/final boundaries are in [the profile slice](../../spec/scene/slices/V04_SCIENTIFIC_3D_PROFILE.md); [current release evidence](STATUS.md) records completed RC3 platform gates. Historical local tests below retain their exact identities.
 
 ## RC3 implementation and validation, 2026-10-13
 

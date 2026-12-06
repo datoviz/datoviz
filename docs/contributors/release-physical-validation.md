@@ -16,6 +16,19 @@ Do not push, dispatch workflows, upload evidence, or publish during physical val
 explicit approval required by the repository rules.
 
 
+## Coordinated Interactive Batches
+
+The normal release operator can prepare and supervise the installed-wheel interaction batch on local and SSH-connected platforms from one coordinator. Keep machine targets and access details in an ignored local configuration. Evidence and the maintainer's feedback return to the coordinator.
+
+```sh
+just release-interactive --help
+just release-interactive prepare --config path/to/local-operators.json
+just release-interactive status --config path/to/local-operators.json
+```
+
+Start a selected machine only when the maintainer is ready, using `start --machine <machine-label>`. After the batch, use `collect`, enter actual observations in the collected `feedback.json`, and use `record --approved-by <reviewer>` to record acceptance. Keep explicit failures and skips. The tool does not invent human feedback or waive the candidate's source/native, artifact-identity or installed-consumer checks below. Use `stop` and `cleanup` after the session as appropriate.
+
+
 ## 1. Verify The Candidate Artifact
 
 Record host facts, `git rev-parse HEAD`, and `git status --short --branch`. Inspect the selected

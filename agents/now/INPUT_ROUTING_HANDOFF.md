@@ -1,6 +1,6 @@
 # Canonical Input Routing
 
-Status: RC3 gesture correction `3690cc8f8` and committed-buffer-growth correction `cb4859066` are integrated in `main`. Physical input acceptance, exact-candidate proof and downstream IBL pin promotion remain separate. Integration reconciled: 2026-12-01; historical local-candidate evidence follows.
+Status: gesture correction `3690cc8f8` and committed-buffer-growth correction `cb4859066` are integrated in published RC3. Its attended Linux, macOS and Windows gates pass. Downstream IBL baseline/pin promotion remains separate; the historical local-candidate evidence below does not prove every downstream application path.
 
 ## Result
 
@@ -34,4 +34,4 @@ The isolated f77 scientific candidate with both fixes passes **1,087 IBL tests w
 
 ## Remaining gates
 
-Physical macOS/Windows input and interactive maintainer review remain unverified. Local Linux success does not approve release artifacts or baseline promotion. The two corrections are integrated in `main`; publication of new release artifacts and downstream IBL pin promotion still require their separate approvals.
+RC3 release acceptance is complete. Downstream IBL baseline/pin promotion still requires its own compatible scientific-API integration, application validation and approval. The isolated consumer results above do not establish that promotion or universal physical input coverage.

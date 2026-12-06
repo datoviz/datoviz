@@ -110,11 +110,7 @@ top to bottom and record skipped items as known exclusions.
 - [ ] Confirm `import datoviz.raw` works from an installed wheel.
 - [ ] Confirm `python -m datoviz.cli --cflags --libs --cmake-dir` behavior.
 - [ ] Confirm the CMake consumer smoke builds and runs.
-- [ ] Run `just vulkan-course-wheel-smoke <version>`: it installs the published wheel into a
-      throwaway venv and builds the Vulkan course step programs against it, exactly as the course's
-      chapter 1 instructs. `datoviz==0.4.0rc2` fails this check because it predates the
-      tutorial-enabling API. When it first passes, remove the version warning from
-      `docs/gpu-graphics/01-setup.md` and make the package path the primary one again.
+- [ ] Run `just vulkan-course-wheel-smoke <version>` against the exact new candidate wheel. The 16-step installed-course gate passed for RC3 on physical Linux, macOS and Windows; RC4 needs its own evidence or an explicit source/artifact reuse contract. Keep course installation instructions pinned to the latest published working package until the new candidate is available.
 
 
 ## 7. Qt And PyQt

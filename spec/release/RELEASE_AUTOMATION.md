@@ -44,6 +44,24 @@ missing host is recorded as missing evidence, not silently treated as support.
 report should show artifact identity, command outcomes, platform coverage, visual/capture
 differences, known skips, and remaining approval gates.
 
+### Release Communication Approval (RC4)
+
+Status: required RC4 process work; this contract does not claim the gate is implemented.
+
+Before requesting tag, draft-release, or publication approval, the report must show a dedicated release-communication section near the top with three separately reviewable items:
+
+1. The exact proposed `CHANGELOG.md` section and diff, or an explicit unchanged/not-applicable decision with the maintainer's reason. A changelog commit is optional; the decision must be visible.
+2. User-facing release notes covering additions, behavior changes, fixes, migration points, and remaining limitations relative to the named previous release. State the release series and comparison baseline; RC4 compares with RC3 within v0.4.
+3. The exact GitHub release title, tag, target commit, draft/prerelease flags, complete body, and named assets. If the body equals the release notes, show the shared digest; otherwise show both bodies and their diff.
+
+Each item must show its approval status and link to its readable preview, exact Markdown/JSON, and applicable source diff. Distinguish unapproved, held, approved, and already-published text. Packaging evidence does not replace the user-facing account of changes.
+
+Review the complete previous-release-to-candidate commit range and affected public APIs, examples, and guides. A recent-commit sample cannot establish completeness. Check that additions were absent from the baseline, compatibility claims match API changes, deferred work is not advertised as shipped, and installation/platform claims match the selected artifacts.
+
+Record the changelog disposition, exact note/body bytes, title/tag/target, publication flags, and asset hashes in the approval manifest. A wording or metadata change invalidates the affected publication approval and requires renewed exact approval; it does not automatically invalidate unchanged frozen source or artifacts, require retagging, or require wheel rebuilds. GitHub release text lives outside Git; changelog or documentation changes need a source commit only when those files are intentionally changed.
+
+Implement this gate in `tools/release_automation.py` and its existing tests/report rendering. Acceptance must cover an unchanged-changelog decision, complete long-history review, identical or separately approved release bodies, rejection of changed editorial approval identities, and preservation of unchanged artifact evidence. Use the existing release report and publication gates.
+
 ### Rehearsal
 
 TestPyPI and draft GitHub releases are rehearsals. They require explicit approval, but they are not

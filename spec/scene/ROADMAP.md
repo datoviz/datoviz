@@ -9,7 +9,7 @@ and [../../agents/now/STATUS.md](../../agents/now/STATUS.md), not this file alon
 
 ## Release Proof First
 
-RC1 and RC2 are closed, and `main` is active. RC3 preserves the integrated scene, rendering, pacing, WebGPU and binding contracts and includes the complete 16-chapter course. Current completeness and validation work is tracked in [the release status](../../agents/now/STATUS.md); no candidate is frozen. RC4 owns tutorial API freeze, comprehensive installed/interactive course acceptance, the managed Qt provider and the scoped scientific 3D work. Final v0.4.0 owns final acceptance, media, reproducible artifacts, citation metadata and publication.
+RC1–RC3 are published. RC3 includes the complete 16-chapter course and its recorded package/platform acceptance. `main` is open for RC4 development; no RC4 candidate is frozen. Use [the RC4/final inventory](../../agents/now/RC4_PLAN.md) and [release status](../../agents/now/STATUS.md) for active work. RC4 owns tutorial API freeze and renewed candidate acceptance, the managed Qt provider, scientific 3D composition, scoped WebGPU GTAO parity, composed paint picking and device lifecycle. Final v0.4.0 owns final acceptance, media, reproducible artifacts, citation metadata and publication.
 
 The backlog below is informative pressure, not an active release queue. Optional scene features, showcase polish, GSP Texture2D integration, multi-light support, and broader WebGPU parity must not delay the gates in [`../../agents/now/STATUS.md`](../../agents/now/STATUS.md).
 

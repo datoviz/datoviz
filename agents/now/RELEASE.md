@@ -1,24 +1,16 @@
 # Datoviz v0.4 Release Plan
 
-Status: active roadmap from closed RC2 through RC3 and RC4 to final `v0.4.0`, with RC5 contingency for scientific-profile acceptance. Scientific-profile scope added: 2026-10-13. Platform availability and PyQt intake updated: 2026-10-10; earlier candidate preparation retains its recorded evidence; release artifacts are not frozen.
+Status: RC3 is published and RC4 is open as of 2026-12-06. [STATUS.md](STATUS.md#published-rc3-2026-12-06) records the exact tag, packages, attended gates, Android closure and deployed website. [RC4_PLAN.md](RC4_PLAN.md) consolidates the remaining RC4 and final work. RC5 is contingency only.
 
-Use [STATUS.md](STATUS.md) for current blockers, [DOCUMENTATION.md](DOCUMENTATION.md) for documentation gates, [DISTRIBUTION_RELEASE_CHECKLIST.md](DISTRIBUTION_RELEASE_CHECKLIST.md) for packaging proof, and [../../spec/release/](../../spec/release/) for durable release policy.
+## Active Release Sequence
 
-## Tentative RC3 Schedule, 2026-11-28
+1. Deliver the required RC4 scientific 3D composition, course/API acceptance, official Qt/PyQt provider packages, composed paint queries, WebGPU device lifecycle and scoped WebGPU GTAO parity. Keep optional measurement, dependency and performance work separate from release gates.
+2. Select the next exact candidate only through the normal maintainer freeze decision. Rebuild and validate affected artifacts and documentation under [the distribution checklist](DISTRIBUTION_RELEASE_CHECKLIST.md); published RC3 checks apply to their recorded source and bytes.
+3. Resolve or record RC4 feedback before final v0.4.0. Complete scientific-profile acceptance, final media and documentation, physical proof or explicit exceptions, citation/Zenodo metadata and JOSS disposition. Publish only after approval of the exact final content and action.
 
-The maintainer is tentatively targeting a source freeze on Tuesday, December 1, with publication later that week if validation passes. T-Dynamos has requested a release tag for the [python-for-android recipe](https://github.com/kivy/python-for-android/pull/3419); coordinate testing in [issue #166](https://github.com/datoviz/datoviz/issues/166). Contributor availability is awaiting confirmation.
+## Historical RC3 Preparation
 
-| Target date | Owner | Action |
-| --- | --- | --- |
-| November 28–30 | Maintainer | Finish the RC3 readiness review, proofreading, and blocker decisions; confirm the Android testing window with T-Dynamos. |
-| Tuesday, December 1 | Maintainer | Accept and freeze an exact candidate commit, start required release validation, and send T-Dynamos the commit and reproducible Git/submodule build instructions. |
-| Wednesday–Thursday, December 2–3 | T-Dynamos, subject to availability | Test the Android recipe and editor on available devices/ABIs; report configuration, results, and failures. |
-| Thursday–Friday, December 3–4 | Maintainer | Publish `v0.4.0rc3` from the accepted candidate if required validation passes. |
-| After publication | T-Dynamos | Switch the recipe to the release tag and verify the tagged build. |
-
-These dates remain tentative. Freeze and publication require maintainer acceptance and the existing release checks. If a fix changes the candidate, send the new commit and repeat affected validation before tagging. Android evidence should name the configurations actually tested and retain experimental status.
-
-The 2026-12-01 readiness campaign closes maintainer course and current-documentation acceptance. The maintainer has explicitly reserved the freeze decision until reviewing the private cross-platform package; the tentative dates above do not select a candidate or authorize publication.
+The remaining dated sections preserve development evidence, candidate exclusions and decisions from before publication. Their pending freeze, machine availability, platform and website statements describe those checkpoints only. They are not the current release queue. The selected RC3 source was `8508abfe464e808cda7409b7ec27e82cb82eac8e`; the release, six PyPI wheels and website deployment are complete. Issue #166 is closed after exact-tag Android success. Do not restart the tentative December 1 freeze or contributor-testing schedule.
 
 ## Scope Boundary
 
@@ -50,7 +42,7 @@ The course expanded on `main` in `30ee8ea3a` and received cumulative-path correc
 
 The maintainer accepted the [polygon paint contract](../../spec/scene/semantics/POLYGON_PAINT.md) on 2026-11-17 and approved the imminent-RC3 scope reconciliation: ship the implemented unlit ordered rendering, document conservative unsupported paint queries, and allocate composed GPU paint picking plus WebGPU device ownership/loss replacement to [RC4](../../spec/scene/slices/RC4_PAINT_QUERY_DEVICE_LIFECYCLE.md). Do not backport the broader RC4 query composition or start a device-lifecycle refactor before RC3. The bounded browser/provider investigation landed a small proven harness fix: strict ANGLE/Vulkan-profile runs pass both affected routes headless and headed/Xvfb, as recorded in [the follow-up evidence](GALLERY_REFERENCE_REVIEW.md#rc3-browser-validation-and-scope-2026-11-17). Any persistent provider-only failure needs an exact, narrowly scoped browser-validation exclusion; it is not a pass and does not waive native/Python, installed-package, exact-candidate, or media-approval gates. [Implementation and browser evidence](GALLERY_REFERENCE_REVIEW.md#polygon-paint-implementation-2026-11-17) remains tied to its recorded revisions.
 
-Remaining RC3 deliverables (see the [immediate checklist](STATUS.md#immediate-checklist-2026-11-22) for the current order and owners):
+Remaining RC3 deliverables (see the [immediate checklist](STATUS.md#historical-rc3-findings) for the current order and owners):
 
 1. Obtain maintainer acceptance of the rewritten course voice and previews. Reconcile existing visual-review decisions with exact gallery candidates and the separate four-page pilot scope rather than repeating accepted homepage or benign general reviews. The refreshed embedding-portability implementation is merged through #157, and original PR #132 is closed as superseded, so this lane is no longer an RC3 gate.
 2. Complete unresolved documentation/media dispositions and the remaining multi-machine review without admitting deferred dependency work; local documentation, WebGPU, input, Qt, gallery-cache, and animation/card pipeline gates are complete.
@@ -66,7 +58,7 @@ RC4 remains the default allocation for the official Qt/PyQt provider. Upstream p
 
 The [2026-10-11 provider scope draft](QT_MACOS_VULKAN_HANDOFF.md#proposed-rc3-provider-scope-2026-10-11) recommends conditional RC3 inclusion of the managed conda provider, with RC4 as the fallback. Promotion requires Windows trust/runtime resolution, proof for each claimed platform, teardown disposition, and exact frozen-candidate validation. Public development installation guidance and the local release-notes draft now reflect the published upstream runtime without claiming released Datoviz provider packages. Candidate freeze and publication remain separate maintainer decisions.
 
-The maintainer completed course proofreading and accepted the current local documentation on 2026-12-01, then authorized Linux-only preparation of version `0.4.0rc3` before the freeze decision. [Current preparation](STATUS.md#linux-rc3-preparation-2026-12-01) records source `0b5768785`, passing local artifacts and the remaining provenance/platform gates. RC3 remains unfrozen until the maintainer chooses the exact source commit. Local preparation does not authorize hosted execution, release publication or website deployment.
+The maintainer completed course proofreading and accepted the current local documentation on 2026-12-01, then authorized Linux-only preparation of version `0.4.0rc3` before the freeze decision. [Current preparation](STATUS.md#published-rc3-2026-12-06) records source `0b5768785`, passing local artifacts and the remaining provenance/platform gates. RC3 remains unfrozen until the maintainer chooses the exact source commit. Local preparation does not authorize hosted execution, release publication or website deployment.
 
 ## 3. RC4 Course And Installed Developer Experience
 
@@ -81,8 +73,8 @@ Required deliverables:
 4. Build and run every chapter from exact installed source archives and wheels through `find_package(datoviz CONFIG REQUIRED)`, packaged runtime shaderc, deterministic offscreen proof, and bounded live resize, input, depth, repeated-frame, and shutdown smoke.
 5. Pass Vulkan validation, public-header and binding checks, source synchronization, links, navigation, captures, license review, known-issue review, and supported hosted-platform validation, or record explicit limitations.
 6. Collect and disposition feedback on setup, progression, diagnostics, GPU/driver behavior, resize, input, concepts, ownership, and cleanup.
-7. Complete the official conda Qt/PyQt provider lane against the published compatible runtime, unless explicitly promoted and completed in RC3: build exact split `libdatoviz`, `datoviz`, and `datoviz-qtbridge` artifacts and validate the managed Vulkan loader, MoltenVK, `QVulkanInstance`, native surface, hosted rendering, and missing-provider diagnostics from clean prefixes.
-8. Deliver non-volume scientific 3D composition and integration acceptance required by the [scientific 3D profile](../../spec/scene/slices/V04_SCIENTIFIC_3D_PROFILE.md), alongside the course and provider gates above. Broader OIT, WebGPU parity, image-based lighting, and PBR expansion remain later work.
+7. Complete the official conda Qt/PyQt provider lane against the published compatible runtime: build exact split `libdatoviz`, `datoviz`, and `datoviz-qtbridge` artifacts and validate the managed Vulkan loader, MoltenVK, `QVulkanInstance`, native surface, hosted rendering, and missing-provider diagnostics from clean prefixes.
+8. Deliver non-volume scientific 3D composition and integration acceptance required by the [scientific 3D profile](../../spec/scene/slices/V04_SCIENTIFIC_3D_PROFILE.md), alongside the course and provider gates above. Broader OIT, full native/WebGPU parity, image-based lighting and PBR expansion remain later work. The scoped WebGPU GTAO semantic-parity requirement remains an RC4 gate under the [candidate policy](../../spec/release/RC_PROCESS.md).
 
 RC4 also owns the focused [paint-query and device-lifecycle slice](../../spec/scene/slices/RC4_PAINT_QUERY_DEVICE_LIFECYCLE.md): reuse the existing scientific query composition foundation for ordered semantic paint queries, and separate runtime resource reset from replacement of a lost owned device. Bars/bands migration is optional follow-up. This allocation does not promise full scientific WebGPU parity.
 
@@ -193,25 +185,6 @@ The development preview and its `identity.json` are local artifacts under `build
 
 The 2026-11-17 read-only assessment recommends a targeted post-RC3 refresh, not a blanket dependency sweep. [External dependency notes](../../spec/architecture/EXTERNAL_DEPENDENCIES.md#rc4-refresh-assessment-2026-11-17) record the observed pins, current upstream candidates, risks and validation sequence. Prioritize a coherent Vulkan toolchain baseline without raising the Vulkan 1.3 runtime requirement, and coordinate GUI updates with the existing ImGui/cimgui/ImPlot lane. GLFW/cglm/MSDF changes remain separate, fix-driven decisions; Kvazaar has no immediate upgrade need. RC3 dependency pins remain unchanged.
 
-## Homepage media delivery completed
+## Historical Homepage Media Delivery
 
 [The current media handoff](DOCUMENTATION.md#homepage-motion-review) records all ten selected media approvals and the published [twelve-attachment release](https://github.com/datoviz/datoviz.github.io/releases/tag/homepage-media-ff1b026c8256). All twelve anonymous download hashes, 19 Chromium/Firefox browser cases and 18 byte-range checks pass; Safari/iPhone remain unvalidated. The private WIP documentation now uses the real public release URLs. The live homepage, website branch and Pages configuration remain unchanged. Website deployment is a separate, unapproved gate, and the source publication guard remains false. This narrow delivery slice does not make the broader data migration an RC3 requirement.
-
-## Immediate RC3 Readiness Sequence
-
-1. Obtain maintainer proofreading and preview acceptance after the completed revised-course review, verified corrections and source/documentation checks. Homepage video selection and release-attachment publication are already complete; do not reopen those approvals unless the selected bytes change.
-2. Reconcile remaining gallery/reference dispositions, provider scope and platform exclusions against their lane evidence, then prepare concise release notes and an explicit ready/blocked/unavailable checklist. Historical checks apply to their recorded revisions; unavailable hardware is not a pass.
-3. Obtain the maintainer freeze decision before changing RC3 version metadata or choosing final artifacts. Build and validate exact source/wheel/base-conda artifacts, plus provider artifacts only if explicitly promoted, for each claimed platform, including installed course/shaderc/CMake smoke.
-4. Obtain the required final publication approvals for the exact release and eventual website deployment. Until then, keep datoviz.org unchanged. Dependency refresh and broader asset migration remain outside RC3.
-
-### Current readiness, 2026-11-20
-
-| State | Current boundary / next action |
-| --- | --- |
-| Ready as recorded development evidence | Course implementation and Nov18 source checks, polygon rendering/configured-provider browser proof, narrow scientific RC3 corrections and packaging tooling retain their exact recorded identities. They do not establish frozen-artifact acceptance. |
-| Complete | All homepage videos/posters and compatibility fallbacks are accepted; the twelve-attachment release is published and verified, and WIP docs use its public URLs. Do not ask for those approvals again unless the selected bytes change. |
-| Linux reader pass complete / awaiting maintainer | The 2026-11-20 Claude Opus 5.5 medium reader run passes all 16 student programs from rendered instructions through an isolated Release installation. Three small troubleshooting corrections follow; maintainer proofreading/preview acceptance, other platforms and exact-package gates remain before release acceptance. |
-| Pending exact disposition/action | Polygon/choropleth canonical images remain unpromoted despite completed rendering review. Prepare exact candidate/destination hashes and the approved action; retain scoped provenance/disposition for the three small raster residuals and unresolved four-page pilot scope. |
-| Blocked on freeze, then artifact proof | Choose RC3 identity only after maintainer freeze; build the explicit source/six-wheel/base-conda set, validate installed consumers, vcpkg and mandatory hosted Linux/Windows proof, and finalize notices, signing/checksums and release notes. |
-| Unavailable / conditional | Physical macOS/Windows remain unavailable in the last recorded platform update; Windows trust/runtime and visible dual-GPU checks remain unresolved. Safari/iPhone media validation is unclaimed. Provider promotion is optional and defaults to RC4. |
-| Held | datoviz.org deployment remains unapproved and its publication guard remains false. Release/package publication and any future canonical promotion require their exact approvals; RC4 architecture and dependency upgrades are not RC3 prerequisites. |

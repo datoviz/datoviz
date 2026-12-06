@@ -2,11 +2,11 @@
 
 Integrate Datoviz with a Qt application that owns the window and event loop.
 
-Qt hosting is implemented as an advanced integration through an optional native bridge. Vulkan-enabled Qt and PyQt are now published on conda-forge; Datoviz's split conda provider has development-package proof on Linux and Apple Silicon macOS. Official Datoviz provider packages remain unpublished, with RC3 inclusion under evaluation and RC4 as the fallback.
+Qt hosting is implemented as an advanced integration through an optional native bridge. Vulkan-enabled Qt and PyQt are now published on conda-forge; Datoviz's split conda provider has development-package proof on Linux and Apple Silicon macOS. Official Datoviz provider packages did not ship in RC3 and remain planned for RC4.
 
 !!! info "At a glance"
 
-    - **Status:** Implemented from source; development conda provider validated on Linux and Apple Silicon macOS. RC3 inclusion is provisional.
+    - **Status:** Implemented from source; development conda provider validated on Linux and Apple Silicon macOS. Official provider packaging is planned for RC4.
     - **Languages:** C++/Qt and Python/PyQt6 through the optional bridge.
     - **Prerequisites:** Matching Qt development/runtime libraries, Vulkan hosting support, and a built/discoverable bridge.
     - **Result:** Qt owns the window/event loop while Datoviz renders one hosted view and receives forwarded events.
@@ -131,9 +131,9 @@ expected.
 
 ## PyQt hosting
 
-The Python hosted path uses the optional `datoviz_qtbridge` provider. RC2 wheels contain the
+The Python hosted path uses the optional `datoviz_qtbridge` provider. RC3 wheels contain the
 `datoviz.qt` adapter but not the native bridge. The `datoviz[qt]` extra installs PyQt6 only; it does
-not make Qt hosting usable by itself. For RC2, build the bridge with `DVZ_ENABLE_QT_BRIDGE=ON` or
+not make Qt hosting usable by itself. For RC3, build the bridge with `DVZ_ENABLE_QT_BRIDGE=ON` or
 supply a compatible source-built bridge separately. The loader checks the package directory, its
 `.libs` directory, common source-checkout build directories, and the platform library search path.
 Set `DATOVIZ_QTBRIDGE_LIBRARY` only when discovery needs an explicit bridge path.
