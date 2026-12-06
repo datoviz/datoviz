@@ -14,9 +14,13 @@
 /*  Includes                                                                                     */
 /*************************************************************************************************/
 
+#include <string.h>
+
 #include "_assertions.h"
+#include "_log.h"
 #include "_scene.h"
 #include "datoviz/canvas.h"
+#include "datoviz/geom.h"
 #include "datoviz/input.h"
 #include "datoviz/math/_cglm.h"
 #include "datoviz/scene.h"
@@ -660,6 +664,132 @@ static int test_scientific_freshness_stationary_reveal_gpu(TstContext* suite, co
 
 
 
+/**
+ * Indexed-bank, fragment-clip and alpha-cutoff lifecycle changes invalidate executed results.
+ *
+ * Binding, unbinding or destroying a state bank, replacing fragment-clip coverage and changing
+ * the alpha cutoff all move the stamp, so a result executed before them polls as stale. Bank word
+ * updates are decoration and leave the stamp current.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return 0 on success
+ */
+static int test_scientific_freshness_lifecycle_invalidates(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    enum
+    {
+        BANK_BIND,
+        BANK_UNBIND,
+        BANK_DESTROY,
+        BANK_WORDS,
+        CLIP_SET,
+        CUTOFF_SET,
+        LIFECYCLE_COUNT,
+    };
+    for (uint32_t kind = 0; kind < LIFECYCLE_COUNT; kind++)
+    {
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzFigure* figure = dvz_figure(scene, FRESH_SIZE, FRESH_SIZE, 0);
+        ANN(figure);
+        DvzPanel* panel = dvz_panel_full(figure);
+        ANN(panel);
+        DvzVisual* mesh = dvz_mesh(scene, 0);
+        ANN(mesh);
+        DvzGeometry* geometry = dvz_geometry(3, 3);
+        ANN(geometry);
+        const double positions[3][3] = {{-.9, -.9, 0.0}, {.9, -.9, 0.0}, {0.0, .9, 0.0}};
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            memcpy(geometry->positions[i], positions[i], sizeof(positions[i]));
+            geometry->normals[i][2] = 1.0;
+            geometry->colors[i] = (DvzColor){255, 0, 0, 255};
+            geometry->indices[i] = i;
+        }
+        AT(dvz_mesh_set_geometry(mesh, geometry) == DVZ_OK);
+        dvz_geometry_destroy(geometry);
+        AT(dvz_visual_set_query_capabilities(mesh, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+        AT(dvz_panel_add_visual(panel, mesh, NULL) == DVZ_OK);
+
+        uint32_t words[2] = {DVZ_ITEM_STATE_NONE, DVZ_ITEM_STATE_NONE};
+        DvzItemStateBufferDesc desc = dvz_item_state_buffer_desc();
+        desc.slot_count = 2;
+        desc.words = words;
+        DvzItemStateBuffer* bank = dvz_item_state_buffer(scene, &desc);
+        ANN(bank);
+        uint32_t state_indices[3] = {0, 1, 0};
+        if (kind != BANK_BIND)
+            AT(dvz_visual_set_item_state_buffer(mesh, bank, state_indices, 3) == DVZ_OK);
+
+        DvzItemInteraction* pick = dvz_item_interaction(panel, NULL);
+        ANN(pick);
+        DvzHover* hover = dvz_item_interaction_hover(pick);
+        ANN(hover);
+        DvzSceneQueryStamp stamp = {0};
+        AT(_scene_query_stamp_capture(panel, &stamp));
+        AT(stamp.valid);
+        const uint64_t revision = figure->query_input_revision;
+        bool expect_stale = true;
+        switch (kind)
+        {
+        case BANK_BIND:
+            AT(dvz_visual_set_item_state_buffer(mesh, bank, state_indices, 3) == DVZ_OK);
+            break;
+        case BANK_UNBIND:
+            AT(dvz_visual_set_item_state_buffer(mesh, NULL, NULL, 0) == DVZ_OK);
+            break;
+        case BANK_DESTROY:
+            dvz_item_state_buffer_destroy(bank);
+            break;
+        case BANK_WORDS:
+        {
+            const uint32_t slot = 1;
+            const uint32_t word = DVZ_ITEM_STATE_SELECTED;
+            AT(dvz_item_state_buffer_update(bank, &slot, &word, 1) == DVZ_OK);
+            expect_stale = false;
+            break;
+        }
+        case CLIP_SET:
+        {
+            vec2 clip[3] = {{1, 1}, {1, 1}, {1, 1}};
+            AT(dvz_mesh_set_fragment_clip(mesh, (const vec2*)clip, 3) == DVZ_OK);
+            break;
+        }
+        case CUTOFF_SET:
+            AT(dvz_visual_set_alpha_cutoff(mesh, 0.25f) == DVZ_OK);
+            break;
+        default:
+            break;
+        }
+        const bool stale = !_scene_query_stamp_current(panel, &stamp) ||
+                           figure->query_input_revision != revision;
+        if (stale != expect_stale)
+            log_error("lifecycle freshness case %u: stale=%d expected=%d", kind, stale,
+                      expect_stale);
+        AT(stale == expect_stale);
+
+        DvzQueryResult hit = _fresh_hit(scene, mesh, 0, 50 + kind);
+        // A hover result executed before the change must not style the hover.
+        AT(_scene_item_interaction_apply_query_result_stamped(
+               pick, DVZ_ITEM_INTERACTION_QUERY_HOVER, &hit, &stamp) == !expect_stale);
+        AT(hover->has_item == !expect_stale);
+        AT(_scene_query_push_result_stamped(scene, panel, 0, &stamp, &hit));
+        DvzQueryResult polled = {0};
+        AT(dvz_scene_poll_query(scene, &polled));
+        AT(polled.request_id == 50 + kind);
+        AT(polled.status ==
+           (expect_stale ? DVZ_QUERY_STATUS_STALE_DROPPED : DVZ_QUERY_STATUS_HIT));
+        AT(polled.hit == !expect_stale);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
 /*************************************************************************************************/
 /*  Registration                                                                                 */
 /*************************************************************************************************/
@@ -671,6 +801,13 @@ void _test_scientific_freshness_register(TstSuite* suite, const char* tags)
         "scientific_freshness_stale_results_rejected",
         "test_scientific_freshness_stale_results_rejected",
         test_scientific_freshness_stale_results_rejected);
+    desc.tags = tags;
+    tst_suite_add_case(suite, desc);
+
+    desc = tst_case_desc(
+        "scientific_freshness_lifecycle_invalidates",
+        "test_scientific_freshness_lifecycle_invalidates",
+        test_scientific_freshness_lifecycle_invalidates);
     desc.tags = tags;
     tst_suite_add_case(suite, desc);
 
