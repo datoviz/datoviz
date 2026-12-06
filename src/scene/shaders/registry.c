@@ -652,20 +652,28 @@ bool _emit_shader_spirv(
     DvzDrp2CommandStream* stream, uint64_t id, const char* stage, const char* spirv_key,
     const char* glsl, const DvzFramePlanEmitConfig* cfg)
 {
-    if (cfg != NULL && cfg->shader_format == DVZ_SCENE_SHADER_FORMAT_GLSL &&
-        cfg->color_pipeline == DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND)
-    {
-        return _emit_shader(stream, id, stage, NULL, glsl, cfg);
-    }
+    bool legacy = cfg != NULL && cfg->shader_format == DVZ_SCENE_SHADER_FORMAT_GLSL &&
+                  cfg->color_pipeline == DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND;
 #if DVZ_HAS_PRECOMPILED_SHADERS
+    char legacy_key[128] = {0};
+    const char* resource_key = spirv_key;
+    if (legacy)
+    {
+        int n = dvz_snprintf(legacy_key, sizeof(legacy_key), "%s_legacy", spirv_key);
+        if (n < 0 || (size_t)n >= sizeof(legacy_key))
+            return _emit_shader(stream, id, stage, NULL, glsl, cfg);
+        resource_key = legacy_key;
+    }
     DvzSize spv_size = 0;
-    const unsigned char* spv = dvz_resource_shader(spirv_key, &spv_size);
+    const unsigned char* spv = dvz_resource_shader(resource_key, &spv_size);
     if (spv != NULL && spv_size > 0)
         return dvz_drp2_stream_create_shader_module_spirv(
             stream, id, stage, spv, (uint64_t)spv_size);
 #else
     (void)spirv_key;
 #endif
+    if (legacy)
+        return _emit_shader(stream, id, stage, NULL, glsl, cfg);
     return dvz_drp2_stream_create_shader_module_format(stream, id, stage, "glsl", glsl);
 }
 

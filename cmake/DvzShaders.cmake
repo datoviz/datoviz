@@ -126,7 +126,7 @@ endfunction()
 
 function(dvz_compile_glsl)
     set(_one_value_args SOURCE OUTPUT STAGE PROFILE)
-    set(_multi_value_args INCLUDE_DIRS DEPENDS)
+    set(_multi_value_args INCLUDE_DIRS DEPENDS DEFINES)
     cmake_parse_arguments(DVZ_SHADER "" "${_one_value_args}" "${_multi_value_args}" ${ARGN})
 
     foreach(_required SOURCE OUTPUT STAGE PROFILE)
@@ -159,6 +159,11 @@ function(dvz_compile_glsl)
         list(APPEND _include_args "-I${_include_dir}")
     endforeach()
 
+    set(_define_args)
+    foreach(_define IN LISTS DVZ_SHADER_DEFINES)
+        list(APPEND _define_args "-D${_define}")
+    endforeach()
+
     get_filename_component(_output_dir "${DVZ_SHADER_OUTPUT}" DIRECTORY)
     set(_validate_command)
     if(DVZ_VALIDATE_SPIRV)
@@ -180,6 +185,7 @@ function(dvz_compile_glsl)
             ${_target_args}
             "-fshader-stage=${DVZ_SHADER_STAGE}"
             ${_include_args}
+            ${_define_args}
             -o "${DVZ_SHADER_OUTPUT}"
             "${DVZ_SHADER_SOURCE}"
         ${_validate_command}

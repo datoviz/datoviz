@@ -134,8 +134,8 @@ static bool _runtime_shader_emit_stage(
         return true;
 
     bool ok = false;
-    bool legacy = cfg != NULL && cfg->color_pipeline == DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND;
-    if (stage->use_spirv && !legacy)
+    // The registry selects the precompiled variant matching the color pipeline.
+    if (stage->use_spirv)
     {
         ok = _emit_shader_spirv(stream, id, stage->stage, stage->spirv_key, stage->glsl, cfg);
     }
