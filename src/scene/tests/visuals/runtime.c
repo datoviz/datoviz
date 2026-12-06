@@ -2608,6 +2608,16 @@ int test_scene_visual_material_setter(TstContext* suite, const TstCase* item)
     AT(mesh->material.model == DVZ_MATERIAL_MODEL_PHONG);
     AT(point->material.model == DVZ_MATERIAL_MODEL_UNLIT);
 
+    // Opt-in Lambert leaves existing default models intact and has no specular term.
+    DvzMaterialDesc lambert = dvz_material_desc();
+    lambert.model = DVZ_MATERIAL_MODEL_LAMBERT;
+    AT(dvz_visual_set_material(sphere, &lambert) == 0);
+    AT(sphere->material.model == DVZ_MATERIAL_MODEL_LAMBERT);
+    AT(_visual_family_state(sphere)->material_params.model[0] == 4.0f);
+    AT(_visual_family_state(sphere)->material_params.params[0] == 1.0f);
+    AT(_visual_family_state(sphere)->material_params.params[1] == 1.0f);
+    AT(_visual_family_state(sphere)->material_params.params[2] == 0.0f);
+
     DvzMaterialDesc phong = dvz_phong_material_desc();
     phong.alpha_mode = DVZ_ALPHA_WBOIT;
     phong.opacity = 0.5f;

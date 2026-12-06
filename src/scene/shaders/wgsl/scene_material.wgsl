@@ -131,6 +131,21 @@ fn evaluate_scene_material_linear_item_with_ambient_visibility(
         return vec4f(base, alpha * limb * illumination);
     }
 
+    // Lambert clamps illumination before multiplication, with no specular term.
+    if (model == 4) {
+        var illumination = clamp(ambient_visibility, 0.0, 1.0) * scene_ambient_radiance();
+        let count = min(panel_lights.active_count.x, 8u);
+        for (var i = 0u; i < count; i = i + 1u) {
+            let light = panel_lights.lights[i];
+            if (i32(light.direction_type.w + 0.5) == 1) {
+                illumination += light.color_intensity.rgb * light.color_intensity.w *
+                    max(dot(n, normalize(light.direction_type.xyz)), 0.0);
+            }
+        }
+        return vec4f(clamp(base * clamp(illumination, vec3f(0.0), vec3f(1.0)),
+                           vec3f(0.0), vec3f(1.0)), alpha);
+    }
+
     let visibility = clamp(ambient_visibility, 0.0, 1.0);
     let ambient_radiance = scene_ambient_radiance();
     if (model == 2) {

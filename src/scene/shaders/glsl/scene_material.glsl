@@ -149,6 +149,21 @@ vec4 evaluateSceneMaterialLinearItemWithAmbientVisibility(
         return vec4(base, alpha * limb * illumination);
     }
 
+    // Lambert clamps illumination before multiplication, with no specular term.
+    if (model == 4)
+    {
+        vec3 illumination = clamp(ambientVisibility, 0.0, 1.0) * sceneAmbientRadiance();
+        int count = min(int(panelLights.lightCount.x), DVZ_SCENE_MAX_PANEL_LIGHTS);
+        for (int i = 0; i < count; i++)
+        {
+            SceneLight light = panelLights.lights[i];
+            if (int(light.directionType.w + 0.5) == DVZ_SCENE_LIGHT_DIRECTIONAL)
+                illumination += light.colorIntensity.rgb * light.colorIntensity.w *
+                    max(dot(n, normalize(light.directionType.xyz)), 0.0);
+        }
+        return vec4(clamp(base * clamp(illumination, 0.0, 1.0), 0.0, 1.0), alpha);
+    }
+
     float visibility = clamp(ambientVisibility, 0.0, 1.0);
     vec3 ambientRadiance = sceneAmbientRadiance();
     if (model == 2)

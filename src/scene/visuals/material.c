@@ -269,7 +269,7 @@ bool _material_visual_supported(DvzVisualType visual_type)
  */
 bool _material_model_valid(DvzMaterialModel model)
 {
-    return model >= DVZ_MATERIAL_MODEL_UNLIT && model <= DVZ_MATERIAL_MODEL_LIMB;
+    return model >= DVZ_MATERIAL_MODEL_UNLIT && model <= DVZ_MATERIAL_MODEL_LAMBERT;
 }
 
 
@@ -472,6 +472,13 @@ void _material_params_sync_state(
         params->params[1] = fmaxf(0.0f, 1.0f - 0.25f * roughness);
         params->params[2] = fmaxf(0.0f, material->standard_specular);
         params->params[3] = fmaxf(1.0f, 128.0f * (1.0f - roughness) + 1.0f);
+    }
+    else if (material->model == DVZ_MATERIAL_MODEL_LAMBERT)
+    {
+        params->params[0] = 1.0f;
+        params->params[1] = 1.0f;
+        params->params[2] = 0.0f;
+        params->params[3] = 1.0f;
     }
     else if (material->model == DVZ_MATERIAL_MODEL_UNLIT)
     {
