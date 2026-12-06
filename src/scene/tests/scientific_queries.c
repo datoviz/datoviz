@@ -8,9 +8,10 @@
 /*  RC4 scientific 3D tests: cross-visual query arbitration (T05)                                */
 /*************************************************************************************************/
 
-/* Every case renders through an offscreen app view and resolves `dvz_panel_query_px()` with the
+/* Behavior cases render through an offscreen app view and resolve `dvz_panel_query_px()` with the
  * GPU identity pass. Visuals are stacked along the camera axis at the panel centre; each case is
- * repeated with reversed attachment order so the answer must come from depth, not order. */
+ * repeated with reversed attachment order so the answer must come from depth, not order. The
+ * token-range and WGSL-emission cases are unit checks that do not resolve a GPU query. */
 
 
 
@@ -199,8 +200,9 @@ static int _sq_wgsl_visuals(DvzScene* scene, DvzPanel* panel)
 
 
 /**
- * A WGSL-only identity query plan over mesh, textured mesh, path and segment emits WGSL code for
- * every query shader module, including the stroke and textured-mesh query stages.
+ * Each production single-visual query plan for mesh, textured mesh, path and segment emits
+ * self-contained WGSL for its query stages. This is a shader-emission unit check: it does not
+ * resolve a query; picking behavior is covered by the GPU cases and the browser smoke.
  *
  * @param suite test context
  * @param item test case
@@ -244,24 +246,25 @@ static int test_scientific_queries_wgsl_emission(TstContext* suite, const TstCas
     uint32_t target_height = 0;
     AT(_dvz_scene_query_target_extent(figure, panel, &target_width, &target_height));
 
-    // Mirror the identity pass: one shared plan, one prefixed contribution per visual.
-    DvzFramePlan* plan = dvz_frame_plan("figure.query.identity", 1);
-    ANN(plan);
-    DvzSceneQueryIdentity identities[4] = {0};
-    DvzFramePlanVisualMeta metadata[4] = {0};
-    DvzSceneQueryBuildContext builds[4] = {0};
-    DvzSceneQueryPlan plans[4] = {0};
-    uint32_t next_base = 1;
-    for (uint32_t i = 0; i < panel->visual_count; i++)
+    // Build each family's production single-visual plan (the route browser query packets use)
+    // and emit it as WGSL. The multi-visual identity pass is covered by the GPU cases below.
+    DvzFramePlanEmitter* emitter = dvz_frame_plan_emitter();
+    ANN(emitter);
+    DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+    cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_WGSL;
+    cfg.target_width = target_width;
+    cfg.target_height = target_height;
+    cfg.color_target_format = DVZ_FORMAT_R32_UINT;
+    uint32_t modules = 0;
+    bool path_vert = false, path_frag = false, segment_vert = false, segment_frag = false;
+    bool textured_vert = false, textured_frag = false, primitive_frag = false;
+    for (uint32_t v = 0; v < panel->visual_count; v++)
     {
-        DvzVisual* visual = panel->visuals[i].visual;
+        DvzVisual* visual = panel->visuals[v].visual;
         const DvzSceneQueryFamilyOps* ops =
             _dvz_scene_query_family_ops_for_visual(panel, visual, &pending.request);
         AT(ops != NULL && ops->build != NULL);
-        identities[i] = (DvzSceneQueryIdentity){
-            .plan = plan, .token_base = next_base, .metadata = &metadata[i]};
-        dvz_snprintf(identities[i].prefix, sizeof(identities[i].prefix), "q%u_%s", i, ops->name);
-        builds[i] = (DvzSceneQueryBuildContext){
+        DvzSceneQueryBuildContext build = {
             .figure = figure,
             .panel = panel,
             .visual = visual,
@@ -269,72 +272,47 @@ static int test_scientific_queries_wgsl_emission(TstContext* suite, const TstCas
             .pending = &pending,
             .caps = &caps,
             .profile = DVZ_QUERY_PROFILE_U32_R32,
-            .identity = &identities[i],
         };
-        builds[i].request_ndc[0] = ndc[0];
-        builds[i].request_ndc[1] = ndc[1];
-        AT(ops->build(&builds[i], &plans[i]));
-        AT(identities[i].contributed);
-        next_base += (uint32_t)identities[i].token_count;
-    }
-    AT(dvz_frame_plan_render_panel(
-        plan, "panel.query", "target.query", true,
-        (DvzPanelDesc){.x = 0, .y = 0, .width = 1, .height = 1}));
-    for (uint32_t i = 0; i < panel->visual_count; i++)
-    {
-        AT(dvz_frame_plan_render_visual(plan, identities[i].prefix));
-        AT(dvz_frame_plan_render_visual_metadata(plan, &metadata[i]));
-        uint32_t token_flags = identities[i].draw_index_tokens
-                                   ? (identities[i].token_base - 1u) << DVZ_SCENE_QUERY_TOKEN_SHIFT
-                                   : 0u;
-        _dvz_scene_query_apply_identity_state(
-            plan, panel, panel->visuals[i].visual, i, ndc, target_width, target_height,
-            token_flags);
-    }
-    AT(_dvz_scene_query_plan_append_readback(plan, 1));
-    AT(dvz_frame_plan_render_metadata_complete(plan));
+        build.request_ndc[0] = ndc[0];
+        build.request_ndc[1] = ndc[1];
+        DvzSceneQueryPlan query_plan = {0};
+        AT(ops->build(&build, &query_plan));
+        ANN(query_plan.scratch.plan);
+        AT(dvz_frame_plan_render_metadata_complete(query_plan.scratch.plan));
 
-    DvzFramePlanEmitter* emitter = dvz_frame_plan_emitter();
-    ANN(emitter);
-    DvzDiagnosticReport report;
-    dvz_diagnostic_report_init(&report);
-    DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
-    cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_WGSL;
-    cfg.target_width = target_width;
-    cfg.target_height = target_height;
-    cfg.color_target_format = DVZ_FORMAT_R32_UINT;
-    DvzDrp2CommandStream* stream =
-        dvz_frame_plan_emitter_emit_drp2(emitter, plan, &caps, &report, &cfg);
-    for (uint32_t i = 0; i < dvz_diagnostic_report_count(&report); i++)
-        log_warn("wgsl query emission diagnostic: %s", dvz_diagnostic_report_get(&report, i));
-    AT(stream != NULL);
-    AT(dvz_diagnostic_report_count(&report) == 0);
-
-    uint32_t modules = 0;
-    bool path_vert = false, path_frag = false, segment_vert = false, segment_frag = false;
-    bool textured_vert = false, textured_frag = false, primitive_frag = false;
-    for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
-    {
-        const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
-        if (cmd->type != DVZ_DRP2_COMMAND_CREATE_SHADER_MODULE)
-            continue;
-        modules++;
-        const char* code = cmd->u.create_shader_module.code;
-        AT(strcmp(cmd->u.create_shader_module.format, "wgsl") == 0);
-        AT(code != NULL && code[0] != '\0');
-        AT(strstr(code, "#include") == NULL);
-        path_vert = path_vert || strstr(code, "scene.path query_u32 vertex") != NULL;
-        path_frag = path_frag || strstr(code, "scene.path query_u32 fragment") != NULL;
-        segment_vert = segment_vert || strstr(code, "scene.segment query_u32 vertex") != NULL;
-        segment_frag = segment_frag || strstr(code, "scene.segment query_u32 fragment") != NULL;
-        textured_vert =
-            textured_vert || strstr(code, "scene.mesh textured_query_u32 vertex") != NULL;
-        textured_frag =
-            textured_frag || strstr(code, "scene.mesh textured_query_u32 fragment") != NULL;
-        // Untextured meshes use the explicit identity/alpha stage of the merged query contract.
-        primitive_frag = primitive_frag ||
-                         strstr(code, "scene.primitive query_u32 fragment") != NULL ||
-                         strstr(code, "scene.primitive query_valid_u32 fragment") != NULL;
+        DvzDiagnosticReport report;
+        dvz_diagnostic_report_init(&report);
+        DvzDrp2CommandStream* stream = dvz_frame_plan_emitter_emit_drp2(
+            emitter, query_plan.scratch.plan, &caps, &report, &cfg);
+        for (uint32_t i = 0; i < dvz_diagnostic_report_count(&report); i++)
+            log_warn("wgsl query emission diagnostic: %s", dvz_diagnostic_report_get(&report, i));
+        AT(stream != NULL);
+        AT(dvz_diagnostic_report_count(&report) == 0);
+        for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+        {
+            const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+            if (cmd->type != DVZ_DRP2_COMMAND_CREATE_SHADER_MODULE)
+                continue;
+            modules++;
+            const char* code = cmd->u.create_shader_module.code;
+            AT(strcmp(cmd->u.create_shader_module.format, "wgsl") == 0);
+            AT(code != NULL && code[0] != '\0');
+            AT(strstr(code, "#include") == NULL);
+            path_vert = path_vert || strstr(code, "scene.path query_u32 vertex") != NULL;
+            path_frag = path_frag || strstr(code, "scene.path query_u32 fragment") != NULL;
+            segment_vert = segment_vert || strstr(code, "scene.segment query_u32 vertex") != NULL;
+            segment_frag =
+                segment_frag || strstr(code, "scene.segment query_u32 fragment") != NULL;
+            textured_vert =
+                textured_vert || strstr(code, "scene.mesh textured_query_u32 vertex") != NULL;
+            textured_frag =
+                textured_frag || strstr(code, "scene.mesh textured_query_u32 fragment") != NULL;
+            primitive_frag = primitive_frag ||
+                             strstr(code, "scene.primitive query_u32 fragment") != NULL ||
+                             strstr(code, "scene.primitive query_valid_u32 fragment") != NULL;
+        }
+        dvz_drp2_stream_destroy(stream);
+        _scene_query_scratch_destroy(&query_plan.scratch);
     }
     AT(modules >= 8);
     AT(path_vert && path_frag);
@@ -342,11 +320,7 @@ static int test_scientific_queries_wgsl_emission(TstContext* suite, const TstCas
     AT(textured_vert && textured_frag);
     AT(primitive_frag);
 
-    dvz_drp2_stream_destroy(stream);
     dvz_frame_plan_emitter_destroy(emitter);
-    for (uint32_t i = 0; i < panel->visual_count; i++)
-        _scene_query_scratch_destroy(&plans[i].scratch);
-    dvz_frame_plan_destroy(plan);
     dvz_scene_destroy(scene);
     return 0;
 }
