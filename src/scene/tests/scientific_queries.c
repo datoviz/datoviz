@@ -1480,7 +1480,8 @@ static int test_scientific_queries_textured_cutout(TstContext* suite, const TstC
 
 
 /**
- * Zero-alpha and hidden item-state content in front reveals the deeper item.
+ * Zero-alpha and hidden item-state content in front reveals the deeper item; so does a fully
+ * transparent path.
  *
  * @param suite test context
  * @param item test case
@@ -1543,6 +1544,29 @@ static int test_scientific_queries_transparent_hidden_reveal(
         AT(dvz_hover_clear(hover) == DVZ_OK);
         AT(_sq_query(&fx, DVZ_SCENE_TARGET_ITEM, &hit) == 0);
         AT(hit.visual_id == _sq_id(&fx, front));
+        _sq_close(&fx);
+    }
+
+    /* A path whose segments have fully transparent endpoint colors renders nothing, so it
+     * neither answers nor occludes, even where its stroke geometry covers the pixel. */
+    for (uint32_t reversed = 0; reversed < 2; reversed++)
+    {
+        SqFixture fx = {0};
+        AT(_sq_scene(&fx) == 0);
+        DvzVisual* back = _sq_mesh(&fx, SQ_FAR, DVZ_QUERY_CAPABILITY_ITEM, 255);
+        DvzVisual* front = _sq_visual(&fx, SQ_PATH, SQ_NEAR, DVZ_QUERY_CAPABILITY_ITEM, 0);
+        AT(_sq_attach(&fx, back, front, reversed != 0) == 0);
+        bool opened = false;
+        AT(_sq_open(suite, &fx, &opened) == 0);
+        if (!opened)
+        {
+            _sq_close(&fx);
+            return 0;
+        }
+        DvzQueryResult hit = {0};
+        AT(_sq_query(&fx, DVZ_SCENE_TARGET_ITEM, &hit) == 0);
+        AT(hit.status == DVZ_QUERY_STATUS_HIT);
+        AT(hit.visual_id == _sq_id(&fx, back));
         _sq_close(&fx);
     }
     return 0;

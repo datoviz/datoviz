@@ -3205,9 +3205,10 @@ int test_scene_mesh_query_resolves_item(TstContext* suite, const TstCase* item)
     AT(query.face_id == 1);
     AT(scene->query_executor.query_static_cache_upload_count == 2);
 
-    /* FACE identity across overlapping visuals is arbitrated on GPU depth: the nearer mesh
-     * wins regardless of attachment order. It has no ITEM capability, so an ITEM query at the
-     * same pixel reports it as a blocker instead of leaking the deeper mesh. */
+    /* The nearer mesh, attached last, wins a FACE query. This single order does not prove depth
+     * arbitration; scientific_queries_two_meshes_nearest covers both orders. The nearer mesh has
+     * no ITEM capability, so an ITEM query at the same pixel reports it as a blocker instead of
+     * leaking the deeper mesh. */
     DvzVisual* overlapping_mesh = dvz_mesh(scene, 0);
     ANN(overlapping_mesh);
     dvz_visual_set_query_capabilities(overlapping_mesh, DVZ_QUERY_CAPABILITY_FACE);
