@@ -979,6 +979,120 @@ int test_scene_query_rejects_family_unsupported_profile(TstContext* suite, const
 
 
 /**
+ * Resolve individual texels when the source image is wider than the query viewport.
+ *
+ * @param suite active suite
+ * @param item active case
+ * @return zero on success
+ */
+int test_scene_image_query_preserves_subpixel_texels(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    ANN(item);
+    TST_SCENE_QUERY_REQUIRE_VKLITE(suite);
+    DvzGpuCtxConfig cfg = dvz_testing_gpu_ctx_config(suite);
+    VkPhysicalDeviceVulkan13Features features = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+        .dynamicRendering = true,
+        .synchronization2 = true,
+    };
+    dvz_gpu_ctx_config_features13(&cfg, &features);
+    DvzGpuCtx* ctx = dvz_gpu_ctx(&cfg);
+    ANN(ctx);
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 256, 256, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    DvzVisual* image = dvz_image(scene, 0);
+    ANN(image);
+    vec3 positions[4] = {{-1, 1, 0}, {-1, -1, 0}, {1, 1, 0}, {1, -1, 0}};
+    vec2 uv[4] = {{0, 0}, {0, 1}, {1, 0}, {1, 1}};
+    enum
+    {
+        WIDTH = 2048,
+        HEIGHT = 8
+    };
+    uint8_t* pixels = dvz_calloc(WIDTH * HEIGHT, 4);
+    ANN(pixels);
+    for (uint32_t i = 0; i < WIDTH * HEIGHT; i++)
+        pixels[4 * i + 3] = 255;
+    const uint32_t texels[2][2] = {{260, 1}, {1796, 6}};
+    const uint8_t colors[2][4] = {{255, 0, 255, 255}, {0, 255, 255, 255}};
+    for (uint32_t i = 0; i < 2; i++)
+        dvz_memcpy(pixels + 4 * (texels[i][1] * WIDTH + texels[i][0]), 4, colors[i], 4);
+    AT(dvz_visual_set_data(image, "position", positions, 4) == DVZ_OK);
+    AT(dvz_visual_set_data(image, "texcoords", uv, 4) == DVZ_OK);
+    AT(_scene_visual_set_texture_rgba8(image, pixels, WIDTH, HEIGHT, WIDTH * HEIGHT * 4) ==
+       DVZ_OK);
+    dvz_free(pixels);
+    AT(dvz_visual_set_query_capabilities(
+           image, DVZ_QUERY_CAPABILITY_PIXEL | DVZ_QUERY_CAPABILITY_SAMPLE) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, image, NULL) == DVZ_OK);
+    DvzDrp2RuntimeConfig rcfg =
+        dvz_drp2_runtime_vklite_config(dvz_gpu_ctx_device(ctx), dvz_gpu_ctx_alloc(ctx));
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&rcfg);
+    ANN(runtime);
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.shader_format_glsl = true;
+    for (uint32_t view = 0; view < 3; view++)
+    {
+        const double tx = view == 0 ? 0.0 : 0.125;
+        const double ty = view == 0 ? 0.0 : 0.25;
+        mat4 model = GLM_MAT4_IDENTITY_INIT;
+        model[3][0] = (float)tx;
+        model[3][1] = (float)ty;
+        AT(dvz_visual_set_transform(image, model) == DVZ_OK);
+        if (view == 2)
+        {
+            DvzCameraDesc camera = dvz_camera_desc();
+            camera.projection.fov_y = DVZ_PI / 2.0f;
+            AT(dvz_panel_set_camera_desc(panel, &camera) == DVZ_OK);
+        }
+        // A 90-degree camera at z=3 maps the z=0 plane to NDC divided by three.
+        const double distance = view == 2 ? 3.0 : 1.0;
+        // Filtered perspective sampling has raster-interpolation error under minification;
+        // this fixture qualifies exact source-texel selection there through PIXEL only.
+        const uint32_t modes = view == 2 ? 1 : 2;
+        for (uint32_t mode = 0; mode < modes; mode++)
+        {
+            for (uint32_t i = 0; i < 2; i++)
+            {
+                // Source texel centres map to these fractional logical pixel coordinates.
+                const double u = (texels[i][0] + 0.5) / WIDTH;
+                const double v = (texels[i][1] + 0.5) / HEIGHT;
+                const double x = 128.0 * (1.0 + (2.0 * u - 1.0 + tx) / distance);
+                const double y = 128.0 * (1.0 - (1.0 - 2.0 * v + ty) / distance);
+                DvzQueryRequest request = {
+                    DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest),
+                    .request_id = 100 + 4 * view + 2 * mode + i,
+                    .target = mode == 0 ? DVZ_SCENE_TARGET_PIXEL : DVZ_SCENE_TARGET_SAMPLE,
+                };
+                AT(dvz_panel_query_px(panel, x, y, &request) == DVZ_OK);
+                AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+                DvzQueryResult q = {0};
+                AT(dvz_scene_poll_query(scene, &q));
+                AT(q.request_id == request.request_id && q.hit);
+                AT(q.status == DVZ_QUERY_STATUS_HIT && q.has_display_rgba);
+                for (uint32_t c = 0; c < 4; c++)
+                {
+                    if (fabs(q.display_rgba[c] - colors[i][c] / 255.0) > 2.0 / 255.0)
+                        log_error(
+                            "image precision view=%u mode=%u texel=%u channel=%u x=%g y=%g "
+                            "actual=%g expected=%g",
+                            view, mode, i, c, x, y, q.display_rgba[c], colors[i][c] / 255.0);
+                    AC(q.display_rgba[c], colors[i][c] / 255.0, 2.0 / 255.0);
+                }
+                AT(!dvz_scene_poll_query(scene, &q));
+            }
+        }
+    }
+    dvz_scene_destroy(scene);
+    dvz_drp2_runtime_destroy(runtime);
+    dvz_gpu_ctx_destroy(ctx);
+    return 0;
+}
+
+
+/**
  * Ensure image sample queries resolve through the native GPU value path.
  *
  * @param suite the active test suite
@@ -7072,6 +7186,7 @@ int test_scene_query(TstSuite* suite)
     TST_CASE(test_scene_query_rejects_family_unsupported_profile);
     TST_CASE(test_scene_image_query_plan_preserves_linear_color_role);
     TST_SCENE_QUERY_GPU_CASE(test_scene_image_query_resolves_sample);
+    TST_SCENE_QUERY_GPU_CASE(test_scene_image_query_preserves_subpixel_texels);
     TST_SCENE_QUERY_GPU_CASE(test_scene_image_query_linear_color_sample_not_decoded);
     TST_SCENE_QUERY_GPU_CASE(test_scene_image_query_generated_rect_samples_position);
     TST_SCENE_QUERY_GPU_CASE(test_scene_image_query_panzoom_samples_transformed_position);

@@ -381,15 +381,16 @@ bool _scene_image_query_plan(
     DvzFramePlanNode* render = plan != NULL ? dvz_frame_plan_last_render_node(plan) : NULL;
     if (ok && render != NULL && render->u.render.visual_count > 0)
     {
-        DvzMVP mvp = {0};
-        _scene_panel_apply_mvp(panel, &mvp);
-        vec2 target_ndc = {0.0f, 0.0f};
-        vec2 delta = {request_ndc[0] - target_ndc[0], request_ndc[1] - target_ndc[1]};
-        mvp.proj[3][0] -= delta[0];
-        mvp.proj[3][1] -= delta[1];
-        render->u.render.has_mvp = true;
-        render->u.render.apply_mvp = mvp;
-        render->u.render.controller_modes[0] = DVZ_CONTROLLER_APPLY;
+        _dvz_scene_query_apply_render_state(plan, panel, visual, request_ndc, 1, 1);
+        // Preserve the panel's raster scale in the one-pixel request target. Compressing the
+        // whole image into one pixel loses fine UV coordinates to subpixel raster precision.
+        const float width = panel->desc.width * (float)panel->figure->width;
+        const float height = panel->desc.height * (float)panel->figure->height;
+        for (uint32_t col = 0; col < 4; col++)
+        {
+            render->u.render.apply_mvp.proj[col][0] *= width;
+            render->u.render.apply_mvp.proj[col][1] *= height;
+        }
     }
     ok = ok && dvz_frame_plan_copy(plan, "target.query.image", "buf.query.image", 4) &&
          dvz_frame_plan_readback(plan, "buf.query.image", "request.query.image");
