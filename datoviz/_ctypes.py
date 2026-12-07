@@ -13839,8 +13839,8 @@ else:
  * Create a DRP2 runtime using the vklite backend boundary.
  *
  * The runtime copies the configuration but borrows its device and allocator. Both must remain live
- * until the runtime is destroyed. A configuration with both pointers NULL creates a semantic-only
- * runtime that validates streams without executing backend commands.
+ * until the runtime is destroyed. Set semantic_only to true and leave both pointers NULL to create
+ * a runtime that validates streams without executing backend commands.
  *
  * @param cfg required runtime configuration
  * @return a newly allocated runtime, or NULL on invalid configuration or allocation failure

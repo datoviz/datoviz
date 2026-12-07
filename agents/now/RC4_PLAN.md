@@ -6,6 +6,8 @@ This inventory reconciles active handoffs and durable specs as of 2026-12-06. It
 
 [Current release status](STATUS.md) records RC3 publication. [Release sequencing](RELEASE.md), [candidate policy](../../spec/release/RC_PROCESS.md) and [final readiness](../../spec/release/READINESS.md) define the gates. The 16-program course, RC3 wheel/native interaction acceptance, release publication, website/blog update and Android #166 tag request are complete. RC3 has no remaining publication gate.
 
+Scientific 3D work is consolidated locally on `rc4/reconciliation-followups`, including current main fixes, browser identity observations and bounded query-scope lifecycle handling. Rows R09–R14 remain open for integration, real-data, platform and exact-artifact acceptance; see [the scientific handoff](SCIENTIFIC_3D_PROFILE_HANDOFF.md#local-rc4-consolidation-2026-12-07).
+
 ## Start Here
 
 1. Select one bounded implementation lane below, with an owner and focused acceptance checks. Keep measurement/process follow-ups separate from required runtime features.

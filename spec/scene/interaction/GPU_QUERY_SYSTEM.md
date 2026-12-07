@@ -475,6 +475,8 @@ Indexed mesh state-bank words, shared styles, and per-vertex presentation-slot i
 
 Retained item interaction refreshes stationary hover after geometry, link mapping, visibility, camera or layout changes. One latest hover request per panel survives mutation bursts; hover styling and plain redraws do not count as query-input changes. Gestures suppress hover and preserve committed selection. Releasing inside the panel queues a fresh hover query without requiring motion; outside release stays suspended. Pointer coordinates remain anchored in figure space across panel-layout changes. Each queued result carries a content/view/identity stamp captured before execution together with the figure query-input revision. A result whose stamp or revision moved polls as `DVZ_QUERY_STATUS_STALE_DROPPED` and never styles hover or selection; stationary hover then queries again once. Item-state styling does not change the stamp. Navigation anchors keep their own pan-anchor validity check, so a navigation-depth result is never dropped by hover freshness. Delayed browser readbacks from older input snapshots are discarded.
 
+Freshness scopes are keyed by panel and request ID. Distinct lifetime IDs do not consume permanent slots: a scope may be reclaimed once no pending or taken request can complete into it. Hosts that remove a request to await GPU readback retain that scope until completion or abandonment, including while a superseded readback remains outstanding. When every slot is live, admission fails without changing existing queues. Navigation-depth requests remain outside these latest-wins scopes.
+
 Do not let WBOIT, depth peeling, alpha blending, SSAO, EDL, bloom, or other postprocess effects
 silently redefine query semantics. Each technique must either:
 

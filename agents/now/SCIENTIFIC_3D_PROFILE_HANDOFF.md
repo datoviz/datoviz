@@ -1,6 +1,22 @@
 # Scientific 3D Profile Handoff
 
-Status: narrow RC3 correctness and diagnostic guards are shipped in published RC3. Required RC4 profile delivery and exact-candidate acceptance remain open. The native non-volume target and RC4/RC5/final boundaries are in [the profile slice](../../spec/scene/slices/V04_SCIENTIFIC_3D_PROFILE.md); [current release evidence](STATUS.md) records completed RC3 platform gates. Historical local tests below retain their exact identities.
+Status: local scientific 3D work is consolidated on `rc4/reconciliation-followups`; RC4 integration and profile acceptance remain open. Narrow correctness and diagnostic guards are shipped in published RC3. The native non-volume target and RC4/RC5/final boundaries are in [the profile slice](../../spec/scene/slices/V04_SCIENTIFIC_3D_PROFILE.md); [current release evidence](STATUS.md) records completed RC3 platform gates. Historical local tests below retain their exact identities.
+
+## Local RC4 consolidation, 2026-12-07
+
+The local `rc4/reconciliation-followups` branch consolidates the scientific candidate `7c3135247` with `main` at `9a4178116`, including the shader-precompilation guards and Lambert material. The original review candidate remains preserved. This branch is not merged into `main` or published.
+
+The lane retains shared mesh/point/sampled-plane WBOIT, opaque sphere/path composition, authored fragment clipping, indexed state banks, linked views, stable signed link keys and the earlier navigation/runtime fixes. Five scenarios have canonical C, direct-engine Python and live WebGPU routes. These implementations do not close the profile's real-data or exact-artifact acceptance matrix.
+
+The browser bridge now exposes a non-consuming delivery snapshot. Linked-view checks assert the visual, item and full signed link key for 2D hover/click and a matching 3D site. The primary 2D expectation follows authored geometry and layout; the secondary 3D position is a native/browser comparison. Snapshot fields preserve 64-bit values as word pairs or decimal strings. Later mutation can still make a queued result stale when the application polls it.
+
+GPU regressions verify authored visibility, zero authored alpha and index filtering on bank-bound meshes, including a same-cardinality index permutation with unchanged face keys. Indexed state-bank words and styles remain presentation decoration; setting decoration alpha to zero does not remove base query coverage. Applications must use authored visibility or coverage and keep filtered geometry and identity keys aligned when hiding regions.
+
+Freshness tracking reclaims inactive request scopes while retaining scopes owned by pending or taken requests, including exported readbacks. A fully live table rejects new scopes without accepting untracked work. The shared-core pressure regression exercises more than 256 lifetime IDs, delayed superseded completion, abandonment and panel isolation. It models the bridge's take/release protocol; ordinary WASM packet and live browser checks are separate evidence and do not constitute an exported browser pressure test.
+
+The local evidence bundle under `build/rc4-followups/` records exact source and artifact identities, source review, validation commands, comparative captures and matched workloads. The IBL compatibility export is isolated from its checkout and uses the prepared native-path expectation correction. It does not update the package pin or establish strict baseline adoption.
+
+Remaining acceptance includes attended native interaction, physical macOS/Windows checks, hosted CI and official release artifacts, plus the later IBL baseline change and real-data workspace/navigator review. Preserve the documented unsupported query/material combinations. Advanced volumes, full-family peeling, translucent trajectories and full PBR remain outside this consolidation.
 
 The dated sections below come from the earlier `rc4/integration` line. They were merged into the main-rooted `rc4/reconciliation` staging branch on 2026-12-06 as history. [START.md](START.md) holds the current branch policy.
 

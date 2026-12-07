@@ -156,6 +156,16 @@ The demo-specific `src/wasm/scene_bridge.c` path has been retired. The generic A
 
 The browser pages and `just wasm-scene-smoke` use the generic `dvz_wasm_api_*` object ABI.
 
+## Query delivery observation
+
+The experimental scene bridge provides `dvz_wasm_api_query_observed_count()` and `dvz_wasm_api_query_observed_words()` without consuming the application result queue. A successful kept delivery advances the observation sequence; failed pushes and superseded results leave it unchanged. The snapshot describes push-time delivery. Later scene changes may still make the application poll a stale result under the normal query freshness rules.
+
+Version 1 returns 29 `uint32_t` words. The header carries the version, word count and sequence; remaining fields carry status, hit, family, profile, target, link channel and public identities. Every 64-bit value uses a low/high word pair. The export's documented layout in `src/wasm/scene_api_query.c` defines the offsets. A short buffer, NULL pointer or absent observation returns zero without writing a partial record.
+
+The JavaScript `observedQueryResult()` accessor exposes identities as decimal strings and provides `linkKeySigned` through signed 64-bit interpretation. Do not convert these identities through a JavaScript `Number`. `scenarioVisualId(name)` resolves an authored scenario target to its public visual ID, so checks need not assume allocation handles.
+
+Query scope ownership and latest-wins behavior follow [the GPU query contract](../interaction/GPU_QUERY_SYSTEM.md). Observation does not replace application polling or transfer resource ownership to the browser host.
+
 ## Migration Plan
 
 1. Done: add the generic ABI with scene/figure/panel/point support and a smoke test.
