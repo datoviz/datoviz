@@ -78,23 +78,6 @@ static uint32_t _path_query_vertex_flags(
 
 
 /**
- * Compare authored coordinates exactly without a squared-distance underflow tolerance.
- *
- * @param position flat vec3 position array
- * @param i0 first point index
- * @param i1 second point index
- * @return whether the coordinates are equal
- */
-static bool _path_query_same_point(const float* position, uint64_t i0, uint64_t i1)
-{
-    return position[3 * i0 + 0] == position[3 * i1 + 0] &&
-           position[3 * i0 + 1] == position[3 * i1 + 1] &&
-           position[3 * i0 + 2] == position[3 * i1 + 2];
-}
-
-
-
-/**
  * Return the Euclidean distance between two path points.
  *
  * @param position flat vec3 position array
@@ -109,90 +92,6 @@ static float _path_query_point_distance(const float* position, uint64_t i0, uint
     float dy = position[3 * i1 + 1] - position[3 * i0 + 1];
     float dz = position[3 * i1 + 2] - position[3 * i0 + 2];
     return sqrtf(dx * dx + dy * dy + dz * dz);
-}
-
-
-
-/**
- * Return whether one query subpath repeats its first point as a closed-ring sentinel.
- *
- * @param position flat vec3 position array
- * @param offset first point index of the subpath
- * @param length subpath point count
- * @return whether the first and last points are equal
- */
-static bool _path_query_subpath_is_closed(
-    const float* position, uint64_t offset, uint32_t length)
-{
-    ANN(position);
-    if (length < 3)
-        return false;
-
-    const uint64_t first = offset;
-    const uint64_t last = offset + length - 1;
-    return position[3 * first + 0] == position[3 * last + 0] &&
-           position[3 * first + 1] == position[3 * last + 1] &&
-           position[3 * first + 2] == position[3 * last + 2];
-}
-
-
-
-/**
- * Return the previous adjacency point for one temporary query endpoint.
- *
- * @param position flat vec3 position array
- * @param point_idx endpoint point index
- * @param offset first point index of the subpath
- * @param length subpath point count
- * @param closed whether the subpath repeats its first point at the end
- * @return previous adjacency point index
- */
-static uint64_t _path_query_prev_index(
-    const float* position, uint64_t point_idx, uint64_t offset, uint32_t length, bool closed)
-{
-    uint64_t candidate = point_idx;
-    for (uint32_t step = 0; step + 1 < length; step++)
-    {
-        if (candidate > offset)
-            candidate--;
-        else if (closed)
-            candidate = offset + length - 2;
-        else
-            return point_idx;
-        if (!_path_query_same_point(position, candidate, point_idx))
-            return candidate;
-    }
-    return point_idx;
-}
-
-
-
-/**
- * Return the next adjacency point for one temporary query endpoint.
- *
- * @param position flat vec3 position array
- * @param point_idx endpoint point index
- * @param offset first point index of the subpath
- * @param length subpath point count
- * @param closed whether the subpath repeats its first point at the end
- * @return next adjacency point index
- */
-static uint64_t _path_query_next_index(
-    const float* position, uint64_t point_idx, uint64_t offset, uint32_t length, bool closed)
-{
-    uint64_t candidate = point_idx;
-    for (uint32_t step = 0; step + 1 < length; step++)
-    {
-        if (candidate + 1 < offset + length)
-            candidate++;
-        else if (closed)
-            candidate = offset + 1;
-        else
-            return point_idx;
-        if (!_path_query_same_point(position, candidate, point_idx))
-            return candidate;
-    }
-    return point_idx;
 }
 
 
@@ -713,6 +612,8 @@ bool _path_stroke_query_geometry(
         segment_count = point_count - 1;
     }
 
+    // Reserve one inert placeholder segment for paths without finite edges.
+    segment_count = segment_count > 0 ? segment_count : 1;
     uint64_t vertex_count = 0;
     uint64_t index_count = 0;
     if (_dvz_mul_u64_overflows(segment_count, 4, &vertex_count) ||
@@ -764,46 +665,46 @@ bool _path_stroke_query_geometry(
     for (uint32_t sp = 0; sp < effective_subpath_count; sp++)
     {
         uint32_t length = subpath_count > 0 ? subpath_lengths[sp] : (uint32_t)point_count;
-        bool closed = _path_query_subpath_is_closed(position, offset, length);
+        if (length == 0)
+            continue;
+        bool closed = _path_stroke_subpath_closed(position, offset, length);
+        const bool use_gaps = !closed && visual->type == DVZ_VISUAL_TYPE_PATH;
+        float disks[8] = {0};
+        _path_stroke_endpoint_disks(
+            position, offset, length,
+            use_gaps ? _visual_family_state(visual)->path.gap_start_px : 0.0f,
+            use_gaps ? _visual_family_state(visual)->path.gap_end_px : 0.0f, disks);
         float cumulative = 0.0f;
-        bool has_extent = false;
-        for (uint32_t i = 0; i + 1 < length; i++)
-            has_extent = has_extent ||
-                         !_path_query_same_point(position, offset + i, offset + i + 1);
-        closed = closed && has_extent;
         for (uint32_t i = 0; i + 1 < length; i++)
         {
+            // Query IDs keep the authored edge numbering across omitted edges.
             uint64_t segment_id = authored_segment++;
             uint64_t i0 = offset + i;
             uint64_t i1 = i0 + 1;
-            float edge_length = _path_query_point_distance(position, i0, i1);
-            // Keep source rows and endpoint styles intact. Only the derived
-            // zero-length edges disappear; a point-only subpath keeps one disk.
-            if (_path_query_same_point(position, i0, i1) && (has_extent || i > 0))
+            uint64_t rows[4] = {0};
+            bool run_start = false;
+            bool emit =
+                _path_stroke_edge_topology(position, offset, length, closed, i, rows, &run_start);
+            if (run_start)
+                cumulative = 0.0f;
+            if (!emit)
                 continue;
-            uint64_t prev_idx = _path_query_prev_index(position, i0, offset, length, closed);
-            uint64_t next_idx = _path_query_next_index(position, i1, offset, length, closed);
-            bool has_prev = prev_idx != i0;
-            bool has_next = next_idx != i1;
+            float edge_length = _path_query_point_distance(position, i0, i1);
+            bool has_prev = rows[0] != i0;
+            bool has_next = rows[3] != i1;
             /* A segment whose two endpoint colors are fully transparent renders nothing. */
             bool covered = colors == NULL || colors[i0].a > 0 || colors[i1].a > 0;
             for (uint32_t j = 0; j < 4; j++)
             {
                 bool endpoint_end = j >= 2;
                 bool side_negative = j == 1 || j == 2;
-                uint64_t point_idx = endpoint_end ? i1 : i0;
-                // Coincident open endpoints retain the authored first/last
-                // style; interior nonzero edges retain their own endpoint styles.
-                if (!closed && !has_prev && !endpoint_end)
-                    point_idx = offset;
-                if (!closed && !has_next && endpoint_end)
-                    point_idx = offset + length - 1;
-                bool subpath_start = !closed && !has_prev && !endpoint_end;
-                bool subpath_end = !closed && !has_next && endpoint_end;
+                uint64_t point_idx = endpoint_end ? rows[2] : rows[1];
+                bool subpath_start = !has_prev && !endpoint_end;
+                bool subpath_end = !has_next && endpoint_end;
                 uint64_t dst = 4 * segment + j;
                 dvz_memcpy(
                     &scratch->query_position_start[3 * dst], 3 * sizeof(float),
-                    &position[3 * prev_idx], 3 * sizeof(float));
+                    &position[3 * rows[0]], 3 * sizeof(float));
                 dvz_memcpy(
                     &scratch->query_position_curr[3 * dst], 3 * sizeof(float),
                     &position[3 * i0], 3 * sizeof(float));
@@ -812,24 +713,15 @@ bool _path_stroke_query_geometry(
                     &position[3 * i1], 3 * sizeof(float));
                 dvz_memcpy(
                     &scratch->query_position_next[3 * dst], 3 * sizeof(float),
-                    &position[3 * next_idx], 3 * sizeof(float));
+                    &position[3 * rows[3]], 3 * sizeof(float));
                 scratch->query_ids[dst] = covered ? (uint32_t)segment_id + 1u : 0u;
                 scratch->query_line_width[dst] = line_width[point_idx];
                 scratch->query_path_flags[dst] = _path_query_vertex_flags(
                     side_negative, endpoint_end, has_prev, has_next, subpath_start, subpath_end);
-                scratch->query_path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * dst] =
-                    endpoint_end ? cumulative + edge_length : cumulative;
                 float* endpoint_data =
                     &scratch->query_path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * dst];
-                dvz_memcpy(
-                    endpoint_data + 1, 3 * sizeof(float), position + 3 * offset,
-                    3 * sizeof(float));
-                dvz_memcpy(
-                    endpoint_data + 5, 3 * sizeof(float), position + 3 * (offset + length - 1),
-                    3 * sizeof(float));
-                const bool use_gaps = !closed && visual->type == DVZ_VISUAL_TYPE_PATH;
-                endpoint_data[4] = use_gaps ? _visual_family_state(visual)->path.gap_start_px : 0;
-                endpoint_data[8] = use_gaps ? _visual_family_state(visual)->path.gap_end_px : 0;
+                endpoint_data[0] = endpoint_end ? cumulative + edge_length : cumulative;
+                dvz_memcpy(endpoint_data + 1, sizeof(disks), disks, sizeof(disks));
             }
             scratch->query_indices[6 * segment + 0] = (uint32_t)(4 * segment + 0);
             scratch->query_indices[6 * segment + 1] = (uint32_t)(4 * segment + 1);
@@ -845,5 +737,22 @@ bool _path_stroke_query_geometry(
 
     *out_vertex_count = 4 * segment;
     *out_index_count = 6 * segment;
+    if (segment == 0)
+    {
+        // Match the render cache: finite zero vertices, no item ID, degenerate triangles.
+        dvz_memset(scratch->query_position_start, 12 * sizeof(float), 0, 12 * sizeof(float));
+        dvz_memset(scratch->query_position_curr, 12 * sizeof(float), 0, 12 * sizeof(float));
+        dvz_memset(scratch->query_position_end, 12 * sizeof(float), 0, 12 * sizeof(float));
+        dvz_memset(scratch->query_position_next, 12 * sizeof(float), 0, 12 * sizeof(float));
+        dvz_memset(scratch->query_ids, 4 * sizeof(uint32_t), 0, 4 * sizeof(uint32_t));
+        dvz_memset(scratch->query_line_width, 4 * sizeof(float), 0, 4 * sizeof(float));
+        dvz_memset(scratch->query_path_flags, 4 * sizeof(uint32_t), 0, 4 * sizeof(uint32_t));
+        dvz_memset(
+            scratch->query_path_distance, 4 * DVZ_PATH_VERTEX_DATA_FLOATS * sizeof(float), 0,
+            4 * DVZ_PATH_VERTEX_DATA_FLOATS * sizeof(float));
+        dvz_memset(scratch->query_indices, 6 * sizeof(uint32_t), 0, 6 * sizeof(uint32_t));
+        *out_vertex_count = 4;
+        *out_index_count = 6;
+    }
     return true;
 }

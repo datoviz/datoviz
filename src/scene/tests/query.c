@@ -2812,6 +2812,139 @@ int test_scene_path_query_resolves_item(TstContext* suite, const TstCase* item)
 
 
 /**
+ * Resolve path queries on the finite runs around NaN and Inf rows and miss inside breaks.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_path_query_nonfinite_breaks(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    ANN(item);
+    TST_SCENE_QUERY_REQUIRE_VKLITE(suite);
+
+    DvzGpuCtxConfig gpu_cfg = dvz_testing_gpu_ctx_config(suite);
+    VkPhysicalDeviceVulkan13Features features13 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    features13.dynamicRendering = true;
+    features13.synchronization2 = true;
+    dvz_gpu_ctx_config_features13(&gpu_cfg, &features13);
+    DvzGpuCtx* ctx = dvz_gpu_ctx(&gpu_cfg);
+    if (ctx == NULL)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    ANN(figure);
+    DvzPanel* panel = dvz_panel_full(figure);
+    ANN(panel);
+    DvzVisual* path = dvz_path(scene, 0);
+    ANN(path);
+    dvz_visual_set_query_capabilities(path, DVZ_QUERY_CAPABILITY_ITEM);
+    // Rows land at x = 8, 20, 32, 44, 56 px on the middle row.
+    vec3 positions[5] = {
+        {-0.75f, 0, 0}, {-0.375f, 0, 0}, {0, NAN, 0}, {0.375f, 0, 0}, {0.75f, 0, 0}};
+    DvzColor colors[5] = {0};
+    float widths[5] = {0};
+    for (uint32_t i = 0; i < 5; i++)
+    {
+        colors[i] = dvz_color_rgba(255, 255, 255, 255);
+        widths[i] = 8.0f;
+    }
+    AT(dvz_visual_set_data(path, "position", positions, 5) == DVZ_OK);
+    AT(dvz_visual_set_data(path, "color", colors, 5) == DVZ_OK);
+    AT(dvz_visual_set_data(path, "stroke_width_px", widths, 5) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, path, NULL) == DVZ_OK);
+
+    DvzDrp2RuntimeConfig runtime_cfg =
+        dvz_drp2_runtime_vklite_config(dvz_gpu_ctx_device(ctx), dvz_gpu_ctx_alloc(ctx));
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&runtime_cfg);
+    ANN(runtime);
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.shader_format_glsl = true;
+
+    // Sample x, expected hit and authored edge index, join and cap. Butt caps end the runs
+    // at x = 20 and x = 44; round caps reach 4 px further.
+    struct
+    {
+        double x;
+        bool hit;
+        uint64_t edge;
+        DvzPathJoin join;
+        DvzSegmentCap cap;
+    } samples[] = {
+        {14, true, 0, DVZ_PATH_JOIN_MITER, DVZ_SEGMENT_CAP_BUTT},
+        {50, true, 3, DVZ_PATH_JOIN_MITER, DVZ_SEGMENT_CAP_BUTT},
+        {32, false, 0, DVZ_PATH_JOIN_MITER, DVZ_SEGMENT_CAP_BUTT},
+        {14, true, 0, DVZ_PATH_JOIN_BEVEL, DVZ_SEGMENT_CAP_BUTT},
+        {23, false, 0, DVZ_PATH_JOIN_ROUND, DVZ_SEGMENT_CAP_BUTT},
+        {41, false, 0, DVZ_PATH_JOIN_ROUND, DVZ_SEGMENT_CAP_BUTT},
+        {22, true, 0, DVZ_PATH_JOIN_ROUND, DVZ_SEGMENT_CAP_ROUND},
+        {42, true, 3, DVZ_PATH_JOIN_ROUND, DVZ_SEGMENT_CAP_ROUND},
+        {32, false, 0, DVZ_PATH_JOIN_ROUND, DVZ_SEGMENT_CAP_ROUND},
+    };
+    for (uint32_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++)
+    {
+        AT(dvz_path_set_join(path, samples[i].join, 4.0f) == DVZ_OK);
+        AT(dvz_path_set_caps(path, samples[i].cap, samples[i].cap) == DVZ_OK);
+        DvzQueryRequest request = {
+            DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 200 + i,
+            .target = DVZ_SCENE_TARGET_ITEM};
+        AT(dvz_panel_query_px(panel, samples[i].x, 32, &request) == DVZ_OK);
+        AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+        DvzQueryResult query = {0};
+        AT(dvz_scene_poll_query(scene, &query));
+        AT(query.request_id == 200 + i);
+        if (query.hit != samples[i].hit || (query.hit && query.item_id != samples[i].edge))
+            log_warn(
+                "nonfinite path query %u x=%g hit=%d item=%u", i, samples[i].x, query.hit,
+                (uint32_t)query.item_id);
+        AT(query.hit == samples[i].hit);
+        if (query.hit)
+            AT(query.item_id == samples[i].edge);
+    }
+
+    // An isolated finite point between invalid rows has no stroke, even with round caps.
+    positions[1][0] = INFINITY;
+    positions[2][1] = 0;
+    positions[3][2] = NAN;
+    AT(dvz_visual_set_data(path, "position", positions, 5) == DVZ_OK);
+    DvzQueryRequest request = {
+        DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 220,
+        .target = DVZ_SCENE_TARGET_ITEM};
+    AT(dvz_panel_query_px(panel, 32, 32, &request) == DVZ_OK);
+    AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+    DvzQueryResult query = {0};
+    AT(dvz_scene_poll_query(scene, &query));
+    AT(query.request_id == 220);
+    AT(!query.hit);
+
+    // Empty finite geometry must not produce an origin hit from its inert backing storage.
+    for (uint32_t i = 0; i < 5; i++)
+        positions[i][0] = NAN;
+    AT(dvz_visual_set_data(path, "position", positions, 5) == DVZ_OK);
+    request.request_id = 221;
+    AT(dvz_panel_query_px(panel, 32, 32, &request) == DVZ_OK);
+    AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+    AT(dvz_scene_poll_query(scene, &query));
+    AT(query.request_id == 221);
+    AT(!query.hit);
+
+    AT(dvz_gpu_ctx_error_count(ctx) == 0);
+    dvz_scene_destroy(scene);
+    dvz_drp2_runtime_destroy(runtime);
+    dvz_gpu_ctx_destroy(ctx);
+    return 0;
+}
+
+
+
+/**
  * Preserve retained rows, endpoint styles, and authored edge IDs when duplicates are lowered.
  *
  * @param suite the active test suite
@@ -2892,6 +3025,212 @@ int test_scene_path_duplicate_lowering_preserves_source(TstContext* suite, const
         AC(cache->path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * row + 4], 0, 1e-6);
         AC(cache->path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * row + 8], 0, 1e-6);
     }
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Check that render and query lowering emit the same expected finite-run edges.
+ *
+ * @param path path visual with retained rows
+ * @param positions authored rows
+ * @param rows expected start row of each emitted edge
+ * @param ids expected query ID of each emitted edge (authored edge index plus one)
+ * @param open expected open start and open end flags, two per emitted edge
+ * @param edge_count expected emitted edge count
+ * @return 0 on success
+ */
+static int _path_check_finite_runs(
+    DvzVisual* path, vec3* positions, const uint32_t* rows, const uint32_t* ids, const bool* open,
+    uint32_t edge_count)
+{
+    ANN(path);
+    ANN(positions);
+    AT(_path_stroke_cache_rebuild(path));
+    const DvzPathGpuCache* cache = &_visual_family_state(path)->path.gpu;
+    AT(cache->segment_count == edge_count);
+    DvzSceneQueryScratch scratch = {0};
+    uint64_t vertex_count = 0, index_count = 0;
+    AT(_path_stroke_query_geometry(path, &scratch, &vertex_count, &index_count));
+    // A path without finite edges keeps one inert placeholder: degenerate triangles, no IDs.
+    const uint32_t slots = edge_count > 0 ? edge_count : 1;
+    AT(vertex_count == 4u * slots && index_count == 6u * slots);
+    AT(cache->vertex_count == vertex_count && cache->index_count == index_count);
+    for (uint32_t k = 0; edge_count == 0 && k < 6; k++)
+        AT(cache->indices[k] == 0 && scratch.query_indices[k] == 0);
+    for (uint32_t k = 0; edge_count == 0 && k < 4; k++)
+        AT(scratch.query_ids[k] == 0);
+    for (uint32_t e = 0; e < edge_count; e++)
+    {
+        for (uint32_t j = 0; j < 4; j++)
+        {
+            const uint64_t v = 4u * e + j;
+            AT(scratch.query_ids[v] == ids[e]);
+            AT(memcmp(&cache->position_start[3 * v], positions[rows[e]], sizeof(vec3)) == 0);
+            AT(memcmp(&cache->position_end[3 * v], positions[rows[e] + 1], sizeof(vec3)) == 0);
+            // Open run ends use the authored caps instead of joining across invalid rows.
+            const uint32_t flags = cache->path_flags[v];
+            AT(((flags & 0x04u) == 0) == open[2 * e + 0]);
+            AT(((flags & 0x08u) == 0) == open[2 * e + 1]);
+            AT(scratch.query_path_flags[v] == flags);
+        }
+    }
+    const uint64_t floats = 3u * vertex_count;
+    const float* arrays[] = {cache->position_prev,         cache->position_start,
+                             cache->position_end,          cache->position_next,
+                             scratch.query_position_start, scratch.query_position_curr,
+                             scratch.query_position_end,   scratch.query_position_next};
+    for (uint32_t k = 0; k < 8; k++)
+        for (uint64_t f = 0; f < floats; f++)
+            AT(isfinite(arrays[k][f]));
+    for (uint64_t f = 0; f < DVZ_PATH_VERTEX_DATA_FLOATS * vertex_count; f++)
+    {
+        AT(isfinite(cache->path_distance[f]));
+        AT(cache->path_distance[f] == scratch.query_path_distance[f]);
+    }
+    AT(memcmp(scratch.query_position_start, cache->position_prev, floats * sizeof(float)) == 0);
+    AT(memcmp(scratch.query_position_next, cache->position_next, floats * sizeof(float)) == 0);
+    _scene_query_scratch_destroy(&scratch);
+    return 0;
+}
+
+
+
+/**
+ * Break render and query path topology at rows with a NaN or Inf coordinate.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_path_nonfinite_rows_break_finite_runs(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzVisual* path = dvz_path(scene, 0);
+    ANN(path);
+    vec3 base[11] = {0};
+    vec3 pos[11] = {0};
+    DvzColor colors[11] = {0};
+    float widths[11] = {0};
+    for (uint32_t i = 0; i < 11; i++)
+    {
+        base[i][0] = -0.5f + 0.1f * (float)i;
+        colors[i] = dvz_color_rgba(255, 0, 0, 255);
+        widths[i] = 2.0f + (float)i;
+    }
+    AT(dvz_visual_set_data(path, "color", colors, 11) == DVZ_OK);
+    AT(dvz_visual_set_data(path, "stroke_width_px", widths, 11) == DVZ_OK);
+    AT(dvz_path_set_endpoint_gaps(path, 5, 7) == DVZ_OK);
+    const DvzPathGpuCache* cache = &_visual_family_state(path)->path.gpu;
+
+    // A NaN in the middle splits the path into two capped runs with intact identity.
+    memcpy(pos, base, sizeof(base));
+    pos[5][1] = NAN;
+    AT(dvz_visual_set_data(path, "position", pos, 11) == DVZ_OK);
+    {
+        const uint32_t rows[] = {0, 1, 2, 3, 6, 7, 8, 9};
+        const uint32_t ids[] = {1, 2, 3, 4, 7, 8, 9, 10};
+        const bool open[][2] = {{1, 0}, {0, 0}, {0, 0}, {0, 1}, {1, 0}, {0, 0}, {0, 0}, {0, 1}};
+        AT(_path_check_finite_runs(path, pos, rows, ids, open[0], 8) == 0);
+        // Run ends keep their own row styles, and path distance restarts after the break.
+        AC(cache->line_width[4 * 3 + 2], widths[4], 1e-6);
+        AC(cache->line_width[4 * 4 + 0], widths[6], 1e-6);
+        AC(cache->path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * (4 * 3 + 2)], 0.4f, 1e-5);
+        AC(cache->path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * (4 * 4 + 0)], 0.0f, 1e-6);
+        // Endpoint gaps stay on the authored first and last rows, not on the break.
+        for (uint64_t v = 0; v < cache->vertex_count; v++)
+        {
+            const float* data = cache->path_distance + DVZ_PATH_VERTEX_DATA_FLOATS * v;
+            AT(memcmp(data + 1, pos[0], sizeof(vec3)) == 0);
+            AT(memcmp(data + 5, pos[10], sizeof(vec3)) == 0);
+            AC(data[4], 5, 1e-6);
+            AC(data[8], 7, 1e-6);
+        }
+    }
+
+    // Non-finite first and last rows remove both authored endpoints and their gap disks.
+    memcpy(pos, base, sizeof(base));
+    pos[0][0] = INFINITY;
+    pos[10][2] = NAN;
+    AT(dvz_visual_set_data(path, "position", pos, 11) == DVZ_OK);
+    {
+        const uint32_t rows[] = {1, 2, 3, 4, 5, 6, 7, 8};
+        const uint32_t ids[] = {2, 3, 4, 5, 6, 7, 8, 9};
+        const bool open[][2] = {{1, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 1}};
+        AT(_path_check_finite_runs(path, pos, rows, ids, open[0], 8) == 0);
+        AC(cache->line_width[0], widths[1], 1e-6);
+        for (uint64_t v = 0; v < cache->vertex_count; v++)
+        {
+            const float* data = cache->path_distance + DVZ_PATH_VERTEX_DATA_FLOATS * v;
+            for (uint32_t f = 1; f < DVZ_PATH_VERTEX_DATA_FLOATS; f++)
+                AC(data[f], 0, 1e-6);
+        }
+    }
+
+    // Consecutive invalid rows form one break.
+    memcpy(pos, base, sizeof(base));
+    pos[5][1] = -INFINITY;
+    pos[6][0] = NAN;
+    AT(dvz_visual_set_data(path, "position", pos, 11) == DVZ_OK);
+    {
+        const uint32_t rows[] = {0, 1, 2, 3, 7, 8, 9};
+        const uint32_t ids[] = {1, 2, 3, 4, 8, 9, 10};
+        const bool open[][2] = {{1, 0}, {0, 0}, {0, 0}, {0, 1}, {1, 0}, {0, 0}, {0, 1}};
+        AT(_path_check_finite_runs(path, pos, rows, ids, open[0], 7) == 0);
+    }
+
+    // An isolated finite point draws nothing, even when its row is duplicated.
+    memcpy(pos, base, sizeof(base));
+    pos[4][0] = pos[4][1] = pos[4][2] = NAN;
+    pos[7][1] = NAN;
+    memcpy(pos[6], pos[5], sizeof(vec3));
+    AT(dvz_visual_set_data(path, "position", pos, 11) == DVZ_OK);
+    {
+        const uint32_t rows[] = {0, 1, 2, 8, 9};
+        const uint32_t ids[] = {1, 2, 3, 9, 10};
+        const bool open[][2] = {{1, 0}, {0, 0}, {0, 1}, {1, 0}, {0, 1}};
+        AT(_path_check_finite_runs(path, pos, rows, ids, open[0], 5) == 0);
+    }
+
+    // A path without finite rows emits no geometry.
+    for (uint32_t i = 0; i < 11; i++)
+        pos[i][0] = pos[i][1] = pos[i][2] = NAN;
+    AT(dvz_visual_set_data(path, "position", pos, 11) == DVZ_OK);
+    AT(_path_check_finite_runs(path, pos, NULL, NULL, NULL, 0) == 0);
+
+    // A NaN inside a closed ring opens it there; the runs still join through the sentinel.
+    // The explicit point-only subpath keeps its single degenerate stroke.
+    vec3 ring[9] = {
+        {-0.5f, -0.5f, 0}, {0.5f, -0.5f, 0}, {0.5f, 0.5f, 0}, {0, NAN, 0},     {-0.5f, 0.5f, 0},
+        {-0.5f, -0.5f, 0}, {0.2f, 0.2f, 0},  {0.2f, 0.2f, 0}, {0.2f, 0.2f, 0},
+    };
+    uint32_t lengths[2] = {6, 3};
+    DvzVisual* rings = dvz_path(scene, 0);
+    ANN(rings);
+    AT(dvz_visual_set_data(rings, "position", ring, 9) == DVZ_OK);
+    AT(dvz_visual_set_data(rings, "color", colors, 9) == DVZ_OK);
+    AT(dvz_visual_set_data(rings, "stroke_width_px", widths, 9) == DVZ_OK);
+    AT(dvz_path_set_subpaths(rings, 2, lengths) == DVZ_OK);
+    AT(dvz_path_set_endpoint_gaps(rings, 5, 7) == DVZ_OK);
+    cache = &_visual_family_state(rings)->path.gpu;
+    {
+        const uint32_t rows[] = {0, 1, 4, 6};
+        const uint32_t ids[] = {1, 2, 5, 6};
+        const bool open[][2] = {{0, 0}, {0, 1}, {1, 0}, {1, 1}};
+        AT(_path_check_finite_runs(rings, ring, rows, ids, open[0], 4) == 0);
+        AT(memcmp(&cache->position_prev[0], ring[4], sizeof(vec3)) == 0);
+        AT(memcmp(&cache->position_next[3 * (4 * 2 + 2)], ring[1], sizeof(vec3)) == 0);
+        // Closed rings ignore gaps; the open point-only subpath keeps them.
+        AC(cache->path_distance[4], 0, 1e-6);
+        AC(cache->path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * 12 + 4], 5, 1e-6);
+        AC(cache->path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * 12 + 8], 7, 1e-6);
+    }
+
     dvz_scene_destroy(scene);
     return 0;
 }
@@ -6160,7 +6499,9 @@ int test_scene_query(TstSuite* suite)
     TST_SCENE_QUERY_GPU_CASE(test_scene_segment_query_resolves_item);
     TST_SCENE_QUERY_GPU_CASE(test_scene_path_query_resolves_item);
     TST_SCENE_QUERY_GPU_CASE(test_scene_path_query_round_degenerate_coverage);
+    TST_SCENE_QUERY_GPU_CASE(test_scene_path_query_nonfinite_breaks);
     TST_CASE(test_scene_path_duplicate_lowering_preserves_source);
+    TST_CASE(test_scene_path_nonfinite_rows_break_finite_runs);
     TST_SCENE_QUERY_GPU_CASE(test_scene_vector_query_resolves_straight_item);
     TST_SCENE_QUERY_GPU_CASE(test_scene_vector_query_resolves_curved_item);
     TST_SCENE_QUERY_GPU_CASE(test_scene_primitive_query_resolves_item);

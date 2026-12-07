@@ -56,6 +56,13 @@ bool _stroke_join_valid(DvzPathJoin join);
 
 bool _stroke_quad_segment_cache_rebuild(DvzVisual* visual);
 bool _stroke_quad_vector_cache_rebuild(DvzVisual* visual);
+bool _path_stroke_subpath_closed(const float* position, uint64_t offset, uint32_t length);
+bool _path_stroke_edge_topology(
+    const float* position, uint64_t offset, uint32_t length, bool closed, uint32_t i,
+    uint64_t out_rows[4], bool* out_run_start);
+void _path_stroke_endpoint_disks(
+    const float* position, uint64_t offset, uint32_t length, float start_px, float end_px,
+    float out_disks[8]);
 bool _path_stroke_cache_rebuild(DvzVisual* visual);
 bool _stroke_quad_segment_upload_payloads(
     DvzVisual* visual, DvzVisualUploadPayload* out_payloads, uint32_t* out_count);

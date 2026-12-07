@@ -247,11 +247,16 @@ Standard — see `SHARED_ATTRIBUTES.md`. Default: `screen`.
 
 | Field | Default | Missing-value policy | `DvzStyle` override |
 |---|---|---|---|
-| `position` | required | NaN/Inf vertex breaks or skips the affected path segment | no |
+| `position` | required | A NaN/Inf coordinate breaks stroked paths into finite runs | no |
 | subpath lengths | optional | invalid lengths are validation errors | no |
 | `color` | opaque white RGBA | scalar NaN uses scale missing color | yes |
 | `stroke_width_px` | family-defined screen width | NaN falls back to default | yes |
 | `cap_start`, `cap_end`, `join` | defaults described above | n/a | yes |
+
+
+In stroked lowering, an edge touching a non-finite row has no coverage. Adjacency stops at that row, finite runs use the authored caps, and queries retain the original edge IDs. An isolated finite point between invalid rows has no segment; an explicitly authored finite point-only subpath keeps its existing dot behaviour. A closed-ring sentinel still joins its adjacent finite runs when a different row breaks the ring. Endpoint gaps apply only at the authored subpath ends; an invalid end has no endpoint gap. Empty finite geometry has neither coverage nor query hits.
+
+These rules are qualified for the stroked lane. Thin line-strip lowering remains unqualified for non-finite positions; callers should supply finite runs or use the stroked lane.
 
 
 ## Variant Axes

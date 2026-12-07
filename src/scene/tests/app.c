@@ -3546,6 +3546,12 @@ static int _app_capture_path(
         _scene_panel_apply_mvp(panel, &mvp);
         for (uint32_t i = 0; i < point_count; i++)
         {
+            if (!isfinite(positions[i][0]) || !isfinite(positions[i][1]) ||
+                !isfinite(positions[i][2]))
+            {
+                projected[i][0] = projected[i][1] = NAN;
+                continue;
+            }
             vec4 world = {positions[i][0], positions[i][1], positions[i][2], 1.0f};
             vec4 model = {0}, view = {0}, clip = {0};
             glm_mat4_mulv(mvp.model, world, model);
@@ -3914,6 +3920,113 @@ int test_app_offscreen_path_round_degenerate_envelope(TstContext* suite, const T
         }
         AT(interior > 0);
         dvz_free(capture.rgba);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Render rows with a NaN or Inf coordinate as stroke breaks with authored caps at run ends.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_app_offscreen_path_nonfinite_rows_break_stroke(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    // Nine collinear rows 9.6 px apart. Each mask marks the invalid rows: middle, pair,
+    // isolated finite point, first and last, and all rows.
+    const uint32_t masks[] = {
+        1u << 4, (1u << 3) | (1u << 4), (1u << 3) | (1u << 5), (1u << 0) | (1u << 8), 0x1FFu};
+    const DvzPathJoin joins[] = {DVZ_PATH_JOIN_MITER, DVZ_PATH_JOIN_BEVEL, DVZ_PATH_JOIN_ROUND};
+    const DvzSegmentCap caps[] = {DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_ROUND};
+    const float stroke_width = 8.0f;
+    const float half_width = 0.5f * stroke_width;
+    for (uint32_t k = 0; k < sizeof(masks) / sizeof(masks[0]); k++)
+    {
+        for (uint32_t combo = 0; combo < 6; combo++)
+        {
+            // Every join and cap pair for the middle break; three pairs elsewhere.
+            if (k > 0 && combo % 2 != 0)
+                continue;
+            const DvzPathJoin join = joins[combo / 2];
+            const DvzSegmentCap cap = caps[(combo / 2 + combo + k) % 2];
+            vec3 positions[9] = {0};
+            for (uint32_t i = 0; i < 9; i++)
+            {
+                positions[i][0] = -0.8f + 0.2f * (float)i;
+                if (masks[k] & (1u << i))
+                    positions[i][(i + k) % 3] = (i + k) % 2 ? INFINITY : NAN;
+            }
+            AppRgbaCapture capture = {0};
+            vec2 projected[9] = {0};
+            if (_app_capture_path(
+                    suite, 9, positions, stroke_width, cap, cap, join, 4.0f, NULL, &capture,
+                    projected, 255) != 0)
+            {
+                tst_skip(suite, "GPU context creation failed");
+                return 0;
+            }
+
+            // Finite runs with at least two rows, as [first, last] capture x ranges.
+            float runs[4][2] = {{0}};
+            uint32_t run_count = 0;
+            float center_y = 48.0f;
+            for (uint32_t i = 0; i < 9;)
+            {
+                uint32_t j = i;
+                while (j < 9 && (masks[k] & (1u << j)) == 0)
+                    j++;
+                if (j > i + 1)
+                {
+                    runs[run_count][0] = projected[i][0];
+                    runs[run_count][1] = projected[j - 1][0];
+                    center_y = projected[i][1];
+                    run_count++;
+                }
+                i = j + 1;
+            }
+            const float extension = cap == DVZ_SEGMENT_CAP_BUTT ? 0.0f : half_width;
+            uint32_t interior = 0;
+            for (uint32_t y = 0; y < capture.height; y++)
+            {
+                for (uint32_t x = 0; x < capture.width; x++)
+                {
+                    const float cx = (float)x + 0.5f;
+                    const float dy = fabsf((float)y + 0.5f - center_y);
+                    bool must_ink = false;
+                    bool may_ink = false;
+                    for (uint32_t r = 0; r < run_count; r++)
+                    {
+                        must_ink = must_ink || (cx > runs[r][0] + 1.5f && cx < runs[r][1] - 1.5f &&
+                                                dy < half_width - 1.5f);
+                        may_ink = may_ink ||
+                                  (cx > runs[r][0] - extension - 1.5f &&
+                                   cx < runs[r][1] + extension + 1.5f && dy < half_width + 1.5f);
+                    }
+                    const uint8_t* px =
+                        _pixel_at(capture.rgba, capture.width, capture.height, x, y);
+                    if ((must_ink && px[0] <= 120) || (!may_ink && px[0] > 5))
+                        log_warn(
+                            "nonfinite path case %u join %d cap %d pixel (%u,%u) red %u", k, join,
+                            cap, x, y, px[0]);
+                    if (must_ink)
+                    {
+                        AT(px[0] > 120);
+                        interior++;
+                    }
+                    if (!may_ink)
+                        AT(px[0] <= 5);
+                }
+            }
+            AT((interior > 0) == (run_count > 0));
+            dvz_free(capture.rgba);
+        }
     }
     return 0;
 }
@@ -5480,6 +5593,11 @@ int test_app_offscreen_image_has_nonblank_pixels(TstContext* suite, const TstCas
             /* An invalid upload must not poison later valid frames. */
             AT(_scene_visual_set_texture_rgba8(visual, pixels, 4, 4, sizeof(pixels)) == DVZ_OK);
             AT(dvz_view_render_once(win) == DVZ_CANVAS_FRAME_READY);
+            dvz_free(rgba);
+            rgba = NULL;
+            AT(dvz_canvas_capture_rgba(canvas, &width, &height, &rgba) == DVZ_OK);
+            const uint8_t* recovered_px = _pixel_at(rgba, width, height, width / 2, height / 2);
+            AT(recovered_px[0] > 200 && recovered_px[1] < 50 && recovered_px[2] < 50);
         }
     }
 
@@ -11580,6 +11698,7 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_join_has_no_center_gap);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_join_modes_are_ordered);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_round_degenerate_envelope);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_nonfinite_rows_break_stroke);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_round_alpha_subdivision);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_closed_star_seam_has_pixels);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_pixel_square_has_nonblank_pixels);

@@ -89,6 +89,21 @@ static bool _path_stroke_same_point(const float* position, uint64_t i0, uint64_t
 
 
 /**
+ * Return whether every coordinate of one authored path row is finite.
+ *
+ * @param position flat vec3 position array
+ * @param i point index
+ * @return whether the row can take part in stroked lowering
+ */
+static bool _path_stroke_point_finite(const float* position, uint64_t i)
+{
+    return isfinite(position[3 * i + 0]) && isfinite(position[3 * i + 1]) &&
+           isfinite(position[3 * i + 2]);
+}
+
+
+
+/**
  * Return the Euclidean distance between two path points.
  *
  * @param position flat vec3 position array
@@ -108,82 +123,41 @@ static float _path_stroke_point_distance(const float* position, uint64_t i0, uin
 
 
 /**
- * Return whether one subpath repeats its first point as a closed-ring sentinel.
+ * Walk from one endpoint to its nearest distinct finite neighbour within a subpath.
  *
- * @param position flat vec3 position array
- * @param offset first point index of the subpath
- * @param length subpath point count
- * @return whether the first and last points are equal
- */
-static bool _path_stroke_subpath_is_closed(const float* position, uint64_t offset, uint32_t length)
-{
-    ANN(position);
-    if (length < 3)
-        return false;
-
-    const uint64_t first = offset;
-    const uint64_t last = offset + length - 1;
-    return position[3 * first + 0] == position[3 * last + 0] &&
-           position[3 * first + 1] == position[3 * last + 1] &&
-           position[3 * first + 2] == position[3 * last + 2];
-}
-
-
-
-/**
- * Return the previous adjacency point for one path endpoint.
+ * Non-finite rows break adjacency: the walk stops there instead of crossing them. Closed
+ * rings wrap through their repeated first/last sentinel.
  *
  * @param position flat vec3 position array
  * @param point_idx endpoint point index
  * @param offset first point index of the subpath
  * @param length subpath point count
- * @param closed whether the subpath repeats its first point at the end
- * @return previous adjacency point index
+ * @param closed whether the subpath is a closed ring
+ * @param forward whether to walk towards the subpath end
+ * @param out_anchor output last visited row that coincides with the endpoint
+ * @return adjacency point index, or point_idx when the endpoint is open
  */
-static uint64_t _path_stroke_prev_index(
-    const float* position, uint64_t point_idx, uint64_t offset, uint32_t length, bool closed)
+static uint64_t _path_stroke_walk(
+    const float* position, uint64_t point_idx, uint64_t offset, uint32_t length, bool closed,
+    bool forward, uint64_t* out_anchor)
 {
     uint64_t candidate = point_idx;
+    *out_anchor = point_idx;
     for (uint32_t step = 0; step + 1 < length; step++)
     {
-        if (candidate > offset)
+        if (forward && candidate + 1 < offset + length)
+            candidate++;
+        else if (!forward && candidate > offset)
             candidate--;
         else if (closed)
-            candidate = offset + length - 2;
+            candidate = forward ? offset + 1 : offset + length - 2;
         else
+            return point_idx;
+        if (!_path_stroke_point_finite(position, candidate))
             return point_idx;
         if (!_path_stroke_same_point(position, candidate, point_idx))
             return candidate;
-    }
-    return point_idx;
-}
-
-
-
-/**
- * Return the next adjacency point for one path endpoint.
- *
- * @param position flat vec3 position array
- * @param point_idx endpoint point index
- * @param offset first point index of the subpath
- * @param length subpath point count
- * @param closed whether the subpath repeats its first point at the end
- * @return next adjacency point index
- */
-static uint64_t _path_stroke_next_index(
-    const float* position, uint64_t point_idx, uint64_t offset, uint32_t length, bool closed)
-{
-    uint64_t candidate = point_idx;
-    for (uint32_t step = 0; step + 1 < length; step++)
-    {
-        if (candidate + 1 < offset + length)
-            candidate++;
-        else if (closed)
-            candidate = offset + 1;
-        else
-            return point_idx;
-        if (!_path_stroke_same_point(position, candidate, point_idx))
-            return candidate;
+        *out_anchor = candidate;
     }
     return point_idx;
 }
@@ -245,6 +219,133 @@ static bool _path_stroke_cache_resize(void** ptr, uint64_t count, uint64_t item_
 /*************************************************************************************************/
 
 /**
+ * Return whether one subpath is a closed ring with a finite repeated first/last sentinel.
+ *
+ * Rings need at least one finite nonzero edge. Non-finite rows inside a ring break it into
+ * open finite runs, but runs touching the sentinel still join through it.
+ *
+ * @param position flat vec3 position array
+ * @param offset first point index of the subpath
+ * @param length subpath point count
+ * @return whether the subpath is lowered as a closed ring
+ */
+bool _path_stroke_subpath_closed(const float* position, uint64_t offset, uint32_t length)
+{
+    ANN(position);
+    if (length < 3)
+        return false;
+    const uint64_t last = offset + length - 1;
+    if (!_path_stroke_point_finite(position, offset) ||
+        !_path_stroke_same_point(position, offset, last))
+        return false;
+    for (uint64_t i = offset; i < last; i++)
+    {
+        if (_path_stroke_point_finite(position, i + 1) && _path_stroke_point_finite(position, i) &&
+            !_path_stroke_same_point(position, i, i + 1))
+            return true;
+    }
+    return false;
+}
+
+
+
+/**
+ * Resolve one authored path edge against the finite runs of its subpath.
+ *
+ * Render and query lowering share this helper so they emit the same edges. An edge with a
+ * non-finite endpoint emits nothing. Its finite neighbours become open run ends that use the
+ * authored caps. A zero-length edge is kept only for an all-finite, point-only authored
+ * subpath. A point-only finite run between non-finite rows draws nothing.
+ *
+ * @param position flat vec3 position array
+ * @param offset first point index of the subpath
+ * @param length subpath point count
+ * @param closed whether the subpath is a closed ring (see _path_stroke_subpath_closed)
+ * @param i local edge index, from 0 to length - 2
+ * @param out_rows output rows: previous neighbour, start style, end style, next neighbour;
+ *                 a missing neighbour equals the edge's own endpoint row
+ * @param out_run_start output whether the edge starts a finite run
+ * @return whether the edge emits stroke geometry
+ */
+bool _path_stroke_edge_topology(
+    const float* position, uint64_t offset, uint32_t length, bool closed, uint32_t i,
+    uint64_t out_rows[4], bool* out_run_start)
+{
+    ANN(position);
+    ANN(out_rows);
+    ANN(out_run_start);
+    const uint64_t i0 = offset + i;
+    const uint64_t i1 = i0 + 1;
+    *out_run_start = i == 0 || !_path_stroke_point_finite(position, i0 - 1);
+    if (!_path_stroke_point_finite(position, i0) || !_path_stroke_point_finite(position, i1))
+        return false;
+
+    uint64_t start_anchor = i0;
+    uint64_t end_anchor = i1;
+    const uint64_t prev_idx =
+        _path_stroke_walk(position, i0, offset, length, closed, false, &start_anchor);
+    const uint64_t next_idx =
+        _path_stroke_walk(position, i1, offset, length, closed, true, &end_anchor);
+    const bool has_prev = prev_idx != i0;
+    const bool has_next = next_idx != i1;
+    // Keep source rows and endpoint styles intact. Only the derived zero-length edges
+    // disappear; a finite point-only subpath keeps one disk.
+    const bool point_only_subpath =
+        i == 0 && !has_prev && !has_next && end_anchor == offset + length - 1;
+    if (_path_stroke_same_point(position, i0, i1) && !point_only_subpath)
+        return false;
+
+    // Coincident open endpoints retain the style of the outermost coincident row; interior
+    // nonzero edges retain their own endpoint styles.
+    out_rows[0] = prev_idx;
+    out_rows[1] = has_prev ? i0 : start_anchor;
+    out_rows[2] = has_next ? i1 : end_anchor;
+    out_rows[3] = next_idx;
+    return true;
+}
+
+
+
+/**
+ * Return the endpoint-gap disks of one subpath.
+ *
+ * Disks sit on the authored first and last rows only, never on finite-run ends created by
+ * non-finite rows. A non-finite authored endpoint has no disk.
+ *
+ * @param position flat vec3 position array
+ * @param offset first point index of the subpath
+ * @param length subpath point count
+ * @param start_px start disk radius, or zero when gaps are disabled
+ * @param end_px end disk radius, or zero when gaps are disabled
+ * @param out_disks output xyz/radius start disk followed by xyz/radius end disk
+ */
+void _path_stroke_endpoint_disks(
+    const float* position, uint64_t offset, uint32_t length, float start_px, float end_px,
+    float out_disks[8])
+{
+    ANN(position);
+    ANN(out_disks);
+    ASSERT(length > 0);
+    const uint64_t rows[2] = {offset, offset + length - 1};
+    const float radii[2] = {start_px, end_px};
+    for (uint32_t k = 0; k < 2; k++)
+    {
+        float* disk = out_disks + 4 * k;
+        if (_path_stroke_point_finite(position, rows[k]))
+        {
+            dvz_memcpy(disk, 3 * sizeof(float), position + 3 * rows[k], 3 * sizeof(float));
+            disk[3] = radii[k];
+        }
+        else
+        {
+            dvz_memset(disk, 4 * sizeof(float), 0, 4 * sizeof(float));
+        }
+    }
+}
+
+
+
+/**
  * Rebuild one path visual's derived adjacency-style upload cache.
  *
  * @param visual the path visual
@@ -286,6 +387,8 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
         segment_count = point_count - 1;
     }
 
+    // Reserve one inert placeholder segment for paths without finite edges.
+    segment_count = segment_count > 0 ? segment_count : 1;
     uint64_t vertex_count = 0;
     uint64_t index_count = 0;
     if (_dvz_mul_u64_overflows(segment_count, 4, &vertex_count) ||
@@ -327,42 +430,42 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
     for (uint32_t sp = 0; sp < effective_subpath_count; sp++)
     {
         uint32_t length = subpath_count > 0 ? subpath_lengths[sp] : (uint32_t)point_count;
-        bool closed = _path_stroke_subpath_is_closed(position, offset, length);
+        if (length == 0)
+            continue;
+        bool closed = _path_stroke_subpath_closed(position, offset, length);
+        const bool use_gaps = !closed && visual->type == DVZ_VISUAL_TYPE_PATH;
+        float disks[8] = {0};
+        _path_stroke_endpoint_disks(
+            position, offset, length,
+            use_gaps ? _visual_family_state(visual)->path.gap_start_px : 0.0f,
+            use_gaps ? _visual_family_state(visual)->path.gap_end_px : 0.0f, disks);
         float cumulative = 0.0f;
-        bool has_extent = false;
-        for (uint32_t i = 0; i + 1 < length; i++)
-            has_extent = has_extent ||
-                         !_path_stroke_same_point(position, offset + i, offset + i + 1);
-        closed = closed && has_extent;
         for (uint32_t i = 0; i + 1 < length; i++)
         {
             uint64_t i0 = offset + i;
             uint64_t i1 = i0 + 1;
-            float edge_length = _path_stroke_point_distance(position, i0, i1);
-            // Keep source rows and endpoint styles intact. Only the derived
-            // zero-length edges disappear; a point-only subpath keeps one disk.
-            if (_path_stroke_same_point(position, i0, i1) && (has_extent || i > 0))
+            uint64_t rows[4] = {0};
+            bool run_start = false;
+            bool emit =
+                _path_stroke_edge_topology(position, offset, length, closed, i, rows, &run_start);
+            // Path distance restarts after each break in the finite run.
+            if (run_start)
+                cumulative = 0.0f;
+            if (!emit)
                 continue;
-            uint64_t prev_idx = _path_stroke_prev_index(position, i0, offset, length, closed);
-            uint64_t next_idx = _path_stroke_next_index(position, i1, offset, length, closed);
-            bool has_prev = prev_idx != i0;
-            bool has_next = next_idx != i1;
+            float edge_length = _path_stroke_point_distance(position, i0, i1);
+            bool has_prev = rows[0] != i0;
+            bool has_next = rows[3] != i1;
             for (uint32_t j = 0; j < 4; j++)
             {
                 bool endpoint_end = j >= 2;
                 bool side_negative = j == 1 || j == 2;
-                uint64_t point_idx = endpoint_end ? i1 : i0;
-                // Coincident open endpoints retain the authored first/last
-                // style; interior nonzero edges retain their own endpoint styles.
-                if (!closed && !has_prev && !endpoint_end)
-                    point_idx = offset;
-                if (!closed && !has_next && endpoint_end)
-                    point_idx = offset + length - 1;
-                bool subpath_start = !closed && !has_prev && !endpoint_end;
-                bool subpath_end = !closed && !has_next && endpoint_end;
+                uint64_t point_idx = endpoint_end ? rows[2] : rows[1];
+                bool subpath_start = !has_prev && !endpoint_end;
+                bool subpath_end = !has_next && endpoint_end;
                 uint64_t dst = 4 * segment + j;
                 dvz_memcpy(
-                    &cache->position_prev[3 * dst], 3 * sizeof(float), &position[3 * prev_idx],
+                    &cache->position_prev[3 * dst], 3 * sizeof(float), &position[3 * rows[0]],
                     3 * sizeof(float));
                 dvz_memcpy(
                     &cache->position_start[3 * dst], 3 * sizeof(float), &position[3 * i0],
@@ -371,25 +474,16 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
                     &cache->position_end[3 * dst], 3 * sizeof(float), &position[3 * i1],
                     3 * sizeof(float));
                 dvz_memcpy(
-                    &cache->position_next[3 * dst], 3 * sizeof(float), &position[3 * next_idx],
+                    &cache->position_next[3 * dst], 3 * sizeof(float), &position[3 * rows[3]],
                     3 * sizeof(float));
                 dvz_memcpy(
                     &cache->color[dst], sizeof(DvzColor), &color[point_idx], sizeof(DvzColor));
                 cache->line_width[dst] = line_width[point_idx];
                 cache->path_flags[dst] = _path_stroke_vertex_flags(
                     side_negative, endpoint_end, has_prev, has_next, subpath_start, subpath_end);
-                cache->path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * dst] =
-                    endpoint_end ? cumulative + edge_length : cumulative;
                 float* endpoint_data = &cache->path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * dst];
-                dvz_memcpy(
-                    endpoint_data + 1, 3 * sizeof(float), position + 3 * offset,
-                    3 * sizeof(float));
-                dvz_memcpy(
-                    endpoint_data + 5, 3 * sizeof(float), position + 3 * (offset + length - 1),
-                    3 * sizeof(float));
-                const bool use_gaps = !closed && visual->type == DVZ_VISUAL_TYPE_PATH;
-                endpoint_data[4] = use_gaps ? _visual_family_state(visual)->path.gap_start_px : 0;
-                endpoint_data[8] = use_gaps ? _visual_family_state(visual)->path.gap_end_px : 0;
+                endpoint_data[0] = endpoint_end ? cumulative + edge_length : cumulative;
+                dvz_memcpy(endpoint_data + 1, sizeof(disks), disks, sizeof(disks));
             }
             cache->indices[6 * segment + 0] = (uint32_t)(4 * segment + 0);
             cache->indices[6 * segment + 1] = (uint32_t)(4 * segment + 1);
@@ -406,6 +500,24 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
     cache->segment_count = segment;
     cache->vertex_count = 4 * segment;
     cache->index_count = 6 * segment;
+    if (segment == 0)
+    {
+        // Draw validation rejects empty buffers, for example when every row is NaN. Upload
+        // finite zero vertices whose triangles all collapse onto vertex 0 and rasterize nothing.
+        dvz_memset(cache->position_prev, 12 * sizeof(float), 0, 12 * sizeof(float));
+        dvz_memset(cache->position_start, 12 * sizeof(float), 0, 12 * sizeof(float));
+        dvz_memset(cache->position_end, 12 * sizeof(float), 0, 12 * sizeof(float));
+        dvz_memset(cache->position_next, 12 * sizeof(float), 0, 12 * sizeof(float));
+        dvz_memset(cache->color, 4 * sizeof(DvzColor), 0, 4 * sizeof(DvzColor));
+        dvz_memset(cache->line_width, 4 * sizeof(float), 0, 4 * sizeof(float));
+        dvz_memset(cache->path_flags, 4 * sizeof(uint32_t), 0, 4 * sizeof(uint32_t));
+        dvz_memset(
+            cache->path_distance, 4 * DVZ_PATH_VERTEX_DATA_FLOATS * sizeof(float), 0,
+            4 * DVZ_PATH_VERTEX_DATA_FLOATS * sizeof(float));
+        dvz_memset(cache->indices, 6 * sizeof(uint32_t), 0, 6 * sizeof(uint32_t));
+        cache->vertex_count = 4;
+        cache->index_count = 6;
+    }
     cache->dirty = false;
     return true;
 }
