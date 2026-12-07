@@ -319,7 +319,7 @@ def test_top_level_package_reexports_raw_enum_constants(fake_facade):
 
 def test_visual_set_data_encodes_string_and_infers_shape0(fake_facade):
     raw, facade = fake_facade
-    data = np.arange(6, dtype=np.float32).reshape(3, 2)
+    data = np.arange(9, dtype=np.float32).reshape(3, 3)
 
     assert facade.dvz_visual_set_data(ctypes.c_void_p(1), 'position', data) == 17
 
@@ -345,7 +345,7 @@ def test_view_window_encodes_title(fake_facade):
 
 def test_visual_set_data_range_infers_count_after_first_item(fake_facade):
     raw, facade = fake_facade
-    data = np.arange(4, dtype=np.float32).reshape(2, 2)
+    data = np.arange(6, dtype=np.float32).reshape(2, 3)
 
     facade.dvz_visual_set_data_range(ctypes.c_void_p(2), 'position', 5, data)
 
@@ -378,7 +378,7 @@ def test_visual_set_data_many_accepts_mapping(fake_facade):
 
 def test_visual_set_data_many_copies_non_contiguous_inputs(fake_facade):
     raw, facade = fake_facade
-    data = np.arange(12, dtype=np.float32).reshape(3, 4)[:, ::2]
+    data = np.arange(18, dtype=np.float32).reshape(3, 6)[:, ::2]
     observed = {}
 
     def inspect_many(_visual, updates, update_count):
@@ -538,7 +538,7 @@ def test_colorbar_set_ticks_raw_descriptor_passthrough(fake_facade):
 
 def test_non_contiguous_visual_data_is_copied_during_call(fake_facade):
     raw, facade = fake_facade
-    data = np.arange(12, dtype=np.float32).reshape(3, 4)[:, ::2]
+    data = np.arange(18, dtype=np.float32).reshape(3, 6)[:, ::2]
     observed = {}
 
     def inspect_copy(_visual, _attr_name, pointer, item_count):
@@ -814,3 +814,30 @@ def test_mesh_fragment_clip_rejects_wrong_shape_before_native_call(fake_facade):
     with pytest.raises(ValueError, match='must have shape'):
         facade.dvz_mesh_set_fragment_clip(ctypes.c_void_p(71), np.zeros((3, 3), np.float32))
     assert raw.dvz_mesh_set_fragment_clip.calls == []
+
+
+@pytest.mark.parametrize('attr_name', ['position', b'position', 'position_start', 'position_end'])
+@pytest.mark.parametrize('data', [
+    np.zeros((2, 3), dtype=np.float64),
+    np.zeros((2, 2), dtype=np.float32),
+    np.zeros((2, 3), dtype=np.int32),
+    np.zeros(6, dtype=np.float32),
+])
+@pytest.mark.parametrize('operation', ['full', 'range', 'batch'])
+def test_position_arrays_reject_invalid_layout_before_native_call(
+    fake_facade, attr_name, data, operation
+):
+    raw, facade = fake_facade
+    visual = ctypes.c_void_p(1)
+    with pytest.raises(ValueError, match='dtype|shape'):
+        if operation == 'full':
+            facade.dvz_visual_set_data(visual, attr_name, data)
+        elif operation == 'range':
+            facade.dvz_visual_set_data_range(visual, attr_name, 0, data)
+        else:
+            facade.dvz_visual_set_data_many(visual, {
+                'color': np.zeros((2, 4), dtype=np.uint8), attr_name: data,
+            })
+    assert raw.dvz_visual_set_data.calls == []
+    assert raw.dvz_visual_set_data_range.calls == []
+    assert raw.dvz_visual_set_data_many.calls == []

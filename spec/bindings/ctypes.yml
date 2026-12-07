@@ -381,11 +381,13 @@ array_facade:
         size_from: nbytes
         lifetime: copied_before_return
 
+  # Position arrays use the native (N, 3) float32 contract; raw pointers remain caller-owned.
   dvz_visual_set_data:
     strings:
       - attr_name
     groups:
       - pointer_arg: data
+        visual_attribute_arg: attr_name
         count_arg: item_count
         count_from: shape0
         lifetime: copied_before_return
@@ -463,6 +465,7 @@ array_facade:
       - attr_name
     groups:
       - pointer_arg: data
+        visual_attribute_arg: attr_name
         count_arg: item_count
         count_from: shape0
         lifetime: copied_before_return

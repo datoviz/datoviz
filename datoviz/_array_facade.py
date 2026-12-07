@@ -53,6 +53,15 @@ def _array_arg(value, name, raw_func, pointer_index, dtype=None, shape_tail=None
     return pointer, array
 
 
+def _visual_array_arg(value, name, raw_func, pointer_index, attr_name,
+                      dtype=None, shape_tail=None, nullable=False):
+    # Position attributes have the same vec3 float32 contract across visual families.
+    if attr_name in ('position', 'position_start', 'position_end',
+                     b'position', b'position_start', b'position_end'):
+        dtype, shape_tail = np.float32, (3,)
+    return _array_arg(value, name, raw_func, pointer_index, dtype, shape_tail, nullable)
+
+
 def _typed_sequence(value, dtype):
     if _raw_pointer(value) or isinstance(value, np.ndarray):
         return value
@@ -180,12 +189,9 @@ def _visual_data_updates_arg(updates):
             raise TypeError('updates must contain (attr_name, data) pairs') from exc
 
         attr_name_bytes = _encode_string(attr_name, f'updates[{i}].attr_name')
-        data_array = np.asarray(data)
-        if data_array.ndim == 0:
-            raise ValueError(f'updates[{attr_name!r}] data must be at least one-dimensional')
-        if not data_array.flags.c_contiguous:
-            data_array = np.ascontiguousarray(data_array)
-        count = int(data_array.shape[0])
+        _pointer, data_array = _visual_array_arg(
+            data, f'updates[{attr_name!r}]', _raw.dvz_visual_set_data, 2, attr_name_bytes)
+        count = _shape0_count(data_array, f'updates[{attr_name!r}]')
         if item_count is None:
             item_count = count
         elif count != item_count:
@@ -1319,7 +1325,7 @@ dvz_view_window.restype = getattr(_raw.dvz_view_window, "restype", None)
 
 def dvz_visual_set_data(visual, attr_name, data, item_count=None):
     _attr_name_bytes = _encode_string(attr_name, 'attr_name')
-    _data_ptr, _data_array = _array_arg(data, 'data', _raw.dvz_visual_set_data, 2, None, None)
+    _data_ptr, _data_array = _visual_array_arg(data, 'data', _raw.dvz_visual_set_data, 2, attr_name, None, None)
     if _data_array is not None:
         _data_count = _shape0_count(_data_array, 'data')
         if item_count is None:
@@ -1354,7 +1360,7 @@ dvz_visual_set_data_many.restype = getattr(_raw.dvz_visual_set_data_many, "resty
 
 def dvz_visual_set_data_range(visual, attr_name, first_item, data, item_count=None):
     _attr_name_bytes = _encode_string(attr_name, 'attr_name')
-    _data_ptr, _data_array = _array_arg(data, 'data', _raw.dvz_visual_set_data_range, 3, None, None)
+    _data_ptr, _data_array = _visual_array_arg(data, 'data', _raw.dvz_visual_set_data_range, 3, attr_name, None, None)
     if _data_array is not None:
         _data_count = _shape0_count(_data_array, 'data')
         if item_count is None:
