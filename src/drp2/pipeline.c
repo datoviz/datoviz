@@ -275,10 +275,10 @@ _vklite_create_sampler(Drp2VkliteState* state, const DvzDrp2Command* command, ui
         if (previous->kind != DRP2_OBJECT_SAMPLER)
             return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
         replaced = true;
-        if (state->retirement_borrowed_command_buffer != VK_NULL_HANDLE)
+        const uint64_t retire_after = _vklite_retirement_generation(state);
+        if (retire_after != 0)
         {
-            if (!_vklite_defer_destroy_object(
-                    state, previous, state->retirement_borrowed_command_buffer))
+            if (!_vklite_defer_destroy_object(state, previous, retire_after))
                 return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
         }
         else
@@ -498,13 +498,13 @@ static bool _vklite_retire_bind_group_descriptors(
     if (descriptors == NULL)
         return true;
 
-    if (state->retirement_borrowed_command_buffer != VK_NULL_HANDLE)
+    const uint64_t retire_after = _vklite_retirement_generation(state);
+    if (retire_after != 0)
     {
         Drp2VkliteObject retired = {0};
         retired.kind = DRP2_OBJECT_BIND_GROUP;
         retired.descriptors = descriptors;
-        return _vklite_defer_destroy_object(
-            state, &retired, state->retirement_borrowed_command_buffer);
+        return _vklite_defer_destroy_object(state, &retired, retire_after);
     }
 
     dvz_descriptors_free(descriptors);
@@ -563,7 +563,7 @@ DvzDrp2ValidationResult _vklite_refresh_dependent_bind_groups(
         replacement_count++;
     }
 
-    if (state->retirement_borrowed_command_buffer != VK_NULL_HANDLE &&
+    if (_vklite_retirement_generation(state) != 0 &&
         !_vklite_deferred_reserve(state, replacement_count))
     {
         for (uint32_t i = 0; i < state->count; i++)
@@ -651,13 +651,13 @@ DvzDrp2ValidationResult _vklite_create_bind_group(
     }
 
     Drp2VkliteObject retired = *previous;
-    if (state->retirement_borrowed_command_buffer != VK_NULL_HANDLE)
+    const uint64_t retire_after = _vklite_retirement_generation(state);
+    if (retire_after != 0)
     {
         if (!_vklite_deferred_reserve(state, 1))
             return _vklite_fail_destroy_object(
                 &replacement, DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
-        bool deferred = _vklite_defer_destroy_object(
-            state, &retired, state->retirement_borrowed_command_buffer);
+        bool deferred = _vklite_defer_destroy_object(state, &retired, retire_after);
         ASSERT(deferred);
     }
     else

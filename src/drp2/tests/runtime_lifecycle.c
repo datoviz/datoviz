@@ -262,15 +262,19 @@ int test_drp2_runtime_frame_target_validation(TstContext* suite, const TstCase* 
 
     frame.color_format = VK_FORMAT_B8G8R8A8_UNORM;
     frame.usage |= DVZ_STREAM_FRAME_USAGE_COPY_SRC;
-    AT(dvz_drp2_runtime_attach_frame_target(runtime, 7, &frame));
+    DvzDrp2FrameToken frame_token = {0};
+    AT(dvz_drp2_runtime_attach_frame_target_ex(runtime, 7, &frame, &frame_token));
     Drp2Object* frame_target = _drp2_find_any_object(runtime->semantic_state, 7);
     ANN(frame_target);
     AT(frame_target->format == DVZ_FORMAT_B8G8R8A8_UNORM);
     AT(frame_target->sample_count == 1);
     AT((frame_target->usage & DVZ_DRP2_TEXTURE_USAGE_COPY_SRC) != 0);
     AT((frame_target->usage & DVZ_DRP2_TEXTURE_USAGE_COPY_DST) != 0);
+    AT(dvz_drp2_runtime_frame_submitted(runtime, frame_token));
+    AT(dvz_drp2_runtime_frame_completed(runtime, frame_token));
+    frame_token = (DvzDrp2FrameToken){0};
     frame = drp2_test_stream_frame(0x200, 8, 4);
-    AT(dvz_drp2_runtime_attach_frame_target(runtime, 7, &frame));
+    AT(dvz_drp2_runtime_attach_frame_target_ex(runtime, 7, &frame, &frame_token));
     frame_target = _drp2_find_any_object(runtime->semantic_state, 7);
     ANN(frame_target);
     AT(frame_target->format == DVZ_FORMAT_R8G8B8A8_UNORM);
@@ -297,6 +301,8 @@ int test_drp2_runtime_frame_target_validation(TstContext* suite, const TstCase* 
     AT(result.ok);
     AT(result.code == DVZ_DRP2_VALIDATION_OK);
 
+    AT(dvz_drp2_runtime_frame_submitted(runtime, frame_token));
+    AT(dvz_drp2_runtime_frame_completed(runtime, frame_token));
     dvz_drp2_stream_destroy(stream);
     dvz_drp2_runtime_destroy(runtime);
     return 0;
@@ -322,11 +328,11 @@ int test_drp2_runtime_vklite_deferred_destroy_flush(TstContext* suite, const Tst
     DvzDrp2Runtime runtime = {.vklite_state = &state};
     DvzDrp2CommandStream empty = {0};
     state.active_borrowed_command_buffer = command_buffer;
-    state.retirement_borrowed_command_buffer = command_buffer;
+    state.active_generation = 1;
     DvzDrp2ValidationResult result = _vklite_execute(&runtime, &empty);
     AT(result.ok);
     AT(state.active_borrowed_command_buffer == VK_NULL_HANDLE);
-    AT(state.retirement_borrowed_command_buffer == command_buffer);
+    AT(state.active_generation == 0);
 
     Drp2VkliteObject* stale_target = _vklite_add(&state, 90, DRP2_OBJECT_TEXTURE);
     ANN(stale_target);
@@ -344,20 +350,20 @@ int test_drp2_runtime_vklite_deferred_destroy_flush(TstContext* suite, const Tst
     AT(!result.ok);
     AT(result.code == DVZ_DRP2_VALIDATION_INVALID_STATE);
 
-    AT(!_vklite_defer_destroy_object(&state, &object, VK_NULL_HANDLE));
+    AT(!_vklite_defer_destroy_object(&state, &object, 0));
     AT(!object.destroyed);
     AT(state.deferred_count == 0);
 
-    AT(_vklite_defer_destroy_object(&state, &object, command_buffer));
+    AT(_vklite_defer_destroy_object(&state, &object, 2));
     AT(object.destroyed);
     AT(state.deferred_count == 1);
-    AT(state.deferred[0].command_buffer == command_buffer);
+    AT(state.deferred[0].generation == 2);
     AT(state.deferred[0].object.id == 77);
 
-    _vklite_flush_deferred_for_command_buffer(&state, (VkCommandBuffer)(uintptr_t)0x999);
+    _vklite_retire_generations(&state, 1);
     AT(state.deferred_count == 1);
 
-    _vklite_flush_deferred_for_command_buffer(&state, command_buffer);
+    _vklite_retire_generations(&state, 2);
     AT(state.deferred_count == 0);
 
     Drp2VkliteObject first = {
@@ -370,10 +376,8 @@ int test_drp2_runtime_vklite_deferred_destroy_flush(TstContext* suite, const Tst
         .kind = DRP2_OBJECT_TEXTURE,
         .borrowed_frame_target = true,
     };
-    AT(_vklite_defer_destroy_object(
-        &state, &first, (VkCommandBuffer)(uintptr_t)0x123));
-    AT(_vklite_defer_destroy_object(
-        &state, &second, (VkCommandBuffer)(uintptr_t)0x456));
+    AT(_vklite_defer_destroy_object(&state, &first, 1));
+    AT(_vklite_defer_destroy_object(&state, &second, 2));
     AT(state.deferred_count == 2);
     _vklite_flush_deferred(&state);
     AT(state.deferred_count == 0);
@@ -387,14 +391,14 @@ int test_drp2_runtime_vklite_deferred_destroy_flush(TstContext* suite, const Tst
         .kind = DRP2_OBJECT_TEXTURE,
         .borrowed_frame_target = true,
     };
-    AT(_vklite_defer_destroy_object(&state, &queued, command_buffer));
+    AT(_vklite_defer_destroy_object(&state, &queued, 2));
     uint32_t live_count = state.deferred_count;
     state.deferred_count = state.deferred_capacity;
     const DvzAllocator* previous_allocator = dvz_get_allocator();
     DvzAllocator failing_allocator = *previous_allocator;
     failing_allocator.realloc_fn = _reject_deferred_realloc;
     dvz_set_allocator(&failing_allocator);
-    bool deferred = _vklite_defer_destroy_object(&state, &retained, command_buffer);
+    bool deferred = _vklite_defer_destroy_object(&state, &retained, 2);
     dvz_set_allocator(previous_allocator);
     AT(!deferred);
     AT(!retained.destroyed);
@@ -422,78 +426,60 @@ int test_drp2_runtime_vklite_owner_completed_frame_retirement(
     ANN(suite);
     (void)item;
     Drp2VkliteState state = {0};
-    DvzDrp2Runtime runtime = {.vklite_state = &state};
+    DvzDrp2Runtime runtime = {.vklite_state = &state, .frame_runtime_id = 17, .frame_latest = 2};
     state.runtime = &runtime;
-    VkCommandBuffer completed = (VkCommandBuffer)(uintptr_t)0x123;
-    VkCommandBuffer pending = (VkCommandBuffer)(uintptr_t)0x456;
-
-    Drp2VkliteObject first = {.id = 1, .kind = DRP2_OBJECT_TEXTURE};
-    Drp2VkliteObject other = {.id = 2, .kind = DRP2_OBJECT_TEXTURE};
-    Drp2VkliteObject last = {.id = 3, .kind = DRP2_OBJECT_RENDER_PASS};
-    AT(_vklite_defer_destroy_object(&state, &first, completed));
-    AT(_vklite_defer_destroy_object(&state, &other, pending));
-    AT(_vklite_defer_destroy_object(&state, &last, completed));
-
+    runtime.frames[0] = (Drp2FrameRecord){.generation = 1, .state = DRP2_FRAME_SUBMITTED};
+    runtime.frames[1] = (Drp2FrameRecord){.generation = 2, .state = DRP2_FRAME_OPEN};
+    DvzDrp2FrameToken first = {.runtime_id = 17, .generation = 1};
+    DvzDrp2FrameToken second = {.runtime_id = 17, .generation = 2};
+    Drp2VkliteObject a = {.id = 1, .kind = DRP2_OBJECT_TEXTURE};
+    Drp2VkliteObject b = {.id = 2, .kind = DRP2_OBJECT_RENDER_PASS};
+    AT(_vklite_defer_destroy_object(&state, &a, 1));
+    AT(_vklite_defer_destroy_object(&state, &b, 2));
     Drp2VkliteObject* target = _vklite_add(&state, 4, DRP2_OBJECT_TEXTURE);
     ANN(target);
     target->borrowed_frame_target = true;
-    target->command_buffer = completed;
+    target->frame_generation = 1;
+    target->command_buffer = (VkCommandBuffer)(uintptr_t)0x123;
     target->image_view = (VkImageView)(uintptr_t)0x789;
     target->depth_images = dvz_images_create_wrapper();
     target->depth_views = dvz_image_views_create_wrapper();
     ANN(target->depth_images);
     ANN(target->depth_views);
-    target->depth_image_layout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-    target->depth_texture_access = DRP2_TEXTURE_ACCESS_DEPTH_ATTACHMENT_WRITE;
-
-    Drp2VkliteObject* other_target = _vklite_add(&state, 5, DRP2_OBJECT_TEXTURE);
-    ANN(other_target);
-    other_target->borrowed_frame_target = true;
-    other_target->command_buffer = pending;
-    other_target->borrowed_frame_depth = true;
-    other_target->depth_image = (VkImage)(uintptr_t)0xabc;
-    other_target->depth_image_view = (VkImageView)(uintptr_t)0xdef;
-    state.active_borrowed_command_buffer = pending;
-    state.retirement_borrowed_command_buffer = pending;
-
-    _dvz_drp2_runtime_retire_completed_frame(NULL, completed);
-    _dvz_drp2_runtime_retire_completed_frame(&runtime, VK_NULL_HANDLE);
-    AT(state.deferred_count == 3);
-    _dvz_drp2_runtime_retire_completed_frame(&runtime, completed);
-    AT(state.deferred_count == 1);
-    AT(state.deferred[0].command_buffer == pending);
-    AT(state.deferred[0].object.id == 2);
+    Drp2VkliteObject* newer = _vklite_add(&state, 5, DRP2_OBJECT_TEXTURE);
+    ANN(newer);
+    newer->borrowed_frame_target = true;
+    newer->frame_generation = 2;
+    newer->borrowed_frame_depth = true;
+    newer->depth_image = (VkImage)(uintptr_t)0xabc;
+    newer->depth_image_view = (VkImageView)(uintptr_t)0xdef;
+    // Abandoning a newer recording cannot free resources still used by the earlier submission.
+    AT(dvz_drp2_runtime_frame_discarded(&runtime, second));
+    AT(runtime.backend_failed);
+    AT(state.deferred_count == 2);
+    AT(runtime.frame_frontier == 0);
+    AT(_vklite_find(&state, 4)->depth_images != NULL);
+    AT(_vklite_find(&state, 5)->depth_image == (VkImage)(uintptr_t)0xabc);
+    AT(!dvz_drp2_runtime_frame_completed(&runtime, second));
+    DvzDrp2FrameToken foreign = {.runtime_id = 18, .generation = 1};
+    AT(!dvz_drp2_runtime_frame_completed(&runtime, foreign));
+    AT(!dvz_drp2_runtime_frame_completed(NULL, first));
+    AT(state.deferred_count == 2);
+    // Cleanup remains possible after cancellation has required a runtime reset.
+    AT(dvz_drp2_runtime_frame_completed(&runtime, first));
+    AT(runtime.frame_frontier == 2);
+    AT(state.deferred_count == 0);
     target = _vklite_find(&state, 4);
-    ANN(target);
-    AT(target->depth_images == NULL);
-    AT(target->depth_views == NULL);
-    AT(target->depth_image_layout == VK_IMAGE_LAYOUT_UNDEFINED);
-    AT(target->depth_texture_access == DRP2_TEXTURE_ACCESS_NONE);
+    newer = _vklite_find(&state, 5);
+    AT(target->depth_images == NULL && target->depth_views == NULL);
     AT(target->command_buffer == VK_NULL_HANDLE);
     AT(target->image_view == (VkImageView)(uintptr_t)0x789);
-    other_target = _vklite_find(&state, 5);
-    ANN(other_target);
-    AT(other_target->command_buffer == pending);
-    AT(other_target->depth_image == (VkImage)(uintptr_t)0xabc);
-    AT(other_target->depth_image_view == (VkImageView)(uintptr_t)0xdef);
-    AT(other_target->borrowed_frame_depth);
-    AT(state.active_borrowed_command_buffer == pending);
-    AT(state.retirement_borrowed_command_buffer == pending);
-
-    // Repeated notifications do not consume a newer owner's resources.
-    _dvz_drp2_runtime_retire_completed_frame(&runtime, completed);
-    AT(state.deferred_count == 1);
-    _dvz_drp2_runtime_retire_completed_frame(&runtime, pending);
-    AT(state.deferred_count == 0);
-    AT(state.active_borrowed_command_buffer == VK_NULL_HANDLE);
-    AT(state.retirement_borrowed_command_buffer == VK_NULL_HANDLE);
-    AT(other_target->depth_image == VK_NULL_HANDLE);
-    AT(other_target->depth_image_view == VK_NULL_HANDLE);
-    AT(!other_target->borrowed_frame_depth);
+    AT(newer->depth_image == VK_NULL_HANDLE && newer->depth_image_view == VK_NULL_HANDLE);
+    AT(!dvz_drp2_runtime_frame_completed(&runtime, first));
+    AT(!dvz_drp2_runtime_frame_discarded(&runtime, second));
     _vklite_state_cleanup(&state);
     return 0;
 }
-
 
 
 /**
@@ -511,13 +497,13 @@ int test_drp2_runtime_vklite_destroy_retirement_allocation_failure(
     const Drp2ObjectKind kinds[] = {
         DRP2_OBJECT_RENDER_PIPELINE, DRP2_OBJECT_COMPUTE_PIPELINE, DRP2_OBJECT_TEXTURE,
         DRP2_OBJECT_BIND_GROUP, DRP2_OBJECT_SHADER_VERTEX};
-    const VkCommandBuffer owner = (VkCommandBuffer)(uintptr_t)0x123;
+    const uint64_t owner = 2;
     for (uint32_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
     {
         Drp2VkliteState state = {0};
         DvzDrp2Runtime runtime = {.vklite_state = &state};
         state.runtime = &runtime;
-        state.retirement_borrowed_command_buffer = owner;
+        runtime.frame_latest = owner;
         ANN(_vklite_add(&state, 1, kinds[i]));
         DvzDrp2Command command = {0};
         switch (kinds[i])
@@ -561,8 +547,8 @@ int test_drp2_runtime_vklite_destroy_retirement_allocation_failure(
         AT(_vklite_find(&state, 1) == NULL);
         AT(state.deferred_count == 1);
         AT(state.deferred[0].object.kind == kinds[i]);
-        AT(state.deferred[0].command_buffer == owner);
-        _vklite_retire_completed_command_buffer(&state, owner);
+        AT(state.deferred[0].generation == owner);
+        _vklite_retire_generations(&state, owner);
         AT(state.deferred_count == 0);
         _vklite_state_cleanup(&state);
     }
@@ -588,7 +574,7 @@ int test_drp2_runtime_vklite_depth_retirement_allocation_failure(
     state.runtime = &runtime;
     VkCommandBuffer owner = (VkCommandBuffer)(uintptr_t)0x123;
     state.active_borrowed_command_buffer = owner;
-    state.retirement_borrowed_command_buffer = (VkCommandBuffer)(uintptr_t)0x456;
+    state.active_generation = 2;
     Drp2VkliteObject* pass = _vklite_add(&state, 1, DRP2_OBJECT_RENDER_PASS);
     ANN(pass);
     pass->borrowed_commands = true;
@@ -615,7 +601,7 @@ int test_drp2_runtime_vklite_depth_retirement_allocation_failure(
     Drp2VkliteObject* deferred_depth = _vklite_defer_render_pass_depth(&state, pass);
     ANN(deferred_depth);
     AT(state.deferred_count == 1);
-    AT(state.deferred[0].command_buffer == owner);
+    AT(state.deferred[0].generation == 2);
     AT(deferred_depth->depth_images == depth);
     AT(deferred_depth->depth_views == views);
     AT(pass->depth_images == NULL);
@@ -623,10 +609,9 @@ int test_drp2_runtime_vklite_depth_retirement_allocation_failure(
     // Ending/freeing the pass cannot consume depth already referenced by its owner's recording.
     _vklite_destroy_object_slot(&state, pass);
     AT(state.deferred_count == 1);
-    _vklite_retire_completed_command_buffer(
-        &state, state.retirement_borrowed_command_buffer);
+    _vklite_retire_generations(&state, 1);
     AT(state.deferred_count == 1);
-    _vklite_retire_completed_command_buffer(&state, owner);
+    _vklite_retire_generations(&state, 2);
     AT(state.deferred_count == 0);
     _vklite_state_cleanup(&state);
     return 0;
@@ -664,14 +649,13 @@ int test_drp2_runtime_vklite_trims_destroyed_tail_slots(TstContext* suite, const
 
     Drp2VkliteObject* deferred = _vklite_add(&state, 5, DRP2_OBJECT_TEXTURE);
     ANN(deferred);
-    VkCommandBuffer command_buffer = (VkCommandBuffer)(uintptr_t)0x123;
     AT(state.count == 2);
-    AT(_vklite_defer_destroy_object(&state, deferred, command_buffer));
+    AT(_vklite_defer_destroy_object(&state, deferred, 2));
     AT(state.count == 1);
     AT(state.deferred_count == 1);
     AT(state.deferred[0].object.id == 5);
 
-    _vklite_flush_deferred_for_command_buffer(&state, command_buffer);
+    _vklite_retire_generations(&state, 2);
     AT(state.deferred_count == 0);
 
     _vklite_state_cleanup(&state);
@@ -760,8 +744,7 @@ int test_drp2_runtime_frame_lifecycle_edge_cases(TstContext* suite, const TstCas
     DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&cfg);
     ANN(runtime);
 
-    /* Execute a stream that creates a texture, then attach a frame target to that texture id.
-       The attach should succeed because the semantic object is already a DRP2_OBJECT_TEXTURE. */
+    // Attaching must preserve a live owned texture, even when its kind matches the target.
     DvzDrp2CommandStream* stream = dvz_drp2_stream();
     ANN(stream);
     AT(dvz_drp2_stream_hello_renderer(stream, "client"));
@@ -773,7 +756,9 @@ int test_drp2_runtime_frame_lifecycle_edge_cases(TstContext* suite, const TstCas
     AT(result.ok);
 
     DvzStreamFrame frame = drp2_test_stream_frame(0x100, 4, 4);
-    AT(dvz_drp2_runtime_attach_frame_target(runtime, 9, &frame));
+    DvzDrp2FrameToken token = {0};
+    AT(!dvz_drp2_runtime_attach_frame_target_ex(runtime, 9, &frame, &token));
+    AT(token.runtime_id == 0 && token.generation == 0);
 
     /* Attach fails for a non-texture runtime object. */
     DvzDrp2CommandStream* stream2 = dvz_drp2_stream();
@@ -784,12 +769,33 @@ int test_drp2_runtime_frame_lifecycle_edge_cases(TstContext* suite, const TstCas
     AT(result.ok);
     AT(!dvz_drp2_runtime_attach_frame_target(runtime, 11, &frame));
 
-    /* After attach failure, valid streams still execute. */
+    // Failed attaches leave the runtime usable and the owned texture unchanged.
     DvzDrp2CommandStream* stream3 = dvz_drp2_stream();
     ANN(stream3);
     AT(dvz_drp2_stream_destroy_buffer(stream3, 11));
+    AT(dvz_drp2_stream_destroy_texture(stream3, 9));
     result = dvz_drp2_runtime_execute(runtime, stream3);
     AT(result.ok);
+
+    AT(dvz_drp2_runtime_attach_frame_target_ex(runtime, 9, &frame, &token));
+    DvzDrp2CommandStream* use = dvz_drp2_stream();
+    AT(dvz_drp2_stream_begin_command_encoder(use, 30));
+    AT(dvz_drp2_stream_begin_render_pass(use, 31, 30, 9));
+    AT(dvz_drp2_stream_end_render_pass(use, 31));
+    AT(dvz_drp2_stream_finish_command_encoder(use, 30, 32));
+    AT(dvz_drp2_stream_queue_submit(use, 32, 33));
+    AT(dvz_drp2_runtime_execute(runtime, use).ok);
+    dvz_drp2_stream_destroy(use);
+    AT(dvz_drp2_runtime_frame_submitted(runtime, token));
+    AT(dvz_drp2_runtime_frame_completed(runtime, token));
+    DvzDrp2CommandStream* owned = dvz_drp2_stream();
+    AT(dvz_drp2_stream_create_texture_2d_usage(
+        owned, 9, 8, 8, DVZ_DRP2_TEXTURE_USAGE_RENDER_ATTACHMENT));
+    AT(dvz_drp2_runtime_execute(runtime, owned).ok);
+    token = (DvzDrp2FrameToken){0};
+    AT(!dvz_drp2_runtime_attach_frame_target_ex(runtime, 9, &frame, &token));
+    AT(token.runtime_id == 0 && token.generation == 0);
+    dvz_drp2_stream_destroy(owned);
 
     /* copy_texture_to_frame rejects NULL in semantic-only mode. */
     AT(!dvz_drp2_runtime_copy_texture_to_frame(NULL, 9, &frame));
@@ -801,3 +807,114 @@ int test_drp2_runtime_frame_lifecycle_edge_cases(TstContext* suite, const TstCas
     dvz_drp2_runtime_destroy(runtime);
     return 0;
 }
+
+
+#if DVZ_DRP2_HAS_VKLITE
+/**
+ * Exercise host-visible recording identity, bounded reuse and cancellation recovery.
+ */
+int test_drp2_runtime_frame_tokens(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzDrp2RuntimeConfig cfg = dvz_drp2_runtime_vklite_config(NULL, NULL);
+    cfg.semantic_only = true;
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&cfg);
+    DvzDrp2Runtime* foreign = dvz_drp2_runtime_vklite(&cfg);
+    ANN(runtime);
+    ANN(foreign);
+    DvzStreamFrame frame = drp2_test_stream_frame(0x100, 4, 4);
+    DvzDrp2FrameToken a = {0};
+    AT(dvz_drp2_runtime_begin_frame_recording(runtime, &frame, &a));
+    AT(dvz_drp2_runtime_begin_frame_recording(runtime, &frame, &a));
+    AT(!dvz_drp2_runtime_frame_completed(runtime, a));
+    AT(!dvz_drp2_runtime_frame_submitted(foreign, a));
+    DvzDrp2FrameToken b = {0};
+    AT_EXPECTED_ERROR_STRICT(suite, !dvz_drp2_runtime_begin_frame_recording(runtime, &frame, &b));
+    AT(b.runtime_id == 0 && b.generation == 0);
+    AT(dvz_drp2_runtime_frame_submitted(runtime, a));
+    AT(!dvz_drp2_runtime_frame_submitted(runtime, a));
+    AT(!dvz_drp2_runtime_frame_discarded(runtime, a));
+    // Reusing the same raw handle cannot masquerade as proof that its previous work finished.
+    AT_EXPECTED_ERROR_STRICT(suite, !dvz_drp2_runtime_begin_frame_recording(runtime, &frame, &b));
+    frame.command_buffer = (VkCommandBuffer)(uintptr_t)0x200;
+    AT(dvz_drp2_runtime_begin_frame_recording(runtime, &frame, &b));
+    AT(dvz_drp2_runtime_frame_submitted(runtime, b));
+    // Out-of-order notifications are accepted but cannot advance past earlier work.
+    AT(dvz_drp2_runtime_frame_completed(runtime, b));
+    AT(!dvz_drp2_runtime_frame_completed(runtime, b));
+    AT(dvz_drp2_runtime_frame_completed(runtime, a));
+    a = (DvzDrp2FrameToken){0};
+    frame.command_buffer = (VkCommandBuffer)(uintptr_t)0x100;
+    AT(dvz_drp2_runtime_begin_frame_recording(runtime, &frame, &a));
+    AT(dvz_drp2_runtime_frame_discarded(runtime, a));
+    DvzDrp2CommandStream* empty = dvz_drp2_stream();
+    AT(!dvz_drp2_runtime_execute(runtime, empty).ok);
+    dvz_drp2_runtime_reset(runtime);
+    AT(!dvz_drp2_runtime_frame_submitted(runtime, a));
+    AT(dvz_drp2_runtime_execute(runtime, empty).ok);
+
+    DvzDrp2FrameToken tickets[DVZ_DRP2_MAX_PENDING_FRAMES] = {0};
+    for (uint32_t i = 0; i < DVZ_DRP2_MAX_PENDING_FRAMES; i++)
+    {
+        frame.command_buffer = (VkCommandBuffer)(uintptr_t)(0x1000 + i);
+        AT(dvz_drp2_runtime_begin_frame_recording(runtime, &frame, &tickets[i]));
+        AT(dvz_drp2_runtime_frame_submitted(runtime, tickets[i]));
+    }
+    DvzDrp2FrameToken overflow = {0};
+    frame.command_buffer = (VkCommandBuffer)(uintptr_t)0x2000;
+    AT_EXPECTED_ERROR_STRICT(
+        suite, !dvz_drp2_runtime_begin_frame_recording(runtime, &frame, &overflow));
+    for (uint32_t i = DVZ_DRP2_MAX_PENDING_FRAMES; i > 0; i--)
+        AT(dvz_drp2_runtime_frame_completed(runtime, tickets[i - 1]));
+    AT(dvz_drp2_runtime_begin_frame_recording(runtime, &frame, &overflow));
+    AT(!dvz_drp2_runtime_frame_completed(runtime, tickets[0]));
+    AT(dvz_drp2_runtime_frame_submitted(runtime, overflow));
+    AT(dvz_drp2_runtime_frame_completed(runtime, overflow));
+    dvz_drp2_stream_destroy(empty);
+    dvz_drp2_runtime_destroy(foreign);
+    dvz_drp2_runtime_destroy(runtime);
+    return 0;
+}
+
+
+/**
+ * A rejected standalone batch has no partial effects and does not prevent attached updates.
+ */
+int test_drp2_runtime_frame_preflight(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzDrp2RuntimeConfig cfg = dvz_drp2_runtime_vklite_config(NULL, NULL);
+    cfg.semantic_only = true;
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&cfg);
+    ANN(runtime);
+    DvzDrp2CommandStream* setup = dvz_drp2_stream();
+    AT(dvz_drp2_stream_hello_renderer(setup, "client"));
+    AT(dvz_drp2_stream_renderer_hello_reply(setup, "renderer"));
+    AT(dvz_drp2_runtime_execute(runtime, setup).ok);
+    DvzDrp2CommandStream* update = dvz_drp2_stream();
+    AT(dvz_drp2_stream_create_buffer(update, 1, 16, DVZ_DRP2_BUFFER_USAGE_COPY_DST));
+    DvzStreamFrame frame = drp2_test_stream_frame(0x100, 4, 4);
+    DvzDrp2FrameToken a = {0};
+    AT(dvz_drp2_runtime_begin_frame_recording(runtime, &frame, &a));
+    AT(dvz_drp2_runtime_frame_submitted(runtime, a));
+    DvzDrp2ValidationResult rejected = {0};
+    AT_EXPECTED_ERROR_STRICT(suite, !(rejected = dvz_drp2_runtime_execute(runtime, update)).ok);
+    AT(rejected.code == DVZ_DRP2_VALIDATION_INVALID_STATE);
+    AT(rejected.command_index == 0);
+    AT(_drp2_find_any_object(runtime->semantic_state, 1) == NULL);
+    frame.command_buffer = (VkCommandBuffer)(uintptr_t)0x200;
+    DvzDrp2FrameToken b = {0};
+    AT(dvz_drp2_runtime_begin_frame_recording(runtime, &frame, &b));
+    AT(dvz_drp2_runtime_execute(runtime, update).ok);
+    AT(dvz_drp2_runtime_frame_submitted(runtime, b));
+    AT(dvz_drp2_runtime_frame_completed(runtime, b));
+    AT(dvz_drp2_runtime_frame_completed(runtime, a));
+    AT(dvz_drp2_runtime_execute(runtime, update).ok);
+    dvz_drp2_stream_destroy(update);
+    dvz_drp2_stream_destroy(setup);
+    dvz_drp2_runtime_destroy(runtime);
+    return 0;
+}
+#endif

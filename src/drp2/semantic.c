@@ -998,6 +998,7 @@ static DvzDrp2ValidationResult _validate_create_texture(
         if (object == NULL)
             return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
     }
+    object->borrowed_frame_target = false;
     object->width  = command->u.create_texture.width;
     object->height = command->u.create_texture.height;
     object->depth  = command->u.create_texture.depth > 1 ? command->u.create_texture.depth : 1;

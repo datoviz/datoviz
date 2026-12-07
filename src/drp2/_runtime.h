@@ -99,6 +99,18 @@ typedef enum
 
 
 
+/* Host-declared state of one borrowed recording generation. */
+typedef enum
+{
+    DRP2_FRAME_FREE,
+    DRP2_FRAME_OPEN,
+    DRP2_FRAME_SUBMITTED,
+    DRP2_FRAME_COMPLETED,
+    DRP2_FRAME_DISCARDED,
+} Drp2FrameState;
+
+
+
 /* Internal allocation boundaries for regressions. Semantic sites cover cloning, not table growth. */
 typedef enum
 {
@@ -135,6 +147,16 @@ typedef struct DvzDrp2RuntimeTiming
     uint64_t semantic_commit_ns;
 } DvzDrp2RuntimeTiming;
 
+
+/* One recording generation; stored at index (generation - 1) % DVZ_DRP2_MAX_PENDING_FRAMES. */
+typedef struct Drp2FrameRecord
+{
+    uint64_t generation;
+    Drp2FrameState state;
+    /* Borrowed command-buffer handle value, compared only to identify reattachment. */
+    uintptr_t command_buffer;
+} Drp2FrameRecord;
+
 struct DvzDrp2Runtime
 {
     DvzDevice* device;
@@ -150,6 +172,15 @@ struct DvzDrp2Runtime
 #if DVZ_DRP2_HAS_VKLITE
     Drp2VkliteState* vklite_state;
 #endif
+    /* Process-unique instance identity; never reused, including after reset. */
+    uint64_t frame_runtime_id;
+    /* Newest issued generation. Generations are never reused within one runtime object. */
+    uint64_t frame_latest;
+    /* Every generation <= frame_frontier is completed or discarded and has no record. */
+    uint64_t frame_frontier;
+    /* The next execute records into the open generation's command buffer. */
+    bool frame_armed;
+    Drp2FrameRecord frames[DVZ_DRP2_MAX_PENDING_FRAMES];
 };
 
 
@@ -182,6 +213,7 @@ struct Drp2Object
     uint32_t bind_group_entry_count;
     DvzDrp2BindGroupEntry bind_group_entries[DVZ_DRP2_MAX_BINDINGS];
     bool destroyed;
+    bool borrowed_frame_target;
     bool referenced_by_work;
     bool open;
     bool submitted;
@@ -282,6 +314,8 @@ struct Drp2VkliteObject
     VkImage depth_image;
     VkImageView depth_image_view;
     VkCommandBuffer command_buffer;
+    /* Frame targets: newest recording generation attached to this target; 0 after retirement. */
+    uint64_t frame_generation;
     VkImageView image_view;
     VkImageLayout image_layout;
     Drp2TextureAccess texture_access;
@@ -336,7 +370,8 @@ typedef struct Drp2DeferredDestroy Drp2DeferredDestroy;
 
 struct Drp2DeferredDestroy
 {
-    VkCommandBuffer command_buffer;
+    /* Destroy once every recording generation <= this value is completed or discarded. */
+    uint64_t generation;
     Drp2VkliteObject object;
 };
 
@@ -350,8 +385,9 @@ struct Drp2VkliteState
     uint32_t deferred_capacity;
     uint32_t deferred_count;
     Drp2DeferredDestroy* deferred;
+    /* Borrowed recording armed for the current execute only, with its generation. */
     VkCommandBuffer active_borrowed_command_buffer;
-    VkCommandBuffer retirement_borrowed_command_buffer;
+    uint64_t active_generation;
 };
 
 #endif
@@ -380,9 +416,16 @@ bool _drp2_runtime_state_commit(DvzDrp2Runtime* runtime, Drp2RuntimeState* next_
 DvzDrp2ValidationResult _drp2_runtime_validate_stream(
     DvzDrp2Runtime* runtime, const DvzDrp2CommandStream* stream,
     Drp2RuntimeState* next_state);
+// Any recording generation is open, or submitted but not declared completed.
+bool _drp2_frames_pending(const DvzDrp2Runtime* runtime);
+// The open recording, or NULL. At most one recording is open at a time.
+const Drp2FrameRecord* _drp2_frame_open_record(const DvzDrp2Runtime* runtime);
 
 #if DVZ_DRP2_HAS_VKLITE
 bool _drp2_frame_target_valid(uint64_t texture_id, const DvzStreamFrame* frame);
+// Open or continue a borrowed recording without a frame target and arm the next execute.
+bool _dvz_drp2_runtime_begin_borrowed_recording(
+    DvzDrp2Runtime* runtime, VkCommandBuffer command_buffer, DvzDrp2FrameToken* token);
 bool _vklite_ensure_capacity(Drp2VkliteState* state);
 Drp2VkliteObject* _vklite_find(Drp2VkliteState* state, uint64_t id);
 Drp2VkliteObject* _vklite_add(
@@ -392,7 +435,8 @@ void _vklite_destroy_object_slot(Drp2VkliteState* state, Drp2VkliteObject* objec
 DvzDrp2ValidationResult _vklite_fail_destroy_object(
     Drp2VkliteObject* object, DvzDrp2ValidationCode code, uint32_t command_index);
 bool _vklite_attach_frame_target(
-    DvzDrp2Runtime* runtime, uint64_t texture_id, const DvzStreamFrame* frame);
+    DvzDrp2Runtime* runtime, uint64_t texture_id, const DvzStreamFrame* frame,
+    uint64_t generation);
 bool _vklite_retire_frame_target_depth(
     Drp2VkliteState* state, Drp2VkliteObject* object);
 Drp2VkliteObject* _vklite_defer_render_pass_depth(
@@ -402,15 +446,12 @@ DvzDrp2ValidationResult _vklite_execute(
 VkImageView _vklite_object_image_view(const Drp2VkliteObject* object);
 void _vklite_state_cleanup(Drp2VkliteState* state);
 bool _vklite_defer_destroy_object(
-    Drp2VkliteState* state, Drp2VkliteObject* object, VkCommandBuffer command_buffer);
+    Drp2VkliteState* state, Drp2VkliteObject* object, uint64_t generation);
 bool _vklite_deferred_reserve(Drp2VkliteState* state, uint32_t additional_count);
-void _vklite_flush_deferred_for_command_buffer(
-    Drp2VkliteState* state, VkCommandBuffer command_buffer);
-void _vklite_retire_completed_command_buffer(
-    Drp2VkliteState* state, VkCommandBuffer command_buffer);
-// Owner proof applies to the previous recording; notify before its next runtime recording or free.
-void _dvz_drp2_runtime_retire_completed_frame(
-    DvzDrp2Runtime* runtime, VkCommandBuffer command_buffer);
+// Newest recording generation that may still use live objects, or 0 when none is pending.
+uint64_t _vklite_retirement_generation(const Drp2VkliteState* state);
+// Free deferred objects and frame-target depth of every generation <= frontier.
+void _vklite_retire_generations(Drp2VkliteState* state, uint64_t frontier);
 void _vklite_flush_deferred(Drp2VkliteState* state);
 DvzCommands* _vklite_owned_commands_create(DvzDevice* device);
 int _vklite_owned_commands_begin(DvzCommands* cmds);

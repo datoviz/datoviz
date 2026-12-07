@@ -18,16 +18,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../canvas/canvas_internal.h"
+#include "../../drp2/_stream.h"
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_compat.h"
 #include "_log.h"
-#include "frame_plan/emit.h"
-#include "../../drp2/_stream.h"
 #include "datoviz/canvas.h"
 #include "datoviz/drp2.h"
 #include "datoviz/vk/gpu_ctx.h"
 #include "datoviz/vk/instance.h"
+#include "frame_plan/emit.h"
 #include "helpers.h"
 #include "testing.h"
 
@@ -166,6 +167,64 @@ bool _scene_vklite_runtime_available(void)
 
 
 /**
+ * Retire the helper's captured token before its canvas command buffer is reused or freed.
+ *
+ * @param command_buffer completed or never-submitted canvas command buffer
+ * @param user_data borrowed helper state
+ */
+static void _scene_canvas_drp2_completed(VkCommandBuffer command_buffer, void* user_data)
+{
+    SceneCanvasDrawState* state = (SceneCanvasDrawState*)user_data;
+    if (state->frame_token.generation == 0 || state->frame_commands != command_buffer)
+        return;
+    if (state->frame_submitted)
+        (void)dvz_drp2_runtime_frame_completed(state->runtime, state->frame_token);
+    else
+    {
+        (void)dvz_drp2_runtime_frame_discarded(state->runtime, state->frame_token);
+        state->execute_ok = false;
+    }
+    state->frame_token = (DvzDrp2FrameToken){0};
+    state->frame_commands = VK_NULL_HANDLE;
+    state->frame_submitted = false;
+}
+
+
+
+/**
+ * Submit the helper frame and declare its token using the actual submission timeline.
+ *
+ * @param canvas canvas owning the command buffer
+ * @param state helper state retaining the recording token
+ * @return canvas submission result, or negative on a failed token declaration
+ */
+int _scene_canvas_drp2_submit(DvzCanvas* canvas, SceneCanvasDrawState* state)
+{
+    const uint64_t previous_value = canvas->timeline_value;
+    const int result = dvz_canvas_submit(canvas);
+    if (state->frame_token.generation == 0)
+        return result;
+    if (canvas->timeline_value > previous_value)
+    {
+        state->frame_submitted = true;
+        if (!dvz_drp2_runtime_frame_submitted(state->runtime, state->frame_token))
+            return -1;
+    }
+    else
+    {
+        (void)dvz_drp2_runtime_frame_discarded(state->runtime, state->frame_token);
+        state->frame_token = (DvzDrp2FrameToken){0};
+        state->frame_commands = VK_NULL_HANDLE;
+        state->execute_ok = false;
+        // The helper fails this test; the discarded runtime must be reset before any retry.
+        return -1;
+    }
+    return result;
+}
+
+
+
+/**
  * Draw one scene frame through DRP2 and copy its runtime target into the canvas frame.
  *
  * @param canvas the canvas
@@ -175,7 +234,6 @@ bool _scene_vklite_runtime_available(void)
 void _scene_canvas_drp2_draw(
     DvzCanvas* canvas, const DvzStreamFrame* frame, void* user_data)
 {
-    (void)canvas;
     ANN(frame);
     SceneCanvasDrawState* state = (SceneCanvasDrawState*)user_data;
     ANN(state);
@@ -184,7 +242,11 @@ void _scene_canvas_drp2_draw(
     if (plan == NULL)
         return;
 
-    state->attach_ok = dvz_drp2_runtime_attach_frame_target(state->runtime, 1, frame);
+    _dvz_canvas_set_commands_completed_callback(canvas, _scene_canvas_drp2_completed, state);
+    state->attach_ok =
+        dvz_drp2_runtime_attach_frame_target_ex(state->runtime, 1, frame, &state->frame_token);
+    if (state->attach_ok)
+        state->frame_commands = frame->command_buffer;
     state->emit_cfg.color_target_format = (DvzFormat)frame->color_format;
     state->emit_cfg.target_width = frame->extent.width;
     state->emit_cfg.target_height = frame->extent.height;

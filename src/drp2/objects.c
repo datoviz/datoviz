@@ -384,7 +384,7 @@ void _vklite_state_cleanup(Drp2VkliteState* state)
     state->deferred_capacity = 0;
     state->deferred_count = 0;
     state->active_borrowed_command_buffer = VK_NULL_HANDLE;
-    state->retirement_borrowed_command_buffer = VK_NULL_HANDLE;
+    state->active_generation = 0;
     for (uint32_t i = state->count; i > 0; i--)
     {
         _vklite_destroy_object(&state->objects[i - 1]);
@@ -399,26 +399,25 @@ void _vklite_state_cleanup(Drp2VkliteState* state)
 
 
 /**
- * Move one backend object into deferred destruction until a borrowed frame command buffer is
- * reacquired.
+ * Move one backend object into deferred destruction until a recording generation finishes.
  *
  * @param state vklite runtime state
  * @param object backend object to retire later
- * @param command_buffer borrowed frame command buffer that must finish first
+ * @param generation newest recording generation that may still use the object
  * @return whether the object was queued successfully
  */
 bool _vklite_defer_destroy_object(
-    Drp2VkliteState* state, Drp2VkliteObject* object, VkCommandBuffer command_buffer)
+    Drp2VkliteState* state, Drp2VkliteObject* object, uint64_t generation)
 {
     ANN(state);
     ANN(object);
-    if (command_buffer == VK_NULL_HANDLE)
+    if (generation == 0)
         return false;
     if (!_vklite_deferred_ensure_capacity(state))
         return false;
 
     Drp2DeferredDestroy* deferred = &state->deferred[state->deferred_count++];
-    deferred->command_buffer = command_buffer;
+    deferred->generation = generation;
     deferred->object = *object;
     dvz_memset(object, sizeof(Drp2VkliteObject), 0, sizeof(Drp2VkliteObject));
     object->destroyed = true;
@@ -429,103 +428,50 @@ bool _vklite_defer_destroy_object(
 
 
 /**
- * Destroy backend objects deferred for a borrowed frame command buffer once that command buffer has
- * been reacquired after its fence wait.
+ * Return the generation that replaced or destroyed objects must outlive.
+ *
+ * Any pending recording up to the newest issued one may refer to a live object, so the object is
+ * retired only after every generation up to the newest one is completed or discarded.
  *
  * @param state vklite runtime state
- * @param command_buffer reacquired borrowed frame command buffer
+ * @return newest issued generation while any recording is pending, otherwise 0
  */
-void _vklite_flush_deferred_for_command_buffer(
-    Drp2VkliteState* state, VkCommandBuffer command_buffer)
+uint64_t _vklite_retirement_generation(const Drp2VkliteState* state)
 {
     ANN(state);
-    if (command_buffer == VK_NULL_HANDLE || state->deferred_count == 0)
-        return;
-
-    bool has_match = false;
-    for (uint32_t i = 0; i < state->deferred_count; i++)
-    {
-        if (state->deferred[i].command_buffer == command_buffer)
-        {
-            has_match = true;
-            break;
-        }
-    }
-    if (has_match && state->runtime != NULL && state->runtime->device != NULL)
-        dvz_device_wait(state->runtime->device);
-
-    _vklite_retire_completed_command_buffer(state, command_buffer);
+    const DvzDrp2Runtime* runtime = state->runtime;
+    if (runtime == NULL || !_drp2_frames_pending(runtime))
+        return 0;
+    return runtime->frame_latest;
 }
 
 
 
 /**
- * Reclaim only deferred objects whose borrowed command buffer has completed by owner proof.
+ * Release resources whose recordings are all completed or discarded.
  *
- * This function does not wait or inspect Vulkan state. The owner must establish completion of
- * the previous recording before calling, and must not yet record runtime work into its next use.
+ * The caller has advanced the frontier from host declarations: every generation up to `frontier`
+ * was completed after host proof or discarded unsubmitted. This function does not wait or inspect
+ * Vulkan state, and never touches borrowed images, command buffers or their ownership.
  *
  * @param state vklite runtime state
- * @param command_buffer borrowed command buffer with proven completed execution
+ * @param frontier newest generation such that it and all earlier ones are finished
  */
-void _vklite_retire_completed_command_buffer(
-    Drp2VkliteState* state, VkCommandBuffer command_buffer)
+void _vklite_retire_generations(Drp2VkliteState* state, uint64_t frontier)
 {
     ANN(state);
-    if (command_buffer == VK_NULL_HANDLE || state->deferred_count == 0)
+    if (frontier == 0)
         return;
 
-    uint32_t write_idx = 0;
-    for (uint32_t i = 0; i < state->deferred_count; i++)
-    {
-        Drp2DeferredDestroy* deferred = &state->deferred[i];
-        if (deferred->command_buffer == command_buffer)
-        {
-            _vklite_destroy_object(&deferred->object);
-            dvz_memset(deferred, sizeof(Drp2DeferredDestroy), 0, sizeof(Drp2DeferredDestroy));
-            continue;
-        }
-        if (write_idx != i)
-            state->deferred[write_idx] = state->deferred[i];
-        write_idx++;
-    }
-    for (uint32_t i = write_idx; i < state->deferred_count; i++)
-    {
-        dvz_memset(
-            &state->deferred[i], sizeof(Drp2DeferredDestroy), 0,
-            sizeof(Drp2DeferredDestroy));
-    }
-    state->deferred_count = write_idx;
-}
-
-
-
-/**
- * Release runtime-owned frame resources after the canvas owner proves command completion.
- *
- * Notify before the next runtime recording or command-buffer destruction. Reset may already have
- * occurred, but a raw handle is not a generation token: notifying after new runtime work begins
- * could release that recording's resources.
- * This does not touch borrowed images, depth attachments, command buffers, or their ownership.
- *
- * @param runtime runtime receiving the owner completion notification, or NULL
- * @param command_buffer borrowed command buffer whose previous recording has completed
- */
-void _dvz_drp2_runtime_retire_completed_frame(
-    DvzDrp2Runtime* runtime, VkCommandBuffer command_buffer)
-{
-    if (runtime == NULL || runtime->vklite_state == NULL || command_buffer == VK_NULL_HANDLE)
-        return;
-    Drp2VkliteState* state = runtime->vklite_state;
     for (uint32_t i = 0; i < state->count; i++)
     {
         Drp2VkliteObject* object = &state->objects[i];
-        if (object->destroyed || !object->borrowed_frame_target ||
-            object->command_buffer != command_buffer)
+        if (object->destroyed || !object->borrowed_frame_target || object->frame_generation == 0 ||
+            object->frame_generation > frontier)
             continue;
 
-        // Transient target depth may still be attached when its owner completes. Retire it now
-        // without allocating a deferred record that would miss this completion notification.
+        // Transient target depth may still be attached when its last recording finishes. Retire it
+        // now without allocating a deferred record.
         Drp2VkliteObject depth = {
             .kind = DRP2_OBJECT_TEXTURE,
             .depth_images = object->depth_images,
@@ -539,13 +485,30 @@ void _dvz_drp2_runtime_retire_completed_frame(
         object->depth_texture_access = DRP2_TEXTURE_ACCESS_NONE;
         object->borrowed_frame_depth = false;
         object->command_buffer = VK_NULL_HANDLE;
+        object->frame_generation = 0;
         _vklite_destroy_object(&depth);
     }
-    _vklite_retire_completed_command_buffer(state, command_buffer);
-    if (state->active_borrowed_command_buffer == command_buffer)
-        state->active_borrowed_command_buffer = VK_NULL_HANDLE;
-    if (state->retirement_borrowed_command_buffer == command_buffer)
-        state->retirement_borrowed_command_buffer = VK_NULL_HANDLE;
+
+    uint32_t write_idx = 0;
+    for (uint32_t i = 0; i < state->deferred_count; i++)
+    {
+        Drp2DeferredDestroy* deferred = &state->deferred[i];
+        if (deferred->generation <= frontier)
+        {
+            _vklite_destroy_object(&deferred->object);
+            dvz_memset(deferred, sizeof(Drp2DeferredDestroy), 0, sizeof(Drp2DeferredDestroy));
+            continue;
+        }
+        if (write_idx != i)
+            state->deferred[write_idx] = state->deferred[i];
+        write_idx++;
+    }
+    for (uint32_t i = write_idx; i < state->deferred_count; i++)
+    {
+        dvz_memset(
+            &state->deferred[i], sizeof(Drp2DeferredDestroy), 0, sizeof(Drp2DeferredDestroy));
+    }
+    state->deferred_count = write_idx;
 }
 
 

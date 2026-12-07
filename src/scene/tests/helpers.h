@@ -37,6 +37,9 @@ struct SceneCanvasDrawState
 {
     DvzFramePlanEmitter* emitter;
     DvzDrp2Runtime* runtime;
+    DvzDrp2FrameToken frame_token;
+    VkCommandBuffer frame_commands;
+    bool frame_submitted;
     DvzCapabilitySnapshot caps;
     DvzFramePlanEmitConfig emit_cfg;
     uint32_t callback_count;
@@ -69,6 +72,8 @@ const uint8_t* _pixel_at(
 bool _scene_vklite_runtime_available(void);
 
 void _scene_canvas_drp2_draw(DvzCanvas* canvas, const DvzStreamFrame* frame, void* user_data);
+
+int _scene_canvas_drp2_submit(DvzCanvas* canvas, SceneCanvasDrawState* state);
 
 char* _read_text_fixture(const char* path);
 

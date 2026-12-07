@@ -1034,7 +1034,7 @@ DvzDrp2ValidationResult _vklite_begin_render_pass(
 
 
 /**
- * Give borrowed pass depth to its completion owner before recording any use of it.
+ * Give borrowed pass depth to its recording generation before recording any use of it.
  *
  * The returned deferred record is borrowed until the next deferred-storage allocation.
  * Failure preserves the pass and must be handled before BeginRendering.
@@ -1048,9 +1048,8 @@ Drp2VkliteObject* _vklite_defer_render_pass_depth(
 {
     ANN(state);
     ANN(pass);
-    if (!pass->borrowed_commands ||
-        state->active_borrowed_command_buffer == VK_NULL_HANDLE ||
-        !_vklite_deferred_reserve(state, 1))
+    if (!pass->borrowed_commands || state->active_borrowed_command_buffer == VK_NULL_HANDLE ||
+        state->active_generation == 0 || !_vklite_deferred_reserve(state, 1))
         return NULL;
 
     Drp2VkliteObject depth = {
@@ -1060,7 +1059,7 @@ Drp2VkliteObject* _vklite_defer_render_pass_depth(
         .depth_image_layout = pass->depth_image_layout,
         .depth_texture_access = pass->depth_texture_access,
     };
-    if (!_vklite_defer_destroy_object(state, &depth, state->active_borrowed_command_buffer))
+    if (!_vklite_defer_destroy_object(state, &depth, state->active_generation))
         return NULL;
     pass->depth_images = NULL;
     pass->depth_views = NULL;

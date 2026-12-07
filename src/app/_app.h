@@ -30,4 +30,6 @@ void _dvz_view_gui_viewport_detach(DvzView* view);
 void _dvz_view_test_force_draw_failure(DvzView* view, bool force);
 void _dvz_view_test_force_runtime_failure(DvzView* view, bool force);
 
+int _dvz_view_submit_canvas(DvzView* view);
+
 EXTERN_C_OFF

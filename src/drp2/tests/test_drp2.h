@@ -244,6 +244,9 @@ int test_drp2_runtime_frame_lifecycle_edge_cases(TstContext* suite, const TstCas
 
 #if DVZ_DRP2_HAS_VKLITE
 int test_drp2_runtime_vklite_deferred_destroy_flush(TstContext* suite, const TstCase* item);
+int test_drp2_runtime_frame_tokens(TstContext* suite, const TstCase* item);
+int test_drp2_runtime_frame_preflight(TstContext* suite, const TstCase* item);
+
 int test_drp2_runtime_vklite_owner_completed_frame_retirement(
     TstContext* suite, const TstCase* item);
 int test_drp2_runtime_vklite_destroy_retirement_allocation_failure(
@@ -348,6 +351,7 @@ int test_drp2_runtime_vklite_refreshes_bind_group_after_buffer_sampler_recreate(
 int test_drp2_runtime_vklite_refresh_defers_retired_descriptors(
     TstContext* suite, const TstCase* item);
 
+int test_drp2_runtime_vklite_frame_ordering(TstContext* suite, const TstCase* item);
 int test_drp2_runtime_vklite_probes_buffer_placement(TstContext* suite, const TstCase* item);
 #endif
 

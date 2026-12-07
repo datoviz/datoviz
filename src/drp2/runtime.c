@@ -14,6 +14,11 @@
 /*  Includes                                                                                     */
 /*************************************************************************************************/
 
+#if defined(_MSC_VER)
+#include <intrin.h>
+#else
+#include <stdatomic.h>
+#endif
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -57,6 +62,20 @@
 
 #ifndef DVZ_DRP2_HAS_VKLITE
 #define DVZ_DRP2_HAS_VKLITE 0
+#endif
+
+
+
+/*************************************************************************************************/
+/*  Process state                                                                                */
+/*************************************************************************************************/
+
+/* Source of frame-token scopes; a scope is never reused, so tokens cannot match another runtime.
+ */
+#if defined(_MSC_VER)
+__declspec(align(8)) static volatile __int64 _drp2_next_frame_runtime_id = 0;
+#else
+static atomic_uint_fast64_t _drp2_next_frame_runtime_id = 0;
 #endif
 
 
@@ -111,6 +130,302 @@ static bool _vklite_runtime_state_ensure(DvzDrp2Runtime* runtime)
     return true;
 }
 #endif
+
+
+/**
+ * Allocate a process-unique frame-token scope.
+ *
+ * @return a non-zero scope that is not reused during the process lifetime
+ */
+static uint64_t _drp2_frame_runtime_id_next(void)
+{
+#if defined(_MSC_VER)
+    for (;;)
+    {
+        __int64 previous = _InterlockedCompareExchange64(&_drp2_next_frame_runtime_id, 0, 0);
+        if (previous == INT64_MAX)
+            return 0;
+        if (_InterlockedCompareExchange64(&_drp2_next_frame_runtime_id, previous + 1, previous) ==
+            previous)
+            return (uint64_t)(previous + 1);
+    }
+#else
+    uint_fast64_t previous =
+        atomic_load_explicit(&_drp2_next_frame_runtime_id, memory_order_relaxed);
+    for (;;)
+    {
+        if (previous >= INT64_MAX)
+            return 0;
+        if (atomic_compare_exchange_weak_explicit(
+                &_drp2_next_frame_runtime_id, &previous, previous + 1, memory_order_relaxed,
+                memory_order_relaxed))
+            return (uint64_t)(previous + 1);
+    }
+#endif
+}
+
+
+
+/**
+ * Return the ring slot that stores one recording generation.
+ *
+ * @param runtime the runtime
+ * @param generation a non-zero generation within the pending window
+ * @return the record slot
+ */
+static Drp2FrameRecord* _drp2_frame_slot(DvzDrp2Runtime* runtime, uint64_t generation)
+{
+    ANN(runtime);
+    ASSERT(generation != 0);
+    return &runtime->frames[(generation - 1) % DVZ_DRP2_MAX_PENDING_FRAMES];
+}
+
+
+
+/**
+ * Resolve a host token to its pending record, rejecting stale, foreign or unissued tokens.
+ *
+ * @param runtime the runtime, or NULL
+ * @param token the host token
+ * @return the matching pending record, or NULL
+ */
+static Drp2FrameRecord* _drp2_frame_lookup(DvzDrp2Runtime* runtime, DvzDrp2FrameToken token)
+{
+    if (runtime == NULL || runtime->frame_runtime_id == 0 ||
+        token.runtime_id != runtime->frame_runtime_id)
+        return NULL;
+    if (token.generation <= runtime->frame_frontier || token.generation > runtime->frame_latest)
+        return NULL;
+    Drp2FrameRecord* record = _drp2_frame_slot(runtime, token.generation);
+    return record->generation == token.generation ? record : NULL;
+}
+
+
+
+/**
+ * Return whether any recording generation is open, or submitted but not declared completed.
+ *
+ * @param runtime the runtime, or NULL
+ * @return whether borrowed work may still run before or alongside a standalone execution
+ */
+bool _drp2_frames_pending(const DvzDrp2Runtime* runtime)
+{
+    return runtime != NULL && runtime->frame_latest > runtime->frame_frontier;
+}
+
+
+
+/**
+ * Return the open recording, if any.
+ *
+ * A new generation can start only while none is open, so only the newest one can be open.
+ *
+ * @param runtime the runtime, or NULL
+ * @return the open record, or NULL
+ */
+const Drp2FrameRecord* _drp2_frame_open_record(const DvzDrp2Runtime* runtime)
+{
+    if (!_drp2_frames_pending(runtime))
+        return NULL;
+    const Drp2FrameRecord* record =
+        &runtime->frames[(runtime->frame_latest - 1) % DVZ_DRP2_MAX_PENDING_FRAMES];
+    if (record->generation != runtime->frame_latest || record->state != DRP2_FRAME_OPEN)
+        return NULL;
+    return record;
+}
+
+
+
+/**
+ * Stop recording into the open generation until the host attaches it again.
+ *
+ * @param runtime the runtime
+ */
+static void _drp2_frame_disarm(DvzDrp2Runtime* runtime)
+{
+    ANN(runtime);
+    runtime->frame_armed = false;
+#if DVZ_DRP2_HAS_VKLITE
+    if (runtime->vklite_state != NULL)
+    {
+        runtime->vklite_state->active_borrowed_command_buffer = VK_NULL_HANDLE;
+        runtime->vklite_state->active_generation = 0;
+    }
+#endif
+}
+
+
+
+/**
+ * Advance the finished frontier and release resources no pending generation can use.
+ *
+ * @param runtime the runtime
+ */
+static void _drp2_frames_advance(DvzDrp2Runtime* runtime)
+{
+    ANN(runtime);
+    uint64_t frontier = runtime->frame_frontier;
+    while (frontier < runtime->frame_latest)
+    {
+        Drp2FrameRecord* record = _drp2_frame_slot(runtime, frontier + 1);
+        if (record->state != DRP2_FRAME_COMPLETED && record->state != DRP2_FRAME_DISCARDED)
+            break;
+        dvz_memset(record, sizeof(Drp2FrameRecord), 0, sizeof(Drp2FrameRecord));
+        frontier++;
+    }
+    if (frontier == runtime->frame_frontier)
+        return;
+    runtime->frame_frontier = frontier;
+#if DVZ_DRP2_HAS_VKLITE
+    if (runtime->vklite_state != NULL)
+        _vklite_retire_generations(runtime->vklite_state, frontier);
+#endif
+}
+
+
+
+/**
+ * Forget every recording after a reset, so that all earlier tokens stop matching.
+ *
+ * The runtime identity and generations stay monotonic; earlier generations remain retired.
+ *
+ * @param runtime the runtime
+ */
+static void _drp2_frames_reset(DvzDrp2Runtime* runtime)
+{
+    ANN(runtime);
+    runtime->frame_frontier = runtime->frame_latest;
+    runtime->frame_armed = false;
+    dvz_memset(runtime->frames, sizeof(runtime->frames), 0, sizeof(runtime->frames));
+}
+
+
+
+/**
+ * Report an open recording abandoned by reset or destroy.
+ *
+ * @param runtime the runtime
+ * @param action "reset" or "destroy"
+ */
+static void _drp2_frames_warn_abandoned(const DvzDrp2Runtime* runtime, const char* action)
+{
+    const Drp2FrameRecord* open = _drp2_frame_open_record(runtime);
+    if (open == NULL)
+        return;
+    log_warn(
+        "DRP2 runtime %s abandons open borrowed recording %" PRIu64
+        "; the host must not submit it",
+        action, open->generation);
+}
+
+
+
+/**
+ * Choose the generation for an attach request without changing any state.
+ *
+ * @param runtime the runtime
+ * @param command_buffer borrowed command-buffer handle value
+ * @param token explicit host token, or NULL for the compatibility entry
+ * @param out_generation chosen generation
+ * @param out_new whether the request starts a new generation
+ * @return whether the attach is allowed
+ */
+static bool _drp2_frame_attach_check(
+    DvzDrp2Runtime* runtime, uintptr_t command_buffer, const DvzDrp2FrameToken* token,
+    uint64_t* out_generation, bool* out_new)
+{
+    ANN(runtime);
+    ANN(out_generation);
+    ANN(out_new);
+    const Drp2FrameRecord* open = _drp2_frame_open_record(runtime);
+    const bool request_new =
+        token != NULL ? token->runtime_id == 0 && token->generation == 0 : open == NULL;
+
+    if (!request_new)
+    {
+        if (token != NULL && (open == NULL || token->runtime_id != runtime->frame_runtime_id ||
+                              token->generation != open->generation))
+        {
+            log_error("borrowed frame attach token does not name this runtime's open recording");
+            return false;
+        }
+        if (open == NULL || open->command_buffer != command_buffer)
+        {
+            log_error(
+                "borrowed frame attach must reuse the open recording's command buffer; submit or "
+                "discard that recording first");
+            return false;
+        }
+        *out_generation = open->generation;
+        *out_new = false;
+        return true;
+    }
+
+    if (open != NULL)
+    {
+        log_error(
+            "borrowed recording %" PRIu64 " is still open; declare it submitted or discarded "
+            "before attaching a new recording",
+            open->generation);
+        return false;
+    }
+    if (runtime->frame_latest - runtime->frame_frontier >= DVZ_DRP2_MAX_PENDING_FRAMES ||
+        runtime->frame_latest == UINT64_MAX)
+    {
+        log_error(
+            "%u borrowed recordings are pending; declare older recordings completed or discarded",
+            (unsigned)DVZ_DRP2_MAX_PENDING_FRAMES);
+        return false;
+    }
+    for (uint64_t generation = runtime->frame_frontier + 1; generation <= runtime->frame_latest;
+         generation++)
+    {
+        const Drp2FrameRecord* pending = _drp2_frame_slot(runtime, generation);
+        if (pending->state == DRP2_FRAME_SUBMITTED && pending->command_buffer == command_buffer)
+        {
+            log_error(
+                "borrowed command buffer is still submitted; declare completion before reuse");
+            return false;
+        }
+    }
+    *out_generation = runtime->frame_latest + 1;
+    *out_new = true;
+    return true;
+}
+
+
+
+/**
+ * Record an accepted attach and arm the next execute.
+ *
+ * @param runtime the runtime
+ * @param command_buffer borrowed command-buffer handle value
+ * @param generation generation chosen by _drp2_frame_attach_check()
+ * @param is_new whether the generation starts here
+ * @param token output token, or NULL
+ */
+static void _drp2_frame_attach_commit(
+    DvzDrp2Runtime* runtime, uintptr_t command_buffer, uint64_t generation, bool is_new,
+    DvzDrp2FrameToken* token)
+{
+    ANN(runtime);
+    if (is_new)
+    {
+        ASSERT(runtime->frame_runtime_id != 0);
+        Drp2FrameRecord* record = _drp2_frame_slot(runtime, generation);
+        record->generation = generation;
+        record->state = DRP2_FRAME_OPEN;
+        record->command_buffer = command_buffer;
+        runtime->frame_latest = generation;
+    }
+    runtime->frame_armed = true;
+    if (token != NULL)
+    {
+        token->runtime_id = runtime->frame_runtime_id;
+        token->generation = generation;
+    }
+}
+
 
 
 /**
@@ -314,6 +629,13 @@ DvzDrp2Runtime* dvz_drp2_runtime_vklite(const DvzDrp2RuntimeConfig* cfg)
     DvzDrp2Runtime* runtime = (DvzDrp2Runtime*)dvz_calloc(1, sizeof(DvzDrp2Runtime));
     if (runtime == NULL)
         return NULL;
+    runtime->frame_runtime_id = _drp2_frame_runtime_id_next();
+    if (runtime->frame_runtime_id == 0)
+    {
+        log_error("DRP2 runtime identity space is exhausted");
+        dvz_free(runtime);
+        return NULL;
+    }
     runtime->device = cfg->device;
     runtime->allocator = cfg->allocator;
     runtime->semantic_only = cfg->semantic_only;
@@ -350,6 +672,7 @@ void dvz_drp2_runtime_destroy(DvzDrp2Runtime* runtime)
 {
     if (runtime == NULL)
         return;
+    _drp2_frames_warn_abandoned(runtime, "destroy");
 #if DVZ_DRP2_HAS_VKLITE
     _runtime_wait_backend_idle(runtime);
 #endif
@@ -374,6 +697,8 @@ void dvz_drp2_runtime_reset(DvzDrp2Runtime* runtime)
     if (runtime == NULL)
         return;
 
+    // The device wait below covers submitted recordings; open ones are abandoned by contract.
+    _drp2_frames_warn_abandoned(runtime, "reset");
 #if DVZ_DRP2_HAS_VKLITE
     _runtime_wait_backend_idle(runtime);
 #endif
@@ -397,6 +722,7 @@ void dvz_drp2_runtime_reset(DvzDrp2Runtime* runtime)
     runtime->backend_failed = false;
     runtime->test_alloc_site = DRP2_TEST_ALLOC_NONE;
     runtime->test_alloc_fail_at = 0;
+    _drp2_frames_reset(runtime);
 }
 
 
@@ -416,6 +742,11 @@ bool dvz_drp2_runtime_register_external_buffer(
     if (runtime == NULL || runtime->backend_failed || buffer_id == 0 || desc->size == 0 ||
         desc->usage == DVZ_DRP2_BUFFER_USAGE_NONE)
     {
+        return false;
+    }
+    if (!runtime->frame_armed && _drp2_frames_pending(runtime))
+    {
+        log_error("external buffer registration requires an attached or quiescent runtime");
         return false;
     }
     if (!_drp2_runtime_state_ensure(runtime))
@@ -556,6 +887,12 @@ bool _dvz_drp2_runtime_vklite_download_buffer(
     if (runtime == NULL || runtime->backend_failed || runtime->vklite_state == NULL ||
         data == NULL || size == 0)
         return false;
+    if (_drp2_frames_pending(runtime))
+    {
+        log_error("runtime buffer download requires every borrowed recording to be completed or "
+                  "discarded");
+        return false;
+    }
 
     Drp2VkliteObject* object = _vklite_find(runtime->vklite_state, buffer_id);
     if (object == NULL || object->buffer == NULL)
@@ -601,6 +938,13 @@ dvz_drp2_runtime_execute(DvzDrp2Runtime* runtime, const DvzDrp2CommandStream* st
         return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_ARGUMENT, 0);
     if (runtime->backend_failed)
         return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, 0);
+    // Preflight: reject before validation or backend effects, without poisoning the runtime.
+    if (!runtime->frame_armed && _drp2_frames_pending(runtime) && stream->count != 0)
+    {
+        log_error("standalone DRP2 execution requires borrowed recordings to be completed or "
+                  "discarded; attach the next recording before emitting its resource work");
+        return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, 0);
+    }
 
     if (runtime->timing_enabled)
         dvz_memset(
@@ -631,12 +975,15 @@ dvz_drp2_runtime_execute(DvzDrp2Runtime* runtime, const DvzDrp2CommandStream* st
             _drp2_runtime_state_cleanup(&next_state);
             return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, 0);
         }
+        runtime->frame_armed = false;
         return result;
     }
 
 #if DVZ_DRP2_HAS_VKLITE
     start_ns = runtime->timing_enabled ? dvz_time_monotonic_ns() : 0;
     DvzDrp2ValidationResult backend_result = _vklite_execute(runtime, stream);
+    // Like the backend's active recording slot, one attach authorizes one backend execution.
+    runtime->frame_armed = false;
     if (runtime->timing_enabled)
         runtime->last_timing.backend_ns = dvz_time_monotonic_ns() - start_ns;
     if (!backend_result.ok)
@@ -686,19 +1033,30 @@ bool _dvz_drp2_runtime_timing_get(
 
 
 /**
- * Attach a borrowed stream frame as a runtime render target.
+ * Attach a borrowed stream frame and open or continue its recording generation.
+ *
+ * Every lifecycle and target check runs before any state changes.
  *
  * @param runtime the runtime
  * @param texture_id the DRP2 texture id to expose for render passes
  * @param frame the borrowed stream frame whose command buffer is currently recording
+ * @param token_in explicit host token, or NULL for the compatibility entry
+ * @param token_out output token, or NULL
  * @return whether the frame target was attached
  */
-bool dvz_drp2_runtime_attach_frame_target(
-    DvzDrp2Runtime* runtime, uint64_t texture_id, const DvzStreamFrame* frame)
+static bool _drp2_runtime_attach(
+    DvzDrp2Runtime* runtime, uint64_t texture_id, const DvzStreamFrame* frame,
+    const DvzDrp2FrameToken* token_in, DvzDrp2FrameToken* token_out)
 {
 #if DVZ_DRP2_HAS_VKLITE
     if (runtime == NULL || runtime->backend_failed ||
         !_drp2_frame_target_valid(texture_id, frame))
+        return false;
+
+    const uintptr_t command_buffer = (uintptr_t)frame->command_buffer;
+    uint64_t generation = 0;
+    bool is_new = false;
+    if (!_drp2_frame_attach_check(runtime, command_buffer, token_in, &generation, &is_new))
         return false;
 
     if (runtime->semantic_state == NULL)
@@ -709,28 +1067,27 @@ bool dvz_drp2_runtime_attach_frame_target(
     }
 
     Drp2Object* object = _drp2_find_any_object(runtime->semantic_state, texture_id);
-    if (object != NULL && object->kind != DRP2_OBJECT_TEXTURE)
+    if (object != NULL && (object->kind != DRP2_OBJECT_TEXTURE ||
+                           (!object->destroyed && !object->borrowed_frame_target)))
         return false;
     if (object == NULL && !_drp2_runtime_state_ensure_capacity(runtime->semantic_state))
         return false;
 
     if (!runtime->semantic_only)
     {
-#if DVZ_DRP2_HAS_VKLITE
-        if (!_vklite_attach_frame_target(runtime, texture_id, frame))
+        if (!_vklite_attach_frame_target(runtime, texture_id, frame, generation))
             return false;
-#else
-        return false;
-#endif
     }
 
     object = _drp2_find_any_object(runtime->semantic_state, texture_id);
     if (object == NULL)
         object = _drp2_add_object(runtime->semantic_state, texture_id, DRP2_OBJECT_TEXTURE);
-    if (object == NULL || object->kind != DRP2_OBJECT_TEXTURE)
-        return false;
+    // Kind and capacity were checked above, so this cannot fail after the backend attach.
+    ANN(object);
+    ASSERT(object->kind == DRP2_OBJECT_TEXTURE);
 
     object->destroyed = false;
+    object->borrowed_frame_target = true;
     object->width = frame->extent.width;
     object->height = frame->extent.height;
     object->depth = 1;
@@ -741,14 +1098,185 @@ bool dvz_drp2_runtime_attach_frame_target(
         object->usage |= DVZ_DRP2_TEXTURE_USAGE_COPY_SRC;
     if ((frame->usage & DVZ_STREAM_FRAME_USAGE_COPY_DST) != 0)
         object->usage |= DVZ_DRP2_TEXTURE_USAGE_COPY_DST;
+    _drp2_frame_attach_commit(runtime, command_buffer, generation, is_new, token_out);
     return true;
 #else
     (void)runtime;
     (void)texture_id;
     (void)frame;
+    (void)token_in;
+    (void)token_out;
     return false;
 #endif
 }
+
+
+
+/**
+ * Attach a borrowed stream frame as a runtime render target.
+ *
+ * @param runtime the runtime
+ * @param texture_id the DRP2 texture id to expose for render passes
+ * @param frame the borrowed stream frame whose command buffer is currently recording
+ * @return whether the frame target was attached
+ */
+bool dvz_drp2_runtime_attach_frame_target(
+    DvzDrp2Runtime* runtime, uint64_t texture_id, const DvzStreamFrame* frame)
+{
+    return _drp2_runtime_attach(runtime, texture_id, frame, NULL, NULL);
+}
+
+
+
+/**
+ * Attach a borrowed stream frame as a runtime render target and identify its recording.
+ *
+ * @param runtime the runtime
+ * @param texture_id the DRP2 texture id to expose for render passes
+ * @param frame the borrowed stream frame whose command buffer is currently recording
+ * @param token in: zero for a new recording, or the open recording's token; out: its token
+ * @return whether the frame target was attached
+ */
+bool dvz_drp2_runtime_attach_frame_target_ex(
+    DvzDrp2Runtime* runtime, uint64_t texture_id, const DvzStreamFrame* frame,
+    DvzDrp2FrameToken* token)
+{
+    if (token == NULL)
+        return false;
+    const DvzDrp2FrameToken token_in = *token;
+    return _drp2_runtime_attach(runtime, texture_id, frame, &token_in, token);
+}
+
+
+
+#if DVZ_DRP2_HAS_VKLITE
+/**
+ * Open or continue a borrowed recording that has no frame target, and arm the next execute.
+ *
+ * This follows the same lifecycle rules as dvz_drp2_runtime_attach_frame_target_ex() for hosts
+ * and tests that record only transfers or offscreen passes into a borrowed command buffer.
+ *
+ * @param runtime the vklite runtime
+ * @param command_buffer borrowed command buffer that is currently recording
+ * @param token in: zero for a new recording, or the open recording's token; out: its token
+ * @return whether the recording was armed
+ */
+bool _dvz_drp2_runtime_begin_borrowed_recording(
+    DvzDrp2Runtime* runtime, VkCommandBuffer command_buffer, DvzDrp2FrameToken* token)
+{
+    if (runtime == NULL || runtime->backend_failed || runtime->semantic_only ||
+        command_buffer == VK_NULL_HANDLE || token == NULL)
+        return false;
+    uint64_t generation = 0;
+    bool is_new = false;
+    if (!_drp2_frame_attach_check(runtime, (uintptr_t)command_buffer, token, &generation, &is_new))
+        return false;
+    if (!_vklite_runtime_state_ensure(runtime))
+        return false;
+    runtime->vklite_state->active_borrowed_command_buffer = command_buffer;
+    runtime->vklite_state->active_generation = generation;
+    _drp2_frame_attach_commit(runtime, (uintptr_t)command_buffer, generation, is_new, token);
+    return true;
+}
+#endif
+
+
+
+/**
+ * Open or continue a borrowed recording without attaching a render target.
+ *
+ * @param runtime the runtime
+ * @param frame the borrowed frame with a recording command buffer
+ * @param token in/out opaque recording identity
+ * @return whether the recording was armed
+ */
+bool dvz_drp2_runtime_begin_frame_recording(
+    DvzDrp2Runtime* runtime, const DvzStreamFrame* frame, DvzDrp2FrameToken* token)
+{
+#if DVZ_DRP2_HAS_VKLITE
+    if (runtime == NULL || runtime->backend_failed || frame == NULL || token == NULL ||
+        frame->command_buffer == VK_NULL_HANDLE || !frame->command_buffer_recording)
+        return false;
+    if (!runtime->semantic_only)
+        return _dvz_drp2_runtime_begin_borrowed_recording(runtime, frame->command_buffer, token);
+    uint64_t generation = 0;
+    bool is_new = false;
+    if (!_drp2_frame_attach_check(
+            runtime, (uintptr_t)frame->command_buffer, token, &generation, &is_new))
+        return false;
+    _drp2_frame_attach_commit(
+        runtime, (uintptr_t)frame->command_buffer, generation, is_new, token);
+    return true;
+#else
+    (void)runtime;
+    (void)frame;
+    (void)token;
+    return false;
+#endif
+}
+
+
+
+/**
+ * Declare that the host submitted an open borrowed recording.
+ *
+ * @param runtime the runtime
+ * @param token the open recording's token
+ * @return true when an open recording became submitted
+ */
+bool dvz_drp2_runtime_frame_submitted(DvzDrp2Runtime* runtime, DvzDrp2FrameToken token)
+{
+    Drp2FrameRecord* record = _drp2_frame_lookup(runtime, token);
+    if (record == NULL || record->state != DRP2_FRAME_OPEN)
+        return false;
+    record->state = DRP2_FRAME_SUBMITTED;
+    // A submitted command buffer is executable or pending; nothing may record into it.
+    _drp2_frame_disarm(runtime);
+    return true;
+}
+
+
+
+/**
+ * Declare that a submitted borrowed recording finished executing on the device.
+ *
+ * @param runtime the runtime
+ * @param token the submitted recording's token
+ * @return true when a submitted recording became completed
+ */
+bool dvz_drp2_runtime_frame_completed(DvzDrp2Runtime* runtime, DvzDrp2FrameToken token)
+{
+    Drp2FrameRecord* record = _drp2_frame_lookup(runtime, token);
+    if (record == NULL || record->state != DRP2_FRAME_SUBMITTED)
+        return false;
+    record->state = DRP2_FRAME_COMPLETED;
+    _drp2_frames_advance(runtime);
+    return true;
+}
+
+
+
+/**
+ * Declare that the host will never submit an open borrowed recording.
+ *
+ * @param runtime the runtime
+ * @param token the open recording's token
+ * @return true when an open recording became discarded
+ */
+bool dvz_drp2_runtime_frame_discarded(DvzDrp2Runtime* runtime, DvzDrp2FrameToken token)
+{
+    Drp2FrameRecord* record = _drp2_frame_lookup(runtime, token);
+    if (record == NULL || record->state != DRP2_FRAME_OPEN)
+        return false;
+    record->state = DRP2_FRAME_DISCARDED;
+    // Semantic state and tracked layouts describe recorded commands, not executed commands.
+    // Abandoning those commands requires rebuilding state; completion notifications remain valid.
+    runtime->backend_failed = true;
+    _drp2_frame_disarm(runtime);
+    _drp2_frames_advance(runtime);
+    return true;
+}
+
 
 
 /**
@@ -770,6 +1298,12 @@ bool dvz_drp2_runtime_copy_texture_to_frame(
         return false;
     if ((frame->usage & DVZ_STREAM_FRAME_USAGE_COPY_DST) == 0)
         return false;
+    const Drp2FrameRecord* open = _drp2_frame_open_record(runtime);
+    if (open == NULL || open->command_buffer != (uintptr_t)frame->command_buffer)
+    {
+        log_error("frame texture copies must record into the runtime's open recording");
+        return false;
+    }
 
     Drp2VkliteObject* source = _vklite_find(runtime->vklite_state, texture_id);
     if (source == NULL || source->images == NULL)
@@ -785,6 +1319,13 @@ bool dvz_drp2_runtime_copy_texture_to_frame(
     if (cmds == NULL)
         return false;
 
+    DvzImageCopy* copy = dvz_image_copy_create();
+    if (copy == NULL)
+    {
+        _vklite_borrowed_frame_commands_free(cmds);
+        return false;
+    }
+
     _vklite_transition_image_access(cmds, source, DRP2_TEXTURE_ACCESS_TRANSFER_READ);
 
     DvzBarriers barriers = {0};
@@ -799,12 +1340,6 @@ bool dvz_drp2_runtime_copy_texture_to_frame(
         dst, frame->image_layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     dvz_cmd_barriers(cmds, &barriers);
 
-    DvzImageCopy* copy = dvz_image_copy_create();
-    if (copy == NULL)
-    {
-        _vklite_borrowed_frame_commands_free(cmds);
-        return false;
-    }
     dvz_cmd_copy_source(
         copy, dvz_image_handle(source->images, 0),
         _vklite_texture_access_layout(DRP2_TEXTURE_ACCESS_TRANSFER_READ), 0, 0, 0, width,

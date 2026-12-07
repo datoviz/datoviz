@@ -72,6 +72,21 @@ Diagnostic messages are not persistent objects:
 2. `Error` reports a failure but does not create a reusable object.
 
 
+## Native Borrowed Recordings
+
+The native host API in `include/datoviz/drp2/runtime.h` tracks Vulkan recordings separately from the DRP2 command-buffer and `QueueSubmit` objects above. A DRP2 `QueueSubmit` records commands into an attached borrowed command buffer; the host still owns its actual Vulkan submission. This contract does not change the DRP2 wire format or browser rollback rules.
+
+Use `dvz_drp2_runtime_attach_frame_target_ex()` to attach a render target, or `dvz_drp2_runtime_begin_frame_recording()` for transfers and offscreen work without a target. Both take a zero-initialized token for a new recording and return its opaque identity. Pass that token back to continue the same open recording before another execution. There may be one open recording and up to `DVZ_DRP2_MAX_PENDING_FRAMES` outstanding generations. A live runtime-owned texture cannot be overwritten by a borrowed target. Borrowed images, views and command buffers must remain valid while retained and until every recording using them has completed or been permanently abandoned; target replacement alone does not release outstanding GPU references.
+
+After successful submission on the runtime device's main queue, call `dvz_drp2_runtime_frame_submitted()`. After a fence or timeline proves completion, call `dvz_drp2_runtime_frame_completed()`. Submit recordings in their recording order. Reusing the same command-buffer handle requires declaring its previous recording completed first; a handle alone never proves completion. Stale, duplicate and foreign tokens have no effect. Hosts serialize runtime operations and notifications.
+
+Call `dvz_drp2_runtime_frame_discarded()` only after permanently abandoning an unsubmitted recording. Discard requires a runtime reset before further work because recorded uploads and layout transitions never took effect. Earlier submitted recordings may still be declared completed while reset is required. Reset and destruction abandon open recordings and wait for submitted device work before releasing owned resources; the host must never submit an abandoned command buffer afterwards. Reset invalidates earlier tokens.
+
+While any recording is open or submitted but not declared completed, the runtime rejects a nonempty standalone command stream before applying any command. The rejection does not poison the runtime. Attach the next recording before executing updates, or wait until every recording is completed. Buffer downloads also require this quiescent boundary. Replaced and destroyed backend resources remain alive until a completion/discard frontier covers every recording that may use them, so discarding newer work cannot release storage still used by older work.
+
+The compatibility `dvz_drp2_runtime_attach_frame_target()` entry has no output token. It can continue the same open command buffer, but cannot declare it submitted or completed; that recording remains open until reset or destruction. Hosts that render multiple recordings between resets must migrate to the token API. App, view and visual-data setter interfaces retain their usual workflow.
+
+
 ## Session State
 
 Session states:

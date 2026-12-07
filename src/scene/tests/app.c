@@ -2316,6 +2316,58 @@ int test_app_offscreen_frame_callback_enables_continuous_scheduler(
 
 
 /**
+ * Keep active rendering progressing while another view retains its last submitted canvas frame.
+ *
+ * @param suite active test context
+ * @param item active test descriptor
+ * @return zero on success
+ */
+int test_app_offscreen_paused_view_does_not_exhaust_frames(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figures[2] = {0};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        figures[i] = dvz_figure(scene, 64, 64, 0);
+        ANN(figures[i]);
+        ANN(dvz_panel_full(figures[i]));
+    }
+    DvzApp* app = _app_test_create(suite, scene);
+    if (app == NULL)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        dvz_scene_destroy(scene);
+        return 0;
+    }
+    DvzView* paused = dvz_view_offscreen(app, figures[0], 64, 64);
+    DvzView* active = dvz_view_offscreen(app, figures[1], 64, 64);
+    ANN(paused);
+    ANN(active);
+    AT(dvz_view_render_once(paused) == DVZ_CANVAS_FRAME_READY);
+    AT(dvz_view_render_serial(paused) == 1);
+    for (uint32_t i = 0; i < 130; i++)
+    {
+        dvz_view_request_frame(active);
+        AT(dvz_view_render_once(active) == DVZ_CANVAS_FRAME_READY);
+        AT(dvz_view_render_serial(active) == i + 1);
+        AT(dvz_view_render_serial(paused) == 1);
+    }
+    // The inactive view can resume after the active view has crossed the bounded token window.
+    dvz_view_request_frame(paused);
+    AT(dvz_view_render_once(paused) == DVZ_CANVAS_FRAME_READY);
+    AT(dvz_view_render_serial(paused) == 2);
+    dvz_app_destroy(app);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
  * Ensure interaction demand schedules only the view that owns the active figure.
  *
  * @param suite the test suite
@@ -11655,6 +11707,7 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_small_view_clamps_layout);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_scheduler_sees_scene_dirty_without_request);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_frame_callback_enables_continuous_scheduler);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_paused_view_does_not_exhaust_frames);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_interaction_demand_is_view_scoped);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_query_requests_notify_hosted_callback);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_shared_scene_request_frame_subscribers);

@@ -383,8 +383,7 @@ static bool _vklite_record_buffer_write(
             return false;
         }
         Drp2VkliteObject retirement = {.kind = DRP2_OBJECT_BUFFER, .buffer = staging};
-        if (!_vklite_defer_destroy_object(
-                state, &retirement, state->active_borrowed_command_buffer))
+        if (!_vklite_defer_destroy_object(state, &retirement, state->active_generation))
         {
             _vklite_destroy_object(&retirement);
             _vklite_borrowed_frame_commands_free(cmds);
@@ -439,8 +438,8 @@ DvzDrp2ValidationResult _vklite_write_buffer(
     bool ok = true;
     if (state->active_borrowed_command_buffer != VK_NULL_HANDLE)
     {
-        // Only the active recording authorizes commands. The retirement owner may refer to an
-        // earlier submitted frame and must never be used as a recording destination.
+        // Only the active recording authorizes commands. Earlier generations may already be
+        // submitted and must never be used as a recording destination.
         ok = _vklite_record_buffer_write(state, object->buffer, offset, size, data);
     }
     else
@@ -517,8 +516,7 @@ DvzDrp2ValidationResult _vklite_write_texture(
     {
         Drp2VkliteObject retirement = {.kind = DRP2_OBJECT_BUFFER, .buffer = staging};
         if (!_vklite_deferred_reserve(state, 1) ||
-            !_vklite_defer_destroy_object(
-                state, &retirement, state->active_borrowed_command_buffer))
+            !_vklite_defer_destroy_object(state, &retirement, state->active_generation))
         {
             _vklite_destroy_object(&retirement);
             _vklite_commands_destroy(cmds, borrowed);

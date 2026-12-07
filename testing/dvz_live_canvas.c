@@ -128,6 +128,15 @@ typedef struct DvzCanvasAppOptions
 
 
 
+typedef struct DvzCanvasRuntimeFrame
+{
+    VkCommandBuffer command_buffer;
+    DvzDrp2FrameToken token;
+    bool submitted;
+} DvzCanvasRuntimeFrame;
+
+
+
 typedef struct DvzCanvasApp
 {
     DvzCanvasAppOptions options;
@@ -138,6 +147,8 @@ typedef struct DvzCanvasApp
     DvzWindow* window;
     DvzCanvas* canvas;
     DvzDrp2Runtime* drp2_runtime;
+    DvzCanvasRuntimeFrame runtime_frames[DVZ_DRP2_MAX_PENDING_FRAMES];
+    VkCommandBuffer runtime_recording_commands;
     DvzFramePlanEmitter* scene_emitter;
     float* scene_point_positions;
     DvzColor* scene_point_colors;
@@ -1113,6 +1124,109 @@ static void _dvz_canvas_scene_timing_record(DvzCanvasApp* app, const DvzCanvasSc
 
 
 /**
+ * Find the host-captured token belonging to one canvas command buffer.
+ *
+ * @param app live canvas application
+ * @param command_buffer owner command buffer
+ * @return captured record, or NULL
+ */
+static DvzCanvasRuntimeFrame*
+_dvz_canvas_runtime_frame(DvzCanvasApp* app, VkCommandBuffer command_buffer)
+{
+    for (uint32_t i = 0; i < DVZ_DRP2_MAX_PENDING_FRAMES; i++)
+        if (app->runtime_frames[i].token.generation != 0 &&
+            app->runtime_frames[i].command_buffer == command_buffer)
+            return &app->runtime_frames[i];
+    return NULL;
+}
+
+
+
+/**
+ * Retire a captured recording before the canvas resets or frees its command buffer.
+ *
+ * @param command_buffer completed or never-submitted owner command buffer
+ * @param user_data live canvas application
+ */
+static void _dvz_canvas_runtime_completed(VkCommandBuffer command_buffer, void* user_data)
+{
+    DvzCanvasApp* app = (DvzCanvasApp*)user_data;
+    DvzCanvasRuntimeFrame* record = _dvz_canvas_runtime_frame(app, command_buffer);
+    if (record == NULL || app->drp2_runtime == NULL)
+        return;
+    if (record->submitted)
+        (void)dvz_drp2_runtime_frame_completed(app->drp2_runtime, record->token);
+    else
+    {
+        (void)dvz_drp2_runtime_frame_discarded(app->drp2_runtime, record->token);
+        app->scene_failed = true;
+    }
+    dvz_memset(record, sizeof(*record), 0, sizeof(*record));
+}
+
+
+
+/**
+ * Attach a live canvas target and retain its generation token.
+ *
+ * @param app live canvas application
+ * @param frame canvas recording
+ * @return whether the recording was attached and captured
+ */
+static bool _dvz_canvas_runtime_attach(DvzCanvasApp* app, const DvzStreamFrame* frame)
+{
+    DvzCanvasRuntimeFrame* record = _dvz_canvas_runtime_frame(app, frame->command_buffer);
+    if (record != NULL)
+        return false;
+    for (uint32_t i = 0; i < DVZ_DRP2_MAX_PENDING_FRAMES; i++)
+        if (app->runtime_frames[i].token.generation == 0)
+        {
+            record = &app->runtime_frames[i];
+            break;
+        }
+    if (record == NULL)
+        return false;
+    DvzDrp2FrameToken token = {0};
+    if (!dvz_drp2_runtime_attach_frame_target_ex(app->drp2_runtime, 1, frame, &token))
+        return false;
+    *record = (DvzCanvasRuntimeFrame){.command_buffer = frame->command_buffer, .token = token};
+    app->runtime_recording_commands = frame->command_buffer;
+    return true;
+}
+
+
+
+/**
+ * Declare submission only when the canvas reports an actual queue submission.
+ *
+ * @param app live canvas application
+ * @param submitted whether the canvas timeline advanced
+ * @return whether the captured recording accepted its declaration
+ */
+static bool _dvz_canvas_runtime_submitted(DvzCanvasApp* app, bool submitted)
+{
+    DvzCanvasRuntimeFrame* record =
+        _dvz_canvas_runtime_frame(app, app->runtime_recording_commands);
+    app->runtime_recording_commands = VK_NULL_HANDLE;
+    if (record == NULL)
+        return true;
+    if (submitted)
+    {
+        record->submitted = true;
+        if (!dvz_drp2_runtime_frame_submitted(app->drp2_runtime, record->token))
+            return false;
+        return true;
+    }
+    (void)dvz_drp2_runtime_frame_discarded(app->drp2_runtime, record->token);
+    dvz_memset(record, sizeof(*record), 0, sizeof(*record));
+    // The run stops after a failed submit; destruction releases discarded runtime state.
+    app->scene_failed = true;
+    return false;
+}
+
+
+
+/**
  * Render a minimal scene through DRP2 into the current canvas frame.
  *
  * @param canvas owning canvas
@@ -1158,7 +1272,7 @@ _dvz_canvas_draw_scene_drp2(DvzCanvas* canvas, const DvzStreamFrame* frame, void
 
     stage = "attach frame target";
     phase_start = _dvz_canvas_benchmark_now();
-    ok = dvz_drp2_runtime_attach_frame_target(app->drp2_runtime, 1, frame);
+    ok = _dvz_canvas_runtime_attach(app, frame);
     timing.attach_ms = (_dvz_canvas_benchmark_now() - phase_start) * 1000.0;
     if (!ok)
         goto finish;
@@ -1709,6 +1823,8 @@ static bool _dvz_canvas_init(DvzCanvasApp* app)
         app->scene_emit_cfg.external_color_target = true;
         app->scene_emit_cfg.color_target_id = 1;
         _dvz_drp2_runtime_timing_enable(app->drp2_runtime, app->options.benchmark);
+        _dvz_canvas_set_commands_completed_callback(
+            app->canvas, _dvz_canvas_runtime_completed, app);
         dvz_canvas_set_draw_callback(app->canvas, _dvz_canvas_draw_scene_drp2, app);
     }
     else
@@ -1779,15 +1895,16 @@ static void _dvz_canvas_destroy(DvzCanvasApp* app)
         dvz_frame_plan_emitter_destroy(app->scene_emitter);
         app->scene_emitter = NULL;
     }
-    if (app->drp2_runtime != NULL)
-    {
-        dvz_drp2_runtime_destroy(app->drp2_runtime);
-        app->drp2_runtime = NULL;
-    }
+    // Owner completion callbacks must run while the borrowed runtime is still alive.
     if (app->canvas != NULL)
     {
         dvz_canvas_destroy(app->canvas);
         app->canvas = NULL;
+    }
+    if (app->drp2_runtime != NULL)
+    {
+        dvz_drp2_runtime_destroy(app->drp2_runtime);
+        app->drp2_runtime = NULL;
     }
     if (app->window != NULL)
     {
@@ -1885,7 +2002,11 @@ static int _dvz_canvas_run(DvzCanvasApp* app)
             run_ok = false;
             break;
         }
-        if (dvz_canvas_submit(app->canvas) != 0)
+        const uint64_t previous_value = app->canvas->timeline_value;
+        const int submit_result = dvz_canvas_submit(app->canvas);
+        const bool runtime_declared =
+            _dvz_canvas_runtime_submitted(app, app->canvas->timeline_value > previous_value);
+        if (submit_result != 0 || !runtime_declared)
         {
             dvz_fprintf(stderr, "canvas submit error\\n");
             run_ok = false;

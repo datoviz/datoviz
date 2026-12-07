@@ -200,7 +200,9 @@ static DvzDrp2ValidationResult _vklite_create_buffer(
         return _drp2_ok();
     }
 
-    if (state->retirement_borrowed_command_buffer != VK_NULL_HANDLE)
+    // Pending recordings may still read the previous buffer; keep it until all of them finish.
+    const uint64_t retire_after = _vklite_retirement_generation(state);
+    if (retire_after != 0)
     {
         if (state->count == UINT32_MAX)
             return _vklite_fail_destroy_object(
@@ -225,10 +227,9 @@ static DvzDrp2ValidationResult _vklite_create_buffer(
         return result;
     }
 
-    if (state->retirement_borrowed_command_buffer != VK_NULL_HANDLE)
+    if (retire_after != 0)
     {
-        bool deferred = _vklite_defer_destroy_object(
-            state, &retired, state->retirement_borrowed_command_buffer);
+        bool deferred = _vklite_defer_destroy_object(state, &retired, retire_after);
         ASSERT(deferred);
     }
     else
@@ -249,10 +250,10 @@ static DvzDrp2ValidationResult _vklite_create_texture(
         if (previous->kind != DRP2_OBJECT_TEXTURE)
             return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
         replaced = true;
-        if (state->retirement_borrowed_command_buffer != VK_NULL_HANDLE)
+        const uint64_t retire_after = _vklite_retirement_generation(state);
+        if (retire_after != 0)
         {
-            if (!_vklite_defer_destroy_object(
-                    state, previous, state->retirement_borrowed_command_buffer))
+            if (!_vklite_defer_destroy_object(state, previous, retire_after))
                 return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
         }
         else
@@ -331,7 +332,7 @@ static DvzDrp2ValidationResult _vklite_create_texture(
 
 
 /**
- * Retire a borrowed frame target's previous depth attachment after its command buffer completes.
+ * Retire a borrowed frame target's previous depth attachment after its recording finishes.
  *
  * @param state vklite runtime state
  * @param object borrowed frame target object that owns the depth attachment pointers
@@ -352,10 +353,11 @@ bool _vklite_retire_frame_target_depth(
     object->depth_images = NULL;
     object->depth_views = NULL;
 
-    VkCommandBuffer previous_command_buffer = object->command_buffer;
-    if (previous_command_buffer != VK_NULL_HANDLE)
+    // A nonzero generation is still pending: finished generations were cleared on retirement.
+    const uint64_t previous_generation = object->frame_generation;
+    if (previous_generation != 0)
     {
-        if (_vklite_defer_destroy_object(state, &retired, previous_command_buffer))
+        if (_vklite_defer_destroy_object(state, &retired, previous_generation))
             return true;
         object->depth_images = retired.depth_images;
         object->depth_views = retired.depth_views;
@@ -371,16 +373,20 @@ bool _vklite_retire_frame_target_depth(
 /**
  * Attach a borrowed frame image as a vklite texture object.
  *
+ * Every fallible step runs before the target object changes, so a failed attach leaves the
+ * previous target, its depth and the deferred list unchanged.
+ *
  * @param runtime the DRP2 runtime
  * @param texture_id the DRP2 texture id
  * @param frame the borrowed stream frame
+ * @param generation recording generation that the next execute records into
  * @return true when the frame target was attached
  */
 bool _vklite_attach_frame_target(
-    DvzDrp2Runtime* runtime, uint64_t texture_id, const DvzStreamFrame* frame)
+    DvzDrp2Runtime* runtime, uint64_t texture_id, const DvzStreamFrame* frame, uint64_t generation)
 {
     ANN(runtime);
-    if (!_drp2_frame_target_valid(texture_id, frame))
+    if (generation == 0 || !_drp2_frame_target_valid(texture_id, frame))
         return false;
 
     if (runtime->vklite_state == NULL)
@@ -392,6 +398,13 @@ bool _vklite_attach_frame_target(
     }
     // Completion belongs to the frame owner. Attaching another recording does not prove that
     // earlier borrowed command buffers have finished, so retain their deferred resources here.
+    Drp2VkliteObject* existing = _vklite_find(runtime->vklite_state, texture_id);
+    if (existing != NULL && (existing->kind != DRP2_OBJECT_TEXTURE ||
+                             (!existing->destroyed && !existing->borrowed_frame_target)))
+        return false;
+    // Reserve the previous depth retirement before any change, so retirement cannot fail later.
+    if (!_vklite_deferred_reserve(runtime->vklite_state, 1))
+        return false;
 
     DvzImages* images = dvz_images_create_wrapper();
     if (images == NULL)
@@ -400,20 +413,17 @@ bool _vklite_attach_frame_target(
     dvz_images_format(images, frame->color_format);
     dvz_images_size(images, frame->extent.width, frame->extent.height, 1);
 
-    Drp2VkliteObject* object = _vklite_find(runtime->vklite_state, texture_id);
+    Drp2VkliteObject* object = existing;
     if (object == NULL)
         object = _vklite_add(runtime->vklite_state, texture_id, DRP2_OBJECT_TEXTURE);
-    if (object == NULL || object->kind != DRP2_OBJECT_TEXTURE)
+    if (object == NULL)
     {
         dvz_images_free(images);
         return false;
     }
 
-    if (!_vklite_retire_frame_target_depth(runtime->vklite_state, object))
-    {
-        dvz_images_free(images);
-        return false;
-    }
+    bool depth_retired = _vklite_retire_frame_target_depth(runtime->vklite_state, object);
+    ASSERT(depth_retired);
     object->depth_image = VK_NULL_HANDLE;
     object->depth_image_view = VK_NULL_HANDLE;
     object->borrowed_frame_depth = false;
@@ -436,6 +446,7 @@ bool _vklite_attach_frame_target(
     object->image_layout = frame->image_layout;
     object->texture_access = DRP2_TEXTURE_ACCESS_COLOR_ATTACHMENT;
     object->command_buffer = frame->command_buffer;
+    object->frame_generation = generation;
     object->image_view = frame->image_view;
     object->width = frame->extent.width;
     object->height = frame->extent.height;
@@ -459,7 +470,7 @@ bool _vklite_attach_frame_target(
     }
     object->destroyed = false;
     runtime->vklite_state->active_borrowed_command_buffer = frame->command_buffer;
-    runtime->vklite_state->retirement_borrowed_command_buffer = frame->command_buffer;
+    runtime->vklite_state->active_generation = generation;
     return true;
 }
 
@@ -628,8 +639,8 @@ _vklite_owned_commands_end_submit(DvzCommands* cmds, uint32_t command_index)
 /**
  * Select the active borrowed frame recording, or begin synchronous owned commands.
  *
- * Invoke outside rendering. Only the active frame scope authorizes borrowed recording; the
- * sticky retirement owner may already be submitted and never authorizes new commands.
+ * Invoke outside rendering. Only the active frame scope authorizes borrowed recording; earlier
+ * generations may already be submitted and never authorize new commands.
  *
  * @param state backend state
  * @param borrowed output indicating owner-managed command-buffer lifetime
@@ -701,11 +712,11 @@ static DvzDrp2ValidationResult _vklite_destroy_backend_object(
     Drp2VkliteObject* object = _vklite_find(state, id);
     if (object == NULL || object->kind != kind)
         return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
-    if (state->retirement_borrowed_command_buffer != VK_NULL_HANDLE)
+    const uint64_t retire_after = _vklite_retirement_generation(state);
+    if (retire_after != 0)
     {
         if (!_vklite_deferred_reserve(state, 1) ||
-            !_vklite_defer_destroy_object(
-                state, object, state->retirement_borrowed_command_buffer))
+            !_vklite_defer_destroy_object(state, object, retire_after))
             return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
         return _drp2_ok();
     }
@@ -741,10 +752,11 @@ static DvzDrp2ValidationResult _vklite_destroy_shader_module(
         object->kind != DRP2_OBJECT_SHADER_FRAGMENT &&
         object->kind != DRP2_OBJECT_SHADER_COMPUTE)
         return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
-    if (state->retirement_borrowed_command_buffer != VK_NULL_HANDLE)
+    const uint64_t retire_after = _vklite_retirement_generation(state);
+    if (retire_after != 0)
     {
         if (!_vklite_deferred_reserve(state, 1) ||
-            !_vklite_defer_destroy_object(state, object, state->retirement_borrowed_command_buffer))
+            !_vklite_defer_destroy_object(state, object, retire_after))
             return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
         return _drp2_ok();
     }
@@ -919,6 +931,7 @@ _vklite_execute(DvzDrp2Runtime* runtime, const DvzDrp2CommandStream* stream)
         }
     }
     state->active_borrowed_command_buffer = VK_NULL_HANDLE;
+    state->active_generation = 0;
     return result;
 }
 #endif

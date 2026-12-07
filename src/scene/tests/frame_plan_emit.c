@@ -2572,7 +2572,7 @@ int test_scene_drp2_offscreen_canvas_frame(TstContext* suite, const TstCase* ite
     AT(target->depth_image_view != VK_NULL_HANDLE);
     AT(target->depth_images == NULL);
     AT(target->depth_views == NULL);
-    AT(dvz_canvas_submit(canvas) == 0);
+    AT(_scene_canvas_drp2_submit(canvas, &state) == 0);
     AT(dvz_canvas_frame(canvas) == DVZ_CANVAS_FRAME_READY);
     AT(state.callback_count == 2);
     AT(state.attach_ok);
@@ -2584,7 +2584,7 @@ int test_scene_drp2_offscreen_canvas_frame(TstContext* suite, const TstCase* ite
     AT(target->borrowed_frame_depth);
     AT(target->depth_images == NULL);
     AT(target->depth_views == NULL);
-    AT(dvz_canvas_submit(canvas) == 0);
+    AT(_scene_canvas_drp2_submit(canvas, &state) == 0);
     AT(dvz_canvas_offscreen_runtime_state(canvas) == DVZ_CANVAS_OFFSCREEN_STATE_READY);
     AT(state.emit_cfg.color_target_format == (DvzFormat)VK_FORMAT_B8G8R8A8_UNORM);
     AT(state.emit_cfg.target_width == 96);
@@ -2611,8 +2611,8 @@ int test_scene_drp2_offscreen_canvas_frame(TstContext* suite, const TstCase* ite
     AT(dvz_gpu_ctx_error_count(ctx) == 0);
 
     dvz_frame_plan_emitter_destroy(emitter);
-    dvz_drp2_runtime_destroy(runtime);
     dvz_canvas_destroy(canvas);
+    dvz_drp2_runtime_destroy(runtime);
     dvz_window_destroy(window);
     dvz_window_host_destroy(host);
     dvz_gpu_ctx_destroy(ctx);

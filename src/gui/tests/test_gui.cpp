@@ -2321,9 +2321,7 @@ static int test_gui_nonblocking_viewport_pool(TstContext* suite, const TstCase* 
     dvz_thread_join(gate_release);
     dvz_semaphore_wait(gate_done, 1);
     const bool gated_source_completed = _gui_wait_source_frame(source_a);
-    const int gated_host_submit_status = dvz_canvas_submit(host_canvas);
-    if (gated_host_submit_status == 0)
-        _dvz_gui_frame_submitted(gui, host_canvas, host_canvas->timeline_value);
+    const int gated_host_submit_status = _dvz_view_submit_canvas(host);
     dvz_command_buffer_free(
         source_canvas_a->device, source_canvas_a->offscreen_queue_family, later_command);
     dvz_semaphore_destroy(gate_done);

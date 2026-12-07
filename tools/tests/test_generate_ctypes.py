@@ -812,6 +812,8 @@ class RepositoryConcreteRecordTests(unittest.TestCase):
             "dvz_stream_start",
             "dvz_stream_update",
             "dvz_drp2_runtime_attach_frame_target",
+            "dvz_drp2_runtime_attach_frame_target_ex",
+            "dvz_drp2_runtime_begin_frame_recording",
             "dvz_drp2_runtime_copy_texture_to_frame",
             "dvz_window_external_surface_info",
             "dvz_view_external_surface",

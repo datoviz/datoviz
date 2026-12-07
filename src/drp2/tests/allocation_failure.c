@@ -187,7 +187,7 @@ int test_drp2_runtime_deferred_initial_allocation_failure(
     Drp2VkliteState state = {0};
     Drp2VkliteObject object = {
         .id = 1, .kind = DRP2_OBJECT_TEXTURE, .borrowed_frame_target = true};
-    VkCommandBuffer token = (VkCommandBuffer)(uintptr_t)0x123;
+    const uint64_t token = 1;
     const DvzAllocator* previous_allocator = dvz_get_allocator();
     DvzAllocator failing_allocator = *previous_allocator;
     failing_allocator.calloc_fn = _reject_calloc;
@@ -415,8 +415,8 @@ int test_drp2_runtime_vklite_bind_group_replacement_allocation_failure(
     DvzDrp2CommandStream* replacement_back = dvz_drp2_stream();
     ANN(replacement_back);
     AT(dvz_drp2_stream_create_uniform_bind_group(replacement_back, 3, 2, 1, 0, 64));
-    VkCommandBuffer token = (VkCommandBuffer)(uintptr_t)0x123;
-    state->retirement_borrowed_command_buffer = token;
+    const uint64_t generation = runtime->frame_latest + 1;
+    runtime->frame_latest = generation;
     runtime->test_alloc_site = DRP2_TEST_ALLOC_DEFERRED_RESERVE;
     runtime->test_alloc_fail_at = 1;
     result = _vklite_create_bind_group(state, &replacement_back->commands[0], 0);
@@ -430,8 +430,8 @@ int test_drp2_runtime_vklite_bind_group_replacement_allocation_failure(
     AT(result.ok);
     AT(_vklite_find(state, 3)->bind_group_entries[0].resource_id == 1);
     AT(state->deferred_count == initial_deferred_count + 1);
-    _vklite_flush_deferred_for_command_buffer(state, token);
-    state->retirement_borrowed_command_buffer = VK_NULL_HANDLE;
+    _vklite_retire_generations(state, generation);
+    runtime->frame_frontier = generation;
     AT(drp2_test_vklite_validation_clean(suite, ctx));
 
     dvz_drp2_stream_destroy(replacement_back);
@@ -510,8 +510,8 @@ int test_drp2_runtime_vklite_buffer_replacement_allocation_failure(
         uint32_t old_deferred_count = state->deferred_count;
         if (sites[i] == DRP2_TEST_ALLOC_DEFERRED_RESERVE)
         {
-            state->retirement_borrowed_command_buffer =
-                (VkCommandBuffer)(uintptr_t)0x123;
+            runtime->frame_latest++;
+            runtime->frame_armed = true;
         }
         runtime->test_alloc_site = sites[i];
         runtime->test_alloc_fail_at = ordinals[i];
@@ -531,7 +531,7 @@ int test_drp2_runtime_vklite_buffer_replacement_allocation_failure(
         dvz_buffer_download(old_buffer, 0, sizeof(downloaded), downloaded);
         for (uint32_t j = 0; j < sizeof(downloaded); j++)
             AT(downloaded[j] == j + 1);
-        state->retirement_borrowed_command_buffer = VK_NULL_HANDLE;
+        runtime->frame_frontier = runtime->frame_latest;
 
         DvzDrp2CommandStream* rejected = dvz_drp2_stream();
         ANN(rejected);

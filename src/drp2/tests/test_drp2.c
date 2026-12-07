@@ -230,6 +230,8 @@ int test_drp2(TstSuite* suite)
         test_drp2_runtime_vklite_deferred_destroy_flush,
         TST_RES_CPU | TST_RES_GLOBAL_STATE, TST_ISOLATION_EXCLUSIVE);
     TST_CASE(test_drp2_runtime_vklite_trims_destroyed_tail_slots);
+    TST_CASE(test_drp2_runtime_frame_tokens);
+    TST_CASE(test_drp2_runtime_frame_preflight);
     TST_CASE(test_drp2_runtime_vklite_owner_completed_frame_retirement);
     TST_CASE(test_drp2_runtime_vklite_destroy_retirement_allocation_failure);
     TST_CASE(test_drp2_runtime_vklite_depth_retirement_allocation_failure);
@@ -292,6 +294,7 @@ int test_drp2(TstSuite* suite)
     TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_refreshes_bind_group_after_texture_recreate);
     TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_refreshes_bind_group_after_buffer_sampler_recreate);
     TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_refresh_defers_retired_descriptors);
+    TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_frame_ordering);
     TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_probes_buffer_placement);
 #if DVZ_HAS_CUDA
     // CUDA selects a device by UUID; exclude it from index-selected GPU campaigns.

@@ -152,6 +152,20 @@ typedef struct DvzAppRuntimeFailure
 } DvzAppRuntimeFailure;
 
 
+#if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
+/* Host-captured token for one canvas recording, never resolved from runtime handle state. */
+typedef struct DvzAppFrameRecord
+{
+    VkCommandBuffer command_buffer;
+    DvzCanvas* canvas;
+    DvzDrp2FrameToken token;
+    uint64_t submit_value;
+    bool submitted;
+} DvzAppFrameRecord;
+#endif
+
+
+
 typedef struct DvzViewPostItem
 {
     DvzViewPostCallback callback;
@@ -226,6 +240,7 @@ struct DvzView
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
     DvzWindow* window;
     DvzCanvas* canvas;
+    VkCommandBuffer runtime_recording_commands;
 #endif
     uint64_t target_id;
     bool is_interactive;
@@ -321,6 +336,7 @@ struct DvzApp
     bool owns_runtime;
     bool owns_window_host;
     bool runtime_recovery_pending;
+    DvzAppFrameRecord runtime_frames[DVZ_DRP2_MAX_PENDING_FRAMES];
 #endif
     uint32_t     view_count;
     DvzView views[DVZ_APP_MAX_VIEWS];
@@ -342,6 +358,7 @@ struct DvzApp
     (DVZ_APP_CAPTURE_DVZR | DVZ_APP_CAPTURE_VIDEO | DVZ_APP_CAPTURE_PNG)
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
 #define DVZ_APP_EXTERNAL_SURFACE_INFO_KNOWN_FLAGS 0u
+static void _app_frame_release_canvas(DvzApp* app, DvzCanvas* canvas);
 #endif
 
 
@@ -2246,6 +2263,7 @@ static void _view_close_runtime_resources(DvzView* win)
 #endif
     if (win->canvas != NULL)
     {
+        _app_frame_release_canvas(win->app, win->canvas);
         dvz_canvas_destroy(win->canvas);
         win->canvas = NULL;
     }
@@ -3784,6 +3802,149 @@ static void _app_runtime_failure_reset(DvzView* win, const char* context)
 }
 
 
+/**
+ * Find the app-owned token captured for a canvas command-buffer recording.
+ *
+ * @param app app owning the capture table
+ * @param command_buffer canvas command buffer
+ * @return captured record, or NULL when this app recorded nothing into that buffer
+ */
+static DvzAppFrameRecord* _app_frame_record(DvzApp* app, VkCommandBuffer command_buffer)
+{
+    for (uint32_t i = 0; i < DVZ_DRP2_MAX_PENDING_FRAMES; i++)
+        if (app->runtime_frames[i].token.generation != 0 &&
+            app->runtime_frames[i].command_buffer == command_buffer)
+            return &app->runtime_frames[i];
+    return NULL;
+}
+
+
+
+/**
+ * Retire completed submissions without waiting for an inactive view to reuse its command buffer.
+ *
+ * @param app app owning live canvases and their captured submission values
+ */
+static void _app_frame_collect(DvzApp* app)
+{
+    for (uint32_t view_index = 0; view_index < app->view_count; view_index++)
+    {
+        // Only dereference canvases still owned by a live view, never a retired table pointer.
+        DvzCanvas* canvas = app->views[view_index].canvas;
+        if (canvas == NULL)
+            continue;
+        bool pending = false;
+        for (uint32_t i = 0; i < DVZ_DRP2_MAX_PENDING_FRAMES; i++)
+            pending = pending || (app->runtime_frames[i].canvas == canvas &&
+                                  app->runtime_frames[i].submitted);
+        if (!pending || canvas->timeline_semaphore == NULL)
+            continue;
+        const uint64_t completed = dvz_semaphore_query(canvas->timeline_semaphore);
+        for (uint32_t i = 0; i < DVZ_DRP2_MAX_PENDING_FRAMES; i++)
+        {
+            DvzAppFrameRecord* record = &app->runtime_frames[i];
+            if (record->canvas != canvas || !record->submitted || record->submit_value == 0 ||
+                record->submit_value > completed)
+                continue;
+            (void)dvz_drp2_runtime_frame_completed(app->runtime, record->token);
+            dvz_memset(record, sizeof(*record), 0, sizeof(*record));
+        }
+    }
+}
+
+
+
+/**
+ * Clear captured tokens after the owner waited for submitted work and will destroy the canvas.
+ *
+ * @param app app retaining the runtime
+ * @param canvas live canvas whose command buffers will never be submitted again
+ */
+static void _app_frame_release_canvas(DvzApp* app, DvzCanvas* canvas)
+{
+    for (uint32_t i = 0; i < DVZ_DRP2_MAX_PENDING_FRAMES; i++)
+    {
+        DvzAppFrameRecord* record = &app->runtime_frames[i];
+        if (record->canvas != canvas || record->token.generation == 0)
+            continue;
+        if (record->submitted)
+            (void)dvz_drp2_runtime_frame_completed(app->runtime, record->token);
+        else
+        {
+            (void)dvz_drp2_runtime_frame_discarded(app->runtime, record->token);
+            app->runtime_recovery_pending = true;
+        }
+        dvz_memset(record, sizeof(*record), 0, sizeof(*record));
+    }
+}
+
+
+
+/**
+ * Attach a canvas target and retain its recording token until owner completion.
+ *
+ * @param win view owning the recording
+ * @param target_id borrowed target id
+ * @param frame currently recording canvas frame
+ * @return whether the target and its token were captured
+ */
+static bool _app_frame_attach(DvzView* win, uint64_t target_id, const DvzStreamFrame* frame)
+{
+    DvzApp* app = win->app;
+    _app_frame_collect(app);
+    DvzAppFrameRecord* record = _app_frame_record(app, frame->command_buffer);
+    if (record != NULL && (record->submitted || record->canvas != win->canvas))
+    {
+        log_error("canvas recording reused before its captured token completed");
+        return false;
+    }
+    if (record == NULL)
+        for (uint32_t i = 0; i < DVZ_DRP2_MAX_PENDING_FRAMES; i++)
+            if (app->runtime_frames[i].token.generation == 0)
+            {
+                record = &app->runtime_frames[i];
+                break;
+            }
+    if (record == NULL)
+    {
+        log_error("app borrowed recording token capacity exhausted");
+        return false;
+    }
+    DvzDrp2FrameToken token = record->token;
+    if (!dvz_drp2_runtime_attach_frame_target_ex(app->runtime, target_id, frame, &token))
+        return false;
+    *record = (DvzAppFrameRecord){
+        .command_buffer = frame->command_buffer, .canvas = win->canvas, .token = token};
+    win->runtime_recording_commands = frame->command_buffer;
+    return true;
+}
+
+
+
+/**
+ * Reset only between app recordings and forget tokens invalidated by that reset.
+ *
+ * @param app app whose runtime is reset
+ * @return whether no app recording was open
+ */
+static bool _app_runtime_reset(DvzApp* app)
+{
+    for (uint32_t i = 0; i < DVZ_DRP2_MAX_PENDING_FRAMES; i++)
+        if (app->runtime_frames[i].token.generation != 0 && !app->runtime_frames[i].submitted)
+        {
+            log_error("app runtime reset deferred until its open recording is submitted");
+            return false;
+        }
+    if (app->runtime != NULL)
+        dvz_drp2_runtime_reset(app->runtime);
+    dvz_memset(app->runtime_frames, sizeof(app->runtime_frames), 0, sizeof(app->runtime_frames));
+    for (uint32_t i = 0; i < app->view_count; i++)
+        app->views[i].runtime_recording_commands = VK_NULL_HANDLE;
+    return true;
+}
+
+
+
 static void _app_runtime_recovery_defer(DvzApp* app)
 {
     ANN(app);
@@ -3793,13 +3954,51 @@ static void _app_runtime_recovery_defer(DvzApp* app)
 }
 
 
+/**
+ * Declare the fate of the recording after the canvas attempted actual queue submission.
+ *
+ * @param win view whose canvas submitted
+ * @param submitted whether the canvas timeline advanced, even if presentation failed
+ * @return whether the captured token accepted its declaration
+ */
+static bool _app_frame_submit_result(DvzView* win, bool submitted)
+{
+    DvzAppFrameRecord* record = _app_frame_record(win->app, win->runtime_recording_commands);
+    win->runtime_recording_commands = VK_NULL_HANDLE;
+    if (record == NULL)
+        return true;
+    bool ok = false;
+    if (submitted)
+    {
+        // Even a rejected declaration must never turn an actually submitted buffer into discard.
+        record->submitted = true;
+        record->submit_value = win->canvas->timeline_value;
+        ok = dvz_drp2_runtime_frame_submitted(win->app->runtime, record->token);
+    }
+    else
+    {
+        ok = dvz_drp2_runtime_frame_discarded(win->app->runtime, record->token);
+        dvz_memset(record, sizeof(*record), 0, sizeof(*record));
+        // Discarded uploads and layout transitions never ran; reset before another draw.
+        _app_runtime_recovery_defer(win->app);
+    }
+    if (!ok)
+    {
+        log_error("app borrowed recording declaration failed");
+        _app_runtime_recovery_defer(win->app);
+    }
+    return ok;
+}
+
+
+
 static bool _app_runtime_recovery_apply(DvzApp* app)
 {
     ANN(app);
     if (!app->runtime_recovery_pending)
         return true;
-    if (app->runtime != NULL)
-        dvz_drp2_runtime_reset(app->runtime);
+    if (!_app_runtime_reset(app))
+        return false;
     if (!_scene_runtime_emitter_reset(app->scene))
     {
         log_error("_app_draw failed to reset scene runtime emitter after runtime failure");
@@ -4077,15 +4276,18 @@ static bool _app_replay_find_target_id(
  * Reset live replay timing and runtime state.
  *
  * @param win replay view
+ * @return whether the runtime was reset between recordings
  */
-static void _app_replay_restart(DvzView* win)
+static bool _app_replay_restart(DvzView* win)
 {
     ANN(win);
-    if (win->app != NULL && win->app->runtime != NULL)
-        dvz_drp2_runtime_reset(win->app->runtime);
+    _app_runtime_recovery_defer(win->app);
+    if (!_app_runtime_recovery_apply(win->app))
+        return false;
     win->replay_frame_index = 0;
     win->replay_clock = dvz_clock();
     win->replay_clock_started = true;
+    return true;
 }
 
 
@@ -4149,18 +4351,29 @@ static void _app_draw_replay(DvzView* win, const DvzStreamFrame* frame)
                 win->render_enabled = false;
                 return;
             }
-            _app_replay_restart(win);
+            // Submit any recorded non-drawing work before resetting for another replay loop.
+            if (processed > 0)
+            {
+                dvz_view_request_frame(win);
+                return;
+            }
+            if (!_app_replay_restart(win))
+            {
+                win->draw_failed = true;
+                return;
+            }
         }
 
         const DvzDrp2RecordedFrame* recorded =
             dvz_drp2_recording_frame(win->replay_recording, win->replay_frame_index);
         _app_replay_pace(win, recorded);
 
-        if (!dvz_drp2_runtime_attach_frame_target(
-                win->app->runtime, win->replay_target_id, frame))
+        if (!_app_frame_attach(win, win->replay_target_id, frame))
         {
             log_error("_app_draw_replay failed to attach canvas frame target");
             win->render_enabled = false;
+            win->draw_failed = true;
+            _app_runtime_recovery_defer(win->app);
             return;
         }
 
@@ -4170,6 +4383,8 @@ static void _app_draw_replay(DvzView* win, const DvzStreamFrame* frame)
         {
             log_error("_app_draw_replay failed to load frame stream");
             win->render_enabled = false;
+            win->draw_failed = true;
+            _app_runtime_recovery_defer(win->app);
             return;
         }
         _app_replay_filter_synthetic_target(stream, win->replay_target_id);
@@ -4181,6 +4396,8 @@ static void _app_draw_replay(DvzView* win, const DvzStreamFrame* frame)
             _app_log_runtime_failure(
                 win, "_app_draw_replay runtime execution failed", stream, result);
             win->render_enabled = false;
+            win->draw_failed = true;
+            _app_runtime_recovery_defer(win->app);
             dvz_drp2_stream_destroy(stream);
             return;
         }
@@ -4197,7 +4414,12 @@ static void _app_draw_replay(DvzView* win, const DvzStreamFrame* frame)
     }
 
     if (!drew_frame)
-        win->render_enabled = false;
+    {
+        if (win->replay_loop)
+            dvz_view_request_frame(win);
+        else
+            win->render_enabled = false;
+    }
 }
 
 
@@ -4314,7 +4536,18 @@ static void _app_commands_completed(VkCommandBuffer command_buffer, void* user_d
 {
     DvzApp* app = (DvzApp*)user_data;
     ANN(app);
-    _dvz_drp2_runtime_retire_completed_frame(app->runtime, command_buffer);
+    DvzAppFrameRecord* record = _app_frame_record(app, command_buffer);
+    if (record == NULL)
+        return;
+    if (record->submitted)
+        (void)dvz_drp2_runtime_frame_completed(app->runtime, record->token);
+    else
+    {
+        // The canvas also notifies before resetting or freeing a never-submitted recording.
+        (void)dvz_drp2_runtime_frame_discarded(app->runtime, record->token);
+        _app_runtime_recovery_defer(app);
+    }
+    dvz_memset(record, sizeof(*record), 0, sizeof(*record));
 }
 
 
@@ -4342,15 +4575,15 @@ static void _app_draw(DvzCanvas* canvas, const DvzStreamFrame* frame, void* user
         phase_start = draw_start_ns;
     }
 
-    if (win->replay_recording != NULL)
-    {
-        _app_draw_replay(win, frame);
-        return;
-    }
-
     if (!_app_runtime_recovery_apply(app))
     {
         win->draw_failed = true;
+        return;
+    }
+
+    if (win->replay_recording != NULL)
+    {
+        _app_draw_replay(win, frame);
         return;
     }
 
@@ -4394,7 +4627,7 @@ static void _app_draw(DvzCanvas* canvas, const DvzStreamFrame* frame, void* user
     }
 
     /* Attach the canvas frame to the reserved DRP2 texture ID. */
-    if (!dvz_drp2_runtime_attach_frame_target(app->runtime, win->target_id, frame))
+    if (!_app_frame_attach(win, win->target_id, frame))
     {
         log_error("_app_draw failed to attach canvas frame target");
         win->draw_failed = true;
@@ -4816,6 +5049,7 @@ void dvz_app_destroy(DvzApp* app)
         _view_disconnect_figure_panels(win);
         if (win->canvas != NULL)
         {
+            _app_frame_release_canvas(app, win->canvas);
             dvz_canvas_destroy(win->canvas);
             win->canvas = NULL;
         }
@@ -6439,7 +6673,8 @@ DvzResult dvz_view_replay_start(DvzView* win, const char* path)
     win->replay_loop = false;
     win->replay_speed = 1.0;
     win->render_enabled = true;
-    dvz_drp2_runtime_reset(win->app->runtime);
+    // A caller may request replay from a callback inside the current recording.
+    _app_runtime_recovery_defer(win->app);
     dvz_view_request_frame(win);
     return 0;
 #else
@@ -6466,6 +6701,7 @@ DvzResult dvz_view_replay_stop(DvzView* win)
     win->replay_target_id = 0;
     win->replay_frame_index = 0;
     win->replay_clock_started = false;
+    _app_runtime_recovery_defer(win->app);
     dvz_view_request_frame(win);
     return 0;
 #else
@@ -6829,6 +7065,34 @@ uint64_t dvz_view_render_serial(const DvzView* win)
 
 
 /**
+ * Submit an app-owned canvas recording and notify its runtime and GUI owners.
+ *
+ * @param win view owning the recorded canvas frame
+ * @return the canvas submission result, or -1 when runtime notification failed
+ */
+int _dvz_view_submit_canvas(DvzView* win)
+{
+    ANN(win);
+#if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
+    ANN(win->canvas);
+    const uint64_t previous_value = win->canvas->timeline_value;
+    const int result = dvz_canvas_submit(win->canvas);
+    const bool submitted = win->canvas->timeline_value > previous_value;
+    const bool declared = _app_frame_submit_result(win, submitted);
+#if defined(DVZ_HAS_GUI) && DVZ_HAS_GUI
+    if (win->gui != NULL)
+        _dvz_gui_frame_submitted(
+            win->gui, win->canvas, submitted ? win->canvas->timeline_value : 0);
+#endif
+    return declared ? result : -1;
+#else
+    return -1;
+#endif
+}
+
+
+
+/**
  * Render one frame for a single view.
  *
  * @param win view to render
@@ -6880,16 +7144,8 @@ int dvz_view_render_once(DvzView* win)
     {
         uint64_t submit_start_ns = timing_enabled ? dvz_time_monotonic_ns() : 0;
         const uint64_t previous_value = win->canvas->timeline_value;
-        const int submit_result = dvz_canvas_submit(win->canvas);
+        const int submit_result = _dvz_view_submit_canvas(win);
         const uint64_t submit_done_ns = timing_enabled ? dvz_time_monotonic_ns() : 0;
-#if defined(DVZ_HAS_GUI) && DVZ_HAS_GUI
-        if (win->gui != NULL)
-            _dvz_gui_frame_submitted(
-                win->gui, win->canvas,
-                win->canvas->timeline_value > previous_value ? win->canvas->timeline_value : 0);
-#else
-        (void)previous_value;
-#endif
         if (submit_result != 0)
         {
             // Emission consumed retained dirtiness, but an unsent command buffer applied none
@@ -6942,6 +7198,7 @@ int dvz_view_render_once(DvzView* win)
     }
     else
     {
+        (void)_app_frame_submit_result(win, false);
         win->dirty = win->dirty || dirty_before;
         win->frame_requested = win->frame_requested || requested_before;
     }
