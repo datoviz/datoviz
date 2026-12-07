@@ -16,6 +16,7 @@
 
 #include "common.h"
 #include "datoviz/fileio/fileio.h"
+#include "shaders/_shader_registry.h"
 
 
 
@@ -269,6 +270,9 @@ int test_scene_external_unorm_target_legacy_srgb_blend(TstContext* suite, const 
                                       "point_vert_legacy" : "point_frag_legacy";
                 DvzSize expected_size = 0;
                 const unsigned char* expected = dvz_resource_shader(key, &expected_size);
+#if DVZ_HAS_PRECOMPILED_SHADERS
+                AT(expected != NULL && expected_size > 0);
+#endif
                 if (expected != NULL && expected_size > 0)
                 {
                     AT(strcmp(cmd->u.create_shader_module.format, "spirv") == 0);
@@ -1866,5 +1870,106 @@ int test_scene_empty_figure_emit_clear_only(TstContext* suite, const TstCase* it
 
     _test_scene_stream_destroy(stream);
     dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Require every built-in visual stage to emit precompiled bytes for both blend modes.
+ *
+ * @param suite test context
+ * @param item test metadata
+ * @return test status
+ */
+int test_scene_builtin_shader_precompiled_variants(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+#if DVZ_HAS_PRECOMPILED_SHADERS
+    uint32_t count = 0;
+    for (uint32_t shader = 0; shader < DVZ_SCENE_BUILTIN_SHADER_COUNT; shader++)
+    {
+        // Compute-copy is an opt-in fixture emitted as source, not a precompiled visual.
+        if (shader == DVZ_SCENE_BUILTIN_SHADER_COMPUTE_COPY)
+            continue;
+        for (uint32_t fragment = 0; fragment < 2; fragment++)
+        {
+            const char* key = _builtin_shader_resource_key((DvzSceneBuiltinShader)shader, fragment);
+            AT(key != NULL);
+            const char* glsl = _builtin_shader_glsl((DvzSceneBuiltinShader)shader, fragment);
+            AT(glsl != NULL);
+            for (uint32_t legacy = 0; legacy < 2; legacy++)
+            {
+                char resource_key[128] = {0};
+                snprintf(resource_key, sizeof(resource_key), "%s%s", key, legacy ? "_legacy" : "");
+                DvzSize size = 0;
+                const unsigned char* expected = dvz_resource_shader(resource_key, &size);
+                if (expected == NULL || size < 4)
+                    fprintf(stderr, "missing built-in SPIR-V resource: %s\n", resource_key);
+                AT(expected != NULL && size >= 4);
+                const char* stage = fragment ? "FRAGMENT" : "VERTEX";
+                DvzFramePlanEmitConfig cfg = {0};
+                cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+                cfg.color_pipeline = legacy ? DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND :
+                                               DVZ_COLOR_PIPELINE_LINEAR_SRGB;
+                DvzDrp2CommandStream* stream = dvz_drp2_stream();
+                AT(stream != NULL);
+                AT(_emit_shader_spirv(stream, 1, stage, key, glsl, &cfg));
+                AT(dvz_drp2_stream_count(stream) == 1);
+                const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, 0);
+                AT(cmd != NULL);
+                AT(cmd->type == DVZ_DRP2_COMMAND_CREATE_SHADER_MODULE);
+                AT(strcmp(cmd->u.create_shader_module.format, "spirv") == 0);
+                AT(cmd->u.create_shader_module.spirv_size == size);
+                AT(memcmp(cmd->u.create_shader_module.spirv, expected, size) == 0);
+                dvz_drp2_stream_destroy(stream);
+                count++;
+            }
+        }
+    }
+    AT(count == 4 * (DVZ_SCENE_BUILTIN_SHADER_COUNT - 1));
+#endif
+    return 0;
+}
+
+
+
+/**
+ * Warn on an unexpected missing built-in while keeping explicit custom GLSL compilation quiet.
+ *
+ * @param suite test context
+ * @param item test metadata
+ * @return test status
+ */
+int test_scene_builtin_shader_missing_spirv_warns(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzFramePlanEmitConfig cfg = {0};
+    cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+    for (uint32_t legacy = 0; legacy < 2; legacy++)
+    {
+        cfg.color_pipeline = legacy ? DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND :
+                                       DVZ_COLOR_PIPELINE_LINEAR_SRGB;
+        DvzDrp2CommandStream* stream = dvz_drp2_stream();
+        AT(stream != NULL);
+        tst_log_capture_begin(suite);
+        AT(_emit_shader_spirv(stream, 1, "VERTEX", "missing_test_shader_vert",
+                             "#version 450\nvoid main() {}\n", &cfg));
+#if DVZ_HAS_PRECOMPILED_SHADERS
+        AT(_captured_log_contains(suite, "falling back to runtime GLSL compilation"));
+        AT(_captured_log_contains(suite, legacy ? "missing_test_shader_vert_legacy" :
+                                                 "missing_test_shader_vert"));
+#endif
+        const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, 0);
+        AT(cmd != NULL && strcmp(cmd->u.create_shader_module.format, "glsl") == 0);
+        if (legacy)
+            AT(strstr(cmd->u.create_shader_module.code, "#define DVZ_LEGACY_SRGB_BLEND 1") != NULL);
+        tst_log_capture_begin(suite);
+        AT(_emit_shader(stream, 2, "VERTEX", NULL, "#version 450\nvoid main() {}\n", &cfg));
+        AT(!_captured_log_contains(suite, "falling back to runtime GLSL compilation"));
+        dvz_drp2_stream_destroy(stream);
+    }
     return 0;
 }

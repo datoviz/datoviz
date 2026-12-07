@@ -126,6 +126,7 @@ typedef enum
     DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_VALID_U32_CLIP,
     DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_DEPTH_RG32,
     DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_DEPTH_RG32_CLIP,
+    DVZ_SCENE_BUILTIN_SHADER_COUNT,
 } DvzSceneBuiltinShader;
 
 
@@ -154,6 +155,8 @@ bool _emit_shader_spirv(
 char* _shader_glsl_variant(const char* glsl, const char* defines);
 
 void _shader_glsl_variant_destroy(char* glsl);
+
+const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bool fragment);
 
 const char* _builtin_shader_glsl(DvzSceneBuiltinShader shader, bool fragment);
 
