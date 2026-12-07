@@ -36,7 +36,9 @@ The implemented path supports:
 
 Retained positions and styles preserve every authored row. Stroked lowering omits exact zero-length edges and uses distinct neighbors for joins; an all-identical subpath retains one degenerate stroke. Coincident open endpoints use the original first/last styles, while interior nonzero edges use their authored endpoint styles. GPU query IDs keep the original edge numbering across omitted edges.
 
-Round joins use bounded screen-space segment capsules with a shared bisector boundary between ordinary adjacent segments, so subdivision does not accumulate authored alpha. Exact reversals and nonadjacent self-intersections retain layered overlap behavior. Color and query coverage use the same geometry and linear screen-space interpolation. Alpha-mode changes preserve family-owned cap, join, and miter parameters.
+Round, miter and bevel joins preserve segment bodies and bounded join pieces. Ordinary adjacent joins apply authored alpha once, so straight-line subdivision does not accumulate opacity. Frustum clipping may remove a join piece without disabling ownership of overlapping visible bodies. Color and query coverage share the projected geometry and linear screen-space interpolation. Alpha-mode changes preserve family-owned cap, join and miter parameters.
+
+Sharp turns beside short segments can retain layered inner overlap to avoid dropping valid coverage; translucent strokes can be darker there. Nonadjacent self-intersections and numerically unresolved reversals also retain layered overlap. Near-reversal classification depends on projected segment length and coordinate magnitude, so there is no universal angular accuracy guarantee. At a discontinuous width change, the wider half of a join can end with a sharp edge at the bisector.
 
 `stroke_width_px` is the public attribute name. The current retained storage and shader width input
 still use the historical internal name `line_width`.

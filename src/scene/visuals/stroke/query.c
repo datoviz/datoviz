@@ -37,12 +37,8 @@
 /*  Constants                                                                                    */
 /*************************************************************************************************/
 
-#define PATH_QUERY_VERTEX_SIDE_NEGATIVE 0x01u
-#define PATH_QUERY_VERTEX_ENDPOINT_END  0x02u
-#define PATH_QUERY_VERTEX_HAS_PREV      0x04u
-#define PATH_QUERY_VERTEX_HAS_NEXT      0x08u
-#define PATH_QUERY_VERTEX_SUBPATH_START 0x10u
-#define PATH_QUERY_VERTEX_SUBPATH_END   0x20u
+// Path query vertices use the DVZ_PATH_VERTEX_* flags and width payload of stroke/internal.h,
+// exactly as the render cache does.
 
 
 
@@ -66,12 +62,12 @@ static uint32_t _path_query_vertex_flags(
     bool subpath_end)
 {
     uint32_t flags = 0;
-    flags |= side_negative ? PATH_QUERY_VERTEX_SIDE_NEGATIVE : 0u;
-    flags |= endpoint_end ? PATH_QUERY_VERTEX_ENDPOINT_END : 0u;
-    flags |= has_prev ? PATH_QUERY_VERTEX_HAS_PREV : 0u;
-    flags |= has_next ? PATH_QUERY_VERTEX_HAS_NEXT : 0u;
-    flags |= subpath_start ? PATH_QUERY_VERTEX_SUBPATH_START : 0u;
-    flags |= subpath_end ? PATH_QUERY_VERTEX_SUBPATH_END : 0u;
+    flags |= side_negative ? DVZ_PATH_VERTEX_SIDE_NEGATIVE : 0u;
+    flags |= endpoint_end ? DVZ_PATH_VERTEX_ENDPOINT_END : 0u;
+    flags |= has_prev ? DVZ_PATH_VERTEX_HAS_PREV : 0u;
+    flags |= has_next ? DVZ_PATH_VERTEX_HAS_NEXT : 0u;
+    flags |= subpath_start ? DVZ_PATH_VERTEX_SUBPATH_START : 0u;
+    flags |= subpath_end ? DVZ_PATH_VERTEX_SUBPATH_END : 0u;
     return flags;
 }
 
@@ -245,9 +241,12 @@ bool _stroke_query_build(
     // Query targets use logical panel dimensions. Only user scale applies here;
     // render uploads separately lower styles to the physical framebuffer plane.
     const float screen_scale = _scene_scale_or_one(ctx->figure->user_scale);
+    // Path vertices carry their own and their neighbours' widths; all of them scale together.
+    const uint32_t width_floats = desc->path_stroke ? DVZ_PATH_VERTEX_WIDTH_FLOATS : 1u;
     for (uint64_t i = 0; i < vertex_count; i++)
     {
-        out_plan->scratch.query_line_width[i] *= screen_scale;
+        for (uint32_t k = 0; k < width_floats; k++)
+            out_plan->scratch.query_line_width[width_floats * i + k] *= screen_scale;
         if (desc->path_stroke)
         {
             out_plan->scratch.query_path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * i + 4] *=
@@ -263,10 +262,9 @@ bool _stroke_query_build(
     uint64_t flags_bytes = 0;
     uint64_t distance_bytes = 0;
     uint64_t index_bytes = 0;
-    if (
-        _dvz_mul_u64_overflows(vertex_count, 3 * sizeof(float), &position_bytes) ||
+    if (_dvz_mul_u64_overflows(vertex_count, 3 * sizeof(float), &position_bytes) ||
         _dvz_mul_u64_overflows(vertex_count, sizeof(uint32_t), &id_bytes) ||
-        _dvz_mul_u64_overflows(vertex_count, sizeof(float), &width_bytes) ||
+        _dvz_mul_u64_overflows(vertex_count, width_floats * sizeof(float), &width_bytes) ||
         (desc->path_stroke &&
          (_dvz_mul_u64_overflows(vertex_count, sizeof(uint32_t), &flags_bytes) ||
           _dvz_mul_u64_overflows(
@@ -624,21 +622,18 @@ bool _path_stroke_query_geometry(
     }
 
     if (!_stroke_query_alloc(
-            "path",
-            (void**)&scratch->query_position_start, vertex_count, 3 * sizeof(float)) ||
+            "path", (void**)&scratch->query_position_start, vertex_count, 3 * sizeof(float)) ||
         !_stroke_query_alloc(
-            "path",
-            (void**)&scratch->query_position_curr, vertex_count, 3 * sizeof(float)) ||
+            "path", (void**)&scratch->query_position_curr, vertex_count, 3 * sizeof(float)) ||
         !_stroke_query_alloc(
-            "path",
-            (void**)&scratch->query_position_end, vertex_count, 3 * sizeof(float)) ||
+            "path", (void**)&scratch->query_position_end, vertex_count, 3 * sizeof(float)) ||
         !_stroke_query_alloc(
-            "path",
-            (void**)&scratch->query_position_next, vertex_count, 3 * sizeof(float)) ||
+            "path", (void**)&scratch->query_position_next, vertex_count, 3 * sizeof(float)) ||
         !_stroke_query_alloc(
             "path", (void**)&scratch->query_ids, vertex_count, sizeof(uint32_t)) ||
         !_stroke_query_alloc(
-            "path", (void**)&scratch->query_line_width, vertex_count, sizeof(float)) ||
+            "path", (void**)&scratch->query_line_width, vertex_count,
+            DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float)) ||
         !_stroke_query_alloc(
             "path", (void**)&scratch->query_path_flags, vertex_count, sizeof(uint32_t)) ||
         !_stroke_query_alloc(
@@ -675,6 +670,7 @@ bool _path_stroke_query_geometry(
             use_gaps ? _visual_family_state(visual)->path.gap_start_px : 0.0f,
             use_gaps ? _visual_family_state(visual)->path.gap_end_px : 0.0f, disks);
         float cumulative = 0.0f;
+        const uint64_t first_segment = segment;
         for (uint32_t i = 0; i + 1 < length; i++)
         {
             // Query IDs keep the authored edge numbering across omitted edges.
@@ -698,7 +694,6 @@ bool _path_stroke_query_geometry(
             {
                 bool endpoint_end = j >= 2;
                 bool side_negative = j == 1 || j == 2;
-                uint64_t point_idx = endpoint_end ? rows[2] : rows[1];
                 bool subpath_start = !has_prev && !endpoint_end;
                 bool subpath_end = !has_next && endpoint_end;
                 uint64_t dst = 4 * segment + j;
@@ -715,7 +710,9 @@ bool _path_stroke_query_geometry(
                     &scratch->query_position_next[3 * dst], 3 * sizeof(float),
                     &position[3 * rows[3]], 3 * sizeof(float));
                 scratch->query_ids[dst] = covered ? (uint32_t)segment_id + 1u : 0u;
-                scratch->query_line_width[dst] = line_width[point_idx];
+                float* widths = &scratch->query_line_width[DVZ_PATH_VERTEX_WIDTH_FLOATS * dst];
+                widths[0] = line_width[rows[1]];
+                widths[1] = line_width[rows[2]];
                 scratch->query_path_flags[dst] = _path_query_vertex_flags(
                     side_negative, endpoint_end, has_prev, has_next, subpath_start, subpath_end);
                 float* endpoint_data =
@@ -732,6 +729,8 @@ bool _path_stroke_query_geometry(
             segment++;
             cumulative += edge_length;
         }
+        _path_stroke_link_neighbours(
+            scratch->query_line_width, scratch->query_path_flags, first_segment, segment, closed);
         offset += length;
     }
 
@@ -745,7 +744,9 @@ bool _path_stroke_query_geometry(
         dvz_memset(scratch->query_position_end, 12 * sizeof(float), 0, 12 * sizeof(float));
         dvz_memset(scratch->query_position_next, 12 * sizeof(float), 0, 12 * sizeof(float));
         dvz_memset(scratch->query_ids, 4 * sizeof(uint32_t), 0, 4 * sizeof(uint32_t));
-        dvz_memset(scratch->query_line_width, 4 * sizeof(float), 0, 4 * sizeof(float));
+        dvz_memset(
+            scratch->query_line_width, 4 * DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float), 0,
+            4 * DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float));
         dvz_memset(scratch->query_path_flags, 4 * sizeof(uint32_t), 0, 4 * sizeof(uint32_t));
         dvz_memset(
             scratch->query_path_distance, 4 * DVZ_PATH_VERTEX_DATA_FLOATS * sizeof(float), 0,

@@ -4131,6 +4131,1561 @@ int test_app_offscreen_path_round_alpha_subdivision(TstContext* suite, const Tst
 
 
 /**
+ * Render a dense opaque red path on black into a wide offscreen capture.
+ *
+ * @param suite the test suite
+ * @param width capture width in pixels
+ * @param height capture height in pixels
+ * @param point_count number of object-space path positions
+ * @param positions object-space path positions
+ * @param stroke_width screen-space stroke width in pixels
+ * @param join path join, with miter limit 4
+ * @param out output capture whose RGBA storage is owned by the caller
+ * @param projected output projected centerline in capture pixels
+ * @return 0 on success, -1 when GPU setup is unavailable
+ */
+static int _app_capture_dense_path(
+    TstContext* suite, uint32_t width, uint32_t height, uint32_t point_count, vec3* positions,
+    float stroke_width, DvzPathJoin join, AppRgbaCapture* out, vec2* projected)
+{
+    ANN(suite);
+    ANN(positions);
+    ANN(out);
+    ANN(projected);
+    *out = (AppRgbaCapture){0};
+
+    DvzScene* scene = dvz_scene();
+    AT(scene != NULL);
+    DvzFigure* figure = dvz_figure(scene, width, height, 0);
+    AT(figure != NULL);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+    AT(panel != NULL);
+    dvz_panel_set_background_color(panel, dvz_color_rgba(0, 0, 0, 255));
+
+    DvzVisual* visual = dvz_path(scene, 0);
+    AT(visual != NULL);
+    DvzColor* colors = (DvzColor*)dvz_calloc(point_count, sizeof(DvzColor));
+    float* widths = (float*)dvz_calloc(point_count, sizeof(float));
+    ANN(colors);
+    ANN(widths);
+    for (uint32_t i = 0; i < point_count; i++)
+    {
+        colors[i] = dvz_color_rgba(255, 0, 0, 255);
+        widths[i] = stroke_width;
+    }
+    AT(dvz_visual_set_data(visual, "position", positions, point_count) == DVZ_OK);
+    AT(dvz_visual_set_data(visual, "color", colors, point_count) == DVZ_OK);
+    AT(dvz_visual_set_data(visual, "stroke_width_px", widths, point_count) == DVZ_OK);
+    dvz_free(colors);
+    dvz_free(widths);
+    AT(dvz_path_set_caps(visual, DVZ_SEGMENT_CAP_ROUND, DVZ_SEGMENT_CAP_ROUND) == DVZ_OK);
+    AT(dvz_path_set_join(visual, join, 4.0f) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, visual, NULL) == DVZ_OK);
+
+    DvzApp* app = _app_test_create(suite, scene);
+    if (app == NULL)
+    {
+        dvz_scene_destroy(scene);
+        return -1;
+    }
+    DvzView* win = dvz_view_offscreen(app, figure, width, height);
+    AT(win != NULL);
+    DvzCanvas* canvas = dvz_view_canvas(win);
+    ANN(canvas);
+    dvz_app_run(app, 1);
+    AT(dvz_canvas_capture_rgba(canvas, &out->width, &out->height, &out->rgba) == DVZ_OK);
+    ANN(out->rgba);
+    AT(out->width == width);
+    AT(out->height == height);
+
+    DvzMVP mvp = {0};
+    _scene_panel_apply_mvp(panel, &mvp);
+    for (uint32_t i = 0; i < point_count; i++)
+    {
+        vec4 world = {positions[i][0], positions[i][1], positions[i][2], 1.0f};
+        vec4 model = {0}, view = {0}, clip = {0};
+        glm_mat4_mulv(mvp.model, world, model);
+        glm_mat4_mulv(mvp.view, model, view);
+        glm_mat4_mulv(mvp.proj, view, clip);
+        AT(clip[3] > 0.0f);
+        projected[i][0] = 0.5f * width * (1.0f + clip[0] / clip[3]);
+        projected[i][1] = 0.5f * height * (1.0f - clip[1] / clip[3]);
+    }
+
+    dvz_app_destroy(app);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Return the exact projected centerline y range inside the pixel column [c, c + 1).
+ *
+ * @param point_count number of projected rows
+ * @param projected projected centerline in capture pixels
+ * @param column pixel column
+ * @param out_min output minimum y
+ * @param out_max output maximum y
+ * @return whether any segment crosses the column
+ */
+static bool _app_path_column_extrema(
+    uint32_t point_count, vec2* projected, uint32_t column, float* out_min, float* out_max)
+{
+    const float c0 = (float)column, c1 = (float)column + 1.0f;
+    float lo = INFINITY, hi = -INFINITY;
+    for (uint32_t i = 0; i + 1 < point_count; i++)
+    {
+        const float* a = projected[i];
+        const float* b = projected[i + 1];
+        if (fmaxf(a[0], b[0]) < c0 || fminf(a[0], b[0]) >= c1)
+            continue;
+        const float dx = b[0] - a[0];
+        float t0 = 0.0f, t1 = 1.0f;
+        if (dx != 0.0f)
+        {
+            const float ta = (c0 - a[0]) / dx, tb = (c1 - a[0]) / dx;
+            t0 = fminf(fmaxf(fminf(ta, tb), 0.0f), 1.0f);
+            t1 = fminf(fmaxf(fmaxf(ta, tb), 0.0f), 1.0f);
+        }
+        const float ya = a[1] + t0 * (b[1] - a[1]), yb = a[1] + t1 * (b[1] - a[1]);
+        lo = fminf(lo, fminf(ya, yb));
+        hi = fmaxf(hi, fmaxf(ya, yb));
+    }
+    *out_min = lo;
+    *out_max = hi;
+    return lo <= hi;
+}
+
+
+
+/**
+ * Keep one-sample spikes and column extrema of dense noisy series for every join.
+ *
+ * The series has about 14 samples per pixel, a deterministic +-2 px or +-20 px noise baseline
+ * and one sample reaching far down. Each capture is checked against the projected centerline:
+ * ink must reach the spike tip and the exact minimum and maximum of every column near it, and
+ * no ink may leave the stroke envelope. Miter and bevel joins end flat at the tip; round joins
+ * may extend it by their radius.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_app_offscreen_path_dense_spike_reaches_extrema(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    const uint32_t width = 320, height = 160, n = 4001, k = n / 2;
+    const float amplitudes[] = {0.025f, 0.25f};
+    const float stroke_widths[] = {1.0f, 3.0f};
+    const DvzPathJoin joins[] = {DVZ_PATH_JOIN_MITER, DVZ_PATH_JOIN_ROUND, DVZ_PATH_JOIN_BEVEL};
+    vec3* positions = (vec3*)dvz_calloc(n, sizeof(vec3));
+    vec2* projected = (vec2*)dvz_calloc(n, sizeof(vec2));
+    ANN(positions);
+    ANN(projected);
+
+    for (uint32_t a = 0; a < 2; a++)
+    {
+        uint32_t state = 1234u;
+        for (uint32_t i = 0; i < n; i++)
+        {
+            state = state * 1664525u + 1013904223u;
+            const float noise = (float)(state >> 8) / 16777216.0f * 2.0f - 1.0f;
+            positions[i][0] = -0.9f + 1.8f * (float)i / (float)(n - 1);
+            positions[i][1] = amplitudes[a] * noise;
+            positions[i][2] = 0.0f;
+        }
+        positions[k][1] = -0.8f;
+
+        for (uint32_t c = 0; c < 6; c++)
+        {
+            const float stroke_width = stroke_widths[c / 3];
+            const DvzPathJoin join = joins[c % 3];
+            AppRgbaCapture capture = {0};
+            if (_app_capture_dense_path(
+                    suite, width, height, n, positions, stroke_width, join, &capture, projected) !=
+                0)
+            {
+                dvz_free(positions);
+                dvz_free(projected);
+                tst_skip(suite, "GPU context creation failed");
+                return 0;
+            }
+            const float tip_x = projected[k][0], tip_y = projected[k][1];
+            const uint32_t first = (uint32_t)(tip_x - 12.0f), last = (uint32_t)(tip_x + 12.0f);
+
+            // The spike reaches its tip row within one column of the tip.
+            int32_t reach = -1;
+            for (uint32_t x = (uint32_t)tip_x - 1u; x <= (uint32_t)tip_x + 1u; x++)
+                for (uint32_t y = 0; y < height; y++)
+                    if (_pixel_at(capture.rgba, width, height, x, y)[0] > 96 && (int32_t)y > reach)
+                        reach = (int32_t)y;
+            if (reach < (int32_t)floorf(tip_y) - 1)
+                log_warn(
+                    "dense spike amp %g width %g join %d reaches row %d, tip %.2f", amplitudes[a],
+                    stroke_width, join, reach, tip_y);
+            AT(reach >= (int32_t)floorf(tip_y) - 1);
+
+            // Ink reaches the exact centerline extrema of every column near the spike.
+            for (uint32_t x = first; x <= last; x++)
+            {
+                float ymin = 0, ymax = 0;
+                AT(_app_path_column_extrema(n, projected, x, &ymin, &ymax));
+                int32_t top = -1, bottom = -1;
+                for (uint32_t y = 0; y < height; y++)
+                {
+                    if (_pixel_at(capture.rgba, width, height, x, y)[0] <= 96)
+                        continue;
+                    if (top < 0)
+                        top = (int32_t)y;
+                    bottom = (int32_t)y;
+                }
+                const bool ok = top >= 0 && top <= (int32_t)floorf(ymin) + 1 &&
+                                bottom >= (int32_t)floorf(ymax) - 1;
+                if (!ok)
+                    log_warn(
+                        "dense spike amp %g width %g join %d column %u ink [%d, %d] "
+                        "centerline [%.2f, %.2f]",
+                        amplitudes[a], stroke_width, join, x, top, bottom, ymin, ymax);
+                AT(ok);
+            }
+
+            // No ink leaves the stroke envelope: half width plus antialiasing, or the miter
+            // limit length for miter joins; flat miter and bevel ends do not overshoot the tip.
+            const float half = 0.5f * stroke_width;
+            const float envelope = (join == DVZ_PATH_JOIN_MITER ? 4.0f * half : half) + 1.5f;
+            const float tip_bound = tip_y + (join == DVZ_PATH_JOIN_ROUND ? half : 0.0f) + 1.5f;
+            for (uint32_t x = first; x <= last; x++)
+            {
+                for (uint32_t y = 0; y < height; y++)
+                {
+                    if (_pixel_at(capture.rgba, width, height, x, y)[0] <= 32)
+                        continue;
+                    AT((float)y + 0.5f <= tip_bound);
+                    float distance = INFINITY;
+                    for (uint32_t i = 0; i + 1 < n; i++)
+                    {
+                        if (fminf(projected[i][0], projected[i + 1][0]) > x + 0.5f + envelope ||
+                            fmaxf(projected[i][0], projected[i + 1][0]) < x + 0.5f - envelope)
+                            continue;
+                        distance = fminf(
+                            distance, _app_path_segment_distance(
+                                          projected[i], projected[i + 1], x + 0.5f, y + 0.5f));
+                    }
+                    if (distance > envelope)
+                        log_warn(
+                            "dense spike amp %g width %g join %d pixel (%u,%u) distance "
+                            "%.2f",
+                            amplitudes[a], stroke_width, join, x, y, distance);
+                    AT(distance <= envelope);
+                }
+            }
+            dvz_free(capture.rgba);
+        }
+    }
+    dvz_free(positions);
+    dvz_free(projected);
+    return 0;
+}
+
+
+
+/**
+ * Return the largest red value of a capture.
+ *
+ * @param capture RGBA capture
+ * @return maximum red channel value
+ */
+static uint8_t _app_capture_max_red(const AppRgbaCapture* capture)
+{
+    ANN(capture);
+    uint8_t value = 0;
+    for (uint32_t i = 0; i < capture->width * capture->height; i++)
+        if (capture->rgba[4 * i] > value)
+            value = capture->rgba[4 * i];
+    return value;
+}
+
+
+
+/**
+ * Apply translucent authored alpha once at ordinary miter, round and bevel joins.
+ *
+ * A collinear subdivision must match the unsplit line, and a 90 degree or 120 degree turn must
+ * neither exceed the single-layer red value (doubled alpha) nor leave a seam at the joint.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_app_offscreen_path_joins_apply_alpha_once(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    const DvzPathJoin joins[] = {DVZ_PATH_JOIN_MITER, DVZ_PATH_JOIN_ROUND, DVZ_PATH_JOIN_BEVEL};
+    vec3 line[2] = {{-0.6f, -0.3f, 0}, {0.6f, 0.3f, 0}};
+    vec3 subdivided[5] = {
+        {-0.6f, -0.3f, 0}, {-0.3f, -0.15f, 0}, {0, 0, 0}, {0.3f, 0.15f, 0}, {0.6f, 0.3f, 0}};
+    vec3 turns[2][3] = {
+        {{-0.6f, -0.5f, 0}, {0.0f, -0.5f, 0}, {0.0f, 0.6f, 0}},
+        {{-0.6f, -0.4f, 0}, {0.0f, -0.4f, 0}, {-0.35f, 0.2062f, 0}},
+    };
+    for (uint32_t j = 0; j < 3; j++)
+    {
+        AppRgbaCapture baseline = {0}, split = {0};
+        if (_app_capture_path(
+                suite, 2, line, 9.0f, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT, joins[j], 4.0f,
+                NULL, &baseline, NULL, 128) != 0)
+        {
+            tst_skip(suite, "GPU context creation failed");
+            return 0;
+        }
+        AT(_app_capture_path(
+               suite, 5, subdivided, 9.0f, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT, joins[j],
+               4.0f, NULL, &split, NULL, 128) == 0);
+        const uint8_t single = _app_capture_max_red(&baseline);
+        AT(single > 40);
+        for (uint32_t i = 0; i < 96 * 96; i++)
+            AT(abs((int)baseline.rgba[4 * i] - (int)split.rgba[4 * i]) <= 2);
+
+        for (uint32_t t = 0; t < 2; t++)
+        {
+            AppRgbaCapture turn = {0};
+            vec2 projected[3] = {0};
+            AT(_app_capture_path(
+                   suite, 3, turns[t], 9.0f, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT, joins[j],
+                   4.0f, NULL, &turn, projected, 128) == 0);
+            const uint8_t peak = _app_capture_max_red(&turn);
+            if (peak > single + 2)
+                log_warn("join %d turn %u red %u exceeds one layer %u", joins[j], t, peak, single);
+            AT(peak <= single + 2);
+            // No seam along the bisector on the inner side, where both segment rectangles
+            // overlap and every join keeps one full layer.
+            float in_x = projected[1][0] - projected[0][0],
+                  in_y = projected[1][1] - projected[0][1];
+            float out_x = projected[2][0] - projected[1][0],
+                  out_y = projected[2][1] - projected[1][1];
+            const float in_l = hypotf(in_x, in_y), out_l = hypotf(out_x, out_y);
+            float m_x = in_x / in_l - out_x / out_l, m_y = in_y / in_l - out_y / out_l;
+            const float m_l = hypotf(m_x, m_y);
+            for (uint32_t step = 0; step <= 2; step++)
+            {
+                const uint32_t x = (uint32_t)(projected[1][0] - step * m_x / m_l);
+                const uint32_t y = (uint32_t)(projected[1][1] - step * m_y / m_l);
+                const uint8_t red = _pixel_at(turn.rgba, 96, 96, x, y)[0];
+                if (red + 2 < single)
+                    log_warn(
+                        "join %d turn %u inner bisector pixel (%u,%u) red %u below one layer "
+                        "%u",
+                        joins[j], t, x, y, red, single);
+                AT(red + 2 >= single);
+            }
+            dvz_free(turn.rgba);
+        }
+        dvz_free(baseline.rgba);
+        dvz_free(split.rgba);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Draw sharp miters within the miter limit and fall back to bevels beyond it.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_app_offscreen_path_miter_limit_falls_back_to_bevel(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    const float stroke_width = 20.0f;
+    // A 90 degree turn has miter ratio sqrt(2), below the limit of 4.
+    vec3 right[3] = {{-0.6f, -0.3f, 0}, {0.2f, -0.3f, 0}, {0.2f, 0.6f, 0}};
+    AppRgbaCapture miter = {0}, bevel = {0};
+    vec2 projected[3] = {0};
+    if (_app_capture_path(
+            suite, 3, right, stroke_width, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT,
+            DVZ_PATH_JOIN_MITER, 4.0f, NULL, &miter, projected, 255) != 0)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+    AT(_app_capture_path(
+           suite, 3, right, stroke_width, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT,
+           DVZ_PATH_JOIN_BEVEL, 4.0f, NULL, &bevel, NULL, 255) == 0);
+    // The outer corner lies at half the width along both normals: (+x, +y) in capture pixels.
+    // Sample 80% of the way from the joint to the sharp corner, beyond the bevel edge.
+    const float half = 0.5f * stroke_width;
+    const uint32_t cx = (uint32_t)(projected[1][0] + 0.8f * half);
+    const uint32_t cy = (uint32_t)(projected[1][1] + 0.8f * half);
+    AT(_pixel_at(miter.rgba, 96, 96, cx, cy)[0] > 200);
+    AT(_pixel_at(bevel.rgba, 96, 96, cx, cy)[0] < 40);
+    dvz_free(miter.rgba);
+    dvz_free(bevel.rgba);
+
+    // A 160 degree turn has miter ratio 1 / cos(80 deg) > 5.7, beyond the limit: miter equals
+    // bevel instead of a clipped spike.
+    vec3 sharp[3] = {{-0.6f, 0.0f, 0}, {0.3f, 0.0f, 0}, {-0.6f, 0.3283f, 0}};
+    AT(_app_capture_path(
+           suite, 3, sharp, stroke_width, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT,
+           DVZ_PATH_JOIN_MITER, 4.0f, NULL, &miter, projected, 255) == 0);
+    AT(_app_capture_path(
+           suite, 3, sharp, stroke_width, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT,
+           DVZ_PATH_JOIN_BEVEL, 4.0f, NULL, &bevel, NULL, 255) == 0);
+    // The bevel reaches past the joint only by the outgoing segment's outer corner.
+    float dir_x = projected[2][0] - projected[1][0], dir_y = projected[2][1] - projected[1][1];
+    const float max_x = projected[1][0] + half * fabsf(dir_y) / hypotf(dir_x, dir_y) + 1.5f;
+    uint32_t inked = 0;
+    for (uint32_t y = 0; y < 96; y++)
+    {
+        for (uint32_t x = 0; x < 96; x++)
+        {
+            const uint8_t m = _pixel_at(miter.rgba, 96, 96, x, y)[0];
+            AT(abs((int)m - (int)_pixel_at(bevel.rgba, 96, 96, x, y)[0]) <= 2);
+            if (m > 32)
+            {
+                AT((float)x + 0.5f <= max_x);
+                inked++;
+            }
+        }
+    }
+    AT(inked > 0);
+    dvz_free(miter.rgba);
+    dvz_free(bevel.rgba);
+    return 0;
+}
+
+
+
+/**
+ * One path fixture rendered by _app_capture_path_fixture().
+ */
+typedef struct
+{
+    uint32_t width;
+    uint32_t height;
+    uint32_t point_count;
+    const vec3* positions;
+    const float* widths;
+    DvzSegmentCap start_cap;
+    DvzSegmentCap end_cap;
+    DvzPathJoin join;
+    float miter_limit;
+    const DvzCameraDesc* camera;
+    uint8_t alpha;
+    uint32_t sample_count;
+} AppPathFixture;
+
+
+
+/**
+ * Render one red path with per-point widths on black into an offscreen capture.
+ *
+ * @param suite the test suite
+ * @param fixture the path fixture, with at most 16 points
+ * @param out output capture whose RGBA storage is owned by the caller
+ * @param clip optional output scene clip position of every point
+ * @return 0 on success, -1 when GPU setup is unavailable, 1 when MSAA is unavailable
+ */
+static int _app_capture_path_fixture(
+    TstContext* suite, const AppPathFixture* fixture, AppRgbaCapture* out, vec4* clip)
+{
+    ANN(suite);
+    ANN(fixture);
+    ANN(fixture->positions);
+    ANN(fixture->widths);
+    ANN(out);
+    AT(fixture->point_count >= 2 && fixture->point_count <= 16);
+    *out = (AppRgbaCapture){0};
+
+    DvzScene* scene = dvz_scene();
+    AT(scene != NULL);
+    DvzFigure* figure = dvz_figure(scene, fixture->width, fixture->height, 0);
+    AT(figure != NULL);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+    AT(panel != NULL);
+    if (fixture->camera != NULL)
+        AT(dvz_panel_set_camera_desc(panel, fixture->camera) == DVZ_OK);
+    dvz_panel_set_background_color(panel, dvz_color_rgba(0, 0, 0, 255));
+    if (fixture->sample_count > 1)
+    {
+        DvzMsaaDesc msaa = dvz_msaa_desc();
+        msaa.enabled = true;
+        msaa.sample_count = fixture->sample_count;
+        msaa.alpha_to_coverage = false;
+        if (dvz_panel_set_msaa(panel, &msaa) != DVZ_OK)
+        {
+            dvz_scene_destroy(scene);
+            return 1;
+        }
+    }
+
+    DvzVisual* visual = dvz_path(scene, 0);
+    AT(visual != NULL);
+    DvzColor colors[16] = {0};
+    for (uint32_t i = 0; i < fixture->point_count; i++)
+        colors[i] = dvz_color_rgba(255, 0, 0, fixture->alpha);
+    AT(dvz_visual_set_alpha_mode(
+           visual, fixture->alpha == 255 ? DVZ_ALPHA_OPAQUE : DVZ_ALPHA_BLENDED) == DVZ_OK);
+    AT(dvz_visual_set_data(visual, "position", fixture->positions, fixture->point_count) ==
+       DVZ_OK);
+    AT(dvz_visual_set_data(visual, "color", colors, fixture->point_count) == DVZ_OK);
+    AT(dvz_visual_set_data(visual, "stroke_width_px", fixture->widths, fixture->point_count) ==
+       DVZ_OK);
+    AT(dvz_path_set_caps(visual, fixture->start_cap, fixture->end_cap) == DVZ_OK);
+    AT(dvz_path_set_join(visual, fixture->join, fixture->miter_limit) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, visual, NULL) == DVZ_OK);
+
+    DvzApp* app = _app_test_create(suite, scene);
+    if (app == NULL)
+    {
+        dvz_scene_destroy(scene);
+        return -1;
+    }
+    DvzView* win = dvz_view_offscreen(app, figure, fixture->width, fixture->height);
+    AT(win != NULL);
+    DvzCanvas* canvas = dvz_view_canvas(win);
+    ANN(canvas);
+    dvz_app_run(app, 1);
+    AT(dvz_canvas_capture_rgba(canvas, &out->width, &out->height, &out->rgba) == DVZ_OK);
+    ANN(out->rgba);
+    AT(out->width == fixture->width);
+    AT(out->height == fixture->height);
+    if (clip != NULL)
+    {
+        DvzMVP mvp = {0};
+        _scene_panel_apply_mvp(panel, &mvp);
+        for (uint32_t i = 0; i < fixture->point_count; i++)
+        {
+            const float* p = fixture->positions[i];
+            vec4 world = {p[0], p[1], p[2], 1.0f};
+            vec4 model = {0}, view = {0};
+            glm_mat4_mulv(mvp.model, world, model);
+            glm_mat4_mulv(mvp.view, model, view);
+            glm_mat4_mulv(mvp.proj, view, clip[i]);
+        }
+    }
+
+    dvz_app_destroy(app);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Convert a top-left capture pixel position into the default panel's NDC position.
+ *
+ * @param width capture width
+ * @param height capture height
+ * @param x pixel x
+ * @param y pixel y
+ * @param out output position, z = 0
+ */
+static void _app_px_to_ndc(uint32_t width, uint32_t height, double x, double y, vec3 out)
+{
+    out[0] = (float)(2.0 * x / width - 1.0);
+    out[1] = (float)(1.0 - 2.0 * y / height);
+    out[2] = 0.0f;
+}
+
+
+
+/**
+ * Project a scene clip position into top-left capture pixels.
+ *
+ * @param clip scene clip position with w > 0
+ * @param width capture width
+ * @param height capture height
+ * @param out output pixel position
+ */
+static void _app_clip_to_px(const vec4 clip, uint32_t width, uint32_t height, vec2 out)
+{
+    out[0] = 0.5f * width * (1.0f + clip[0] / clip[3]);
+    out[1] = 0.5f * height * (1.0f - clip[1] / clip[3]);
+}
+
+
+
+/**
+ * Clip a scene clip segment against the near plane (z >= -w) and w > 0.
+ *
+ * This is the independent oracle of the visible centerline: a screen-space stroke is the
+ * projection of this clipped segment, never of a vertex behind the camera.
+ *
+ * @param a segment start, replaced by the clipped start
+ * @param b segment end, replaced by the clipped end
+ * @return whether part of the segment is in front of the near plane
+ */
+static bool _app_clip_segment_near(vec4 a, vec4 b)
+{
+    const float eps = 1e-5f;
+    for (uint32_t k = 0; k < 2; k++)
+    {
+        const float da = k == 0 ? a[2] + a[3] : a[3] - eps;
+        const float db = k == 0 ? b[2] + b[3] : b[3] - eps;
+        if (da < 0.0f && db < 0.0f)
+            return false;
+        if (da >= 0.0f && db >= 0.0f)
+            continue;
+        vec4 c = {0};
+        glm_vec4_lerp(a, b, da / (da - db), c);
+        if (da < 0.0f)
+            glm_vec4_copy(c, a);
+        else
+            glm_vec4_copy(c, b);
+    }
+    return true;
+}
+
+
+
+/**
+ * Edge distance of a tapered stroke body: the authored screen-space stroke model.
+ *
+ * @param a body start pixel
+ * @param b body end pixel
+ * @param wa width at the start
+ * @param wb width at the end
+ * @param x pixel center x
+ * @param y pixel center y
+ * @return signed distance to the body edge, or INFINITY outside the body's span
+ */
+static float _app_body_edge(const vec2 a, const vec2 b, float wa, float wb, float x, float y)
+{
+    const float dx = b[0] - a[0], dy = b[1] - a[1];
+    const float length = hypotf(dx, dy);
+    if (length <= 1e-6f)
+        return INFINITY;
+    const float along = ((x - a[0]) * dx + (y - a[1]) * dy) / length;
+    if (along < 0.0f || along > length)
+        return INFINITY;
+    const float across = ((y - a[1]) * dx - (x - a[0]) * dy) / length;
+    const float t = along / length;
+    return fabsf(across) - 0.5f * (wa + (wb - wa) * t);
+}
+
+
+
+/**
+ * Antialiased coverage of an edge distance, as dvz_stroke_alpha() defines it.
+ *
+ * @param edge signed edge distance in pixels
+ * @return coverage in [0, 1]
+ */
+static float _app_edge_coverage(float edge)
+{
+    float t = fminf(fmaxf(0.5f * (edge + 1.0f), 0.0f), 1.0f);
+    return 1.0f - t * t * (3.0f - 2.0f * t);
+}
+
+
+
+/**
+ * Keep a tapered neighbour's join from removing coverage it does not replace.
+ *
+ * The audit counterexample: (28, 128) -> (128, 128) -> (128, 140) in pixels with widths 14, 14
+ * and 1. At pixel center (123.5, 133.5) the incoming body covers fully (5.5 px from a 7 px half
+ * width) while the tapered outgoing body reaches only about 4.0 px. Every pixel must keep at least
+ * the coverage of the union of the authored tapered bodies, which every join only adds to, and no
+ * ink may leave the join envelope.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_app_offscreen_path_tapered_join_keeps_coverage(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    const uint32_t size = 160;
+    const double px[3][2] = {{28.0, 128.0}, {128.0, 128.0}, {128.0, 140.0}};
+    const float widths[3] = {14.0f, 14.0f, 1.0f};
+    vec3 positions[3] = {0};
+    for (uint32_t i = 0; i < 3; i++)
+        _app_px_to_ndc(size, size, px[i][0], px[i][1], positions[i]);
+    const DvzPathJoin joins[] = {DVZ_PATH_JOIN_ROUND, DVZ_PATH_JOIN_MITER, DVZ_PATH_JOIN_BEVEL};
+    for (uint32_t j = 0; j < 3; j++)
+    {
+        AppPathFixture fixture = {
+            .width = size,
+            .height = size,
+            .point_count = 3,
+            .positions = (const vec3*)positions,
+            .widths = widths,
+            .start_cap = DVZ_SEGMENT_CAP_BUTT,
+            .end_cap = DVZ_SEGMENT_CAP_BUTT,
+            .join = joins[j],
+            .miter_limit = 4.0f,
+            .alpha = 255,
+            .sample_count = 1,
+        };
+        AppRgbaCapture capture = {0};
+        vec4 clip[3] = {0};
+        if (_app_capture_path_fixture(suite, &fixture, &capture, clip) != 0)
+        {
+            tst_skip(suite, "GPU context creation failed");
+            return 0;
+        }
+        vec2 q[3] = {0};
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            _app_clip_to_px(clip[i], size, size, q[i]);
+            // The default panel maps NDC to capture pixels as the fixture assumes.
+            AT(fabsf(q[i][0] - (float)px[i][0]) < 1e-3f);
+            AT(fabsf(q[i][1] - (float)px[i][1]) < 1e-3f);
+        }
+
+        const uint8_t red = _pixel_at(capture.rgba, size, size, 123, 133)[0];
+        if (red < 250)
+            log_warn("tapered join %d audit pixel (123.5,133.5) red %u", joins[j], red);
+        AT(red >= 250);
+
+        const float envelope = (joins[j] == DVZ_PATH_JOIN_MITER ? 4.0f : 1.0f) * 7.0f + 1.5f;
+        for (uint32_t y = 0; y < size; y++)
+        {
+            for (uint32_t x = 0; x < size; x++)
+            {
+                const float cx = (float)x + 0.5f, cy = (float)y + 0.5f;
+                const float edge = fminf(
+                    _app_body_edge(q[0], q[1], widths[0], widths[1], cx, cy),
+                    _app_body_edge(q[1], q[2], widths[1], widths[2], cx, cy));
+                const uint8_t value = _pixel_at(capture.rgba, size, size, x, y)[0];
+                const float ideal = 255.0f * _app_edge_coverage(edge);
+                if ((float)value + 6.0f < ideal)
+                    log_warn(
+                        "tapered join %d pixel (%u,%u) red %u below body union %.1f", joins[j], x,
+                        y, value, ideal);
+                AT((float)value + 6.0f >= ideal);
+                if (value > 8)
+                {
+                    const bool body = edge < 1.0f;
+                    const bool join = hypotf(cx - q[1][0], cy - q[1][1]) <= envelope;
+                    AT(body || join);
+                }
+            }
+        }
+        dvz_free(capture.rgba);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Return whether a pixel lies inside a triangle by at least margin pixels.
+ *
+ * @param a first vertex
+ * @param b second vertex
+ * @param c third vertex
+ * @param x pixel center x
+ * @param y pixel center y
+ * @param margin required distance to every edge
+ * @return whether the pixel is inside by the margin
+ */
+static bool
+_app_inside_triangle(const vec2 a, const vec2 b, const vec2 c, float x, float y, float margin)
+{
+    const float* v[3] = {a, b, c};
+    const float area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    const float orient = area >= 0.0f ? 1.0f : -1.0f;
+    for (uint32_t k = 0; k < 3; k++)
+    {
+        const float* p = v[k];
+        const float* r = v[(k + 1) % 3];
+        const float ex = r[0] - p[0], ey = r[1] - p[1];
+        const float length = hypotf(ex, ey);
+        if (length <= 0.0f)
+            return false;
+        const float distance = orient * (ex * (y - p[1]) - ey * (x - p[0])) / length;
+        if (distance < margin)
+            return false;
+    }
+    return true;
+}
+
+
+
+/**
+ * Visible miter triangle of a join: the two outer offset corners and the miter tip.
+ *
+ * Each segment's outer offset line is its side facing away from the other segment; the tip is
+ * their intersection, so the triangle is the miter's analytic interior beyond the joint.
+ *
+ * @param q the three projected path points (incoming start, joint, outgoing end)
+ * @param half half the stroke width
+ * @param a output outer corner of the incoming segment
+ * @param b output outer corner of the outgoing segment
+ * @param tip output miter tip
+ * @return whether the offset lines intersect
+ */
+static bool _app_miter_triangle(vec2 q[3], float half, vec2 a, vec2 b, vec2 tip)
+{
+    const double in_l = hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]);
+    const double out_l = hypot(q[2][0] - q[1][0], q[2][1] - q[1][1]);
+    const double din[2] = {(q[1][0] - q[0][0]) / in_l, (q[1][1] - q[0][1]) / in_l};
+    const double dout[2] = {(q[2][0] - q[1][0]) / out_l, (q[2][1] - q[1][1]) / out_l};
+    double nin[2] = {-din[1], din[0]};
+    double nout[2] = {-dout[1], dout[0]};
+    if (nin[0] * dout[0] + nin[1] * dout[1] > 0.0)
+    {
+        nin[0] = -nin[0];
+        nin[1] = -nin[1];
+    }
+    if (nout[0] * din[0] + nout[1] * din[1] < 0.0)
+    {
+        nout[0] = -nout[0];
+        nout[1] = -nout[1];
+    }
+    const double ax = q[1][0] + half * nin[0], ay = q[1][1] + half * nin[1];
+    const double bx = q[1][0] + half * nout[0], by = q[1][1] + half * nout[1];
+    // a + s din = b + u dout.
+    const double det = din[0] * (-dout[1]) - din[1] * (-dout[0]);
+    if (det == 0.0)
+        return false;
+    const double t = ((bx - ax) * (-dout[1]) - (by - ay) * (-dout[0])) / det;
+    a[0] = (float)ax;
+    a[1] = (float)ay;
+    b[0] = (float)bx;
+    b[1] = (float)by;
+    tip[0] = (float)(ax + t * din[0]);
+    tip[1] = (float)(ay + t * din[1]);
+    return true;
+}
+
+
+
+/**
+ * Draw long finite miters of near reversals below the miter limit, and bevels above it.
+ *
+ * The joint sits at a pixel center, the incoming segment arrives from the left and the outgoing
+ * segment returns to the left at a small angle eps. The miter ratio is 1 / sin(eps / 2), which
+ * reaches 11459 at 179.99 degrees. The visible interior of the miter, right of the joint, is the
+ * triangle between the two outer offset lines and their intersection; it is computed
+ * analytically from the projected points. A bevel, or a miter beyond its limit, ends flat at the
+ * joint. Turns bracket the former 1e-3 bisector threshold; an exact reversal stays flat for
+ * miters and keeps its disk for round joins.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_app_offscreen_path_near_reversal_miter_limit(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    const uint32_t width = 160, height = 96;
+    const double jx = 100.5, jy = 48.5, length = 80.0;
+    const float widths[3] = {6.0f, 6.0f, 6.0f};
+    const float half = 3.0f;
+    // eps in radians: 179.99 degrees, then around the former bisector threshold of 1e-3.
+    const double turns[] = {GLM_PI / 180.0 * 0.01, 2e-3, 1e-3, 5e-4};
+    for (uint32_t t = 0; t < sizeof(turns) / sizeof(turns[0]); t++)
+    {
+        const double eps = turns[t];
+        const double ratio = 1.0 / sin(0.5 * eps);
+        vec3 positions[3] = {0};
+        _app_px_to_ndc(width, height, jx - length, jy, positions[0]);
+        _app_px_to_ndc(width, height, jx, jy, positions[1]);
+        _app_px_to_ndc(
+            width, height, jx - length * cos(eps), jy + length * sin(eps), positions[2]);
+        // Allowed miter, miter beyond its limit, and the bevel control.
+        const float limits[3] = {
+            t == 0 ? 20000.0f : (float)(1.1 * ratio), t == 0 ? 10000.0f : (float)(0.9 * ratio),
+            4.0f};
+        const DvzPathJoin joins[3] = {
+            DVZ_PATH_JOIN_MITER, DVZ_PATH_JOIN_MITER, DVZ_PATH_JOIN_BEVEL};
+        for (uint32_t c = 0; c < 3; c++)
+        {
+            AppPathFixture fixture = {
+                .width = width,
+                .height = height,
+                .point_count = 3,
+                .positions = (const vec3*)positions,
+                .widths = widths,
+                .start_cap = DVZ_SEGMENT_CAP_BUTT,
+                .end_cap = DVZ_SEGMENT_CAP_BUTT,
+                .join = joins[c],
+                .miter_limit = limits[c],
+                .alpha = 255,
+                .sample_count = 1,
+            };
+            AppRgbaCapture capture = {0};
+            vec4 clip[3] = {0};
+            if (_app_capture_path_fixture(suite, &fixture, &capture, clip) != 0)
+            {
+                tst_skip(suite, "GPU context creation failed");
+                return 0;
+            }
+            vec2 q[3] = {0};
+            for (uint32_t i = 0; i < 3; i++)
+                _app_clip_to_px(clip[i], width, height, q[i]);
+
+            vec2 a = {0}, b = {0}, tip = {0};
+            AT(_app_miter_triangle(q, half, a, b, tip));
+
+            uint32_t inside = 0;
+            for (uint32_t y = 47; y <= 49; y++)
+            {
+                for (uint32_t x = 102; x <= 110; x++)
+                {
+                    const float cx = (float)x + 0.5f, cy = (float)y + 0.5f;
+                    const uint8_t value = _pixel_at(capture.rgba, width, height, x, y)[0];
+                    if (c == 0)
+                    {
+                        if (!_app_inside_triangle(a, b, tip, cx, cy, 1.5f))
+                            continue;
+                        inside++;
+                        if (value < 230)
+                            log_warn(
+                                "near reversal eps %g limit %g pixel (%u,%u) red %u inside the "
+                                "miter",
+                                eps, limits[c], x, y, value);
+                        AT(value >= 230);
+                    }
+                    else
+                    {
+                        if (value > 40)
+                            log_warn(
+                                "near reversal eps %g join %d limit %g pixel (%u,%u) red %u past "
+                                "the bevel",
+                                eps, joins[c], limits[c], x, y, value);
+                        AT(value <= 40);
+                    }
+                }
+            }
+            if (c == 0)
+                AT(inside >= 9);
+            dvz_free(capture.rgba);
+        }
+    }
+
+    // Exact reversal: miter and bevel end flat at the joint, round keeps its disk.
+    vec3 reverse[3] = {0};
+    _app_px_to_ndc(width, height, jx - length, jy, reverse[0]);
+    _app_px_to_ndc(width, height, jx, jy, reverse[1]);
+    _app_px_to_ndc(width, height, jx - 0.5 * length, jy, reverse[2]);
+    const DvzPathJoin joins[3] = {DVZ_PATH_JOIN_MITER, DVZ_PATH_JOIN_BEVEL, DVZ_PATH_JOIN_ROUND};
+    for (uint32_t c = 0; c < 3; c++)
+    {
+        AppPathFixture fixture = {
+            .width = width,
+            .height = height,
+            .point_count = 3,
+            .positions = (const vec3*)reverse,
+            .widths = widths,
+            .start_cap = DVZ_SEGMENT_CAP_BUTT,
+            .end_cap = DVZ_SEGMENT_CAP_BUTT,
+            .join = joins[c],
+            .miter_limit = 20000.0f,
+            .alpha = 255,
+            .sample_count = 1,
+        };
+        AppRgbaCapture capture = {0};
+        AT(_app_capture_path_fixture(suite, &fixture, &capture, NULL) == 0);
+        // The round disk of radius 3 has no coverage from pixel 104 (center 4 px away) on.
+        const bool round = joins[c] == DVZ_PATH_JOIN_ROUND;
+        if (round)
+            AT(_pixel_at(capture.rgba, width, height, 101, 48)[0] >= 230);
+        for (uint32_t x = round ? 105 : 103; x <= 110; x++)
+            AT(_pixel_at(capture.rgba, width, height, x, 48)[0] <= 40);
+        dvz_free(capture.rgba);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Apply authored alpha once at translated 90 and 120 degree joins, with and without MSAA.
+ *
+ * The joint moves by 0, 0.25 and 0.5 px, so at offset 0 the bisector of the 90 degree turn runs
+ * through pixel centers, where the two segments' ownership decisions tie. Uniform and tapered
+ * widths must neither exceed the single-layer red of a straight line (doubled alpha) nor leave a
+ * seam along the inner bisector.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_app_offscreen_path_join_alpha_at_pixel_centers(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    const uint32_t size = 128;
+    const float uniform[3] = {9.0f, 9.0f, 9.0f};
+    const float tapered[3] = {10.0f, 8.0f, 6.0f};
+    const float* width_sets[2] = {uniform, tapered};
+    const DvzPathJoin joins[] = {DVZ_PATH_JOIN_MITER, DVZ_PATH_JOIN_ROUND, DVZ_PATH_JOIN_BEVEL};
+    const double angles[2] = {90.0, 120.0};
+    const double offsets[3] = {0.0, 0.25, 0.5};
+    const uint32_t samples[2] = {1, 4};
+    for (uint32_t m = 0; m < 2; m++)
+    {
+        // Single layer: a straight line at the joint width.
+        vec3 line[2] = {0};
+        _app_px_to_ndc(size, size, 20.5, 64.5, line[0]);
+        _app_px_to_ndc(size, size, 108.5, 64.5, line[1]);
+        const float line_widths[2] = {9.0f, 9.0f};
+        AppPathFixture base = {
+            .width = size,
+            .height = size,
+            .point_count = 2,
+            .positions = (const vec3*)line,
+            .widths = line_widths,
+            .start_cap = DVZ_SEGMENT_CAP_BUTT,
+            .end_cap = DVZ_SEGMENT_CAP_BUTT,
+            .join = DVZ_PATH_JOIN_MITER,
+            .miter_limit = 4.0f,
+            .alpha = 128,
+            .sample_count = samples[m],
+        };
+        AppRgbaCapture baseline = {0};
+        const int rc = _app_capture_path_fixture(suite, &base, &baseline, NULL);
+        if (rc < 0)
+        {
+            tst_skip(suite, "GPU context creation failed");
+            return 0;
+        }
+        // A valid MSAA descriptor is mandatory here: the 4x pass must run, never skip.
+        AT(rc == 0);
+        const uint8_t single = _app_capture_max_red(&baseline);
+        AT(single > 40);
+        dvz_free(baseline.rgba);
+
+        // MSAA runs the pixel-center offset and the half-pixel offset only.
+        for (uint32_t c = 0; c < 36; c++)
+        {
+            const uint32_t j = c / 12, a = (c / 6) % 2, w = (c / 3) % 2, o = c % 3;
+            if (samples[m] > 1 && o == 1)
+                continue;
+            const double jx = 60.5 + offsets[o], jy = 50.5 + offsets[o];
+            const double rad = angles[a] * GLM_PI / 180.0;
+            vec3 positions[3] = {0};
+            _app_px_to_ndc(size, size, jx - 40.0, jy, positions[0]);
+            _app_px_to_ndc(size, size, jx, jy, positions[1]);
+            _app_px_to_ndc(size, size, jx + 40.0 * cos(rad), jy + 40.0 * sin(rad), positions[2]);
+            AppPathFixture fixture = base;
+            fixture.point_count = 3;
+            fixture.positions = (const vec3*)positions;
+            fixture.widths = width_sets[w];
+            fixture.join = joins[j];
+            AppRgbaCapture turn = {0};
+            vec4 clip[3] = {0};
+            AT(_app_capture_path_fixture(suite, &fixture, &turn, clip) == 0);
+            vec2 q[3] = {0};
+            for (uint32_t i = 0; i < 3; i++)
+                _app_clip_to_px(clip[i], size, size, q[i]);
+
+            // A tapered stroke is never more opaque than one layer of its widest part.
+            const uint8_t peak = _app_capture_max_red(&turn);
+            if (peak > single + 2)
+                log_warn(
+                    "join %d angle %g widths %u offset %g msaa %u red %u exceeds one layer %u",
+                    joins[j], angles[a], w, offsets[o], samples[m], peak, single);
+            AT(peak <= single + 2);
+
+            // No seam along the inner bisector, where both bodies cover fully.
+            const float in_l = hypotf(q[1][0] - q[0][0], q[1][1] - q[0][1]);
+            const float out_l = hypotf(q[2][0] - q[1][0], q[2][1] - q[1][1]);
+            float m_x = (q[1][0] - q[0][0]) / in_l - (q[2][0] - q[1][0]) / out_l;
+            float m_y = (q[1][1] - q[0][1]) / in_l - (q[2][1] - q[1][1]) / out_l;
+            const float m_l = hypotf(m_x, m_y);
+            for (uint32_t step = 0; step <= 2; step++)
+            {
+                const uint32_t x = (uint32_t)(q[1][0] - step * m_x / m_l);
+                const uint32_t y = (uint32_t)(q[1][1] - step * m_y / m_l);
+                const uint8_t red = _pixel_at(turn.rgba, size, size, x, y)[0];
+                if (red + 2 < single)
+                    log_warn(
+                        "join %d angle %g widths %u offset %g msaa %u inner pixel (%u,%u) red "
+                        "%u below one layer %u",
+                        joins[j], angles[a], w, offsets[o], samples[m], x, y, red, single);
+                AT(red + 2 >= single);
+            }
+            dvz_free(turn.rgba);
+        }
+    }
+    return 0;
+}
+
+
+
+/**
+ * Join a segment to a neighbour that crosses the near plane, with unequal widths.
+ *
+ * The neighbour is clipped at the near plane before projection, so it ends flat inside the view
+ * and never mirrors through the viewport center. The visible centerline oracle clips each segment
+ * independently in clip space. Pixels deep inside either visible body must be fully covered, and
+ * ink must stay within the stroke envelope of the visible centerline.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_app_offscreen_path_join_near_plane_neighbour(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    DvzCameraDesc camera = dvz_camera_desc();
+    camera.projection.fov_y = GLM_PI_4f;
+    camera.projection.near_clip = 0.1f;
+    camera.projection.far_clip = 100.0f;
+    // The second segment runs from the visible joint to behind the camera.
+    vec3 positions[3] = {{-0.6f, -0.1f, 0.0f}, {0.1f, -0.1f, 0.0f}, {0.3f, 0.2f, 3.5f}};
+    const float widths[3] = {12.0f, 6.0f, 6.0f};
+    const uint32_t size = 96;
+    const DvzPathJoin joins[] = {DVZ_PATH_JOIN_ROUND, DVZ_PATH_JOIN_MITER, DVZ_PATH_JOIN_BEVEL};
+    for (uint32_t j = 0; j < 3; j++)
+    {
+        AppPathFixture fixture = {
+            .width = size,
+            .height = size,
+            .point_count = 3,
+            .positions = (const vec3*)positions,
+            .widths = widths,
+            .start_cap = DVZ_SEGMENT_CAP_BUTT,
+            .end_cap = DVZ_SEGMENT_CAP_BUTT,
+            .join = joins[j],
+            .miter_limit = 4.0f,
+            .camera = &camera,
+            .alpha = 255,
+            .sample_count = 1,
+        };
+        AppRgbaCapture capture = {0};
+        vec4 clip[3] = {0};
+        if (_app_capture_path_fixture(suite, &fixture, &capture, clip) != 0)
+        {
+            tst_skip(suite, "GPU context creation failed");
+            return 0;
+        }
+        // The fixture really crosses the near plane, and only on its second segment.
+        AT(clip[0][2] + clip[0][3] > 0.0f && clip[1][2] + clip[1][3] > 0.0f);
+        AT(clip[2][2] + clip[2][3] < 0.0f);
+
+        vec4 a0 = {0}, b0 = {0}, a1 = {0}, b1 = {0};
+        glm_vec4_copy(clip[0], a0);
+        glm_vec4_copy(clip[1], b0);
+        glm_vec4_copy(clip[1], a1);
+        glm_vec4_copy(clip[2], b1);
+        AT(_app_clip_segment_near(a0, b0));
+        AT(_app_clip_segment_near(a1, b1));
+        vec2 s0[2] = {0}, s1[2] = {0};
+        _app_clip_to_px(a0, size, size, s0[0]);
+        _app_clip_to_px(b0, size, size, s0[1]);
+        _app_clip_to_px(a1, size, size, s1[0]);
+        _app_clip_to_px(b1, size, size, s1[1]);
+        // The near-clipped end width is the authored end width: the stroke model tapers in screen
+        // space between its frame endpoints.
+        const float envelope = (joins[j] == DVZ_PATH_JOIN_MITER ? 4.0f : 1.0f) * 6.0f + 1.5f;
+        uint32_t covered = 0;
+        for (uint32_t y = 0; y < size; y++)
+        {
+            for (uint32_t x = 0; x < size; x++)
+            {
+                const float cx = (float)x + 0.5f, cy = (float)y + 0.5f;
+                const float edge = fminf(
+                    _app_body_edge(s0[0], s0[1], widths[0], widths[1], cx, cy),
+                    _app_body_edge(s1[0], s1[1], widths[1], widths[2], cx, cy));
+                const uint8_t value = _pixel_at(capture.rgba, size, size, x, y)[0];
+                if (edge <= -1.0f)
+                {
+                    covered++;
+                    if (value < 250)
+                        log_warn(
+                            "near-plane join %d pixel (%u,%u) red %u inside a visible body",
+                            joins[j], x, y, value);
+                    AT(value >= 250);
+                }
+                if (value > 8)
+                {
+                    const float distance = fminf(
+                        _app_path_segment_distance(s0[0], s0[1], cx, cy),
+                        _app_path_segment_distance(s1[0], s1[1], cx, cy));
+                    const bool body = distance <= 0.5f * widths[0] + 1.5f;
+                    const bool join = hypotf(cx - s0[1][0], cy - s0[1][1]) <= envelope;
+                    if (!body && !join)
+                        log_warn(
+                            "near-plane join %d pixel (%u,%u) red %u outside the visible "
+                            "centerline envelope",
+                            joins[j], x, y, value);
+                    AT(body || join);
+                }
+            }
+        }
+        AT(covered > 0);
+        dvz_free(capture.rgba);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Incoming half of a miter join, bounded by the bisector: joint, incoming outer corner and tip.
+ *
+ * The tip is the intersection of the incoming outer offset line with the bisector line through
+ * the joint, independent of the outgoing width.
+ *
+ * @param q incoming start, joint and outgoing end, in pixels
+ * @param half half the incoming stroke width
+ * @param a output outer corner of the incoming segment at the joint
+ * @param tip output tip on the bisector
+ * @return whether the lines intersect
+ */
+static bool _app_incoming_half_miter(const double q[3][2], double half, vec2 a, vec2 tip)
+{
+    const double in_l = hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]);
+    const double out_l = hypot(q[2][0] - q[1][0], q[2][1] - q[1][1]);
+    const double din[2] = {(q[1][0] - q[0][0]) / in_l, (q[1][1] - q[0][1]) / in_l};
+    const double dout[2] = {(q[2][0] - q[1][0]) / out_l, (q[2][1] - q[1][1]) / out_l};
+    double nin[2] = {-din[1], din[0]};
+    if (nin[0] * dout[0] + nin[1] * dout[1] > 0.0)
+    {
+        nin[0] = -nin[0];
+        nin[1] = -nin[1];
+    }
+    // Bisector line through the joint: direction din - dout.
+    const double m[2] = {din[0] - dout[0], din[1] - dout[1]};
+    const double ax = q[1][0] + half * nin[0], ay = q[1][1] + half * nin[1];
+    // a + s din = joint + u m.
+    const double det = din[0] * (-m[1]) - din[1] * (-m[0]);
+    if (det == 0.0)
+        return false;
+    const double s = ((q[1][0] - ax) * (-m[1]) - (q[1][1] - ay) * (-m[0])) / det;
+    a[0] = (float)ax;
+    a[1] = (float)ay;
+    tip[0] = (float)(ax + s * din[0]);
+    tip[1] = (float)(ay + s * din[1]);
+    return true;
+}
+
+
+
+/**
+ * Draw the visible tip of a long miter whose joint and segments lie far outside the view.
+ *
+ * Screen points A = (-10000, 127), J = (-9000, 128.5) and B = (-10000, 130) in a 256 px view,
+ * width 40, miter limit 2000: the miter ratio is about 667, so the tip reaches x = 4333 and
+ * crosses the view around y = 128.5, while both centrelines lie more than 8192 px away. Each
+ * segment's frame must keep its whole footprint rather than a fixed margin. Pixels inside the
+ * analytic miter triangle must be covered and pixels outside it must stay dark.
+ *
+ * The second variant repeats the joint row with another style: A, J, J, B with widths 40, 40,
+ * 1, 1. Coincident rows keep their own styles, so the joint links the wide incoming segment to
+ * a narrow outgoing one whose own frame (8192 px margin) rejects it whole. The narrow footprint
+ * cannot hide the wide join: the incoming half of the miter, from the joint to the tip on the
+ * bisector, must still cross the view. The narrow outgoing half ends about 333 px past the
+ * joint, off view, so nothing may be drawn on the outgoing side of the bisector.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_app_offscreen_path_far_joint_miter_reaches_view(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    const uint32_t size = 256;
+    const double px[4][2] = {
+        {-10000.0, 127.0}, {-9000.0, 128.5}, {-9000.0, 128.5}, {-10000.0, 130.0}};
+    for (uint32_t variant = 0; variant < 2; variant++)
+    {
+        const bool duplicate = variant == 1;
+        const uint32_t count = duplicate ? 4 : 3;
+        // Source rows: A, J, B, or A, J, J, B.
+        const uint32_t rows[4] = {0, 1, duplicate ? 2 : 3, 3};
+        const float widths[2][4] = {{40.0f, 40.0f, 40.0f, 0.0f}, {40.0f, 40.0f, 1.0f, 1.0f}};
+        vec3 positions[4] = {0};
+        for (uint32_t i = 0; i < count; i++)
+            _app_px_to_ndc(size, size, px[rows[i]][0], px[rows[i]][1], positions[i]);
+        AppPathFixture fixture = {
+            .width = size,
+            .height = size,
+            .point_count = count,
+            .positions = (const vec3*)positions,
+            .widths = widths[variant],
+            .start_cap = DVZ_SEGMENT_CAP_BUTT,
+            .end_cap = DVZ_SEGMENT_CAP_BUTT,
+            .join = DVZ_PATH_JOIN_MITER,
+            .miter_limit = 2000.0f,
+            .alpha = 255,
+            .sample_count = 1,
+        };
+        AppRgbaCapture capture = {0};
+        vec4 clip[4] = {0};
+        if (_app_capture_path_fixture(suite, &fixture, &capture, clip) != 0)
+        {
+            tst_skip(suite, "GPU context creation failed");
+            return 0;
+        }
+        vec2 q[4] = {0};
+        for (uint32_t i = 0; i < count; i++)
+        {
+            _app_clip_to_px(clip[i], size, size, q[i]);
+            AT(fabsf(q[i][0] - (float)px[rows[i]][0]) < 1e-2f);
+            AT(fabsf(q[i][1] - (float)px[rows[i]][1]) < 1e-3f);
+        }
+        // Incoming start, joint and outgoing end.
+        vec2 abj[3] = {{q[0][0], q[0][1]}, {q[1][0], q[1][1]}, {q[count - 1][0], q[count - 1][1]}};
+        vec2 a = {0}, b = {0}, tip = {0};
+        AT(_app_miter_triangle(abj, 20.0f, a, b, tip));
+        // The tip is beyond the view, so the triangle crosses it from side to side.
+        AT(tip[0] > 4000.0f && tip[0] < 4700.0f);
+        vec2 c0 = {a[0], a[1]}, c1 = {b[0], b[1]};
+        if (duplicate)
+        {
+            // Only the wide incoming half: joint, incoming outer corner, tip on the bisector.
+            const double qd[3][2] = {
+                {abj[0][0], abj[0][1]}, {abj[1][0], abj[1][1]}, {abj[2][0], abj[2][1]}};
+            vec2 half_tip = {0};
+            AT(_app_incoming_half_miter(qd, 20.0, c0, half_tip));
+            AT(fabsf(half_tip[0] - tip[0]) < 1.0f && fabsf(half_tip[1] - tip[1]) < 1e-2f);
+            c1[0] = abj[1][0];
+            c1[1] = abj[1][1];
+            tip[0] = half_tip[0];
+            tip[1] = half_tip[1];
+        }
+
+        uint32_t inside = 0, outside = 0;
+        for (uint32_t y = 0; y < size; y++)
+        {
+            for (uint32_t x = 0; x < size; x++)
+            {
+                const float cx = (float)x + 0.5f, cy = (float)y + 0.5f;
+                const uint8_t value = _pixel_at(capture.rgba, size, size, x, y)[0];
+                if (_app_inside_triangle(c0, c1, tip, cx, cy, 1.5f))
+                {
+                    inside++;
+                    if (value < 230)
+                        log_warn(
+                            "far miter %u pixel (%u,%u) red %u inside the miter", variant, x, y,
+                            value);
+                    AT(value >= 230);
+                }
+                else if (!_app_inside_triangle(c0, c1, tip, cx, cy, -1.5f))
+                {
+                    outside++;
+                    if (value > 40)
+                        log_warn(
+                            "far miter %u pixel (%u,%u) red %u outside the miter", variant, x, y,
+                            value);
+                    AT(value <= 40);
+                }
+            }
+        }
+        if (duplicate)
+        {
+            // Three rows of ink across the full width: y centres 124.5 to 126.5.
+            AT(inside >= 3 * size);
+            AT(outside > size * (size - 12));
+        }
+        else
+        {
+            // About 12 rows of ink across the full width, and dark elsewhere.
+            AT(inside >= 8 * size);
+            AT(outside > size * (size - 20));
+        }
+        dvz_free(capture.rgba);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Edge distance of a constant-width straight body from a to b at (x, y), or a large value
+ * beyond its ends (double precision, independent of the shaders).
+ *
+ * @param a body start in pixels
+ * @param b body end in pixels
+ * @param width body width in pixels
+ * @param x pixel centre x
+ * @param y pixel centre y
+ * @return distance to the body edge, negative inside
+ */
+static double
+_app_far_body_edge(const double a[2], const double b[2], double width, double x, double y)
+{
+    const double dx = b[0] - a[0], dy = b[1] - a[1];
+    const double length = hypot(dx, dy);
+    const double along = ((x - a[0]) * dx + (y - a[1]) * dy) / length;
+    if (along < 0.0 || along > length)
+        return 1e9;
+    const double across = ((x - a[0]) * -dy + (y - a[1]) * dx) / length;
+    return fabs(across) - 0.5 * width;
+}
+
+
+
+/**
+ * Apply ownership between two long linked bodies whose joint lies far outside the view.
+ *
+ * Both segments run about 10000 px from a joint at x = -9000 back across a 256 px view, so the
+ * joint is far outside the view while both bodies overlap inside it. Three cases:
+ *
+ * - Duplicate rows A, J, J, B with widths 40, 40, 4, 4, miter limit 2000, alpha 128. The wide
+ *   frame keeps the joint (footprint about 40000 px) and the narrow frame cuts it near
+ *   x = -8192 (footprint about 4000 px). At (128.5, 142.5) both bodies cover fully; the pixel
+ *   must show one layer of alpha, not two.
+ * - The same rows lowered to y = 129 and B = (1000, 151.5), opaque. At (128.5, 149.5) the wide
+ *   body has only a fringe (edge 0.5) and the narrow body covers fully; the wide fringe must not
+ *   occlude the narrow stroke through the depth test.
+ * - Three rows with uniform width 30 and miter limit 4 (bevel), alpha 128: both frames cut the
+ *   joint (footprint 63 px, margin 8192 px), and both bodies still overlap in the view.
+ *
+ * The oracle is the union of the two bodies from the source points in double precision: every
+ * pixel at least 1.5 px inside either body shows exactly one layer (the single-layer red of a
+ * reference line, or full red when opaque), and every pixel at least 1.5 px outside both is dark.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_app_offscreen_path_far_joint_bodies_share_ownership(
+    TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    const uint32_t size = 256;
+    // Single-layer reference: one straight width-40 line at alpha 128.
+    vec3 line[2] = {0};
+    _app_px_to_ndc(size, size, 20.5, 64.5, line[0]);
+    _app_px_to_ndc(size, size, 236.5, 64.5, line[1]);
+    const float line_widths[2] = {40.0f, 40.0f};
+    AppPathFixture base = {
+        .width = size,
+        .height = size,
+        .point_count = 2,
+        .positions = (const vec3*)line,
+        .widths = line_widths,
+        .start_cap = DVZ_SEGMENT_CAP_BUTT,
+        .end_cap = DVZ_SEGMENT_CAP_BUTT,
+        .join = DVZ_PATH_JOIN_MITER,
+        .miter_limit = 4.0f,
+        .alpha = 128,
+        .sample_count = 1,
+    };
+    AppRgbaCapture baseline = {0};
+    if (_app_capture_path_fixture(suite, &base, &baseline, NULL) != 0)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+    const uint8_t single = _app_capture_max_red(&baseline);
+    dvz_free(baseline.rgba);
+    // One layer of alpha 128 is far from both black and two layers.
+    AT(single > 100 && single < 215);
+
+    typedef struct
+    {
+        uint32_t count;
+        double y_joint, y_far;
+        float widths[4];
+        float miter_limit;
+        uint8_t alpha;
+        double probe[2];
+    } BodyCase;
+    const BodyCase cases[3] = {
+        {4, 128.5, 143.5, {40.0f, 40.0f, 4.0f, 4.0f}, 2000.0f, 128, {128.5, 142.5}},
+        {4, 129.0, 151.5, {40.0f, 40.0f, 4.0f, 4.0f}, 2000.0f, 255, {128.5, 149.5}},
+        {3, 128.5, 143.5, {30.0f, 30.0f, 30.0f, 0.0f}, 4.0f, 128, {128.5, 135.5}},
+    };
+    for (uint32_t c = 0; c < 3; c++)
+    {
+        const BodyCase* bc = &cases[c];
+        const double a[2] = {1000.0, bc->y_joint};
+        const double j[2] = {-9000.0, bc->y_joint};
+        const double b[2] = {1000.0, bc->y_far};
+        // A, J, (J,) B; the duplicate joint row carries the outgoing style.
+        const double* rows[4] = {a, j, bc->count == 4 ? j : b, b};
+        vec3 positions[4] = {0};
+        for (uint32_t i = 0; i < bc->count; i++)
+            _app_px_to_ndc(size, size, rows[i][0], rows[i][1], positions[i]);
+        AppPathFixture fixture = base;
+        fixture.point_count = bc->count;
+        fixture.positions = (const vec3*)positions;
+        fixture.widths = bc->widths;
+        fixture.miter_limit = bc->miter_limit;
+        fixture.alpha = bc->alpha;
+        AppRgbaCapture capture = {0};
+        vec4 clip[4] = {0};
+        AT(_app_capture_path_fixture(suite, &fixture, &capture, clip) == 0);
+        for (uint32_t i = 0; i < bc->count; i++)
+        {
+            vec2 q = {0};
+            _app_clip_to_px(clip[i], size, size, q);
+            AT(fabsf(q[0] - (float)rows[i][0]) < 1e-2f);
+            AT(fabsf(q[1] - (float)rows[i][1]) < 1e-3f);
+        }
+        const double w_in = bc->widths[0];
+        const double w_out = bc->widths[bc->count - 1];
+        const bool opaque = bc->alpha == 255;
+
+        uint32_t deep = 0, dark = 0;
+        for (uint32_t y = 0; y < size; y++)
+        {
+            for (uint32_t x = 0; x < size; x++)
+            {
+                const double cx = x + 0.5, cy = y + 0.5;
+                const double e_in = _app_far_body_edge(a, j, w_in, cx, cy);
+                const double e_out = _app_far_body_edge(j, b, w_out, cx, cy);
+                const uint8_t red = _pixel_at(capture.rgba, size, size, x, y)[0];
+                if (fmin(e_in, e_out) <= -1.5)
+                {
+                    deep++;
+                    const bool ok = opaque ? red >= 230 : abs((int)red - (int)single) <= 3;
+                    if (!ok)
+                        log_warn(
+                            "far bodies case %u pixel (%u,%u) red %u, one layer %u (edges %.2f "
+                            "%.2f)",
+                            c, x, y, red, opaque ? 255 : single, e_in, e_out);
+                    AT(ok);
+                }
+                else if (e_in >= 1.5 && e_out >= 1.5)
+                {
+                    dark++;
+                    if (red > 4)
+                        log_warn("far bodies case %u pixel (%u,%u) red %u outside", c, x, y, red);
+                    AT(red <= 4);
+                }
+            }
+        }
+        // The probe pixel named in the case description is deep inside the narrow body.
+        AT(_app_far_body_edge(j, b, w_out, bc->probe[0], bc->probe[1]) <= -1.5);
+        // Both bodies cross the whole view: at least 20 deep rows and 150 dark rows.
+        AT(deep > 20 * size);
+        AT(dark > 150 * size);
+        dvz_free(capture.rgba);
+    }
+    return 0;
+}
+
+
+
+/**
  * Count red-dominant captured pixels.
  *
  * @param rgba captured RGBA8 pixels
@@ -11753,6 +13308,15 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_round_degenerate_envelope);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_nonfinite_rows_break_stroke);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_round_alpha_subdivision);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_dense_spike_reaches_extrema);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_joins_apply_alpha_once);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_miter_limit_falls_back_to_bevel);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_tapered_join_keeps_coverage);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_near_reversal_miter_limit);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_join_alpha_at_pixel_centers);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_join_near_plane_neighbour);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_far_joint_miter_reaches_view);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_far_joint_bodies_share_ownership);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_closed_star_seam_has_pixels);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_pixel_square_has_nonblank_pixels);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_points_edl_renders);

@@ -9,18 +9,19 @@
 
 #include "stroke.glsl"
 #include "path_gap.glsl"
+#include "path_join.glsl"
 
 layout(location = 0) in vec4 fragColor;
-layout(location = 1) noperspective in vec2 fragCoord;
-layout(location = 2) in float fragLength;
-layout(location = 3) noperspective in float fragLineWidth;
-layout(location = 4) in float fragHasPrev;
-layout(location = 5) in float fragHasNext;
-layout(location = 6) noperspective in vec2 fragBevelDistance;
-layout(location = 7) in float fragJoinSplitDistance;
+layout(location = 1) noperspective in vec2 fragPixel;
+layout(location = 2) flat in vec4 fragPoints01;
+layout(location = 3) flat in vec4 fragPoints23;
+layout(location = 4) flat in vec4 fragWidths;
+layout(location = 5) flat in vec2 fragNextWidths;
+layout(location = 6) flat in uint fragEnds;
 
 layout(location = 8) noperspective in vec3 fragGapStart;
 layout(location = 9) noperspective in vec3 fragGapEnd;
+layout(location = 10) flat in vec4 fragNears;
 
 layout(location = 0) out vec4 outColor;
 
@@ -37,77 +38,9 @@ layout(set = 1, binding = 0) uniform SceneMaterial {
 
 void main()
 {
-    float distance = fragCoord.y;
-    float alpha = dvz_stroke_alpha(distance, fragLineWidth);
-    int joinType = int(round(material.params.z));
-    // Bias the shared boundary identically on both sides. Request-centered
-    // queries can put a pixel exactly on a joint; interpolation roundoff must
-    // not make both adjacent segments reject that pixel.
-    const float splitBoundary = -1e-4;
-    if (joinType == 1 &&
-        (fragBevelDistance.x < splitBoundary || fragBevelDistance.y >= splitBoundary))
-        discard;
-    float aa = 1.0;
-    if (fragCoord.x < 0.0)
-    {
-        if (fragHasPrev >= 0.5 && joinType == 1)
-        {
-            distance = length(fragCoord);
-            alpha = dvz_stroke_alpha(distance, fragLineWidth);
-        }
-        else if (fragHasPrev < 0.5)
-        {
-            int capType = int(round(material.params.x));
-            alpha = dvz_stroke_cap_alpha(capType, -fragCoord.x, fragCoord.y, fragLineWidth);
-            distance = dvz_stroke_cap_distance(capType, fragCoord.x, fragCoord.y, fragLineWidth);
-        }
-    }
-    else if (fragCoord.x > fragLength)
-    {
-        if (fragHasNext >= 0.5 && joinType == 1)
-        {
-            distance = length(fragCoord - vec2(fragLength, 0.0));
-            alpha = dvz_stroke_alpha(distance, fragLineWidth);
-        }
-        else if (fragHasNext < 0.5)
-        {
-            int capType = int(round(material.params.y));
-            alpha = dvz_stroke_cap_alpha(
-                capType, fragCoord.x - fragLength, fragCoord.y, fragLineWidth);
-            distance = dvz_stroke_cap_distance(
-                capType, fragCoord.x - fragLength, fragCoord.y, fragLineWidth);
-        }
-    }
-
-    float miterLimit = max(material.params.w, 1.0);
-    float miterClip = (miterLimit - 1.0) * (fragLineWidth * 0.5) + aa;
-    float bevelClip = aa;
-    bool startBevel = joinType == 2 && fragCoord.x < 0.0 && fragHasPrev >= 0.5;
-    bool endBevel = joinType == 2 && fragCoord.x > fragLength && fragHasNext >= 0.5;
-    if (startBevel)
-    {
-        if (fragBevelDistance.x > abs(distance) + bevelClip)
-            distance = fragBevelDistance.x - bevelClip;
-        alpha = dvz_stroke_alpha(distance, fragLineWidth);
-    }
-    else if (endBevel)
-    {
-        if (fragBevelDistance.y > abs(distance) + bevelClip)
-            distance = fragBevelDistance.y - bevelClip;
-        alpha = dvz_stroke_alpha(distance, fragLineWidth);
-    }
-    else if (fragCoord.x < 0.0 && fragHasPrev >= 0.5 && joinType == 0)
-    {
-        if (fragBevelDistance.x > abs(distance) + miterClip)
-            distance = fragBevelDistance.x - miterClip;
-        alpha = dvz_stroke_alpha(distance, fragLineWidth);
-    }
-    else if (fragCoord.x > fragLength && fragHasNext >= 0.5 && joinType == 0)
-    {
-        if (fragBevelDistance.y > abs(distance) + miterClip)
-            distance = fragBevelDistance.y - miterClip;
-        alpha = dvz_stroke_alpha(distance, fragLineWidth);
-    }
+    float alpha = dvz_path_coverage(
+        fragPixel, fragPoints01, fragPoints23, fragNears, fragWidths, fragNextWidths, fragEnds,
+        material.params);
     alpha *= dvz_path_endpoint_coverage(fragGapStart, fragGapEnd);
     if (alpha <= 0.0)
         discard;

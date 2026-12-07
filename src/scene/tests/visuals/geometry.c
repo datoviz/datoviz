@@ -16,6 +16,7 @@
 
 #include "common.h"
 #include "sampled_plane_utils.h"
+#include "visuals/stroke/internal.h"
 
 
 
@@ -2206,7 +2207,132 @@ int test_scene_path_glsl_executes(TstContext* suite, const TstCase* item)
 
 
 /**
+ * Return the byte size of one vertex attribute format used by stroke pipelines.
+ *
+ * @param format vertex attribute format
+ * @return byte size, or 0 for a format this check does not expect
+ */
+static uint32_t _path_layout_format_size(uint32_t format)
+{
+    switch (format)
+    {
+    case DVZ_FORMAT_R8G8B8A8_UNORM:
+    case DVZ_FORMAT_R32_SFLOAT:
+    case DVZ_FORMAT_R32_UINT:
+        return 4;
+    case DVZ_FORMAT_R32G32_SFLOAT:
+        return 8;
+    case DVZ_FORMAT_R32G32B32_SFLOAT:
+        return 12;
+    case DVZ_FORMAT_R32G32B32A32_SFLOAT:
+        return 16;
+    default:
+        return 0;
+    }
+}
+
+
+
+/**
+ * Check the vertex layout of one stroked path pipeline against the path shader ABI.
+ *
+ * Every attribute reads inside its binding stride from a distinct location, the layout stays
+ * within 8 vertex buffers and the 16 vertex attributes WebGPU guarantees, and the packed width
+ * binding feeds the segment's own widths and both neighbours' widths at their joints (locations
+ * 5 and 10, as tools/check_scene_shader_abi.py requires of the path stages). This is a layout
+ * check only; rendering tests own coverage.
+ *
+ * @param cmd create-render-pipeline command of a path pipeline
+ * @return 0 when the layout matches
+ */
+static int _path_check_vertex_layout(const DvzDrp2Command* cmd)
+{
+    ANN(cmd);
+    const uint32_t binding_count = cmd->u.create_render_pipeline.binding_count;
+    const uint32_t attr_count = cmd->u.create_render_pipeline.attr_count;
+    AT(binding_count == 8);
+    AT(attr_count <= 16);
+    int32_t by_location[16];
+    for (uint32_t i = 0; i < 16; i++)
+        by_location[i] = -1;
+    for (uint32_t i = 0; i < attr_count; i++)
+    {
+        const uint32_t location = cmd->u.create_render_pipeline.attr_locations[i];
+        const uint32_t binding = cmd->u.create_render_pipeline.attr_bindings[i];
+        const uint32_t size =
+            _path_layout_format_size(cmd->u.create_render_pipeline.attr_formats[i]);
+        AT(location < 16 && by_location[location] < 0);
+        by_location[location] = (int32_t)i;
+        AT(binding < binding_count && size > 0);
+        AT(cmd->u.create_render_pipeline.attr_offsets[i] + size <=
+           cmd->u.create_render_pipeline.binding_strides[binding]);
+    }
+    // Four positions, color or identity, widths, flags, distance and both endpoint disks, and the
+    // neighbour widths: locations 0 to 10.
+    for (uint32_t location = 0; location <= 10; location++)
+        AT(by_location[location] >= 0);
+
+    // Packed widths: (start, end, previous joint, previous far) then (next joint, next far).
+    const uint32_t own = (uint32_t)by_location[5];
+    const uint32_t next = (uint32_t)by_location[10];
+    const uint32_t width_binding = cmd->u.create_render_pipeline.attr_bindings[own];
+    AT(cmd->u.create_render_pipeline.attr_bindings[next] == width_binding);
+    AT(cmd->u.create_render_pipeline.binding_strides[width_binding] ==
+       DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float));
+    AT(cmd->u.create_render_pipeline.attr_formats[own] == DVZ_FORMAT_R32G32B32A32_SFLOAT);
+    AT(cmd->u.create_render_pipeline.attr_offsets[own] == 0);
+    AT(cmd->u.create_render_pipeline.attr_formats[next] == DVZ_FORMAT_R32G32_SFLOAT);
+    AT(cmd->u.create_render_pipeline.attr_offsets[next] == 4 * sizeof(float));
+
+    // Path distance and the two endpoint disks share one 9-float binding.
+    const uint32_t distance = (uint32_t)by_location[7];
+    const uint32_t disk_binding = cmd->u.create_render_pipeline.attr_bindings[distance];
+    AT(cmd->u.create_render_pipeline.binding_strides[disk_binding] ==
+       DVZ_PATH_VERTEX_DATA_FLOATS * sizeof(float));
+    AT(cmd->u.create_render_pipeline.attr_bindings[by_location[8]] == disk_binding);
+    AT(cmd->u.create_render_pipeline.attr_bindings[by_location[9]] == disk_binding);
+    AT(cmd->u.create_render_pipeline.attr_offsets[by_location[8]] == sizeof(float));
+    AT(cmd->u.create_render_pipeline.attr_offsets[by_location[9]] == 5 * sizeof(float));
+    return 0;
+}
+
+
+
+/**
+ * Check the uploaded packed path widths of the line-width fixture.
+ *
+ * Segments: 3 -> 6 and 6 -> 9 in the first subpath, 5 -> 2 in the second. Each vertex carries
+ * its segment's widths and the actual widths of the neighbour across each joint; open ends and
+ * the subpath break repeat the segment's own width.
+ *
+ * @param cmd write-buffer command of the line_width buffer
+ * @return 0 when the payload matches
+ */
+static int _path_check_width_payload(const DvzDrp2Command* cmd)
+{
+    ANN(cmd);
+    const float expected[3][DVZ_PATH_VERTEX_WIDTH_FLOATS] = {
+        {3, 6, 3, 3, 6, 9},
+        {6, 9, 6, 3, 9, 9},
+        {5, 2, 5, 5, 2, 2},
+    };
+    AT(cmd->u.write_buffer.offset == 0);
+    AT(cmd->u.write_buffer.size == 12 * DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float));
+    const float* widths = (const float*)cmd->u.write_buffer.data_raw;
+    ANN(widths);
+    for (uint32_t v = 0; v < 12; v++)
+        for (uint32_t k = 0; k < DVZ_PATH_VERTEX_WIDTH_FLOATS; k++)
+            AC(widths[DVZ_PATH_VERTEX_WIDTH_FLOATS * v + k], expected[v / 4][k], 1e-6f);
+    return 0;
+}
+
+
+
+/**
  * Verify line-width path visuals lower to the scene.path stroke pipeline.
+ *
+ * Both shader formats must use the path vertex layout the shaders declare, and the derived width
+ * payload must carry each segment's widths and its neighbours' widths at their joints.
  *
  * @param suite the active test suite
  * @param item the active test item
@@ -2263,6 +2389,7 @@ int test_scene_path_line_width_emit_glsl(TstContext* suite, const TstCase* item)
     bool found_set_index = false;
     bool found_draw_indexed = false;
     bool found_material_bg = false;
+    bool found_width_payload = false;
     uint32_t set_vertex_buffer_count = 0;
     for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
     {
@@ -2275,8 +2402,16 @@ int test_scene_path_line_width_emit_glsl(TstContext* suite, const TstCase* item)
             {
                 found_pipeline = true;
                 AT(cmd->u.create_render_pipeline.topology == DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-                AT(cmd->u.create_render_pipeline.binding_count == 8);
-                AT(cmd->u.create_render_pipeline.attr_count == 10);
+                AT(_path_check_vertex_layout(cmd) == 0);
+            }
+        }
+        else if (cmd->type == DVZ_DRP2_COMMAND_WRITE_BUFFER)
+        {
+            const char* label = dvz_drp2_stream_label(stream, cmd->u.write_buffer.buffer_id);
+            if (label != NULL && strstr(label, "line_width") != NULL)
+            {
+                AT(_path_check_width_payload(cmd) == 0);
+                found_width_payload = true;
             }
         }
         else if (cmd->type == DVZ_DRP2_COMMAND_SET_VERTEX_BUFFER)
@@ -2293,6 +2428,7 @@ int test_scene_path_line_width_emit_glsl(TstContext* suite, const TstCase* item)
     AT(found_set_index);
     AT(found_draw_indexed);
     AT(found_material_bg);
+    AT(found_width_payload);
     AT(set_vertex_buffer_count == 8);
 
     _test_scene_stream_destroy(stream);
@@ -2306,16 +2442,14 @@ int test_scene_path_line_width_emit_glsl(TstContext* suite, const TstCase* item)
     for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
     {
         const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
-        if (cmd->type == DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE &&
-            cmd->u.create_render_pipeline.attr_count == 10)
+        if (cmd->type == DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE)
         {
-            AT(cmd->u.create_render_pipeline.binding_count == 8);
-            AT(cmd->u.create_render_pipeline.binding_strides[7] == 9 * sizeof(float));
-            AT(cmd->u.create_render_pipeline.attr_bindings[8] == 7);
-            AT(cmd->u.create_render_pipeline.attr_bindings[9] == 7);
-            AT(cmd->u.create_render_pipeline.attr_offsets[8] == sizeof(float));
-            AT(cmd->u.create_render_pipeline.attr_offsets[9] == 5 * sizeof(float));
-            found_wgsl_path_pipeline = true;
+            const char* label = dvz_drp2_stream_label(stream, cmd->u.create_render_pipeline.id);
+            if (label != NULL && strstr(label, "_pipe_pathw") == label)
+            {
+                AT(_path_check_vertex_layout(cmd) == 0);
+                found_wgsl_path_pipeline = true;
+            }
         }
         if (cmd->type == DVZ_DRP2_COMMAND_CREATE_SHADER_MODULE &&
             strcmp(cmd->u.create_shader_module.format, "wgsl") == 0 &&

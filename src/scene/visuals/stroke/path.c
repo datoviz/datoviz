@@ -29,12 +29,6 @@
 /*  Macros                                                                                       */
 /*************************************************************************************************/
 
-#define DVZ_PATH_VERTEX_SIDE_NEGATIVE 0x01u
-#define DVZ_PATH_VERTEX_ENDPOINT_END  0x02u
-#define DVZ_PATH_VERTEX_HAS_PREV      0x04u
-#define DVZ_PATH_VERTEX_HAS_NEXT      0x08u
-#define DVZ_PATH_VERTEX_SUBPATH_START 0x10u
-#define DVZ_PATH_VERTEX_SUBPATH_END   0x20u
 
 
 /*************************************************************************************************/
@@ -346,6 +340,55 @@ void _path_stroke_endpoint_disks(
 
 
 /**
+ * Copy each emitted segment's neighbour widths into its packed width payload.
+ *
+ * The segments of one subpath are emitted in order, four vertices each, and slots 0 and 1 of
+ * every vertex already hold the segment's own start and end widths. A segment with a previous
+ * neighbour follows it directly, except across the closing joint of a ring, where the previous
+ * neighbour is the last segment of the subpath. Both segments of a joint then evaluate the same
+ * ownership test with the same widths. The closing joint is flagged on both of its segments so
+ * that ties still go to the lower segment index.
+ *
+ * @param widths packed DVZ_PATH_VERTEX_WIDTH_FLOATS widths per vertex
+ * @param flags DVZ_PATH_VERTEX_* flags per vertex
+ * @param first_segment first emitted segment of the subpath
+ * @param end_segment one past the last emitted segment of the subpath
+ * @param closed whether the subpath is a ring
+ */
+void _path_stroke_link_neighbours(
+    float* widths, uint32_t* flags, uint64_t first_segment, uint64_t end_segment, bool closed)
+{
+    ANN(widths);
+    ANN(flags);
+    const uint64_t stride = 4 * DVZ_PATH_VERTEX_WIDTH_FLOATS;
+    for (uint64_t s = first_segment; s < end_segment; s++)
+    {
+        const bool has_prev = (flags[4 * s] & DVZ_PATH_VERTEX_HAS_PREV) != 0;
+        const bool has_next = (flags[4 * s] & DVZ_PATH_VERTEX_HAS_NEXT) != 0;
+        const uint64_t prev = s > first_segment ? s - 1 : end_segment - 1;
+        const uint64_t next = s + 1 < end_segment ? s + 1 : first_segment;
+        const float* self = &widths[stride * s];
+        const float* prev_widths = has_prev ? &widths[stride * prev] : self;
+        const float* next_widths = has_next ? &widths[stride * next] : self;
+        // Without a neighbour the shader ignores these slots; keep them finite.
+        const float link[4] = {
+            has_prev ? prev_widths[1] : self[0], has_prev ? prev_widths[0] : self[0],
+            has_next ? next_widths[0] : self[1], has_next ? next_widths[1] : self[1]};
+        uint32_t wrap = 0;
+        wrap |= closed && has_prev && s == first_segment ? DVZ_PATH_VERTEX_WRAP_START : 0u;
+        wrap |= closed && has_next && s + 1 == end_segment ? DVZ_PATH_VERTEX_WRAP_END : 0u;
+        for (uint32_t j = 0; j < 4; j++)
+        {
+            float* dst = &widths[stride * s + DVZ_PATH_VERTEX_WIDTH_FLOATS * j];
+            dvz_memcpy(dst + 2, sizeof(link), link, sizeof(link));
+            flags[4 * s + j] |= wrap;
+        }
+    }
+}
+
+
+
+/**
  * Rebuild one path visual's derived adjacency-style upload cache.
  *
  * @param visual the path visual
@@ -409,7 +452,9 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
         !_path_stroke_cache_resize(
             (void**)&cache->position_next, vertex_count, 3 * sizeof(float)) ||
         !_path_stroke_cache_resize((void**)&cache->color, vertex_count, sizeof(DvzColor)) ||
-        !_path_stroke_cache_resize((void**)&cache->line_width, vertex_count, sizeof(float)) ||
+        !_path_stroke_cache_resize(
+            (void**)&cache->line_width, vertex_count,
+            DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float)) ||
         !_path_stroke_cache_resize((void**)&cache->path_flags, vertex_count, sizeof(uint32_t)) ||
         !_path_stroke_cache_resize(
             (void**)&cache->path_distance, vertex_count,
@@ -440,6 +485,7 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
             use_gaps ? _visual_family_state(visual)->path.gap_start_px : 0.0f,
             use_gaps ? _visual_family_state(visual)->path.gap_end_px : 0.0f, disks);
         float cumulative = 0.0f;
+        const uint64_t first_segment = segment;
         for (uint32_t i = 0; i + 1 < length; i++)
         {
             uint64_t i0 = offset + i;
@@ -478,7 +524,9 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
                     3 * sizeof(float));
                 dvz_memcpy(
                     &cache->color[dst], sizeof(DvzColor), &color[point_idx], sizeof(DvzColor));
-                cache->line_width[dst] = line_width[point_idx];
+                float* widths = &cache->line_width[DVZ_PATH_VERTEX_WIDTH_FLOATS * dst];
+                widths[0] = line_width[rows[1]];
+                widths[1] = line_width[rows[2]];
                 cache->path_flags[dst] = _path_stroke_vertex_flags(
                     side_negative, endpoint_end, has_prev, has_next, subpath_start, subpath_end);
                 float* endpoint_data = &cache->path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * dst];
@@ -494,6 +542,8 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
             segment++;
             cumulative += edge_length;
         }
+        _path_stroke_link_neighbours(
+            cache->line_width, cache->path_flags, first_segment, segment, closed);
         offset += length;
     }
     cache->point_count = point_count;
@@ -509,7 +559,9 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
         dvz_memset(cache->position_end, 12 * sizeof(float), 0, 12 * sizeof(float));
         dvz_memset(cache->position_next, 12 * sizeof(float), 0, 12 * sizeof(float));
         dvz_memset(cache->color, 4 * sizeof(DvzColor), 0, 4 * sizeof(DvzColor));
-        dvz_memset(cache->line_width, 4 * sizeof(float), 0, 4 * sizeof(float));
+        dvz_memset(
+            cache->line_width, 4 * DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float), 0,
+            4 * DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float));
         dvz_memset(cache->path_flags, 4 * sizeof(uint32_t), 0, 4 * sizeof(uint32_t));
         dvz_memset(
             cache->path_distance, 4 * DVZ_PATH_VERTEX_DATA_FLOATS * sizeof(float), 0,

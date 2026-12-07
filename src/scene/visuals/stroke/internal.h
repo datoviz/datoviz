@@ -63,6 +63,8 @@ bool _path_stroke_edge_topology(
 void _path_stroke_endpoint_disks(
     const float* position, uint64_t offset, uint32_t length, float start_px, float end_px,
     float out_disks[8]);
+void _path_stroke_link_neighbours(
+    float* widths, uint32_t* flags, uint64_t first_segment, uint64_t end_segment, bool closed);
 bool _path_stroke_cache_rebuild(DvzVisual* visual);
 bool _stroke_quad_segment_upload_payloads(
     DvzVisual* visual, DvzVisualUploadPayload* out_payloads, uint32_t* out_count);
@@ -100,3 +102,19 @@ int _stroke_set_path_subpaths(
 
 // Packed private path-distance payload: distance + two xyz/radius endpoint disks.
 #define DVZ_PATH_VERTEX_DATA_FLOATS 9u
+
+// Packed private path width payload: the segment's start and end widths, then the previous
+// segment's joint and far widths, then the next segment's joint and far widths. The join shader
+// needs the neighbours' actual coverage to decide pixel ownership at a joint.
+#define DVZ_PATH_VERTEX_WIDTH_FLOATS 6u
+
+// Private path vertex flags shared by the render cache and the query request.
+#define DVZ_PATH_VERTEX_SIDE_NEGATIVE 0x01u
+#define DVZ_PATH_VERTEX_ENDPOINT_END  0x02u
+#define DVZ_PATH_VERTEX_HAS_PREV      0x04u
+#define DVZ_PATH_VERTEX_HAS_NEXT      0x08u
+#define DVZ_PATH_VERTEX_SUBPATH_START 0x10u
+#define DVZ_PATH_VERTEX_SUBPATH_END   0x20u
+// The start (end) joint closes a ring: the neighbour across it has the higher segment index.
+#define DVZ_PATH_VERTEX_WRAP_START 0x40u
+#define DVZ_PATH_VERTEX_WRAP_END   0x80u

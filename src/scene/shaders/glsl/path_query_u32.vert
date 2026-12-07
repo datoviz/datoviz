@@ -4,6 +4,8 @@
 #include "stroke.glsl"
 #define DVZ_PATH_GAP_VERTEX
 #include "path_gap.glsl"
+#define DVZ_PATH_JOIN_VERTEX
+#include "path_join.glsl"
 
 layout(set = 1, binding = 0) uniform SceneMaterial {
     vec4 params;
@@ -21,52 +23,33 @@ layout(location = 1) in vec3 inPositionStart;
 layout(location = 2) in vec3 inPositionEnd;
 layout(location = 3) in vec3 inPositionNext;
 layout(location = 4) in uint inId;
-layout(location = 5) in float inLineWidth;
+// Start, end, previous joint and previous far widths; the next widths follow at location 10.
+layout(location = 5) in vec4 inWidths;
 layout(location = 6) in uint inPathFlags;
 layout(location = 7) in float inPathDistance;
 layout(location = 8) in vec4 inEndpointStart;
 layout(location = 9) in vec4 inEndpointEnd;
+layout(location = 10) in vec2 inNextWidths;
 
-layout(location = 0) noperspective out vec2 fragCoord;
-layout(location = 1) out float fragLength;
-layout(location = 2) noperspective out float fragLineWidth;
-layout(location = 3) out float fragHasPrev;
-layout(location = 4) out float fragHasNext;
-layout(location = 5) noperspective out vec2 fragBevelDistance;
-layout(location = 6) out float fragJoinSplitDistance;
+layout(location = 0) noperspective out vec2 fragPixel;
+layout(location = 1) flat out vec4 fragPoints01;
+layout(location = 2) flat out vec4 fragPoints23;
+layout(location = 3) flat out vec4 fragWidths;
+layout(location = 4) flat out vec2 fragNextWidths;
+layout(location = 5) flat out uint fragEnds;
 layout(location = 7) flat out uint fragId;
 
 layout(location = 8) noperspective out vec3 fragGapStart;
 layout(location = 9) noperspective out vec3 fragGapEnd;
+// Near ends of the previous and next frames.
+layout(location = 10) flat out vec4 fragNears;
 
 const uint SIDE_NEGATIVE = 0x01u;
 const uint ENDPOINT_END = 0x02u;
 const uint HAS_PREV = 0x04u;
 const uint HAS_NEXT = 0x08u;
-
-vec2 safeNormalize(vec2 v, vec2 fallback)
-{
-    float n = length(v);
-    if (n <= 1e-6)
-        return fallback;
-    return v / n;
-}
-
-float lineDistance(vec2 p0, vec2 p1, vec2 p)
-{
-    vec2 v = p1 - p0;
-    float l2 = max(dot(v, v), 1e-6);
-    float u = dot(p - p0, v) / l2;
-    vec2 h = p0 + u * v;
-    return length(p - h);
-}
-
-float computeU(vec2 p0, vec2 p1, vec2 p)
-{
-    vec2 v = p1 - p0;
-    float l = max(length(v), 1e-6);
-    return dot(p - p0, v) / l;
-}
+const uint WRAP_START = 0x40u;
+const uint WRAP_END = 0x80u;
 
 void main()
 {
@@ -77,169 +60,128 @@ void main()
     bool hasPrev = (inPathFlags & HAS_PREV) != 0u;
     bool hasNext = (inPathFlags & HAS_NEXT) != 0u;
     float side = sideNegative ? -1.0 : 1.0;
-    float strokeWidth = max(inLineWidth, 0.0);
-    float halfWidth = dvz_stroke_outer_half_width(strokeWidth);
+    float startWidth = max(inWidths.x, 0.0);
+    float endWidth = max(inWidths.y, 0.0);
     int joinType = int(round(material.params.z));
     float miterLimit = max(material.params.w, 1.0);
-    float miterLengthLimit = dvz_stroke_miter_length_limit(strokeWidth, miterLimit);
-    float nonMiterScale = mix(1.0, 2.5, smoothstep(12.0, 48.0, strokeWidth));
-    float nonMiterLengthLimit = max(nonMiterScale * (strokeWidth * 0.5) + 2.0, halfWidth);
-    float joinLengthLimit = joinType == 0 ? miterLengthLimit : nonMiterLengthLimit;
-    float lateralMarginPx = halfWidth;
-    if (hasPrev || hasNext)
-        lateralMarginPx = max(lateralMarginPx, joinLengthLimit);
-    if (!hasPrev)
-    {
-        int startCap = int(round(material.params.x));
-        lateralMarginPx =
-            max(lateralMarginPx, dvz_stroke_cap_clip_radius(startCap, strokeWidth));
-    }
-    if (!hasNext)
-    {
-        int endCap = int(round(material.params.y));
-        lateralMarginPx = max(lateralMarginPx, dvz_stroke_cap_clip_radius(endCap, strokeWidth));
-    }
+    int startCap = int(round(material.params.x));
+    int endCap = int(round(material.params.y));
 
-    vec4 p0Clip = transform(inPositionPrev);
-    vec4 p1Clip = transform(inPositionStart);
-    vec4 p2Clip = transform(inPositionEnd);
-    vec4 p3Clip = transform(inPositionNext);
+    precise vec4 p0Clip = transform(inPositionPrev);
+    precise vec4 p1Clip = transform(inPositionStart);
+    precise vec4 p2Clip = transform(inPositionEnd);
+    precise vec4 p3Clip = transform(inPositionNext);
 
-    // Picking has to agree with rendering, so this mirrors path.vert exactly:
-    // clip before projecting, because deviceClipToTopLeftPixel() mirrors a
-    // behind-camera vertex through the viewport centre rather than dropping it.
-    vec4 startOriginal = p1Clip;
-    vec4 endOriginal = p2Clip;
-    if (!dvz_stroke_clip_to_view(p1Clip, p2Clip, lateralMarginPx, viewport.rect.zw))
+    // Canonical frames: this segment, and each neighbour exactly as it frames itself.
+    // Nothing is projected before it is clipped: deviceClipToTopLeftPixel() mirrors a
+    // behind-camera vertex through the viewport centre rather than discarding it.
+    vec4 startClip = p1Clip;
+    vec4 endClip = p2Clip;
+    if (!dvz_path_frame(
+            startClip, endClip, viewport.rect.zw, startWidth, endWidth, material.params))
     {
         gl_Position = vec4(2.0, 2.0, 1.0, 1.0);
-        fragCoord = vec2(0.0);
-        fragLength = 0.0;
-        fragLineWidth = 0.0;
-        fragHasPrev = 0.0;
-        fragHasNext = 0.0;
-        fragBevelDistance = vec2(0.0);
-        fragJoinSplitDistance = 0.0;
         fragId = inId;
+        fragPixel = vec2(0.0);
+        fragPoints01 = vec4(0.0);
+        fragPoints23 = vec4(0.0);
+        fragNears = vec4(0.0);
+        fragWidths = vec4(0.0);
+        fragNextWidths = vec2(0.0);
+        fragEnds = 0u;
         return;
     }
-    bool startClipped = p1Clip != startOriginal;
-    bool endClipped = p2Clip != endOriginal;
-    bool joinPrev = hasPrev && !startClipped;
-    bool joinNext = hasNext && !endClipped;
-    if (joinPrev)
-        joinPrev = dvz_stroke_clip_near(p0Clip, p1Clip);
-    if (joinNext)
-        joinNext = dvz_stroke_clip_near(p3Clip, p2Clip);
-    hasPrev = hasPrev || startClipped;
-    hasNext = hasNext || endClipped;
+    // An end the frustum cut is neither a join nor a cap: it ends flat on the boundary. A
+    // joint inside both frames is the same point for both of its segments.
+    bool keptStart = startClip == p1Clip;
+    bool keptEnd = endClip == p2Clip;
+    bool capStart = !hasPrev && keptStart;
+    bool capEnd = !hasNext && keptEnd;
+    // Each neighbour frames itself with its own widths, and both segments of a joint derive
+    // the same facts from the same values: whether each is drawn (then both bodies take part
+    // in ownership) and whether each frame keeps the joint (then it draws its half of the
+    // join). See dvz_path_neighbour().
+    DvzPathNeighbour prev = dvz_path_neighbour(
+        p0Clip, p1Clip, true, hasPrev, keptStart, viewport.rect.zw, max(inWidths.w, 0.0),
+        max(inWidths.z, 0.0), startWidth, endWidth, material.params);
+    DvzPathNeighbour next = dvz_path_neighbour(
+        p2Clip, p3Clip, false, hasNext, keptEnd, viewport.rect.zw, max(inNextWidths.x, 0.0),
+        max(inNextWidths.y, 0.0), startWidth, endWidth, material.params);
+    bool joinPrev = prev.selfJoin;
+    bool joinNext = next.selfJoin;
 
-    vec2 p0 = deviceClipToTopLeftPixel(p0Clip);
-    vec2 p1 = deviceClipToTopLeftPixel(p1Clip);
-    vec2 p2 = deviceClipToTopLeftPixel(p2Clip);
-    vec2 p3 = deviceClipToTopLeftPixel(p3Clip);
+    vec2 q1 = deviceClipToTopLeftPixel(startClip);
+    vec2 q2 = deviceClipToTopLeftPixel(endClip);
+    vec2 q0 = prev.link || joinPrev ? deviceClipToTopLeftPixel(prev.farClip) : q1;
+    vec2 q3 = next.link || joinNext ? deviceClipToTopLeftPixel(next.farClip) : q2;
+    // A joint both frames keep is this segment's own endpoint.
+    vec2 r1 = prev.otherJoin && joinPrev ? q1 : deviceClipToTopLeftPixel(prev.nearClip);
+    vec2 r2 = next.otherJoin && joinNext ? q2 : deviceClipToTopLeftPixel(next.nearClip);
 
-    vec2 v0 = safeNormalize(p1 - p0, vec2(1.0, 0.0));
-    vec2 v1 = safeNormalize(p2 - p1, v0);
-    vec2 v2 = safeNormalize(p3 - p2, v1);
-    if (!joinPrev)
-        v0 = v1;
-    if (!joinNext)
-        v2 = v1;
-    vec2 n0 = vec2(-v0.y, v0.x);
+    float lengthPx = 0.0;
+    vec2 v1 = dvz_path_direction(q2 - q1, lengthPx);
     vec2 n1 = vec2(-v1.y, v1.x);
-    vec2 n2 = vec2(-v2.y, v2.x);
 
-    float lengthPx = length(p2 - p1);
-    vec2 miterStart = safeNormalize(n0 + n1, n1);
-    vec2 miterEnd = safeNormalize(n1 + n2, n1);
-    float denomStart = dot(miterStart, n1);
-    float denomEnd = dot(miterEnd, n1);
-    float lengthStart = denomStart > 1e-3 ? halfWidth / denomStart : halfWidth;
-    float lengthEnd = denomEnd > 1e-3 ? halfWidth / denomEnd : halfWidth;
-    lengthStart = min(lengthStart, joinLengthLimit);
-    lengthEnd = min(lengthEnd, joinLengthLimit);
-
-    int capType = endpointEnd ? int(round(material.params.y)) : int(round(material.params.x));
-    vec2 pixel = p1;
+    // The quad holds the body at its widest, the join halves and the caps: see path_join.glsl.
+    float halfWidth = dvz_stroke_outer_half_width(max(startWidth, endWidth));
+    vec2 pixel = q1;
     if (!endpointEnd)
     {
-        if (!hasPrev)
+        // A cut end needs only the padding; a join end its reach plus the padding.
+        float extension = capStart ? 0.0 : DVZ_PATH_QUAD_PAD_PX;
+        float lateral = halfWidth;
+        if (joinPrev)
         {
-            float capExtension = dvz_stroke_cap_extension(capType, strokeWidth);
-            float capHalfWidth = dvz_stroke_cap_half_width(capType, strokeWidth);
-            pixel = p1 - capExtension * v1 + side * capHalfWidth * n1;
-            fragCoord = vec2(-capExtension, side * capHalfWidth);
+            DvzPathJoint j = dvz_path_joint(q0, q1, q2, joinType, miterLimit);
+            extension += j.reachFactor * dvz_stroke_outer_half_width(startWidth);
         }
-        else if (joinType == 1)
+        else if (capStart)
         {
-            // A round join is the union of segment capsules. Its support is
-            // bounded even when neighbours coincide or reverse direction.
-            float extension = joinPrev ? halfWidth : 0.0;
-            pixel = p1 - extension * v1 + side * halfWidth * n1;
-            fragCoord = vec2(-extension, side * halfWidth);
+            extension = dvz_stroke_cap_extension(startCap, startWidth);
+            lateral = max(lateral, dvz_stroke_cap_half_width(startCap, startWidth));
         }
-        else
-        {
-            pixel = p1 + side * lengthStart * miterStart;
-            fragCoord = vec2(computeU(p1, p2, pixel), side * halfWidth);
-        }
+        pixel = q1 - extension * v1 + side * lateral * n1;
     }
     else
     {
-        if (!hasNext)
+        float extension = capEnd ? 0.0 : DVZ_PATH_QUAD_PAD_PX;
+        float lateral = halfWidth;
+        if (joinNext)
         {
-            float capExtension = dvz_stroke_cap_extension(capType, strokeWidth);
-            float capHalfWidth = dvz_stroke_cap_half_width(capType, strokeWidth);
-            pixel = p2 + capExtension * v1 + side * capHalfWidth * n1;
-            fragCoord = vec2(lengthPx + capExtension, side * capHalfWidth);
+            DvzPathJoint j = dvz_path_joint(q1, q2, q3, joinType, miterLimit);
+            extension += j.reachFactor * dvz_stroke_outer_half_width(endWidth);
         }
-        else if (joinType == 1)
+        else if (capEnd)
         {
-            float extension = joinNext ? halfWidth : 0.0;
-            pixel = p2 + extension * v1 + side * halfWidth * n1;
-            fragCoord = vec2(lengthPx + extension, side * halfWidth);
+            extension = dvz_stroke_cap_extension(endCap, endWidth);
+            lateral = max(lateral, dvz_stroke_cap_half_width(endCap, endWidth));
         }
-        else
-        {
-            pixel = p2 + side * lengthEnd * miterEnd;
-            fragCoord = vec2(computeU(p1, p2, pixel), side * halfWidth);
-        }
+        pixel = q2 + extension * v1 + side * lateral * n1;
     }
 
     fragGapStart = dvz_path_endpoint_delta(pixel, inEndpointStart);
     fragGapEnd = dvz_path_endpoint_delta(pixel, inEndpointEnd);
-    vec4 referenceClip = endpointEnd ? p2Clip : p1Clip;
+    vec4 referenceClip = endpointEnd ? endClip : startClip;
     gl_Position = topLeftPixelToDeviceClip(pixel, referenceClip);
 
-    fragBevelDistance = vec2(-halfWidth);
-    fragJoinSplitDistance = 0.0;
-    float turnStart = v0.x * v1.y - v0.y * v1.x;
-    float turnEnd = v1.x * v2.y - v1.y * v2.x;
-    float d0 = turnStart > 0.0 ? -1.0 : +1.0;
-    float d1 = turnEnd > 0.0 ? -1.0 : +1.0;
-    float startDistance = lineDistance(p1 + d0 * n0 * halfWidth, p1 + d0 * n1 * halfWidth, pixel);
-    float endDistance = lineDistance(p2 + d1 * n1 * halfWidth, p2 + d1 * n2 * halfWidth, pixel);
-    fragBevelDistance.x = hasPrev ? (endpointEnd ? -startDistance : side * d0 * startDistance)
-                                  : -startDistance;
-    fragBevelDistance.y = hasNext ? (endpointEnd ? -side * d1 * endDistance : -endDistance)
-                                  : -endDistance;
-    if (joinType == 1)
-    {
-        // Adjacent capsules share one hard bisector boundary, so coverage and
-        // authored alpha are applied once. A true reversal has no bisector;
-        // keep its bounded retracing geometry instead of erasing a branch.
-        vec2 startSplit = v0 + v1;
-        vec2 endSplit = v1 + v2;
-        fragBevelDistance = vec2(1.0, -1.0);
-        if (joinPrev && length(startSplit) > 1e-3 && lengthPx > 1e-6)
-            fragBevelDistance.x = dot(pixel - p1, normalize(startSplit));
-        if (joinNext && length(endSplit) > 1e-3 && lengthPx > 1e-6)
-            fragBevelDistance.y = dot(pixel - p2, normalize(endSplit));
-    }
-    fragLength = lengthPx;
-    fragLineWidth = strokeWidth;
-    fragHasPrev = hasPrev ? 1.0 : 0.0;
-    fragHasNext = hasNext ? 1.0 : 0.0;
+    uint ends = 0u;
+    ends |= joinPrev ? DVZ_PATH_END_JOIN_PREV : 0u;
+    ends |= joinNext ? DVZ_PATH_END_JOIN_NEXT : 0u;
+    ends |= capStart ? DVZ_PATH_END_CAP_START : 0u;
+    ends |= capEnd ? DVZ_PATH_END_CAP_END : 0u;
+    ends |= prev.link ? DVZ_PATH_END_LINK_PREV : 0u;
+    ends |= next.link ? DVZ_PATH_END_LINK_NEXT : 0u;
+    ends |= prev.otherJoin ? DVZ_PATH_END_OTHER_JOIN_PREV : 0u;
+    ends |= next.otherJoin ? DVZ_PATH_END_OTHER_JOIN_NEXT : 0u;
+    ends |= (inPathFlags & WRAP_START) != 0u ? DVZ_PATH_END_WRAP_START : 0u;
+    ends |= (inPathFlags & WRAP_END) != 0u ? DVZ_PATH_END_WRAP_END : 0u;
+
     fragId = inId;
+    fragPixel = pixel;
+    fragPoints01 = vec4(q0, q1);
+    fragPoints23 = vec4(q2, q3);
+    fragNears = vec4(prev.link ? r1 : q1, next.link ? r2 : q2);
+    fragWidths = vec4(startWidth, endWidth, max(inWidths.z, 0.0), max(inWidths.w, 0.0));
+    fragNextWidths = max(inNextWidths, vec2(0.0));
+    fragEnds = ends;
 }

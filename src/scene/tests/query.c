@@ -21,11 +21,11 @@
 #include "../query/internal.h"
 #include "../visuals/image/internal.h"
 #include "../visuals/mesh/internal.h"
+#include "_alloc.h"
 #include "_assertions.h"
 #include "_log.h"
-#include "visuals/stroke/internal.h"
-#include "core/scene_notify_internal.h"
 #include "controller_internal.h"
+#include "core/scene_notify_internal.h"
 #include "datoviz/drp2.h"
 #include "datoviz/geom.h"
 #include "datoviz/scene/panzoom.h"
@@ -36,6 +36,7 @@
 #include "interaction/internal.h"
 #include "test_scene.h"
 #include "testing.h"
+#include "visuals/stroke/internal.h"
 
 
 
@@ -2753,6 +2754,9 @@ int test_scene_path_query_resolves_item(TstContext* suite, const TstCase* item)
         AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
         AT(dvz_scene_poll_query(scene, &query));
         AT(query.request_id == 80 + i);
+        if (query.hit != hits[i])
+            log_warn("endpoint gap query %u x=%g start=%g end=%g hit=%d expected=%d status=%d",
+                     i, samples[i], radii[i][0], radii[i][1], query.hit, hits[i], query.status);
         AT(query.hit == hits[i]);
     }
 
@@ -2983,7 +2987,12 @@ int test_scene_path_duplicate_lowering_preserves_source(TstContext* suite, const
     AT(cache->vertex_count == 12 && cache->index_count == 18);
     // The first/last coincident source rows remain the open path's styles.
     AC(cache->line_width[0], widths[0], 1e-6);
-    AC(cache->line_width[6], widths[5], 1e-6);
+    AC(cache->line_width[DVZ_PATH_VERTEX_WIDTH_FLOATS * 6 + 1], widths[5], 1e-6);
+    // Each segment carries its neighbour's actual widths at their shared joint.
+    AC(cache->line_width[4], widths[3], 1e-6);
+    AC(cache->line_width[5], widths[5], 1e-6);
+    AC(cache->line_width[DVZ_PATH_VERTEX_WIDTH_FLOATS * 4 + 2], widths[2], 1e-6);
+    AC(cache->line_width[DVZ_PATH_VERTEX_WIDTH_FLOATS * 4 + 3], widths[0], 1e-6);
     AT(memcmp(&cache->color[0], &colors[0], sizeof(DvzColor)) == 0);
     AT(memcmp(&cache->color[6], &colors[5], sizeof(DvzColor)) == 0);
     AC(cache->position_next[0], positions[4][0], 1e-6);
@@ -2996,8 +3005,12 @@ int test_scene_path_duplicate_lowering_preserves_source(TstContext* suite, const
     AT(_path_stroke_query_geometry(path, &scratch, &vertex_count, &index_count));
     AT(vertex_count == cache->vertex_count && index_count == cache->index_count);
     AT(scratch.query_ids[0] == 2 && scratch.query_ids[4] == 4 && scratch.query_ids[8] == 6);
-    AC(scratch.query_line_width[0], widths[0], 1e-6);
-    AC(scratch.query_line_width[6], widths[5], 1e-6);
+    AT(memcmp(
+           scratch.query_line_width, cache->line_width,
+           cache->vertex_count * DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float)) == 0);
+    AT(memcmp(
+           scratch.query_path_flags, cache->path_flags, cache->vertex_count * sizeof(uint32_t)) ==
+       0);
     AT(memcmp(scratch.query_position_start, cache->position_prev, 12 * sizeof(vec3)) == 0);
     AT(memcmp(scratch.query_position_next, cache->position_next, 12 * sizeof(vec3)) == 0);
 
@@ -3138,8 +3151,11 @@ int test_scene_path_nonfinite_rows_break_finite_runs(TstContext* suite, const Ts
         const bool open[][2] = {{1, 0}, {0, 0}, {0, 0}, {0, 1}, {1, 0}, {0, 0}, {0, 0}, {0, 1}};
         AT(_path_check_finite_runs(path, pos, rows, ids, open[0], 8) == 0);
         // Run ends keep their own row styles, and path distance restarts after the break.
-        AC(cache->line_width[4 * 3 + 2], widths[4], 1e-6);
-        AC(cache->line_width[4 * 4 + 0], widths[6], 1e-6);
+        AC(cache->line_width[DVZ_PATH_VERTEX_WIDTH_FLOATS * (4 * 3 + 2) + 1], widths[4], 1e-6);
+        AC(cache->line_width[DVZ_PATH_VERTEX_WIDTH_FLOATS * (4 * 4 + 0)], widths[6], 1e-6);
+        // Run ends have no neighbour across the break.
+        AT((cache->path_flags[4 * 3] & DVZ_PATH_VERTEX_HAS_NEXT) == 0);
+        AT((cache->path_flags[4 * 4] & DVZ_PATH_VERTEX_HAS_PREV) == 0);
         AC(cache->path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * (4 * 3 + 2)], 0.4f, 1e-5);
         AC(cache->path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * (4 * 4 + 0)], 0.0f, 1e-6);
         // Endpoint gaps stay on the authored first and last rows, not on the break.
@@ -3326,6 +3342,580 @@ int test_scene_path_query_round_degenerate_coverage(TstContext* suite, const Tst
         else
             AT(result.status == DVZ_QUERY_STATUS_MISS);
     }
+    dvz_scene_destroy(scene);
+    dvz_drp2_runtime_destroy(runtime);
+    dvz_gpu_ctx_destroy(ctx);
+    return 0;
+}
+
+
+
+/**
+ * Link every path segment to its neighbours' widths and flag the closing joint of a ring.
+ *
+ * Open runs link adjacent segments, non-finite rows break the link, and the first and last
+ * segments of a ring link across its closing joint, flagged on both sides. The query request
+ * carries the same widths and flags as the render cache.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_path_neighbour_widths_link_joints(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzVisual* path = dvz_path(scene, 0);
+    ANN(path);
+    const uint32_t stride = 4 * DVZ_PATH_VERTEX_WIDTH_FLOATS;
+    const uint32_t wrap = DVZ_PATH_VERTEX_WRAP_START | DVZ_PATH_VERTEX_WRAP_END;
+
+    // Open subpath of four points, then a closed square ring of five rows.
+    vec3 positions[9] = {
+        {-0.9f, 0, 0}, {-0.6f, 0, 0},   {-0.6f, 0.3f, 0}, {-0.3f, 0.3f, 0}, {0, 0, 0},
+        {0.4f, 0, 0},  {0.4f, 0.4f, 0}, {0, 0.4f, 0},     {0, 0, 0},
+    };
+    DvzColor colors[9] = {0};
+    float widths[9] = {0};
+    for (uint32_t i = 0; i < 9; i++)
+    {
+        colors[i] = dvz_color_rgba(255, 0, 0, 255);
+        widths[i] = 2.0f + 2.0f * (float)i;
+    }
+    uint32_t lengths[2] = {4, 5};
+    AT(dvz_visual_set_data(path, "position", positions, 9) == DVZ_OK);
+    AT(dvz_visual_set_data(path, "color", colors, 9) == DVZ_OK);
+    AT(dvz_visual_set_data(path, "stroke_width_px", widths, 9) == DVZ_OK);
+    AT(dvz_path_set_subpaths(path, 2, lengths) == DVZ_OK);
+    AT(_path_stroke_cache_rebuild(path));
+    const DvzPathGpuCache* cache = &_visual_family_state(path)->path.gpu;
+    AT(cache->segment_count == 7);
+    // Expected (start, end, previous joint, previous far, next joint, next far) per segment;
+    // slots without a neighbour repeat the segment's own width at that end.
+    const float expected[7][6] = {
+        {widths[0], widths[1], widths[0], widths[0], widths[1], widths[2]},
+        {widths[1], widths[2], widths[1], widths[0], widths[2], widths[3]},
+        {widths[2], widths[3], widths[2], widths[1], widths[3], widths[3]},
+        {widths[4], widths[5], widths[8], widths[7], widths[5], widths[6]},
+        {widths[5], widths[6], widths[5], widths[4], widths[6], widths[7]},
+        {widths[6], widths[7], widths[6], widths[5], widths[7], widths[8]},
+        {widths[7], widths[8], widths[7], widths[6], widths[4], widths[5]},
+    };
+    const uint32_t expected_wrap[7] = {
+        0, 0, 0, DVZ_PATH_VERTEX_WRAP_START, 0, 0, DVZ_PATH_VERTEX_WRAP_END};
+    for (uint32_t s = 0; s < 7; s++)
+    {
+        for (uint32_t j = 0; j < 4; j++)
+        {
+            const float* w = &cache->line_width[stride * s + DVZ_PATH_VERTEX_WIDTH_FLOATS * j];
+            for (uint32_t k = 0; k < DVZ_PATH_VERTEX_WIDTH_FLOATS; k++)
+                AC(w[k], expected[s][k], 1e-6);
+            AT((cache->path_flags[4 * s + j] & wrap) == expected_wrap[s]);
+        }
+    }
+    DvzSceneQueryScratch scratch = {0};
+    uint64_t vertex_count = 0, index_count = 0;
+    AT(_path_stroke_query_geometry(path, &scratch, &vertex_count, &index_count));
+    AT(vertex_count == cache->vertex_count);
+    AT(memcmp(
+           scratch.query_line_width, cache->line_width,
+           vertex_count * DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float)) == 0);
+    AT(memcmp(scratch.query_path_flags, cache->path_flags, vertex_count * sizeof(uint32_t)) == 0);
+    _scene_query_scratch_destroy(&scratch);
+
+    // A non-finite row breaks the open subpath: the remaining edge (2, 3) links to nothing.
+    positions[1][1] = NAN;
+    AT(dvz_visual_set_data(path, "position", positions, 9) == DVZ_OK);
+    AT(_path_stroke_cache_rebuild(path));
+    AT(cache->segment_count == 5);
+    const float* lone = &cache->line_width[0];
+    AC(lone[0], widths[2], 1e-6);
+    AC(lone[1], widths[3], 1e-6);
+    AC(lone[2], widths[2], 1e-6);
+    AC(lone[3], widths[2], 1e-6);
+    AC(lone[4], widths[3], 1e-6);
+    AC(lone[5], widths[3], 1e-6);
+    const uint32_t links = DVZ_PATH_VERTEX_HAS_PREV | DVZ_PATH_VERTEX_HAS_NEXT | wrap;
+    AT((cache->path_flags[0] & links) == 0);
+    AT((cache->path_flags[4 * 1] & wrap) == DVZ_PATH_VERTEX_WRAP_START);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Query a path item where a tapered neighbour does not cover the incoming stroke.
+ *
+ * The audit counterexample of test_app_offscreen_path_tapered_join_keeps_coverage: at pixel
+ * center (123.5, 133.5) only the incoming segment covers, so the query must hit item 0; a pixel
+ * covered only by the tapered outgoing segment hits item 1. A second fixture joins a segment to
+ * a neighbour crossing the near plane: queries on the visible centerlines hit their segments,
+ * and a point beside the visible neighbour misses. A third fixture puts the joint 9000 px
+ * outside the panel: its long miter tip still crosses the panel and must resolve its halves.
+ * Its duplicate-row variant joins the wide incoming segment to a narrow one through a repeated
+ * joint row; the wide incoming half must still resolve. Long linked bodies whose joint lies far
+ * outside the panel resolve their overlap by ownership whether one or both frames cut the joint.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_path_query_join_ownership(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_QUERY_REQUIRE_VKLITE(suite);
+
+    DvzGpuCtxConfig gpu_cfg = dvz_testing_gpu_ctx_config(suite);
+    VkPhysicalDeviceVulkan13Features features13 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    features13.dynamicRendering = true;
+    features13.synchronization2 = true;
+    dvz_gpu_ctx_config_features13(&gpu_cfg, &features13);
+    DvzGpuCtx* ctx = dvz_gpu_ctx(&gpu_cfg);
+    if (ctx == NULL)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+    DvzDrp2RuntimeConfig runtime_cfg =
+        dvz_drp2_runtime_vklite_config(dvz_gpu_ctx_device(ctx), dvz_gpu_ctx_alloc(ctx));
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&runtime_cfg);
+    ANN(runtime);
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.shader_format_glsl = true;
+    uint64_t request_id = 400;
+
+    // Audit counterexample in a 160x160 panel: x = 80 (1 + x_ndc), y = 80 (1 - y_ndc).
+    {
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzFigure* figure = dvz_figure(scene, 160, 160, 0);
+        ANN(figure);
+        DvzPanel* panel = dvz_panel_full(figure);
+        ANN(panel);
+        DvzVisual* path = dvz_path(scene, 0);
+        ANN(path);
+        dvz_visual_set_query_capabilities(path, DVZ_QUERY_CAPABILITY_ITEM);
+        const float px[3][2] = {{28, 128}, {128, 128}, {128, 140}};
+        vec3 positions[3] = {0};
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            positions[i][0] = px[i][0] / 80.0f - 1.0f;
+            positions[i][1] = 1.0f - px[i][1] / 80.0f;
+        }
+        DvzColor colors[3] = {
+            dvz_color_rgba(255, 0, 0, 255), dvz_color_rgba(255, 0, 0, 255),
+            dvz_color_rgba(255, 0, 0, 255)};
+        float widths[3] = {14.0f, 14.0f, 1.0f};
+        AT(dvz_visual_set_data(path, "position", positions, 3) == DVZ_OK);
+        AT(dvz_visual_set_data(path, "color", colors, 3) == DVZ_OK);
+        AT(dvz_visual_set_data(path, "stroke_width_px", widths, 3) == DVZ_OK);
+        AT(dvz_path_set_caps(path, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT) == DVZ_OK);
+        AT(dvz_panel_add_visual(panel, path, NULL) == DVZ_OK);
+
+        // (x, y, expected item + 1, or 0 for a miss)
+        const double samples[][3] = {{123.5, 133.5, 1}, {128.5, 137.5, 2}, {60.5, 150.5, 0}};
+        const DvzPathJoin joins[] = {
+            DVZ_PATH_JOIN_ROUND, DVZ_PATH_JOIN_MITER, DVZ_PATH_JOIN_BEVEL};
+        for (uint32_t j = 0; j < 3; j++)
+        {
+            AT(dvz_path_set_join(path, joins[j], 4.0f) == DVZ_OK);
+            for (uint32_t i = 0; i < 3; i++)
+            {
+                DvzQueryRequest request = {
+                    DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = ++request_id,
+                    .target = DVZ_SCENE_TARGET_ITEM};
+                AT(dvz_panel_query_px(panel, samples[i][0], samples[i][1], &request) == DVZ_OK);
+                AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+                DvzQueryResult query = {0};
+                AT(dvz_scene_poll_query(scene, &query));
+                AT(query.request_id == request_id);
+                const bool expect = samples[i][2] > 0.5;
+                const uint64_t expected_item = expect ? (uint64_t)samples[i][2] - 1 : 0;
+                if (query.hit != expect || (expect && query.item_id != expected_item))
+                    log_warn(
+                        "tapered join query join %d (%g,%g) hit=%d item=%u", joins[j],
+                        samples[i][0], samples[i][1], query.hit, (uint32_t)query.item_id);
+                AT(query.hit == expect);
+                if (expect)
+                    AT(query.item_id == expected_item);
+            }
+        }
+        dvz_scene_destroy(scene);
+    }
+
+    // Far joint whose miter tip crosses a 256x256 panel: x = 128 (1 + x_ndc), y = 128 (1 - y_ndc).
+    // At x = 128.5 the incoming half covers y in [122.2, 128.5) and the outgoing half
+    // [128.5, 134.8]; see test_app_offscreen_path_far_joint_miter_reaches_view. The second
+    // variant repeats the joint row with a narrow style (A, J, J, B, widths 40, 40, 1, 1): the
+    // wide incoming half (item 0) must still answer, and the narrow outgoing half ends about
+    // 333 px past the joint, so its side of the bisector misses.
+    for (uint32_t variant = 0; variant < 2; variant++)
+    {
+        const bool duplicate = variant == 1;
+        const uint32_t count = duplicate ? 4 : 3;
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzFigure* figure = dvz_figure(scene, 256, 256, 0);
+        ANN(figure);
+        DvzPanel* panel = dvz_panel_full(figure);
+        ANN(panel);
+        DvzVisual* path = dvz_path(scene, 0);
+        ANN(path);
+        dvz_visual_set_query_capabilities(path, DVZ_QUERY_CAPABILITY_ITEM);
+        const float px[2][4][2] = {
+            {{-10000, 127}, {-9000, 128.5f}, {-10000, 130}, {0, 0}},
+            {{-10000, 127}, {-9000, 128.5f}, {-9000, 128.5f}, {-10000, 130}}};
+        vec3 positions[4] = {0};
+        for (uint32_t i = 0; i < count; i++)
+        {
+            positions[i][0] = px[variant][i][0] / 128.0f - 1.0f;
+            positions[i][1] = 1.0f - px[variant][i][1] / 128.0f;
+        }
+        DvzColor colors[4] = {
+            dvz_color_rgba(255, 0, 0, 255), dvz_color_rgba(255, 0, 0, 255),
+            dvz_color_rgba(255, 0, 0, 255), dvz_color_rgba(255, 0, 0, 255)};
+        float widths[2][4] = {{40.0f, 40.0f, 40.0f, 0.0f}, {40.0f, 40.0f, 1.0f, 1.0f}};
+        AT(dvz_visual_set_data(path, "position", positions, count) == DVZ_OK);
+        AT(dvz_visual_set_data(path, "color", colors, count) == DVZ_OK);
+        AT(dvz_visual_set_data(path, "stroke_width_px", widths[variant], count) == DVZ_OK);
+        AT(dvz_path_set_caps(path, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT) == DVZ_OK);
+        AT(dvz_path_set_join(path, DVZ_PATH_JOIN_MITER, 2000.0f) == DVZ_OK);
+        AT(dvz_panel_add_visual(panel, path, NULL) == DVZ_OK);
+        // (x, y, expected item + 1, or 0 for a miss)
+        const double samples[2][7][3] = {
+            {{128.5, 125.5, 1},
+             {128.5, 131.5, 2},
+             {8.5, 125.5, 1},
+             {248.5, 131.5, 2},
+             {128.5, 110.5, 0},
+             {128.5, 146.5, 0},
+             {248.5, 125.5, 1}},
+            {{128.5, 125.5, 1},
+             {128.5, 131.5, 0},
+             {8.5, 125.5, 1},
+             {248.5, 131.5, 0},
+             {128.5, 110.5, 0},
+             {128.5, 146.5, 0},
+             {248.5, 125.5, 1}}};
+        for (uint32_t i = 0; i < 7; i++)
+        {
+            const double* sample = samples[variant][i];
+            DvzQueryRequest request = {
+                DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = ++request_id,
+                .target = DVZ_SCENE_TARGET_ITEM};
+            AT(dvz_panel_query_px(panel, sample[0], sample[1], &request) == DVZ_OK);
+            AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+            DvzQueryResult query = {0};
+            AT(dvz_scene_poll_query(scene, &query));
+            AT(query.request_id == request_id);
+            const bool expect = sample[2] > 0.5;
+            const uint64_t expected_item = expect ? (uint64_t)sample[2] - 1 : 0;
+            if (query.hit != expect || (expect && query.item_id != expected_item))
+                log_warn(
+                    "far miter query %u (%g,%g) hit=%d item=%u", variant, sample[0], sample[1],
+                    query.hit, (uint32_t)query.item_id);
+            AT(query.hit == expect);
+            if (expect)
+                AT(query.item_id == expected_item);
+        }
+        dvz_scene_destroy(scene);
+    }
+
+    // Long linked bodies whose joint lies at x = -9000, far outside a 256x256 panel; see
+    // test_app_offscreen_path_far_joint_bodies_share_ownership. Where both bodies cover, the
+    // segment with the smaller edge distance answers even though one or both frames cut the
+    // joint. Duplicate rows: item 0 is the wide segment, item 2 the narrow one (authored rows
+    // 2 to 3). Three rows: items 0 and 1.
+    for (uint32_t c = 0; c < 3; c++)
+    {
+        const uint32_t count = c < 2 ? 4 : 3;
+        const float y_joint = c == 1 ? 129.0f : 128.5f;
+        const float y_far = c == 1 ? 151.5f : 143.5f;
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzFigure* figure = dvz_figure(scene, 256, 256, 0);
+        ANN(figure);
+        DvzPanel* panel = dvz_panel_full(figure);
+        ANN(panel);
+        DvzVisual* path = dvz_path(scene, 0);
+        ANN(path);
+        dvz_visual_set_query_capabilities(path, DVZ_QUERY_CAPABILITY_ITEM);
+        const float px[4][2] = {
+            {1000, y_joint},
+            {-9000, y_joint},
+            {count == 4 ? -9000 : 1000, count == 4 ? y_joint : y_far},
+            {1000, y_far}};
+        vec3 positions[4] = {0};
+        for (uint32_t i = 0; i < count; i++)
+        {
+            positions[i][0] = px[i][0] / 128.0f - 1.0f;
+            positions[i][1] = 1.0f - px[i][1] / 128.0f;
+        }
+        DvzColor colors[4] = {
+            dvz_color_rgba(255, 0, 0, 255), dvz_color_rgba(255, 0, 0, 255),
+            dvz_color_rgba(255, 0, 0, 255), dvz_color_rgba(255, 0, 0, 255)};
+        float widths[3][4] = {
+            {40.0f, 40.0f, 4.0f, 4.0f}, {40.0f, 40.0f, 4.0f, 4.0f}, {30.0f, 30.0f, 30.0f, 0.0f}};
+        AT(dvz_visual_set_data(path, "position", positions, count) == DVZ_OK);
+        AT(dvz_visual_set_data(path, "color", colors, count) == DVZ_OK);
+        AT(dvz_visual_set_data(path, "stroke_width_px", widths[c], count) == DVZ_OK);
+        AT(dvz_path_set_caps(path, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT) == DVZ_OK);
+        AT(dvz_path_set_join(path, DVZ_PATH_JOIN_MITER, c < 2 ? 2000.0f : 4.0f) == DVZ_OK);
+        AT(dvz_panel_add_visual(panel, path, NULL) == DVZ_OK);
+        // (x, y, expected item + 1, or 0 for a miss). Edge distances (wide/incoming, other):
+        // case 0 (128.5, 142.5): -6 and -1.69; case 1 (128.5, 147.5): -1.5 and 0.04,
+        // (128.5, 150.5): 1.5 and -1.04; case 2 (128.5, 131.5): -12 and -4.31,
+        // (128.5, 150.5): 7 and -6.69.
+        const double samples[3][3][3] = {
+            {{128.5, 142.5, 1}, {128.5, 120.5, 1}, {128.5, 170.5, 0}},
+            {{128.5, 147.5, 1}, {128.5, 150.5, 3}, {128.5, 170.5, 0}},
+            {{128.5, 131.5, 1}, {128.5, 150.5, 2}, {128.5, 170.5, 0}}};
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            const double* sample = samples[c][i];
+            DvzQueryRequest request = {
+                DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = ++request_id,
+                .target = DVZ_SCENE_TARGET_ITEM};
+            AT(dvz_panel_query_px(panel, sample[0], sample[1], &request) == DVZ_OK);
+            AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+            DvzQueryResult query = {0};
+            AT(dvz_scene_poll_query(scene, &query));
+            AT(query.request_id == request_id);
+            const bool expect = sample[2] > 0.5;
+            const uint64_t expected_item = expect ? (uint64_t)sample[2] - 1 : 0;
+            if (query.hit != expect || (expect && query.item_id != expected_item))
+                log_warn(
+                    "far bodies query %u (%g,%g) hit=%d item=%u", c, sample[0], sample[1],
+                    query.hit, (uint32_t)query.item_id);
+            AT(query.hit == expect);
+            if (expect)
+                AT(query.item_id == expected_item);
+        }
+        dvz_scene_destroy(scene);
+    }
+
+    // Neighbour crossing the near plane in a 96x96 perspective panel.
+    {
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzFigure* figure = dvz_figure(scene, 96, 96, 0);
+        ANN(figure);
+        DvzPanel* panel = dvz_panel_full(figure);
+        ANN(panel);
+        DvzCameraDesc camera = dvz_camera_desc();
+        camera.projection.fov_y = GLM_PI_4f;
+        camera.projection.near_clip = 0.1f;
+        camera.projection.far_clip = 100.0f;
+        AT(dvz_panel_set_camera_desc(panel, &camera) == DVZ_OK);
+        DvzVisual* path = dvz_path(scene, 0);
+        ANN(path);
+        dvz_visual_set_query_capabilities(path, DVZ_QUERY_CAPABILITY_ITEM);
+        vec3 positions[3] = {{-0.6f, -0.1f, 0.0f}, {0.1f, -0.1f, 0.0f}, {0.3f, 0.2f, 3.5f}};
+        DvzColor colors[3] = {
+            dvz_color_rgba(255, 0, 0, 255), dvz_color_rgba(255, 0, 0, 255),
+            dvz_color_rgba(255, 0, 0, 255)};
+        float widths[3] = {12.0f, 6.0f, 6.0f};
+        AT(dvz_visual_set_data(path, "position", positions, 3) == DVZ_OK);
+        AT(dvz_visual_set_data(path, "color", colors, 3) == DVZ_OK);
+        AT(dvz_visual_set_data(path, "stroke_width_px", widths, 3) == DVZ_OK);
+        AT(dvz_path_set_caps(path, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT) == DVZ_OK);
+        AT(dvz_path_set_join(path, DVZ_PATH_JOIN_ROUND, 4.0f) == DVZ_OK);
+        AT(dvz_panel_add_visual(panel, path, NULL) == DVZ_OK);
+
+        // Independent oracle: clip each segment at the near plane, then project.
+        DvzMVP mvp = {0};
+        _scene_panel_apply_mvp(panel, &mvp);
+        vec4 clip[3] = {0};
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            vec4 world = {positions[i][0], positions[i][1], positions[i][2], 1.0f};
+            vec4 model = {0}, view = {0};
+            glm_mat4_mulv(mvp.model, world, model);
+            glm_mat4_mulv(mvp.view, model, view);
+            glm_mat4_mulv(mvp.proj, view, clip[i]);
+        }
+        AT(clip[1][2] + clip[1][3] > 0.0f && clip[2][2] + clip[2][3] < 0.0f);
+        const float d1 = clip[1][2] + clip[1][3], d2 = clip[2][2] + clip[2][3];
+        vec4 cut = {0};
+        glm_vec4_lerp(clip[1], clip[2], d1 / (d1 - d2), cut);
+        AT(cut[3] > 0.0f);
+        vec2 q[3] = {0};
+        const float* points[3] = {clip[0], clip[1], cut};
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            q[i][0] = 48.0f * (1.0f + points[i][0] / points[i][3]);
+            q[i][1] = 48.0f * (1.0f - points[i][1] / points[i][3]);
+        }
+        // Middle of the first segment, and 8 px along the visible neighbour.
+        const float out_l = hypotf(q[2][0] - q[1][0], q[2][1] - q[1][1]);
+        AT(out_l > 10.0f);
+        const vec2 on_first = {0.5f * (q[0][0] + q[1][0]), 0.5f * (q[0][1] + q[1][1])};
+        const vec2 on_next = {
+            q[1][0] + 8.0f * (q[2][0] - q[1][0]) / out_l,
+            q[1][1] + 8.0f * (q[2][1] - q[1][1]) / out_l};
+        // 10 px beside the visible neighbour, on the side away from the first segment.
+        vec2 beside = {
+            on_next[0] - 10.0f * (q[2][1] - q[1][1]) / out_l,
+            on_next[1] + 10.0f * (q[2][0] - q[1][0]) / out_l};
+        if (hypotf(beside[0] - on_first[0], beside[1] - on_first[1]) <
+            hypotf(on_next[0] - on_first[0], on_next[1] - on_first[1]))
+        {
+            beside[0] = 2.0f * on_next[0] - beside[0];
+            beside[1] = 2.0f * on_next[1] - beside[1];
+        }
+        AT(on_first[0] > 0 && on_first[0] < 96 && on_first[1] > 0 && on_first[1] < 96);
+        AT(on_next[0] > 0 && on_next[0] < 96 && on_next[1] > 0 && on_next[1] < 96);
+        // That point is outside both visible strokes and their joins.
+        AT(beside[0] > 0 && beside[0] < 96 && beside[1] > 0 && beside[1] < 96);
+        for (uint32_t s = 0; s < 2; s++)
+        {
+            const float ex = q[s + 1][0] - q[s][0], ey = q[s + 1][1] - q[s][1];
+            const float l2 = ex * ex + ey * ey;
+            float t = ((beside[0] - q[s][0]) * ex + (beside[1] - q[s][1]) * ey) / l2;
+            t = fminf(fmaxf(t, 0.0f), 1.0f);
+            AT(hypotf(beside[0] - q[s][0] - t * ex, beside[1] - q[s][1] - t * ey) > 8.0f);
+        }
+        const float* targets[3] = {on_first, on_next, beside};
+        const int expected[3] = {0, 1, -1};
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            const double x = floor(targets[i][0]) + 0.5, y = floor(targets[i][1]) + 0.5;
+            DvzQueryRequest request = {
+                DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = ++request_id,
+                .target = DVZ_SCENE_TARGET_ITEM};
+            AT(dvz_panel_query_px(panel, x, y, &request) == DVZ_OK);
+            AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+            DvzQueryResult query = {0};
+            AT(dvz_scene_poll_query(scene, &query));
+            AT(query.request_id == request_id);
+            if (query.hit != (expected[i] >= 0) ||
+                (query.hit && query.item_id != (uint64_t)expected[i]))
+                log_warn(
+                    "near-plane join query (%g,%g) hit=%d item=%u", x, y, query.hit,
+                    (uint32_t)query.item_id);
+            AT(query.hit == (expected[i] >= 0));
+            if (expected[i] >= 0)
+                AT(query.item_id == (uint64_t)expected[i]);
+        }
+        dvz_scene_destroy(scene);
+    }
+
+    AT(dvz_gpu_ctx_error_count(ctx) == 0);
+    dvz_drp2_runtime_destroy(runtime);
+    dvz_gpu_ctx_destroy(ctx);
+    return 0;
+}
+
+
+
+/**
+ * Resolve the authored spike edges at the tip of a dense one-sample spike for every join.
+ *
+ * About ten samples per pixel follow a +-2 px baseline; one sample reaches 25 px below it.
+ * Queries inside the spike stroke near its tip and at mid-depth must hit one of the two spike
+ * edges, and a query past the stroke envelope beyond the tip must miss.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_path_query_dense_spike_tip(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_QUERY_REQUIRE_VKLITE(suite);
+
+    DvzGpuCtxConfig gpu_cfg = dvz_testing_gpu_ctx_config(suite);
+    VkPhysicalDeviceVulkan13Features features13 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    features13.dynamicRendering = true;
+    features13.synchronization2 = true;
+    dvz_gpu_ctx_config_features13(&gpu_cfg, &features13);
+    DvzGpuCtx* ctx = dvz_gpu_ctx(&gpu_cfg);
+    if (ctx == NULL)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+
+    // 128x64 px: x = 64 (1 + x_ndc), y = 32 (1 - y_ndc). The tip row k lands at (64, 57.6).
+    const uint32_t n = 1201, k = n / 2;
+    vec3* positions = (vec3*)dvz_calloc(n, sizeof(vec3));
+    DvzColor* colors = (DvzColor*)dvz_calloc(n, sizeof(DvzColor));
+    float* widths = (float*)dvz_calloc(n, sizeof(float));
+    ANN(positions);
+    ANN(colors);
+    ANN(widths);
+    uint32_t state = 1234u;
+    for (uint32_t i = 0; i < n; i++)
+    {
+        state = state * 1664525u + 1013904223u;
+        const float noise = (float)(state >> 8) / 16777216.0f * 2.0f - 1.0f;
+        positions[i][0] = -0.9f + 1.8f * (float)i / (float)(n - 1);
+        positions[i][1] = 0.0625f * noise;
+        colors[i] = dvz_color_rgba(255, 255, 255, 255);
+        widths[i] = 3.0f;
+    }
+    positions[k][1] = -0.8f;
+
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 128, 64, 0);
+    ANN(figure);
+    DvzPanel* panel = dvz_panel_full(figure);
+    ANN(panel);
+    DvzVisual* path = dvz_path(scene, 0);
+    ANN(path);
+    dvz_visual_set_query_capabilities(path, DVZ_QUERY_CAPABILITY_ITEM);
+    AT(dvz_visual_set_data(path, "position", positions, n) == DVZ_OK);
+    AT(dvz_visual_set_data(path, "color", colors, n) == DVZ_OK);
+    AT(dvz_visual_set_data(path, "stroke_width_px", widths, n) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, path, NULL) == DVZ_OK);
+    dvz_free(positions);
+    dvz_free(colors);
+    dvz_free(widths);
+
+    DvzDrp2RuntimeConfig runtime_cfg =
+        dvz_drp2_runtime_vklite_config(dvz_gpu_ctx_device(ctx), dvz_gpu_ctx_alloc(ctx));
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&runtime_cfg);
+    ANN(runtime);
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.shader_format_glsl = true;
+
+    // Near the tip, at mid-depth, and 5 px past the tip (beyond the 2.5 px round envelope).
+    const double samples[][3] = {{64.0, 56.0, 1}, {64.0, 45.0, 1}, {64.0, 62.6, 0}};
+    const DvzPathJoin joins[] = {DVZ_PATH_JOIN_MITER, DVZ_PATH_JOIN_ROUND, DVZ_PATH_JOIN_BEVEL};
+    for (uint32_t j = 0; j < 3; j++)
+    {
+        AT(dvz_path_set_join(path, joins[j], 4.0f) == DVZ_OK);
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            DvzQueryRequest request = {
+                DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 300 + 3 * j + i,
+                .target = DVZ_SCENE_TARGET_ITEM};
+            AT(dvz_panel_query_px(panel, samples[i][0], samples[i][1], &request) == DVZ_OK);
+            AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+            DvzQueryResult query = {0};
+            AT(dvz_scene_poll_query(scene, &query));
+            AT(query.request_id == 300 + 3 * j + i);
+            const bool expect = samples[i][2] > 0.5;
+            if (query.hit != expect || (query.hit && query.item_id != k - 1 && query.item_id != k))
+                log_warn(
+                    "dense spike query join %d (%g,%g) hit=%d item=%u", joins[j], samples[i][0],
+                    samples[i][1], query.hit, (uint32_t)query.item_id);
+            AT(query.hit == expect);
+            if (query.hit)
+                AT(query.item_id == k - 1 || query.item_id == k);
+        }
+    }
+
+    AT(dvz_gpu_ctx_error_count(ctx) == 0);
     dvz_scene_destroy(scene);
     dvz_drp2_runtime_destroy(runtime);
     dvz_gpu_ctx_destroy(ctx);
@@ -6500,8 +7090,11 @@ int test_scene_query(TstSuite* suite)
     TST_SCENE_QUERY_GPU_CASE(test_scene_path_query_resolves_item);
     TST_SCENE_QUERY_GPU_CASE(test_scene_path_query_round_degenerate_coverage);
     TST_SCENE_QUERY_GPU_CASE(test_scene_path_query_nonfinite_breaks);
+    TST_SCENE_QUERY_GPU_CASE(test_scene_path_query_dense_spike_tip);
+    TST_SCENE_QUERY_GPU_CASE(test_scene_path_query_join_ownership);
     TST_CASE(test_scene_path_duplicate_lowering_preserves_source);
     TST_CASE(test_scene_path_nonfinite_rows_break_finite_runs);
+    TST_CASE(test_scene_path_neighbour_widths_link_joints);
     TST_SCENE_QUERY_GPU_CASE(test_scene_vector_query_resolves_straight_item);
     TST_SCENE_QUERY_GPU_CASE(test_scene_vector_query_resolves_curved_item);
     TST_SCENE_QUERY_GPU_CASE(test_scene_primitive_query_resolves_item);

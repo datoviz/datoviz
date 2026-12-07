@@ -14,9 +14,10 @@
 /*  Includes                                                                                     */
 /*************************************************************************************************/
 
-#include "common.h"
 #include "_visual_pipeline_internal.h"
+#include "common.h"
 #include "query/internal.h"
+#include "visuals/stroke/internal.h"
 
 
 
@@ -765,6 +766,42 @@ int test_scene_vector_emit_glsl(TstContext* suite, const TstCase* item)
 
 
 /**
+ * Return whether a path pipeline feeds the packed segment and neighbour widths.
+ *
+ * The path stages read the segment's own widths at location 5 (vec4) and the next segment's
+ * widths at location 10 (vec2) from one binding of DVZ_PATH_VERTEX_WIDTH_FLOATS floats, as
+ * tools/check_scene_shader_abi.py requires. Layout check only; rendering tests own coverage.
+ *
+ * @param cmd create-render-pipeline command
+ * @return true when both width attributes share the packed width binding
+ */
+static bool _test_path_width_layout(const DvzDrp2Command* cmd)
+{
+    const uint32_t attr_count = cmd->u.create_render_pipeline.attr_count;
+    int32_t own = -1;
+    int32_t next = -1;
+    for (uint32_t i = 0; i < attr_count && i < 16; i++)
+    {
+        if (cmd->u.create_render_pipeline.attr_locations[i] == 5)
+            own = (int32_t)i;
+        else if (cmd->u.create_render_pipeline.attr_locations[i] == 10)
+            next = (int32_t)i;
+    }
+    if (own < 0 || next < 0)
+        return false;
+    const uint32_t binding = cmd->u.create_render_pipeline.attr_bindings[own];
+    return attr_count <= 16 && cmd->u.create_render_pipeline.attr_bindings[next] == binding &&
+           cmd->u.create_render_pipeline.binding_strides[binding] ==
+               DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float) &&
+           cmd->u.create_render_pipeline.attr_formats[own] == DVZ_FORMAT_R32G32B32A32_SFLOAT &&
+           cmd->u.create_render_pipeline.attr_offsets[own] == 0 &&
+           cmd->u.create_render_pipeline.attr_formats[next] == DVZ_FORMAT_R32G32_SFLOAT &&
+           cmd->u.create_render_pipeline.attr_offsets[next] == 4 * sizeof(float);
+}
+
+
+
+/**
  * Verify curved vector visuals lower to the path stroke pipeline.
  *
  * @param suite the active test suite
@@ -839,7 +876,7 @@ int test_scene_vector_curved_emit_glsl(TstContext* suite, const TstCase* item)
             {
                 found_pipeline = true;
                 AT(cmd->u.create_render_pipeline.binding_count == 8);
-                AT(cmd->u.create_render_pipeline.attr_count == 10);
+                AT(_test_path_width_layout(cmd));
             }
         }
         else if (cmd->type == DVZ_DRP2_COMMAND_CREATE_BUFFER)
@@ -878,8 +915,7 @@ int test_scene_vector_curved_emit_glsl(TstContext* suite, const TstCase* item)
     for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
     {
         const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
-        if (cmd->type == DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE &&
-            cmd->u.create_render_pipeline.attr_count == 10)
+        if (cmd->type == DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE && _test_path_width_layout(cmd))
         {
             AT(cmd->u.create_render_pipeline.binding_count == 8);
             AT(cmd->u.create_render_pipeline.binding_strides[7] == 9 * sizeof(float));
@@ -1006,8 +1042,7 @@ static void _test_stroke_query_scan(
     for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
     {
         const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
-        if (cmd->type == DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE &&
-            cmd->u.create_render_pipeline.attr_count == 10 &&
+        if (cmd->type == DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE && _test_path_width_layout(cmd) &&
             cmd->u.create_render_pipeline.binding_count == 8 &&
             cmd->u.create_render_pipeline.binding_strides[7] == 9 * sizeof(float) &&
             cmd->u.create_render_pipeline.attr_bindings[8] == 7 &&

@@ -1002,7 +1002,9 @@ function expect2DSceneStreamShape(stream, label) {
     { stepMode: "vertex", formats: ["float32x3"] },
     { stepMode: "vertex", formats: ["float32x3"] },
     { stepMode: "vertex", formats: ["unorm8x4"] },
-    { stepMode: "vertex", formats: ["float32"] },
+    // Packed widths: the segment's (start, end, previous joint, previous far) and the next
+    // segment's (joint, far), as tools/check_scene_shader_abi.py requires.
+    { stepMode: "vertex", formats: ["float32x4", "float32x2"] },
     { stepMode: "vertex", formats: ["uint32"] },
     // Path distance plus the two endpoint-gap records (exclusion disks) share one buffer.
     { stepMode: "vertex", formats: ["float32", "float32x4", "float32x4"] },
@@ -1013,7 +1015,9 @@ function expect2DSceneStreamShape(stream, label) {
     { stepMode: "vertex", formats: ["float32x3"] },
     { stepMode: "vertex", formats: ["float32x3"] },
     { stepMode: "vertex", formats: ["unorm8x4"] },
-    { stepMode: "vertex", formats: ["float32"] },
+    // Packed widths: the segment's (start, end, previous joint, previous far) and the next
+    // segment's (joint, far), as tools/check_scene_shader_abi.py requires.
+    { stepMode: "vertex", formats: ["float32x4", "float32x2"] },
     { stepMode: "vertex", formats: ["uint32"] },
     // Path distance plus the two endpoint-gap records (exclusion disks) share one buffer.
     { stepMode: "vertex", formats: ["float32", "float32x4", "float32x4"] },

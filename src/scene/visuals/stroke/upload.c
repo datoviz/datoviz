@@ -190,7 +190,7 @@ bool _path_stroke_upload_payloads(
     out_payloads[5] = (DvzVisualUploadPayload){
         .name = "line_width",
         .data = cache->line_width,
-        .item_size = sizeof(float),
+        .item_size = DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float),
         .item_count = cache->vertex_count,
     };
     out_payloads[6] = (DvzVisualUploadPayload){

@@ -1216,6 +1216,12 @@ int test_scene_path_query_round_degenerate_coverage(TstContext* suite, const Tst
 
 int test_scene_path_query_nonfinite_breaks(TstContext* suite, const TstCase* item);
 
+int test_scene_path_query_dense_spike_tip(TstContext* suite, const TstCase* item);
+
+int test_scene_path_neighbour_widths_link_joints(TstContext* suite, const TstCase* item);
+
+int test_scene_path_query_join_ownership(TstContext* suite, const TstCase* item);
+
 int test_scene_path_duplicate_lowering_preserves_source(TstContext* suite, const TstCase* item);
 
 int test_scene_path_nonfinite_rows_break_finite_runs(TstContext* suite, const TstCase* item);
@@ -1480,6 +1486,25 @@ int test_app_offscreen_path_round_degenerate_envelope(TstContext* suite, const T
 int test_app_offscreen_path_nonfinite_rows_break_stroke(TstContext* suite, const TstCase* item);
 
 int test_app_offscreen_path_round_alpha_subdivision(TstContext* suite, const TstCase* item);
+
+int test_app_offscreen_path_dense_spike_reaches_extrema(TstContext* suite, const TstCase* item);
+
+int test_app_offscreen_path_joins_apply_alpha_once(TstContext* suite, const TstCase* item);
+
+int test_app_offscreen_path_miter_limit_falls_back_to_bevel(
+    TstContext* suite, const TstCase* item);
+
+int test_app_offscreen_path_tapered_join_keeps_coverage(TstContext* suite, const TstCase* item);
+
+int test_app_offscreen_path_near_reversal_miter_limit(TstContext* suite, const TstCase* item);
+
+int test_app_offscreen_path_join_alpha_at_pixel_centers(TstContext* suite, const TstCase* item);
+
+int test_app_offscreen_path_join_near_plane_neighbour(TstContext* suite, const TstCase* item);
+
+int test_app_offscreen_path_far_joint_miter_reaches_view(TstContext* suite, const TstCase* item);
+int test_app_offscreen_path_far_joint_bodies_share_ownership(
+    TstContext* suite, const TstCase* item);
 
 int test_app_offscreen_path_closed_star_seam_has_pixels(TstContext* suite, const TstCase* item);
 

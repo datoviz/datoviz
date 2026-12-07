@@ -262,6 +262,19 @@ def _failures() -> list[str]:
         if "mesh_fragment_covered(input.clip_distance, input.clip_include_zero)" not in wgsl or \
                 "distance == 0.0 && include_zero != 0u" not in wgsl:
             failures.append(f"WGSL mesh clip predicate missing: {stem}")
+
+    # Stroked paths: binding 5 packs the segment's widths and its neighbours' widths at the
+    # joints (DVZ_PATH_VERTEX_WIDTH_FLOATS); render and query stages must read the same layout.
+    for name in ["path.vert", "path_query_u32.vert"]:
+        text = (GLSL_DIR / name).read_text(encoding="utf8")
+        if "layout(location = 5) in vec4 inWidths;" not in text or \
+                "layout(location = 10) in vec2 inNextWidths;" not in text:
+            failures.append(f"GLSL path width layout differs: {name}")
+    for name in ["path.vert.wgsl", "path_query_u32.vert.wgsl"]:
+        text = (WGSL_DIR / name).read_text(encoding="utf8")
+        if "@location(5) widths: vec4f" not in text or \
+                "@location(10) next_widths: vec2f" not in text:
+            failures.append(f"WGSL path width layout differs: {name}")
     return failures
 
 
