@@ -1,0 +1,386 @@
+# Matplotlib-Compatibility Findings For RC4
+
+Status: recorded for RC4 planning, 2026-12-07. The maintainer requested a tracked execution plan and an independent audit. Implementation and release-gate admission remain subject to review of the refined plan. See [the execution plan](#rc4-execution-plan) and [the RC4 inventory](RC4_PLAN.md#matplotlib-compatibility-and-large-data-performance).
+
+Source: the VisPy2 Matplotlib-compatibility study (branch `research/matplotlib-compat` of vispy2, worktree `vispy2-mpl-compat`, directory `experiments/matplotlib_compat/`). It renders existing Matplotlib figures through Datoviz rc3 (`v0.4.0rc3` wheel) and compares them with Matplotlib's Agg output, using:
+
+- per-column data-extent checks;
+- ink-masked pixel diffs before and after pan, zoom and 3D rotation;
+- RTX 5090 and Intel iGPU benchmarks.
+
+The issue IDs (U9–U25) match `experiments/matplotlib_compat/UPSTREAM_ISSUES.md` in that worktree.
+
+The study findings below were observed on **rc3**. Its original performance expectations and acceptance suggestions are proposals; the audited execution section qualifies or supersedes them. `main` was **not** re-tested unless stated. Before fixing, first reproduce each issue on `main`: some stroke-path work landed after rc3 and may affect U22 (`0840010b8` "Bound round path joins and skip duplicate derived edges", `b5401cfd1` "exclude endpoint disks from stroked paths").
+
+## Why it matters
+
+VisPy2 will route Matplotlib data artists (lines, scatters, images, meshes, 3D) to Datoviz. Matplotlib then draws only axes, text and legends. That works today, with no silent errors on the 32-figure corpus, but only because the bridge works around the issues below. Some workarounds cost correctness margins or performance:
+
+- On an RTX 5090, measurements suggest that large visuals are limited by host-memory vertex fetch (PERF1); actual allocation properties still need to confirm that explanation. A 1e7-point scatter costs 23 ms per frame and a 1e7-sample line drawn as segments costs 143 ms, both at about 9–11 GB/s of vertex data read per frame.
+- Segments and paths are expanded on the CPU to 4 vertices per item with every attribute duplicated (PERF2). That multiplies memory, upload time and per-frame bandwidth by about 4.75 for segments.
+- Images, small scatters and 3D point clouds are fast: 1.0–5 ms per frame up to 1e6 elements.
+
+Priority order:
+- **P1** hides or corrupts data silently.
+- **PERF** is performance or memory with large measured impact.
+- **P2** is wrong output that should at least fail loudly.
+- **P3** is a missing capability that blocks acceleration of whole artist classes.
+- **P4** is documentation or API.
+
+## P1: data silently hidden
+
+### U22: stroked `dvz_path` truncates single-sample spikes at high vertex density
+
+- **Symptom.** A 1e6-sample line with one sample at −25 (baseline noise of about ±1) draws the spike only down to −10. At 1e5 samples it reaches −14; at 1e3 it is exact.
+- **Scope.** All join styles (round, miter, bevel) and stroke widths up to 3 px are affected.
+- **Exact alternatives.** `dvz_segment` and the unstroked line strip draw the full extent.
+- **Detection.** A per-column check of the lowest and highest ink pixel per column against Agg caught it; whole-image pixel means did not (the mean difference was 0.6/255).
+- **Why it matters.** This is the worst class of bug for scientific use: an outlier, artifact or event spike disappears without any warning.
+- **Bridge workaround.** Polylines with more than 2 × (figure width in px) vertices are drawn as `dvz_segment` visuals. This is exact but slow: on an RTX 5090 a 1e6-sample line costs 17 ms per frame and 1e7 costs 143 ms. The cost comes mostly from PERF1 and PERF2, not from the segment shader.
+- **Acceptance test.** Draw a polyline of N samples in a panel 800 px wide:
+  - flat noise of ±0.01, one sample at index N/2 set to −0.8;
+  - N in {1e3, 1e5, 1e6}; join in {round, miter, bevel}; width in {1, 2, 3} px.
+  - Pass if the lowest ink pixel in the spike's column reaches the spike's ideal pixel row within 1 px, the same as for `dvz_segment`.
+- **Performance follow-up, after the fix.** Measure stroked-path frame time at 1e6–1e8 vertices against segments. If the stroked path is much cheaper, that makes dense lines viable without CPU decimation.
+- **Not checked.** The cause. A plausible hypothesis, unverified: join or miter geometry computed from sub-pixel segment directions collapses at sub-pixel vertex spacing.
+
+### U11: one NaN vertex in a `dvz_path` erases the neighbouring segments
+
+- **Symptom.** In the polyline x = 0..10 (11 points) with a NaN at x = 5, the gap spans x ∈ [3, 7] instead of [4, 6].
+- **Why it matters.** Matplotlib uses NaN and masked values as the gap convention, so valid data next to a gap disappears.
+- **Bridge workaround.** Split at NaN on the CPU and use `dvz_path_set_subpaths`, which is exact.
+- **Fix.** Either drop only the segments that touch the NaN vertex, or reject NaN loudly and document subpaths as the gap mechanism. Both are acceptable; the silent widening is not.
+- **Acceptance test.** 1 NaN in 11 points gives a gap of exactly [4, 6]. Also test a NaN at the first and last vertex, and two consecutive NaNs.
+
+## PERF: performance and memory (measured on an RTX 5090)
+
+### Measurements
+
+The measurements come from `results/bench_full_r2_le1e7.json` and `results/bench_full_r3_le1e7.json` (rc3) and `results/bench_full_fix8f8e_r1_le1e7.json` (`8f8e172a6`), all in the vispy2 worktree:
+
+- **Device.** RTX 5090, driver 595.112.07, Linux. The GPU also drives the desktop.
+- **Frame time.** Offscreen, waited with `dvz_device_wait`.
+- **Memory.** GPU memory from `nvidia-smi`; process RSS before the visual is built and after the first frame.
+- **Repeatability.** Runs r2 and r3 agree within 3 %.
+
+| Workload | Frame (ms) | Estimated bytes read per frame | Implied rate | GPU memory growth | RSS growth per element |
+| --- | --- | --- | --- | --- | --- |
+| Scatter 1e6 | 4.9 | 20 MB | 4.1 GB/s | +103 MB | 242 B |
+| Scatter 1e7 | 23.2 | 200 MB | 8.6 GB/s | +86 MB | 96 B |
+| Line 1e6 (segments) | 16.8 | 152 MB | 9.0 GB/s | +103 MB | 710 B |
+| Line 1e7 (segments) | 143.8 | 1520 MB | 10.6 GB/s | +103 MB | 532 B |
+| Recording 64×30k (segments) | 33.4 | 292 MB | 8.7 GB/s | +77 MB | 518 B |
+| Recording 384×30k (segments) | 164.0 | 1751 MB | 10.7 GB/s | +76 MB | 541 B |
+
+- **Bytes per frame.** Points: the uploaded attribute bytes (20 B per point). Segments: the CPU stroke-quad cache size, 152 B per segment (see PERF2).
+- **GPU memory growth** is about 80–100 MB across these workloads. That supports the host-placement hypothesis, but the counters alone do not identify each allocation’s memory type.
+- **Same anomaly on the iGPU.** In an earlier run, the Intel iGPU drew the 1e6-sample line faster (9.4 ms) than the RTX 5090 (16.8 ms). That fits PERF1: the iGPU reads system RAM natively, while the discrete GPU reads it over PCIe.
+
+### PERF1: visual vertex and storage buffers are allocated in host-visible system memory
+
+- **Source evidence** (rc3, unchanged on `main`):
+  - Visual vertex and storage buffers are created with `DVZ_DRP2_BUFFER_USAGE_COPY_DST` (`src/scene/runtime/upload.c:257` and `:405`).
+  - `_vklite_buffer_alloc_flags` (`src/drp2/backend.c:62`) maps any `COPY_DST` usage to `DVZ_ALLOC_HOST_ACCESS_SEQUENTIAL_WRITE`.
+  - `dvz_allocator_buffer` (`src/vk/memory.c:372`) turns that into `VMA_MEMORY_USAGE_AUTO_PREFER_HOST` with `VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT` required.
+  - This policy favours host memory. Actual placement must be queried: discrete GPUs can also expose memory that is both HOST_VISIBLE and DEVICE_LOCAL, for example through ReBAR.
+- **Measured evidence.**
+  - GPU memory does not grow with data size.
+  - Large workloads read a constant 9–11 GB/s whatever the visual type, consistent with PCIe reads of host memory.
+  - Device-local VRAM bandwidth is about 1.8 TB/s on this GPU.
+- **Expected gain** (hypothesis, not measured). Vertex-fetch-bound frames at 1e7 elements should become many times faster: 23 ms (points) and 143 ms (segments) are dominated by PCIe reads. Mapped memory also counts in process RSS, so the RSS figures above should drop too.
+- **Fix.**
+  - Allocate visual buffers device-local and upload through the existing staging path (`src/drp2/transfer.c:292` already creates a host-visible staging buffer).
+  - Request host access only for buffers that are actually mapped (`MAP_WRITE` and `MAP_READ`), not for `COPY_DST`.
+  - Keep host-visible placement for small or very frequently updated buffers (uniforms, per-frame data), or use device-local host-visible (ReBAR) memory when available.
+  - Integrated GPUs (UMA) must stay as fast as today.
+- **Acceptance tests.**
+  - Inspect destination allocation properties directly; use GPU heap growth only as supporting evidence with tolerances and staging accounted for.
+  - Waited frame time for a static 1e7-point scatter, and for 1e7 segments, drops substantially. Use `dvz_device_wait` timing and record before and after.
+  - Upload and update APIs (`dvz_visual_set_data`, partial updates, `dvz_sampled_field_update_from_array`) keep their semantics. Measure the time of a 1 % range update before and after, because staging adds a copy.
+- **To confirm on the GPU before fixing.** Query the memory type actually chosen for a visual's vertex buffer (VMA allocation info, or a debug log), on NVIDIA and on an iGPU. The VisPy2 study will run this check and record the result here.
+- **Root cause** (source reading):
+  - The DRP2 vklite `WRITE_BUFFER` command outside a frame (`_vklite_write_buffer`, `src/drp2/transfer.c:412`) calls `dvz_buffer_upload` → `dvz_allocator_copy_to`. That is a direct map-and-memcpy into the destination buffer, which only works if the destination is host-visible.
+  - To keep that path valid, `_vklite_buffer_alloc_flags` makes every `COPY_DST` buffer host-accessible, and `dvz_allocator_buffer` then forces `AUTO_PREFER_HOST` with `HOST_VISIBLE` required.
+  - Texture writes and in-frame buffer writes already use staging (`_vklite_create_staging_buffer`; `_vklite_record_buffer_write` uses `vkCmdUpdateBuffer` up to 64 KiB, staging above). So staging exists, but the main buffer upload path bypasses it.
+  - In WebGPU, whose model DRP2 follows, `COPY_DST` only means "can be the destination of a write or copy". It implies nothing about memory placement, and `writeBuffer` is implemented with staging.
+  - v0.3.5 did this correctly: vertex and storage buffers defaulted to `VMA_MEMORY_USAGE_GPU_ONLY` and were uploaded through a CPU-only staging buffer, with only explicitly mappable buffers in `CPU_TO_GPU` memory (`src/resources_utils.h:141` at `v0.3.5`). v0.4 rc3 is a regression on this point.
+- **Design notes for the fix.**
+  - Separate *usage* (what operations a buffer supports) from *placement* (where its memory lives). Placement should default to device-local for every GPU-read buffer. It becomes host-visible only for buffers that are explicitly mapped, or for small buffers rewritten every frame.
+  - VMA already provides the right policy: `VMA_MEMORY_USAGE_AUTO` with `HOST_ACCESS_SEQUENTIAL_WRITE | HOST_ACCESS_ALLOW_TRANSFER_INSTEAD`. It uses device-local host-visible memory (ReBAR) when available, and otherwise tells the caller to stage. `DVZ_ALLOC_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD` already exists in `src/vk/memory.c` but is unused on this path.
+  - Use a reusable staging ring or pool, not one staging buffer per write. Batch the copies of one upload pass into one command buffer, and chunk writes larger than the staging capacity.
+  - **The placement fix needs no DRP2 protocol change.** DRP2 `CreateBuffer` carries only `{id, size, usage}`, and `spec/drp2/COMMANDS.md` defines `usage` as allowed usages, as in WebGPU. The vklite backend can stop deriving placement from `COPY_DST` on its own.
+  - **An update-frequency hint does need a small, additive DRP2 change.** Maintainer decision (2026-12-07): add an explicit, public update hint.
+    - **Why.** Matplotlib-style use mixes data uploaded once (static plots), data rewritten every frame (animations, streaming append, the hybrid's decoration textures) and occasional partial updates. Device-local plus staging is best for the first; host-visible device-local (ReBAR) or a persistently mapped ring is best for the second.
+    - **Option A (recommended).** An optional `update_hint` on `CreateBuffer` and `CreateTexture`: `STATIC` (default), `DYNAMIC` (occasional updates) or `STREAM` (rewritten about every frame). Add it through a new `dvz_drp2_stream_create_buffer_ex`, or a descriptor, so the existing call keeps its meaning.
+    - **Option B.** A separate `SetBufferHint` command, which leaves the `CreateBuffer` packet unchanged.
+    - **Backends.** The WebGPU backend may ignore the hint: WebGPU has no placement control. The vklite backend maps `STATIC` → `VMA_MEMORY_USAGE_AUTO`, device-local plus staging; `DYNAMIC` → `AUTO` with `HOST_ACCESS_SEQUENTIAL_WRITE | ALLOW_TRANSFER_INSTEAD`; `STREAM` → a backend-selected frequent-update policy, potentially host-visible device-local memory. Persistent mapping and backing rotation are implementation options, not public promises; any strategy must preserve in-flight frame contents.
+    - **Scene layer.** Emit `STATIC` by default. Use `STREAM` for resources the scene itself rewrites every frame, such as uniforms and per-frame parameters.
+    - **Public exposure. Decided: explicit.** Add an optional public hint per visual and per sampled field, for example `dvz_visual_set_update_hint(visual, DVZ_UPDATE_STREAM)`, with `STATIC` as the default. It must land before the RC4 API freeze (R01) and be exposed in the Python bindings (`just ctypes`). A backend heuristic that promotes repeatedly rewritten buffers may be added later as a fallback, but it does not replace the explicit hint. The exact function names and enum values are left to the implementing agent, consistent with existing API conventions.
+    - **Specs and tests to update.** `spec/drp2/COMMANDS.md` and `PACKETS.md` (field, default, serialization), conformance fixtures (a packet without the hint behaves as `STATIC`), and the placement test above extended per hint.
+    - `spec/scene/proposals/promoted/RESOURCE_UPDATE_DESIGN.md` excludes *backend staging controls* from public scene APIs. A backend-neutral frequency hint is compatible with that rule, but that spec should say so explicitly.
+- **Regression tests** (required: this hit every visual and is invisible to pixel tests and to UMA or llvmpipe CI):
+  1. **Policy unit test**, which runs anywhere. Table-test the backend usage → allocation-flag mapping:
+     - `COPY_DST|VERTEX`, `COPY_DST|STORAGE` and `COPY_DST|INDEX` must not request host access, or must request it only with transfer-instead allowed;
+     - `MAP_WRITE` gets sequential-write host access;
+     - `MAP_READ` gets random host access.
+  2. **Placement test**, which runs on every Vulkan device in the test matrix. Build a scene with a point, a segment, a path and a mesh visual, upload, render one frame, then read each visual buffer's `VkMemoryPropertyFlags` through a test-only DRP2/vklite query. Assert `DEVICE_LOCAL` on discrete and integrated GPUs. On CPU devices such as llvmpipe, record the result and skip the assertion. This original blanket assertion is superseded by the hint- and device-specific matrix below.
+  3. **Budget test**, which runs where `VK_EXT_memory_budget` is available. Upload a known amount of point data and record destination and staging allocations, peak/settled heap counters and reclamation. Exact heap deltas and zero host growth are not valid hard gates; see the audited tests below.
+  4. **Upload semantics tests for the new staging path:**
+     - initial upload;
+     - partial range update;
+     - a write while frames are in flight (borrowed command buffer);
+     - a write larger than the staging capacity, which must be chunked;
+     - many small writes in one frame;
+     - readback equal to the input for each case.
+  5. **Physical-GPU performance gate**, run on the NVIDIA lane before each RC rather than in hosted CI. A static 1e7-point scatter and 1e7 segments must not read vertex data at PCIe rates (about 10 GB/s here). Record the waited frame time and bytes per frame in the interaction-latency benchmarks (`spec/testing/INTERACTION_LATENCY.md`), with a threshold set from the post-fix baseline.
+
+### PERF2: segment and path visuals expand every item on the CPU into 4 vertices with duplicated attributes
+
+- **Source evidence.**
+  - `_stroke_quad_segment_cache_rebuild` (`src/scene/visuals/stroke/quad.c:165`) allocates 4 vertices and 6 indices per segment.
+  - Each vertex copies `position_start` (12 B), `position_end` (12 B), `color` (4 B) and `line_width` (4 B).
+  - That is 152 B per segment against 32 B of input, about 4.75×. `DvzStrokeQuadGpuCache` is in `src/scene/core/_scene.h:1668`.
+  - Paths use a larger per-vertex cache (`DvzPathStrokeGpuCache`: prev, start, end, next, colour, width, flags and distance per vertex).
+- **Measured.**
+  - Process RSS grows by about 530 B per segment at 1e7 segments: source arrays, the CPU cache, and the host-visible GPU copy (PERF1).
+  - With the U25 fix, the first frame of 1e7 segments still takes 2.4 s, against 0.28 s for 1e7 points.
+- **Fix.**
+  - Draw segments as instanced quads: one instance per segment, with the 4 corners generated in the vertex shader from `gl_VertexIndex`.
+  - Read the original per-segment attributes directly, with no CPU cache and no index buffer.
+  - Consider the same for path strokes, with neighbour points read from a storage buffer.
+- **Expected gain** (hypothesis). About 4.75× less memory and per-frame bandwidth for segments, and no CPU rebuild on first frame or update.
+- **Acceptance tests.**
+  - Preserve cap geometry, coverage, depth and query IDs with justified backend/AA tolerances; use pixel identity only for deterministic same-configuration comparisons.
+  - RSS growth per segment close to the input size (plus one device copy once PERF1 is fixed).
+  - First-frame time for 1e7 segments well under 1 s.
+
+### PERF2b: dense-line policy (proposal, discussed with the maintainer 2026-12-07)
+
+- **Problem.** High-quality stroked lines get expensive at high vertex density. On rc3 a 1e8-sample line costs 1.38 s per frame and 24 s for its first frame (RTX 5090). Most of that is PERF1 and PERF2, not the stroke shader.
+- **Principle: no silent cap.**
+  - Never drop or skip vertices to bound cost. That is the U22 failure mode: data disappears without notice.
+  - Never switch rendering mode implicitly. Cost should be visible, and the caller decides. This matches the explicit update-hint decision.
+- **Default.** Keep the stroked, antialiased line as the default mode.
+- **Density warning.**
+  - Log one warning per visual when vertex density is high.
+  - Measure density as vertices per pixel along the panel's dominant axis, not raw vertex count: 1e6 vertices over 4000 px is fine, over 400 px it is wasteful.
+  - The warning states the measured density and names the cheaper modes below.
+  - Set the threshold only after PERF1 and PERF2 are fixed, from measurements on discrete and integrated GPUs. Today's costs are inflated by host-memory vertex fetch and 4.75× CPU expansion, so a threshold set now would bake that in.
+- **Explicit cheaper modes**, chosen by the caller:
+  1. **Thin raw line** (1 px unstroked line strip).
+     - The cheapest proposed mode. In the reported U22 fixture the unstroked strip drew the full spike; portable raster coverage still needs native/WebGPU tests.
+     - It is aliased, which barely shows above about one vertex per pixel.
+     - Limitations: width is fixed at 1 px, against about 2 px for Matplotlib's default line. Wide raw lines need Vulkan `wideLines` and do not exist in WebGPU, so they are not portable.
+  2. **Min/max envelope per pixel column** (M4-style reduction).
+     - Retains selected per-column extrema for an explicitly supported series subset. It changes the representation and does not preserve every local extremum or exact stroked appearance. Output can be O(pixel columns + retained gap boundaries); reduction/query cost depends on the algorithm below.
+     - The reduction must be recomputed when the view changes in x. That is a natural GPU compute pass over the device-local samples, which PERF1 makes viable.
+     - This is the recommended high-density mode for scientific data. The VisPy2 study's CPU prototype computes it from a precomputed pyramid in 1–3 ms per view, at up to 1e8 samples (`experiments/matplotlib_compat/strategies/adaptive/` in the vispy2 worktree).
+  3. **Opt-in automatic mode.** Switches between stroked, thin and envelope from the current density, and reports the active mode through a query or log. It is opt-in only, never the default.
+- **Responsibilities.** Datoviz provides the modes, the density measurement and the warning. Clients such as the VisPy2 Matplotlib bridge, which know the figure's pixel size and the Matplotlib line width, choose a mode per line and disclose it.
+- **Acceptance tests.**
+  - The warning fires once above the threshold and not below it.
+  - Each mode must retain the U22 spike extents under its declared raster coverage and AA convention; calibrate the one-pixel comparison for that convention.
+  - Envelope mode is checked against independent projected column extrema after pan and zoom, separately from image similarity to stroked lines.
+  - Frame time per mode at 1e6–1e8 samples is recorded in the interaction-latency benchmarks.
+
+### PERF3: smaller first-frame items (measured, low priority)
+
+- **Cold pipeline creation.** With `8f8e172a6`, a cold first frame (new process, empty driver shader cache) still costs about 100 ms more than a warm one: 1e6 scatter 118 vs 21 ms, image 4096² 151 vs 101 ms. A persistent `VkPipelineCache` may reduce repeat-launch cost; the gain and remaining startup costs need measurement.
+- **App and device creation** take about 160 ms per process.
+
+### No problem found (measured)
+
+- **Full-figure RGBA texture update.** 0.25–0.5 ms per view change for two textures (`dvz_sampled_field_update_from_array`).
+- **`dvz_view_resize`** followed by one frame costs one normal frame.
+- **No systematic memory growth** across repeated build/destroy cycles (RSS and GPU memory change by 0–53 MB, not monotonic).
+- **Windowed presentation.** FIFO holds 60 FPS whenever the GPU frame is under 16 ms. IMMEDIATE reaches 436–2546 FPS on small and medium workloads.
+
+## P2: wrong output that should fail loudly
+
+### U9: float64 or (N, 2) `position` arrays are accepted (rc 0) and render garbage
+
+- **Fix.** Reject them with a non-zero rc and a message, or convert them explicitly. Python users pass float64 by default, so this is easy to hit.
+- **Acceptance test.** `dvz_visual_set_data(v, "position", float64 array)` and an (N, 2) float32 array both fail clearly, or both render the same picture as the equivalent (N, 3) float32 array.
+
+### U17: `DVZ_CONTROLLER_FIXED` visuals silently get no depth test and no depth writes
+
+- **Evidence.** The behaviour is asserted in rc3's own tests (`runtime.c`), but it is still accepted on 3D panels. With an exact projective transform, a `plot_surface` rendered in upload order, so the far surface patches covered the near ones, with no diagnostic.
+- **Bridge workaround.** Attach in `DVZ_VISUAL_COORD_VIEW` with `DVZ_CONTROLLER_APPLY`, keep a known panel camera, and cancel it with `inv(proj @ view)` from `dvz_camera_mvp`.
+- **Fix.** Either honour the depth state requested by the visual or material for FIXED visuals, or warn or fail when depth is requested on a FIXED visual.
+
+### U18: `dvz_visual_set_depth_cue` rejects `DVZ_DEPTH_CUE_NONE`
+
+- "invalid depth cue mode 0". Point visuals enable depth cueing by default, which shifts colours away from Matplotlib's.
+- **Still present on `main`:** `src/scene/visuals/material.c:567` rejects `desc->mode <= DVZ_DEPTH_CUE_NONE`. This was found by reading the source, not by running it.
+- **Bridge workaround.** `strength = 0`.
+- **Fix.** Accept NONE as "disable".
+- **Acceptance test.** Set the mode to NONE on a point visual; it returns 0 and colours equal the input colours.
+
+### U13: `DVZ_ALPHA_BLENDED` disables depth writes (document or warn)
+
+Opaque 3D surfaces drawn with blended alpha show back faces through front ones. This is defensible semantics, but it is an easy trap. Document it at the alpha-mode API, and consider warning when a mesh with all alphas equal to 1 uses BLENDED.
+
+## P3: missing capabilities that block acceleration
+
+### U10: offscreen capture is always opaque (no alpha-preserving render target or readback)
+
+- **Symptom.** Both `dvz_panel_set_background_color(..., alpha = 0)` and `dvz_panel_clear_background` read back as the default clear colour (63, 63, 80, 255).
+- **Why it matters.** GPU layers cannot be alpha-composited into a Matplotlib canvas. That blocks the notebook, inline and `savefig` path, where GPU-drawn data is placed inside Matplotlib's own output. The only alternative is a two-pass black/white render to recover alpha.
+- **Relation to the RC4 plan.** This is the concrete consumer that R44 (alpha-preserving PNG capture, conditional) asks for. The need is a transparent clear plus RGBA readback with alpha preserved; PNG encoding is secondary.
+- **Acceptance test.** A panel with a transparent background and one opaque disc reads back with alpha = 0 outside the disc, alpha = 255 inside it, and antialiased alpha on the rim.
+
+### U16: no explicit panel view/projection matrix or off-centre frustum
+
+- Matplotlib's mplot3d projection is an off-centre frustum, so no Datoviz camera reproduces it.
+- **Bridge workaround.** A projective 4×4 `dvz_visual_set_transform`, exact to 0.13 px across 7 views × 3 figures. The docs call that transform "affine", but nothing enforces it.
+- **Fix.** Either officially support projective local transforms (document them and test them, including depth), or add explicit panel view and projection matrices. A view change then costs one mat4 per panel instead of one per visual.
+
+### U19: marker edge colour and width are per visual, not per item
+
+Matplotlib has per-point edge colours: scalar-mapped edges, 3D depth shading, and seaborn hue plots with white edges. These can only be approximated today. Proposed fix: optional per-item `edge_color` and `edge_width_px` attributes on point and marker visuals.
+
+### U20: panel viewport origin rounded to whole pixels
+
+A panel at a fractional pixel position draws everything up to 0.5 px off. The bridge snaps panels to whole pixels and builds its mapping on the snapped rectangle. Proposed fix: sub-pixel panel placement, or document the snapping and expose the snapped rectangle.
+
+### U15: no per-visual clipping control
+
+Clipping is per panel only. Matplotlib artists with `clip_on=False`, such as annotations and colorbar extend triangles, are cut at the panel edge, so the bridge keeps them on the CPU. Proposed fix: an unclipped or figure-clipped option per visual.
+
+## P4: API, documentation and measurement
+
+- **U23.** `dvz_view_render_once` returns after the frame is *submitted*.
+  - `dvz_device_wait` on `dvz_view_canvas → dvz_canvas_stream → dvz_stream_device` is a valid completion point.
+  - Document this as the way to time frames, or add a `render_once_sync` helper.
+  - The `DvzCanvasFrameTimings` present and GPU-completion timestamps were always 0 in rc3.
+- **U24.** There is no public high-level way to ask which physical device was opened. The benchmarks use `dvz_device_physical_device` plus `vkGetPhysicalDeviceProperties`. Add a `dvz_app` or `dvz_view` device-info query, which the GPU-selection lane may already cover.
+- **U14.** `dvz_view_turntable(view, panel, NULL)` replaces the panel camera with its default pose, and `dvz_turntable_orbit` had no effect on offscreen frames (`dvz_turntable_apply_camera` returned −1).
+- **U12.** Blending is in linear light by default; `DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND` matches Matplotlib. 50 % red over grey 128 gives 205 by default and 191 in Matplotlib. Document this in the colour-management spec (relates to R53, raster colour conformance).
+- **No present-mode getter.** The effective swapchain present mode can only be inferred from the absence of a warning.
+
+## Already fixed on main
+
+- **U25.** `LEGACY_SRGB_BLEND` forced runtime shader compilation on the first frame. On rc3, a frame with 4 visual types took 3.44 s, against 40 ms in the default mode.
+- **Fixed by** `8f8e172a6` / `6001260b9` "Precompile legacy blend shaders".
+- **Verified** with a local build of `8f8e172a6`: the same frame now takes 23 ms.
+- **Benchmark effect** (iGPU): the first frame drops from 0.54–1.02 s to 0.06–0.51 s.
+- **Keep** a regression test so that every colour pipeline × visual type combination stays precompiled.
+
+## Observations not yet diagnosed
+
+- With 1–2 M-vertex paths, the second frame took 115–340 ms (iGPU, rc3) while later frames took about 2 ms. This looks like deferred path preparation, possibly the PERF2 cache rebuild.
+
+## Workarounds the bridge relies on (for compatibility while fixing)
+
+1. Dense polylines are drawn as segments (U22).
+2. NaN is split on the CPU into subpaths (U11).
+3. Positions are cast to (N, 3) float32 (U9).
+4. 3D uses `COORD_VIEW` with `APPLY`, a camera-cancelling projective transform, and depth-cue strength 0 (U16, U17, U18).
+5. Panels are snapped to whole pixels (U20).
+6. `LEGACY_SRGB_BLEND` is used for Matplotlib colour fidelity (U12, U25).
+
+Fixes must not break these paths without a deprecation note, because VisPy2 targets the published wheels.
+
+
+## RC4 Execution Plan
+
+Planning source: `main` at `4ba28d35985cbd5253eaa2a4537a6fd23c92845f`. The findings above are the study handoff, including the later public update-hint and dense-line proposals. This section defines the proposed implementation sequence and acceptance checks. Where an earlier hypothesis or suggested test is stronger than its evidence, the qualifications below govern implementation.
+
+### Ownership And Boundaries
+
+Datoviz owns rendering correctness, resource placement and uploads, portable line modes, capture and documented public contracts. VisPy2 owns Matplotlib artist translation, fallback selection and disclosure. IBL remains a downstream regression consumer. Do not modify either consumer repository or promote its baseline under this plan; prepare adoption findings and patch proposals separately.
+
+One integration owner works in this repository. Proposed implementation branch: `rc4/matplotlib-compat-performance`, created from the approved current main after preserving the existing review candidate. Keep the study author's findings and unrelated working changes. Create any needed temporary worktree only through the repository lifecycle tool, within its cap and with an owner, purpose and removal condition. If no slot is available, use one checkout sequentially; do not bypass the cap. No pushes, CI dispatches, tags, uploads, package publication, protected data changes or generated binary commits are authorized by the plan itself.
+
+The wider RC4 inventory remains authoritative for WebGPU device recovery (R08), paint queries (R07), GTAO (R06), Qt artifacts (R05), scientific acceptance (R09–R14), course/API freeze (R01–R04), editorial tooling (R16) and final release gates. This lane does not claim to finish those independent tasks. Update their status only from exact evidence, and finish public API decisions in this lane before R01.
+
+### Work Queue And Acceptance
+
+| ID | Work | Acceptance and scope |
+| --- | --- | --- |
+| MC01 | Reproduce and establish baselines | Run the study's U9–U24 cases against exact current-main C and Python builds. Record reproduced, already fixed, intended contract or unavailable for each. Preserve RC3 comparison separately. Record source, bindings, backend, device/driver, resolution, data, completion point and raw results. Keep U25's precompiled-shader coverage; do not redo its fix. |
+| MC02 | Correct path data loss: U22 and U11 | Test isolated positive/negative spikes, joins, widths, duplicates, degenerate edges, subpaths and first/last/consecutive NaNs. Use analytic projected extrema and explicit expected gaps, not just Agg or current screenshots. Preserve adjacent valid segments or clearly reject unsupported nonfinite inputs. Verify native and WebGPU render/query agreement. Fix reproduced failures before changing geometry representation. |
+| MC03 | Reject malformed arrays and accept disabled depth cue: U9/U18 | Validate NumPy dtype, shape, count, contiguity and batch/range entry points through the binding policy/generator where applicable. Choose explicit documented conversion or rejection; raw C pointers carry no dtype/shape metadata and cannot be inspected as NumPy arrays. Accept depth-cue NONE and prove unchanged input colours where no other lighting/colour operation applies. |
+| MC04 | Prove buffer placement and upload cost: PERF1 | Inspect actual VMA memory type, heap and properties for point/segment/path/mesh vertex, index, storage and relevant uniform buffers. HOST_VISIBLE does not exclude DEVICE_LOCAL on ReBAR/UMA. Measure static draws, initial uploads, 1% range updates and repeated full updates on discrete and integrated GPUs. Estimated bytes divided by frame time is not measured bus bandwidth. |
+| MC05 | Define explicit public update hints | Implement the handoff's requested STATIC/DYNAMIC/STREAM frequency intent through public scene APIs, bindings and an explicitly versioned DRP2 extension; frequency advice never changes update correctness. Specify defaults, omitted-field compatibility, packet validation, shared resources, hint changes after allocation, textures, imported/borrowed resources and internal per-frame uniforms. WebGPU may ignore placement advice but must preserve semantics. Recommended encoding: keep existing fixed-size CreateBuffer/CreateTexture bodies unchanged and use a new resource-hint command in a protocol revision that unsupported readers reject clearly. Specify the exact negotiated/versioned representation before headers change; never append fields to unversioned binary bodies. Test legacy packets on the new reader, unsupported new packets on the old reader, omitted JSON fields, invalid values and browser/native decoding. Explicit mapping/ownership requirements take precedence over a hint, and a shared resource has one authoritative hint. A hint change may affect later allocation; it must not change existing contents or invalidate earlier frames. |
+| MC06 | Repair allocation and staged uploads together | Decouple COPY_DST capability from mandatory host placement. Preserve explicit MAP_READ/MAP_WRITE access. Use existing runtime transfer ownership, bounded reusable staging and completion-based retirement, including out-of-frame writes. Fix the allocator's forced HOST_VISIBLE requirement where transfer-instead is permitted. Cover range alignment, zero/overflow/OOB cases, large writes, many small writes, resize/destroy, in-flight writes, ordering, visibility and allocation/submission failures. Never submit/reset/end a borrowed command buffer. Test noncoherent flush/invalidate handling, source-data lifetime, bounded staging under backpressure and defined valid state after partial/chunk/submission failure. Queue a frame reading A, update to B without a device-wide wait, queue B, then verify both completed images separately for every hint and full/range/replacement writes. Include an older retirement owner with no actively recording borrowed buffer. Do not mask synchronization bugs or regressions by waiting for the whole device after each write. |
+| MC07 | Reduce segment/path expansion: PERF2 | After MC02/MC06, benchmark instanced segment quads using original attributes and procedural corners. Preserve caps, joins, dashes, colours, width, stable query identity, depth and all supported colour/transparency pipelines in GLSL/WGSL. Extend to path neighbour fetch only if measurements justify it and semantics remain explicit. Compare CPU preparation, upload bytes, destination/staging memory and waited frame time separately. |
+| MC08 | Specify dense-line modes and density reporting: PERF2b | Keep stroked AA lines as the default. No silent sample cap or implicit mode switch. Expose a portable thin mode and a once-per-visual density warning with calibrated threshold. Define density under pan/zoom, clipping, resize and multiple panels; general 3D or non-monotone paths must not be treated as sorted time series. Automatic mode is opt-in and reports its active representation. |
+| MC09 | Implement an extrema-preserving envelope for supported series | Initial supported subset: finite runs of monotone screen-space-x 2D series with a uniform solid stroke and explicitly supported transforms. Define duplicates, irregular spacing, NaNs, clipping, entering/exiting segments, order of first/min/max/last and partial-update invalidation. Retain source-index provenance for emitted representatives. Initially fail closed for envelope hit queries with a documented unsupported result; do not pretend synthetic connector segments have exact original-segment identities. Dashed/per-item-style/non-monotone/3D inputs retain the original renderer or reject an explicit envelope request clearly. Build an independent CPU reference and compare native/WebGPU results through pan/zoom and boundary spikes. The initial bounded GPU scan is O(samples) per changed view and emits O(pixel columns + retained run boundaries), with independent CPU reference results. Preserve every gap even when gap count exceeds viewport width. Do not claim exact original coverage, every local extremum or O(width) query time. A new GPU hierarchy/range-query subsystem requires a separate design review; it is outside this commit estimate. Do not copy the prototype's performance claims to a different algorithm. Unsupported inputs retain exact rendering or fail an explicit mode request clearly. |
+| MC10 | Transparent capture and 3D composition: U10/U16/U17 | Preserve transparent clear and RGBA readback; document straight versus premultiplied alpha, blending, MSAA resolve, colour encoding and compositing over light/dark backgrounds. In addition to an opaque disc, render two overlapping translucent primitives and check captured RGBA plus independent compositing equations in linear and legacy pipelines. Reproduce composition with the existing depth-aware route, including normals, clipping, near/far depth, inverse transforms and queries. Preserve FIXED overlays and the documented affine-transform contract. If that route cannot satisfy the consumer, prepare a bounded panel-camera descriptor proposal for approval; do not silently generalize visual-local affine transforms or implement a new matrix API unattended. Positional agreement alone does not establish lighting/query correctness. PNG convenience remains distinct from RGBA correctness (R44). |
+| MC11 | Resolve smaller public contract gaps: U12–U15/U19–U24 | Document linear versus legacy blending and alpha-mode depth-write semantics. Verify turntable offscreen behaviour, frame submission versus completion, timing validity, active-device reporting and effective present mode; reuse existing GPU-selection APIs. Document/expose the effective snapped viewport before promising fractional raster placement. Record per-item marker edges and per-visual clipping as bounded optional feature batches with explicit defaults and render/query/WebGPU checks. |
+| MC12 | Requalify consumers and prepare RC4 review | Run the 32-figure compatibility corpus with workarounds individually disabled where the engine now supplies the capability; compare downstream IBL representative scenes read-only. Publish no consumer baseline. Prepare source-bound dark review material with comparative images/videos, correctness results, placement reports, raw benchmark summaries, remaining limits and changed-workaround guidance. Repeat affected platform/package audits on exact candidate artifacts before release claims. |
+
+### Tests And Performance Evidence
+
+Tests must describe observable intent. Use analytic extrema and gap boundaries for lines, byte-for-byte readback for transfers, independently computed IDs/depth for queries, known compositing equations for alpha and colour, and a separate CPU reference for envelope reduction. Envelope fixtures include duplicate/irregular x, both extrema orderings, alternating and bin-boundary spikes, many disconnected runs, viewport-crossing segments and partial updates. Keep extrema accuracy distinct from image equivalence and calibrate pixel thresholds for AA/MSAA coverage. Agg is a useful comparison, not the sole oracle. Keep implementation-specific allocation-policy tests only where they enforce a documented resource contract; do not require private cache layouts or incidental vertex ordering.
+
+Memory-property assertions depend on the hint, resource and device. Static GPU-read data should use an appropriate device-local allocation where supported; explicitly mapped and streaming resources have different valid policies. UMA may expose the same heap for host and device access. Budget counters and RSS are supporting measurements with tolerances, not exact per-buffer accounting. A staging pool may legitimately increase host memory; bound its peak and prove reclamation rather than requiring zero host-heap growth. Skip unsupported counters explicitly.
+
+Record cold construction, first frame, second frame, warmed waited latency, throughput, upload/range-update latency, preparation cost and peak/settled memory separately. Investigate the reported slow second frame with phase instrumentation before changing caches. Repeat representative runs under comparable desktop load; calibrate regression thresholds after the corrected baseline, with tolerances and absolute floors. Large 1e8 cases require a memory preflight and bounded execution; do not trigger desktop OOM to complete a table. Retain small CI fixtures and use physical hardware for placement and performance claims. Profile cold pipeline/device startup before considering persistent pipeline caching (PERF3); cache persistence is optional, requires device/driver compatibility and atomic/error-safe storage, and is not guaranteed to remove all cold cost.
+
+Use focused C tests and binding checks during each batch. Run `just ctypes` and `just ctypes-check` after public API/binding changes before Python or packaging checks. Run Vulkan validation on transfer/lifetime and graphics changes; use ASan/UBSan for CPU reduction, byte arithmetic and cache lifetime where practical. On the final integrated source, run the affected broad native suite, Python, DRP2 packets/conformance and live WebGPU browser tests, then obtain physical Linux, macOS and Windows evidence and exact-wheel dependency/content audits when those resources and publication approvals are available. An unavailable platform is pending, never passed. Any new portable public scenario ships C, Python direct-engine and live WebGPU routes together.
+
+### Required Evidence Matrix
+
+These configurations overlap and do not require six separate machines. Record source, package identity where applicable, device/driver, backend, chosen memory properties, hint and unavailable checks for every result. No driver/firmware reconfiguration is implied by this plan.
+
+| Configuration | Evidence required |
+| --- | --- |
+| Discrete GPU without usable host-visible device-local placement | Static destination placement, staged uploads, partial/stream updates, in-flight A/B correctness, bounded staging and waited performance. Pending if no such configuration is available. |
+| ReBAR-capable discrete GPU | Actual selected memory properties and the same correctness/update tests; do not equate host visibility with PCIe reads. |
+| UMA/integrated GPU | Shared-heap correctness, update latency, settled/peak memory and absence of material regression. |
+| Physical macOS | Relevant Metal/Vulkan runtime, transfer, capture and shader checks on final candidate source; installed-artifact checks when prepared. |
+| Physical Windows | Relevant native allocation/transfer, capture, shader and runtime-dependency checks on final candidate source; installed-artifact checks when prepared. |
+| Live WebGPU | Packet compatibility, supported line modes/reduction, query limitations, update semantics, capture and browser render checks. Software Vulkan does not replace these or physical-GPU allocation evidence. |
+
+Repeat affected package checks after the final API/renderer changes. Linux-only performance proof and source-checkout success do not establish wheel or cross-platform acceptance.
+
+### Intended Commits And Execution Waves
+
+The estimates below are logical checkpoints, not a requirement to create empty or test-only commits. Pair regressions with their fixes where practical, and shrink the sequence for issues already fixed on current main. Commit only after its relevant checks pass.
+
+| Wave | Intended commits | Owner and dependencies |
+| --- | --- | --- |
+| 0 | This tracked plan; then `test: add current-main compatibility and performance probes` | Integration owner captures MC01/MC04; one worker may add independent diagnostic tooling. No performance conclusions before exact allocation inspection. |
+| 1 | `fix: preserve dense-path extrema`; `fix: preserve path gap neighbours`; `fix: validate visual array inputs`; `fix: accept disabled depth cue` | Correctness worker; split only reproduced independent fixes. Integration owner reviews scientific oracles. |
+| 2 | `api: define resource update hints`; `drp2: version and encode resource update hints`; `vk: support staged destination uploads`; `scene: apply update hints to retained resources`; `test: cover transfer lifetime and update policies` | One runtime worker owns MC05/MC06 sequentially across API, packets, allocator and upload paths; owner integrates bindings and exact-source checks. API/packet groundwork precedes allocation policy. |
+| 3 | `perf: instance segment strokes`; `perf: reduce path expansion` if justified; `test: qualify stroke rendering and query parity` | Graphics worker after waves 1–2. Owner compares placement-only and geometry gains independently. |
+| 4 | `api: define explicit dense-line modes`; `render: expose portable thin lines and density`; `render: add extrema-preserving series reduction`; `webgpu: match series reduction semantics`; `test: qualify dense-line updates and view changes` | Same graphics worker; the restricted series contract and reference precede a bounded scan implementation; a new GPU hierarchy is excluded. Calibrate density warning only after wave 3. Shared compute support is reused; a new subsystem or unsupported cross-backend reduction design triggers review. |
+| 5 | `render: preserve offscreen capture alpha`; `scene: qualify supported depth-aware composition`; `docs: clarify render and device contracts` | Composition worker can prepare reproductions in parallel with wave 2, but edits shared shaders/API only after their owner releases them. Include U14/U20/U23/U24 fixes if reproduced and bounded. |
+| 6 | `test: qualify compatibility and large-data performance`; `docs: record RC4 consumer readiness and remaining gates` | Owner integrates exact-source evidence, independent audit and MC12 review package. |
+
+Allow roughly 22–28 implementation/evidence commits plus this planning commit for the full proposed core lane. The actual count depends on reproduction and whether related fixes share one coherent commit. This is not an upper bound for a new reduction hierarchy, general projective-transform API or rotating destination-backing system; those require a revised design and estimate. Optional marker-edge attributes, per-visual clipping and persistent pipeline caching add approximately 1–3 commits each only if explicitly included in the approved implementation scope. PNG-byte convenience and a new panel-matrix API are separate decisions unless needed by the accepted contract. Independent R05–R08, course, editorial and release work are outside these estimates.
+
+### Agent Assignments
+
+At most two workers plus the integration owner run at once. There is no manager layer and workers do not delegate. Each receives exact writable paths, its baseline commit, acceptance checks and a stop condition. The owner alone edits shared inventory, integrates commits and handles any later approved publication. Overlapping API, shader, transfer or generated-binding writes are serialized; a worker may research read-only while another owns the files. GPU benchmarks also run sequentially.
+
+| Role | Model and effort | Work |
+| --- | --- | --- |
+| Integration owner | Current Codex agent, medium ordinarily; high for graphics/lifetime decisions | Contracts, shared API ownership, integration, review, consumer qualification and final evidence. |
+| Correctness/graphics worker | GPT-6.2 Sol, high | MC02 and instanced/dense-line geometry, including shader/query parity and independent references. |
+| Runtime worker | GPT-6.2 Sol, high for memory/synchronization; medium for packet/binding wiring | MC04–MC06 and transparent capture after transfer work. |
+| Mechanical worker, replacing an idle worker slot | GPT-6 Luna, low | Bounded inventory/link checks, benchmark result normalization and simple documentation edits. No ownership of memory policy, shaders or scientific acceptance. Read/apply the humanizer skill for prose. |
+| Independent auditor, replacing a worker slot | GPT-6.1 Sol, high | Audit this plan now; later review resource lifetime, scientific test intent, dense-line semantics and the integrated evidence. Read-only and independent of implementation. |
+
+### Unattended Stopping Point
+
+After approval of the refined plan, continue through routine local implementation, focused failures and coherent local commits. Stop for a material API/architecture change outside these contracts, an algorithm unable to preserve the stated scientific semantics, protected files, a new licensing/dependency requirement or an exact publication boundary. Finish independent authorized tasks when one platform is unavailable, then leave a specific pending gate. Do not repeat unchanged failed probes or poll CI without an approved monitoring task.
+
+The deliverable is an integrated local candidate, exact source and environment manifest, measured before/after results, reviewed tests, consumer workaround/adoption notes and a dark review package. It is not a frozen or published RC4. This planning task ends with the audited plan and its local documentation commit; implementation begins only after the maintainer reviews it.
+
+### Independent Plan Audit
+
+Completed by an independent GPT-6.1 Sol agent at high reasoning, read-only, before the planning commit. The auditor judged the sequence suitable for bounded execution after the following refinements and maintainer approval:
+
+1. Restricted envelope semantics to supported monotone 2D series; separated column extrema from exact appearance; added source provenance, fail-closed queries, adversarial fixtures and gap-dependent output complexity. The core plan uses a bounded scan, not an unbudgeted hierarchy.
+2. Made hints advisory and backing rotation optional. Added queued A/B frame-snapshot acceptance, no-active-recording retirement, noncoherent memory, bounded staging and failure semantics.
+3. Kept existing affine/FIXED contracts. Qualify an existing depth-aware route first; a new panel-camera API requires a separate reviewed proposal.
+4. Required an explicit protocol compatibility decision, with unchanged legacy command bodies and old/new reader tests before implementation.
+5. Corrected earlier placement, instancing, line-raster and pipeline-cache overclaims without changing reported measurements. Replaced rigid budget/image gates with intent-based checks.
+6. Added translucent-overlap capture/compositing checks and an explicit physical/backend evidence matrix.
+
+The auditor considered 22–28 commits a reasonable provisional estimate for this bounded scope, not a ceiling for larger architecture work. Remaining pre-code contract work belongs to MC05 (exact packet extension) and MC08/MC09 (restricted representation and disclosure); owner and independent reviewer must agree before dependent code. Unresolved consumer needs beyond the stated scope return to the maintainer. The audit ran no code tests or benchmarks and certifies no implementation.
+
+Humanizer pass: the execution-plan section and revised dispatch/inventory prose were reviewed for simple, clear wording. The study's historical findings above retain their original scope and are not newly certified as current-main results.

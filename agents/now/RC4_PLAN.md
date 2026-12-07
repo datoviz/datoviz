@@ -2,7 +2,7 @@
 
 Status: RC3 is published. `main` is open for RC4 at `0.4.0rc4.dev0`, an unreleased development version. Published installation instructions stay on RC3. Do not tag or publish development builds, move the RC3 tag, or reuse RC3 passing evidence for changed source/artifacts without an explicit valid reuse contract.
 
-This inventory reconciles active handoffs and durable specs as of 2026-12-06. It contains 63 open items: 31 required, 20 optional and 12 conditional. A required acceptance row may cover existing implementation that still needs new-candidate proof; it does not necessarily mean a feature is missing. Optional work does not become a release gate merely because it appears here. A conditional row applies only when its stated scope or consumer need is admitted.
+This inventory reconciles active handoffs and durable specs as of 2026-12-06. The original inventory contains 63 open items: 31 required, 20 optional and 12 conditional. The Matplotlib-compatibility/performance execution queue below adds planning items MC01–MC12; these are not silently counted as new release gates. A required acceptance row may cover existing implementation that still needs new-candidate proof; it does not necessarily mean a feature is missing. Optional work does not become a release gate merely because it appears here. A conditional row applies only when its stated scope or consumer need is admitted.
 
 [Current release status](STATUS.md) records RC3 publication. [Release sequencing](RELEASE.md), [candidate policy](../../spec/release/RC_PROCESS.md) and [final readiness](../../spec/release/READINESS.md) define the gates. The 16-program course, RC3 wheel/native interaction acceptance, release publication, website/blog update and Android #166 tag request are complete. RC3 has no remaining publication gate.
 
@@ -95,6 +95,14 @@ Development identity is consistent across the native version header, Python meta
 | R59 | RC4 | GPU-native scalar image sampling and colormap application. Promote only if representative AP/ML/DV benchmarks isolate renderer bottleneck and demonstrate gain; GLSL/WGSL/probes agree. | [ATLAS_SAMPLED_FIELDS_HANDOFF.md](../../agents/now/ATLAS_SAMPLED_FIELDS_HANDOFF.md) — Release allocation; line 23 |
 | R60 | RC4 | Scalable 2D labels lookup. Promote only from measurements; reuse scalable volume storage-buffer design and prove large catalogs. | [ATLAS_SAMPLED_FIELDS_HANDOFF.md](../../agents/now/ATLAS_SAMPLED_FIELDS_HANDOFF.md) — Release allocation; line 23 |
 | R61 | RC4 | Settle selected/all label boundary semantics. If optional sampled-field work proceeds, explicitly choose selected-only or all/selected mode. | [ATLAS_SAMPLED_FIELDS_HANDOFF.md](../../agents/now/ATLAS_SAMPLED_FIELDS_HANDOFF.md) — Release allocation; line 23 |
+
+## Matplotlib Compatibility And Large-Data Performance
+
+The maintainer requested a tracked plan for the updated Matplotlib-compatibility handoff on 2026-12-07. [The execution queue](HANDOFF_MATPLOTLIB_COMPAT_RC4.md#rc4-execution-plan) records MC01–MC12, acceptance checks, dependencies, intended commits, agent assignments and stopping conditions. Review the independently audited plan before implementation or changing required release scope.
+
+Prioritize current-main reproduction and silent path data loss, then actual buffer-placement inspection and coordinated allocation/upload repair. The queue also covers explicit public update hints before R01, segment/path representation, opt-in dense-line modes and extrema-preserving reduction, transparent RGBA capture, depth-aware composition, API diagnostics and exact-source consumer/performance qualification. U25's precompiled legacy blend fix is already integrated; preserve regression coverage. Earlier RC3 measurements are baselines, not current-main acceptance.
+
+The transparent-capture consumer informs R44, but RGBA correctness and PNG-byte convenience are separate deliverables. Keep marker-edge attributes, clipping expansion and persistent pipeline caching optional unless explicitly included. Existing R05–R08 and scientific/platform/package gates remain independent. Do not promote consumer baselines, publish artifacts or infer physical-platform success from this plan.
 
 ## Completed And Deferred Boundaries
 
