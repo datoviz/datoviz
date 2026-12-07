@@ -2524,6 +2524,11 @@ int test_scene_visual_internal_material_state(TstContext* suite, const TstCase* 
     AT(!point->material.depth_cue_enabled);
     AT(_visual_family_state(point)->material_params.depth_cue[2] == 0.0f);
 
+    DvzDepthCueDesc disabled_cue = dvz_depth_cue_desc();
+    disabled_cue.mode = DVZ_DEPTH_CUE_NONE;
+    AT(dvz_visual_set_depth_cue(point, &disabled_cue) == DVZ_OK);
+    AT(!point->material.depth_cue_enabled);
+
     AT(dvz_visual_set_alpha_mode(mesh, DVZ_ALPHA_WBOIT) == 0);
     AT(mesh->alpha_mode == DVZ_ALPHA_WBOIT);
     AT(mesh->material.alpha_mode == DVZ_ALPHA_WBOIT);

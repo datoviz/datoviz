@@ -1,6 +1,6 @@
 # Matplotlib-Compatibility Findings For RC4
 
-Status: recorded for RC4 planning, 2026-12-07. The maintainer requested a tracked execution plan and an independent audit. Implementation and release-gate admission remain subject to review of the refined plan. See [the execution plan](#rc4-execution-plan) and [the RC4 inventory](RC4_PLAN.md#matplotlib-compatibility-and-large-data-performance).
+Status: local implementation approved and started, 2026-12-07. The refined plan and addendum are recorded below. Optional scope and release publication remain separate decisions. See [the execution plan](#rc4-execution-plan) and [the RC4 inventory](RC4_PLAN.md#matplotlib-compatibility-and-large-data-performance).
 
 Source: the VisPy2 Matplotlib-compatibility study (branch `research/matplotlib-compat` of vispy2, worktree `vispy2-mpl-compat`, directory `experiments/matplotlib_compat/`). It renders existing Matplotlib figures through Datoviz rc3 (`v0.4.0rc3` wheel) and compares them with Matplotlib's Agg output, using:
 
@@ -290,7 +290,7 @@ Planning source: `main` at `4ba28d35985cbd5253eaa2a4537a6fd23c92845f`. The findi
 
 Datoviz owns rendering correctness, resource placement and uploads, portable line modes, capture and documented public contracts. VisPy2 owns Matplotlib artist translation, fallback selection and disclosure. IBL remains a downstream regression consumer. Do not modify either consumer repository or promote its baseline under this plan; prepare adoption findings and patch proposals separately.
 
-One integration owner works in this repository. Proposed implementation branch: `rc4/matplotlib-compat-performance`, created from the approved current main after preserving the existing review candidate. Keep the study author's findings and unrelated working changes. Create any needed temporary worktree only through the repository lifecycle tool, within its cap and with an owner, purpose and removal condition. If no slot is available, use one checkout sequentially; do not bypass the cap. No pushes, CI dispatches, tags, uploads, package publication, protected data changes or generated binary commits are authorized by the plan itself.
+One integration owner works in this repository. Implementation branch: `rc4/renderer-correctness-performance`, created from local main at `87baf5f55` after preserving the existing review candidate. Keep the study author's findings and unrelated working changes. Create any needed temporary worktree only through the repository lifecycle tool, within its cap and with an owner, purpose and removal condition. If no slot is available, use one checkout sequentially; do not bypass the cap. No pushes, CI dispatches, tags, uploads, package publication, protected data changes or generated binary commits are authorized by the plan itself.
 
 The wider RC4 inventory remains authoritative for WebGPU device recovery (R08), paint queries (R07), GTAO (R06), Qt artifacts (R05), scientific acceptance (R09–R14), course/API freeze (R01–R04), editorial tooling (R16) and final release gates. This lane does not claim to finish those independent tasks. Update their status only from exact evidence, and finish public API decisions in this lane before R01.
 
@@ -361,8 +361,8 @@ At most two workers plus the integration owner run at once. There is no manager 
 | Role | Model and effort | Work |
 | --- | --- | --- |
 | Integration owner | Current Codex agent, medium ordinarily; high for graphics/lifetime decisions | Contracts, shared API ownership, integration, review, consumer qualification and final evidence. |
-| Correctness/graphics worker | GPT-6.2 Sol, high | MC02 and instanced/dense-line geometry, including shader/query parity and independent references. |
-| Runtime worker | GPT-6.2 Sol, high for memory/synchronization; medium for packet/binding wiring | MC04–MC06, MC13 capability/error propagation, and transparent capture after transfer work. |
+| Correctness/graphics worker | Claude Opus 5.5, high, UCL profile | MC02 and instanced/dense-line geometry, including shader/query parity and independent references. |
+| Runtime worker | Claude Opus 5.5, high, CR profile; medium for mechanical wiring when assigned | MC04–MC06, MC13 capability/error propagation, and transparent capture after transfer work. |
 | Mechanical worker, replacing an idle worker slot | GPT-6 Luna, low | Bounded inventory/link checks, benchmark result normalization and simple documentation edits. No ownership of memory policy, shaders or scientific acceptance. Read/apply the humanizer skill for prose. |
 | Independent auditor, replacing a worker slot | GPT-6.1 Sol, high | Audit this plan now; later review resource lifetime, scientific test intent, dense-line semantics and the integrated evidence. Read-only and independent of implementation. |
 
@@ -370,7 +370,7 @@ At most two workers plus the integration owner run at once. There is no manager 
 
 After approval of the refined plan, continue through routine local implementation, focused failures and coherent local commits. Stop for a material API/architecture change outside these contracts, an algorithm unable to preserve the stated scientific semantics, protected files, a new licensing/dependency requirement or an exact publication boundary. Finish independent authorized tasks when one platform is unavailable, then leave a specific pending gate. Do not repeat unchanged failed probes or poll CI without an approved monitoring task.
 
-The deliverable is an integrated local candidate, exact source and environment manifest, measured before/after results, reviewed tests, consumer workaround/adoption notes and a dark review package. It is not a frozen or published RC4. This planning task ends with the audited plan and its local documentation commit; implementation begins only after the maintainer reviews it.
+The deliverable is an integrated local candidate, exact source and environment manifest, measured before/after results, reviewed tests, consumer workaround/adoption notes and a dark review package. It is not a frozen or published RC4. The maintainer approved local execution after review. Optional features and material design changes retain the boundaries above.
 
 ### Independent Plan Audit
 
@@ -394,3 +394,9 @@ The raw huge-workload JSON was inspected read-only. Its line redraw is about 1.3
 U26 adds an estimated 2–3 commits, taking the core range to 24–31. The earlier independent audit covered the 22–28-commit plan before this addition; this update does not claim another independent audit or implementation validation.
 
 Humanizer pass: the execution-plan section and revised dispatch/inventory prose were reviewed for simple, clear wording. This pass includes the addendum-integration changes. The study's historical findings above retain their original scope and are not newly certified as current-main results.
+
+### Local Implementation Progress, 2026-12-07
+
+Execution uses one shared checkout with disjoint worker ownership and serialized builds/GPU runs because the managed worktree inventory is above its creation cap. Claude workers first inspect runtime/upload design and path correctness without editing tracked files. No consumer repository or published artifact is changed.
+
+U18 is reproduced on current source: a valid depth-cue descriptor with mode NONE fails the existing material test after adding the regression. The fix accepts NONE and disables cueing. The CPU regression passes; two physical discrete-GPU offscreen cases pass, including equality of the near/far input colours and identical output for NONE versus the existing NULL disable route. The initial shell lacked validation-layer discovery; repeating through the repository environment passed with the SDK layers available and no validation diagnostics. Evidence is local under `build/rc4-renderer-preparation/`; this narrow result does not complete MC03 or cross-platform acceptance.

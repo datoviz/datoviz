@@ -564,7 +564,7 @@ int _material_apply_depth_cue(DvzSceneMaterialState* material, const DvzDepthCue
         return -1;
     }
 
-    if (desc->mode <= DVZ_DEPTH_CUE_NONE || desc->mode > DVZ_DEPTH_CUE_DARKEN)
+    if (desc->mode < DVZ_DEPTH_CUE_NONE || desc->mode > DVZ_DEPTH_CUE_DARKEN)
     {
         log_error("invalid depth cue mode %d", (int)desc->mode);
         return -1;
@@ -607,7 +607,7 @@ int _material_apply_depth_cue(DvzSceneMaterialState* material, const DvzDepthCue
         }
     }
 
-    material->depth_cue_enabled = true;
+    material->depth_cue_enabled = desc->mode != DVZ_DEPTH_CUE_NONE;
     material->depth_cue_mode = desc->mode;
     material->depth_cue_metric = desc->metric;
     material->depth_cue_falloff = desc->falloff;

@@ -3272,6 +3272,30 @@ int test_app_offscreen_point_depth_cue_darkens_far(TstContext* suite, const TstC
     AT(far_px[0] + 80 < near_px[0]);
 
     dvz_free(rgba);
+    rgba = NULL;
+
+    /* NONE must remove cueing on the same retained visual, including its far point. */
+    DvzDepthCueDesc disabled_cue = dvz_depth_cue_desc();
+    disabled_cue.mode = DVZ_DEPTH_CUE_NONE;
+    AT(dvz_visual_set_depth_cue(visual, &disabled_cue) == DVZ_OK);
+    dvz_app_run(app, 1);
+    AT(dvz_canvas_capture_rgba(canvas, &width, &height, &rgba) == DVZ_OK);
+    near_px = _pixel_at(rgba, width, height, width / 4, height / 2);
+    far_px = _pixel_at(rgba, width, height, (3 * width) / 4, height / 2);
+    AT(near_px[0] > 180);
+    for (uint32_t c = 0; c < 3; c++)
+        AT(abs((int)near_px[c] - (int)far_px[c]) <= 1);
+
+    /* Explicit NONE and the existing NULL disable route must produce the same image. */
+    uint8_t* disabled_rgba = rgba;
+    rgba = NULL;
+    AT(dvz_visual_set_depth_cue(visual, NULL) == DVZ_OK);
+    dvz_app_run(app, 1);
+    AT(dvz_canvas_capture_rgba(canvas, &width, &height, &rgba) == DVZ_OK);
+    AT(memcmp(disabled_rgba, rgba, (size_t)width * height * 4) == 0);
+    dvz_free(disabled_rgba);
+
+    dvz_free(rgba);
     dvz_app_destroy(app);
     dvz_scene_destroy(scene);
     return 0;
