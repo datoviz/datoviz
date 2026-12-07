@@ -319,7 +319,7 @@ int dvz_device_allocator(
     VmaVulkanFunctions funcs = {0};
 
     VmaAllocatorCreateInfo info = {0};
-    info.flags = vma_flags | VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
+    info.flags = vma_flags;
     info.vulkanApiVersion = gpu->instance->vk_version;
     info.physicalDevice = gpu->pdevice;
     info.device = device->vk_device;
