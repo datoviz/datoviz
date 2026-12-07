@@ -27,6 +27,7 @@
 #include "../../app/_app.h"
 #include "../../canvas/canvas_internal.h"
 #include "../../drp2/_runtime.h"
+#include "../../drp2/_stream.h"
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_compat.h"
@@ -5679,6 +5680,273 @@ int test_app_offscreen_path_far_joint_bodies_share_ownership(
         AT(deep > 20 * size);
         AT(dark > 150 * size);
         dvz_free(capture.rgba);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Add one opaque red path with per-point widths to a panel for the depth-ownership test.
+ *
+ * @param scene the scene
+ * @param panel the panel
+ * @param positions point positions
+ * @param widths point widths in pixels
+ * @param count point count, at most 4
+ * @return 0 on success
+ */
+static int _app_add_depth_path(
+    DvzScene* scene, DvzPanel* panel, const vec3* positions, const float* widths, uint32_t count)
+{
+    DvzVisual* visual = dvz_path(scene, 0);
+    ANN(visual);
+    const DvzColor red = dvz_color_rgba(255, 0, 0, 255);
+    const DvzColor colors[4] = {red, red, red, red};
+    AT(count <= 4);
+    AT(dvz_visual_set_alpha_mode(visual, DVZ_ALPHA_OPAQUE) == DVZ_OK);
+    AT(dvz_visual_set_data(visual, "position", positions, count) == DVZ_OK);
+    AT(dvz_visual_set_data(visual, "color", colors, count) == DVZ_OK);
+    AT(dvz_visual_set_data(visual, "stroke_width_px", widths, count) == DVZ_OK);
+    AT(dvz_path_set_caps(visual, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT) == DVZ_OK);
+    AT(dvz_path_set_join(visual, DVZ_PATH_JOIN_MITER, 2000.0f) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, visual, NULL) == DVZ_OK);
+    return 0;
+}
+
+
+
+/**
+ * Discard the near wide fringe by ownership so the far narrow stroke wins the depth test.
+ *
+ * Same projected geometry as case 1 of test_app_offscreen_path_far_joint_bodies_share_ownership
+ * (screen A = (1000, 129), J = (-9000, 129), J, B = (1000, 151.5), widths 40, 40, 4, 4, miter
+ * limit 2000, butt caps, 256 px view, opaque), but at distinct depths. An orthographic camera at
+ * z = 3 looking at the origin, height 2, maps world xy to NDC unchanged; A sits at z = 1 (near),
+ * both joint rows at z = 0 and B at z = -1 (far), so the duplicate joint rows stay identical. At
+ * pixel (128.5, 149.5) the wide segment is near with only a fringe (edge 0.5, coverage 0.15625)
+ * and the narrow segment is far with full coverage. The fringe would write its nearer depth and
+ * hide the narrow stroke; ownership must discard it so the narrow stroke shows full red.
+ *
+ * The test checks, in order:
+ * - the emitted GLSL and WGSL path pipelines test and write depth with a less-than compare;
+ * - the actual panel MVP keeps the screen points and gives the device depths expected from the
+ *   orthographic camera (A < J < B), and at the probe the wide body is nearer than the narrow one
+ *   by linear interpolation along each segment (exact for w = 1);
+ * - the linked path shows one opaque layer wherever either body covers, dark elsewhere, and full
+ *   red at the probe;
+ * - positive control: the two segments as separate visuals, wide first, have no ownership, and
+ *   the near fringe must then hide the far narrow stroke at the probe. Opaque visuals draw in add
+ *   order, so without a working depth test and write the narrow stroke would paint over it.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_app_offscreen_path_far_joint_depth_ownership(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    const uint32_t size = 256;
+    const double a[2] = {1000.0, 129.0};
+    const double j[2] = {-9000.0, 129.0};
+    const double b[2] = {1000.0, 151.5};
+    const double probe[2] = {128.5, 149.5};
+    // Camera-space depth (distance from the eye) of each row and the orthographic clip planes.
+    const double eye_z = 3.0, near_clip = 0.1, far_clip = 10.0;
+    const double world_z[4] = {1.0, 0.0, 0.0, -1.0};
+    const double* rows[4] = {a, j, j, b};
+    vec3 positions[4] = {0};
+    for (uint32_t i = 0; i < 4; i++)
+    {
+        _app_px_to_ndc(size, size, rows[i][0], rows[i][1], positions[i]);
+        positions[i][2] = (float)world_z[i];
+    }
+    AT(memcmp(positions[1], positions[2], sizeof(vec3)) == 0);
+    const float widths[4] = {40.0f, 40.0f, 4.0f, 4.0f};
+    DvzCameraDesc camera = dvz_camera_desc();
+    camera.view.eye[0] = 0.0f;
+    camera.view.eye[1] = 0.0f;
+    camera.view.eye[2] = (float)eye_z;
+    camera.view.target[0] = camera.view.target[1] = camera.view.target[2] = 0.0f;
+    camera.view.up[0] = 0.0f;
+    camera.view.up[1] = 1.0f;
+    camera.view.up[2] = 0.0f;
+    camera.projection.type = DVZ_CAMERA_ORTHOGRAPHIC;
+    camera.projection.ortho_height = 2.0f;
+    camera.projection.near_clip = (float)near_clip;
+    camera.projection.far_clip = (float)far_clip;
+
+    // 1. The emitted path pipelines test and write depth.
+    for (uint32_t format = 0; format < 2; format++)
+    {
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzFigure* figure = dvz_figure(scene, size, size, 0);
+        ANN(figure);
+        DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+        ANN(panel);
+        AT(dvz_panel_set_camera_desc(panel, &camera) == DVZ_OK);
+        AT(_app_add_depth_path(scene, panel, (const vec3*)positions, widths, 4) == 0);
+        DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+        DvzDiagnosticReport report;
+        dvz_diagnostic_report_init(&report);
+        DvzFramePlanEmitConfig emit_cfg = dvz_frame_plan_emit_config();
+        emit_cfg.shader_format =
+            format == 0 ? DVZ_SCENE_SHADER_FORMAT_GLSL : DVZ_SCENE_SHADER_FORMAT_WGSL;
+        caps.shader_format_wgsl = format == 1;
+        DvzDrp2CommandStream* stream =
+            _test_scene_emit_stream_ex(figure, &caps, &report, &emit_cfg);
+        ANN(stream);
+        AT(dvz_diagnostic_report_count(&report) == 0);
+        uint32_t path_pipelines = 0;
+        for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+        {
+            const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+            if (cmd->type != DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE)
+                continue;
+            const char* label = dvz_drp2_stream_label(stream, cmd->u.create_render_pipeline.id);
+            if (label == NULL ||
+                strstr(label, format == 0 ? "_pipe_pathg" : "_pipe_pathw") != label)
+                continue;
+            path_pipelines++;
+            AT(cmd->u.create_render_pipeline.has_depth_attachment);
+            AT(cmd->u.create_render_pipeline.depth_write_enabled);
+            AT(cmd->u.create_render_pipeline.depth_compare_op == DVZ_COMPARE_OP_LESS ||
+               cmd->u.create_render_pipeline.depth_compare_op == DVZ_COMPARE_OP_LESS_OR_EQUAL);
+        }
+        AT(path_pipelines >= 1);
+        _test_scene_stream_destroy(stream);
+        dvz_scene_destroy(scene);
+    }
+
+    // 2. Render the linked path; check the actual MVP and the expected depth order.
+    AppPathFixture fixture = {
+        .width = size,
+        .height = size,
+        .point_count = 4,
+        .positions = (const vec3*)positions,
+        .widths = widths,
+        .start_cap = DVZ_SEGMENT_CAP_BUTT,
+        .end_cap = DVZ_SEGMENT_CAP_BUTT,
+        .join = DVZ_PATH_JOIN_MITER,
+        .miter_limit = 2000.0f,
+        .camera = &camera,
+        .alpha = 255,
+        .sample_count = 1,
+    };
+    AppRgbaCapture capture = {0};
+    vec4 clip[4] = {0};
+    if (_app_capture_path_fixture(suite, &fixture, &capture, clip) != 0)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+    double depth[4] = {0};
+    for (uint32_t i = 0; i < 4; i++)
+    {
+        vec2 q = {0};
+        _app_clip_to_px(clip[i], size, size, q);
+        AT(fabsf(q[0] - (float)rows[i][0]) < 1e-2f);
+        AT(fabsf(q[1] - (float)rows[i][1]) < 1e-3f);
+        AT(fabsf(clip[i][3] - 1.0f) < 1e-6f);
+        // Device depth after the scene clip conversion z' = (z + w) / 2.
+        depth[i] = 0.5 * (clip[i][2] / clip[i][3] + 1.0);
+        // Independent orthographic expectation from the camera-space distance.
+        const double expected = (eye_z - world_z[i] - near_clip) / (far_clip - near_clip);
+        if (fabs(depth[i] - expected) > 1e-5)
+            log_warn("depth row %u: %.6f, expected %.6f", i, depth[i], expected);
+        AT(fabs(depth[i] - expected) < 1e-5);
+    }
+    AT(depth[0] < depth[1] && depth[1] == depth[2] && depth[2] < depth[3]);
+    // Depth at the probe column along each segment (w = 1: linear in screen space).
+    const double t_wide = (probe[0] - a[0]) / (j[0] - a[0]);
+    const double t_narrow = (probe[0] - j[0]) / (b[0] - j[0]);
+    const double depth_wide = depth[0] + t_wide * (depth[1] - depth[0]);
+    const double depth_narrow = depth[2] + t_narrow * (depth[3] - depth[2]);
+    AT(depth_wide + 0.1 < depth_narrow);
+    // The probe is a fringe of the wide body and inside the narrow body.
+    const double e_wide_probe = _app_far_body_edge(a, j, 40.0, probe[0], probe[1]);
+    const double e_narrow_probe = _app_far_body_edge(j, b, 4.0, probe[0], probe[1]);
+    AT(e_wide_probe > 0.0 && e_wide_probe < 1.0);
+    AT(e_narrow_probe <= -1.5);
+
+    uint32_t deep = 0, dark = 0;
+    for (uint32_t y = 0; y < size; y++)
+    {
+        for (uint32_t x = 0; x < size; x++)
+        {
+            const double cx = x + 0.5, cy = y + 0.5;
+            const double e_in = _app_far_body_edge(a, j, 40.0, cx, cy);
+            const double e_out = _app_far_body_edge(j, b, 4.0, cx, cy);
+            const uint8_t red = _pixel_at(capture.rgba, size, size, x, y)[0];
+            if (fmin(e_in, e_out) <= -1.5)
+            {
+                deep++;
+                if (red < 230)
+                    log_warn(
+                        "depth ownership pixel (%u,%u) red %u (edges %.2f %.2f)", x, y, red, e_in,
+                        e_out);
+                AT(red >= 230);
+            }
+            else if (e_in >= 1.5 && e_out >= 1.5)
+            {
+                dark++;
+                AT(red <= 4);
+            }
+        }
+    }
+    AT(deep > 20 * size);
+    AT(dark > 150 * size);
+    const uint8_t linked_probe = _pixel_at(capture.rgba, size, size, 128, 149)[0];
+    log_info("depth ownership probe red %u (linked)", linked_probe);
+    AT(linked_probe >= 230);
+    dvz_free(capture.rgba);
+
+    // 3. Positive control: the same segments as two visuals, wide (near) added first.
+    {
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzFigure* figure = dvz_figure(scene, size, size, 0);
+        ANN(figure);
+        DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+        ANN(panel);
+        AT(dvz_panel_set_camera_desc(panel, &camera) == DVZ_OK);
+        dvz_panel_set_background_color(panel, dvz_color_rgba(0, 0, 0, 255));
+        const float wide_widths[2] = {40.0f, 40.0f};
+        const float narrow_widths[2] = {4.0f, 4.0f};
+        AT(_app_add_depth_path(scene, panel, (const vec3*)&positions[0], wide_widths, 2) == 0);
+        AT(_app_add_depth_path(scene, panel, (const vec3*)&positions[2], narrow_widths, 2) == 0);
+        DvzApp* app = _app_test_create(suite, scene);
+        if (app == NULL)
+        {
+            dvz_scene_destroy(scene);
+            tst_skip(suite, "GPU context creation failed");
+            return 0;
+        }
+        DvzView* view = dvz_view_offscreen(app, figure, size, size);
+        ANN(view);
+        DvzCanvas* canvas = dvz_view_canvas(view);
+        ANN(canvas);
+        dvz_app_run(app, 1);
+        AppRgbaCapture control = {0};
+        AT(dvz_canvas_capture_rgba(canvas, &control.width, &control.height, &control.rgba) ==
+           DVZ_OK);
+        ANN(control.rgba);
+        AT(control.width == size && control.height == size);
+        const uint8_t occluded = _pixel_at(control.rgba, size, size, 128, 149)[0];
+        // Beside the probe, below the wide fringe (wide edge 1.5), the narrow stroke shows.
+        const uint8_t visible = _pixel_at(control.rgba, size, size, 128, 150)[0];
+        log_info("depth control probe red %u, unoccluded neighbour red %u", occluded, visible);
+        AT(_app_far_body_edge(a, j, 40.0, 128.5, 150.5) >= 1.0);
+        AT(_app_far_body_edge(j, b, 4.0, 128.5, 150.5) <= -1.0);
+        AT(visible >= 230);
+        AT(occluded <= 200);
+        dvz_free(control.rgba);
+        dvz_app_destroy(app);
+        dvz_scene_destroy(scene);
     }
     return 0;
 }
@@ -13317,6 +13585,7 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_join_near_plane_neighbour);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_far_joint_miter_reaches_view);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_far_joint_bodies_share_ownership);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_far_joint_depth_ownership);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_closed_star_seam_has_pixels);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_pixel_square_has_nonblank_pixels);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_points_edl_renders);

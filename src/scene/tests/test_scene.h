@@ -1505,6 +1505,7 @@ int test_app_offscreen_path_join_near_plane_neighbour(TstContext* suite, const T
 int test_app_offscreen_path_far_joint_miter_reaches_view(TstContext* suite, const TstCase* item);
 int test_app_offscreen_path_far_joint_bodies_share_ownership(
     TstContext* suite, const TstCase* item);
+int test_app_offscreen_path_far_joint_depth_ownership(TstContext* suite, const TstCase* item);
 
 int test_app_offscreen_path_closed_star_seam_has_pixels(TstContext* suite, const TstCase* item);
 
