@@ -17,6 +17,7 @@ const DVZ_DRP2_PACKET_UPDATE = 2;
 const DVZ_DRP2_PACKET_FRAME = 3;
 const DVZ_POINTER_EVENT_MOVE = 2;
 const DVZ_POINTER_BUTTON_LEFT = 1;
+const DVZ_QUERY_STATUS_MISS = 2;
 
 function requireOk(condition, message) {
   if (!condition) throw new Error(message);
@@ -58,6 +59,76 @@ function assertPacketsReleased(scene, label, resourceVersion, frameIndex) {
   requireOk(Module._dvz_wasm_api_frame_index(scene) === frameIndex, `${label}: frame counter changed on release`);
 }
 
+// Exercise delivery observation on its own scene so the valid result cannot affect the
+// original fixture's delayed-readback and resize assertions.
+function assertQueryObservation(scenarioIndex) {
+  const scene = Module._dvz_wasm_api_scene(256, 256);
+  requireOk(scene !== 0, "observation scene creation failed");
+  try {
+    requireOk(Module._dvz_wasm_api_set_canvas_format(scene, DVZ_FORMAT_R8G8B8A8_UNORM) === 0, "observation format failed");
+    requireOk(Module._dvz_wasm_api_scenario_create(scene, scenarioIndex) === 0, "observation scenario failed");
+    const figure = Module._dvz_wasm_api_scenario_figure(scene);
+    requireOk(Module._dvz_wasm_api_emit_packets(scene, figure) === 0, "observation initial emit failed");
+    requireOk(Module._dvz_wasm_api_scenario_pointer(scene, DVZ_POINTER_EVENT_MOVE, 32, 32, DVZ_POINTER_BUTTON_LEFT, 0, 1, 400) === 0, "observation pointer failed");
+    requireOk(Module._dvz_wasm_api_scenario_post_frame(scene) === 0, "observation query hook failed");
+    requireOk(Module._dvz_wasm_api_emit_query_packets(scene, figure) === 0, "observation query emit failed");
+    requireOk(Module._dvz_wasm_api_query_active(scene) === 1, "observation query is not active");
+    // Token zero is the declared MISS payload of the emitted R32 identity protocol.
+    const payload = Module._malloc(4);
+    requireOk(payload !== 0, "observation payload allocation failed");
+    try {
+      Module.HEAPU32[payload / 4] = 0;
+      requireOk(Module._dvz_wasm_api_query_resolve(scene, payload, 4) === 0, "miss delivery failed");
+    } finally {
+      Module._free(payload);
+    }
+    // Observe the actual bridge delivery without removing it from the scenario's queue.
+    const observationCount = Module._dvz_wasm_api_query_observed_count(scene);
+    requireOk(observationCount === 1, "miss delivery did not advance observation exactly once");
+    requireOk(Module._dvz_wasm_api_query_observed_words(scene, 0, 29) === 0, "NULL output accepted a delivery");
+    const observation = Module._malloc(31 * 4);
+    requireOk(observation !== 0, "observation allocation failed");
+    try {
+      const start = observation / 4;
+      const sentinel = 0xc0ffee;
+      Module.HEAPU32.fill(sentinel, start, start + 31);
+      requireOk(
+        Module._dvz_wasm_api_query_observed_words(scene, observation + 4, 28) === 0,
+        "short observation buffer should be rejected",
+      );
+      requireOk(
+        Module.HEAPU32.subarray(start, start + 31).every((word) => word === sentinel),
+        "short observation buffer was partially written",
+      );
+      requireOk(
+        Module._dvz_wasm_api_query_observed_words(scene, observation + 4, 29) === 29,
+        "version-1 observation should return 29 words",
+      );
+      requireOk(
+        Module.HEAPU32[start] === sentinel && Module.HEAPU32[start + 30] === sentinel,
+        "observation output exceeded its declared capacity",
+      );
+      const words = Array.from(Module.HEAPU32.subarray(start + 1, start + 30));
+      requireOk(words[0] === 1 && words[1] === 29, "observation layout header mismatch");
+      requireOk(words[2] === observationCount, "observation sequence mismatch");
+      requireOk(words[3] === DVZ_QUERY_STATUS_MISS, "token zero did not deliver the declared MISS status");
+      requireOk(words[4] === 0, "miss delivery must not expose a hit");
+      requireOk(words[9] === 1 && words[10] === 0, "observation lost the hover request id");
+      requireOk(
+        Module._dvz_wasm_api_query_observed_count(scene) === observationCount,
+        "reading an observation advanced its delivery sequence",
+      );
+    } finally {
+      Module._free(observation);
+    }
+    requireOk(Module._dvz_wasm_api_scenario_post_frame(scene) === 0, "observed result post-frame failed");
+    requireOk(Module._dvz_wasm_api_query_observed_count(scene) === 1, "post-frame changed observation sequence");
+    console.log("query_observation sequence=1 words=29 bounds=preserved");
+  } finally {
+    Module._dvz_wasm_api_scene_destroy(scene);
+  }
+}
+
 const scene = Module._dvz_wasm_api_scene(256, 256);
 requireOk(scene !== 0, "scene creation failed");
 
@@ -78,6 +149,11 @@ try {
   requireOk(Module._dvz_wasm_api_scenario_create(scene, scenarioIndex) === 0, "picking scenario creation failed");
   const figure = Module._dvz_wasm_api_scenario_figure(scene);
   requireOk(figure !== 0, "point scenario has no figure");
+  requireOk(Module._dvz_wasm_api_query_observed_count(scene) === 0, "new scene has an old observation");
+  requireOk(
+    Module._dvz_wasm_api_query_observed_words(scene, 0, 29) === 0,
+    "NULL observation output should write nothing",
+  );
 
   requireOk(Module._dvz_wasm_api_emit_packets(scene, figure) === 0, "initial packet emit failed");
   const initialResourceVersion = Module._dvz_wasm_api_resource_version(scene);
@@ -158,6 +234,10 @@ try {
     Module._free(staleBytes);
   }
   requireOk(Module._dvz_wasm_api_query_active(scene) === 0, "stale query retained active readback");
+  requireOk(
+    Module._dvz_wasm_api_query_observed_count(scene) === 0,
+    "revision-dropped readback should not become an observed delivery",
+  );
   requireOk(Module._dvz_wasm_api_scenario_post_frame(scene) === 0, "stale query post-frame failed");
   requireOk(Module._dvz_wasm_api_emit_packets(scene, figure) === 0, "post-stale normal packet emit failed");
   const postStaleSetup = packet(scene, DVZ_DRP2_PACKET_SETUP);
@@ -167,6 +247,8 @@ try {
         (buffer.attributes ?? []).some((attribute) => attribute.shader_location === 5))),
     "stale identity readback created a hover item-state pipeline",
   );
+
+  assertQueryObservation(scenarioIndex);
 
   console.log(
     `query_packets setup=${querySetupSize} ` +

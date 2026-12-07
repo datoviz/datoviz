@@ -111,6 +111,7 @@ wasm-scene-stack-usage:
 wasm-scene-smoke: wasm-scene-build webgpu-data-check webgpu-input-check
     @python3 tools/example_profiles.py --check
     @node tools/wasm_scene_smoke.mjs
+    @node tools/wasm_query_packet_probe.mjs
     @python3 tools/webgpu_fixture_preflight.py build-wasm-scene/wasm/wasm_api_scene_point_pixel_marker_segment_path_primitive_image_mesh_panzoom.json
     @python3 tools/webgpu_fixture_preflight.py build-wasm-scene/wasm/wasm_api_scene_sphere_textured_mesh3d_arcball.json
     @python3 tools/webgpu_fixture_preflight.py build-wasm-scene/wasm/wasm_api_scenario_timer_animation.json
