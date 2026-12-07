@@ -13795,10 +13795,46 @@ int test_app_transparent_disc_rim_is_straight(TstContext* suite, const TstCase* 
 
 
 /**
+ * Check red coverage over a partial-alpha blue clear using joint RGBA rounding intervals.
+ *
+ * Straight linear channels obey R + B = 1 and A - ab - A * R * (1 - ab) = 0. Infer neither
+ * coverage nor an exact color from rounded A8: near the clear alpha, half an alpha byte can
+ * change encoded red by more than four bytes. RGB intervals include one byte for UNORM8 and
+ * encoding arithmetic. Every associated working channel lies in [0, 1], where binary16
+ * rounding is at most 2^-12. The sum permits three such errors divided by alpha; the second
+ * equation permits one alpha and one red error. The clear alpha has its own binary16 interval.
+ *
+ * @param px captured straight-sRGB RGBA8 pixel
+ * @param background_alpha specified blue clear alpha
+ * @return whether the pixel satisfies the independent source-over equations
+ */
+static bool _transparent_disc_background_pixel_valid(const uint8_t* px, double background_alpha)
+{
+    const double half_ulp16 = 1.0 / 4096.0;
+    const double a0 = fmax(0.0, ((double)px[3] - 0.5) / 255.0);
+    const double a1 = fmin(1.0, ((double)px[3] + 0.5) / 255.0);
+    const double r0 = _transparent_srgb_decode(fmax(0.0, ((double)px[0] - 1.0) / 255.0));
+    const double r1 = _transparent_srgb_decode(fmin(1.0, ((double)px[0] + 1.0) / 255.0));
+    const double b0 = _transparent_srgb_decode(fmax(0.0, ((double)px[2] - 1.0) / 255.0));
+    const double b1 = _transparent_srgb_decode(fmin(1.0, ((double)px[2] + 1.0) / 255.0));
+    const double ab0 = background_alpha - half_ulp16;
+    const double ab1 = background_alpha + half_ulp16;
+    const double sum_error = 3.0 * half_ulp16 / fmax(a0, background_alpha) + 1e-6;
+    if (r0 + b0 > 1.0 + sum_error || r1 + b1 < 1.0 - sum_error || px[1] > 2)
+        return false;
+    const double lo = a0 * (1.0 - r1 + r1 * ab1) - ab1;
+    const double hi = a1 * (1.0 - r0 + r0 * ab0) - ab0;
+    const double blend_error = 2.0 * half_ulp16 + 1e-6;
+    return lo <= blend_error && hi >= -blend_error;
+}
+
+
+
+/**
  * A partial-alpha background composites behind an opaque disc, including its rim.
  *
- * Rim expectations come from the measured alpha and an independent linear-light
- * source-over calculation, not from the renderer.
+ * Joint RGBA intervals follow independent source-over equations and format quantization.
+ * An association-error control ensures that the oracle still rejects a darkened export.
  *
  * @param suite the test context
  * @param item the test case
@@ -13835,21 +13871,18 @@ int test_app_transparent_background_behind_disc(TstContext* suite, const TstCase
     AT(center[0] >= 254 && center[1] <= 1 && center[2] <= 1 && center[3] >= 254);
 
     const double background_alpha = 128.0 / 255.0;
+    // Half red coverage over half-alpha blue: straight export versus missing unpremultiplication.
+    const uint8_t correct_control[4] = {213, 0, 156, 192};
+    const uint8_t associated_control[4] = {188, 0, 137, 192};
+    AT(_transparent_disc_background_pixel_valid(correct_control, background_alpha));
+    AT(!_transparent_disc_background_pixel_valid(associated_control, background_alpha));
     uint32_t rim = 0;
     for (uint64_t i = 0; i < (uint64_t)capture.width * capture.height; i++)
     {
         const uint8_t* px = &capture.rgba[4 * i];
         if (px[3] <= 130 || px[3] >= 253)
             continue;
-        // Red coverage c over blue background: A = c + ab (1 - c).
-        const double alpha = px[3] / 255.0;
-        const double coverage = (alpha - background_alpha) / (1.0 - background_alpha);
-        const double red = 255.0 * _transparent_srgb_encode(coverage / alpha);
-        const double blue =
-            255.0 * _transparent_srgb_encode(background_alpha * (1.0 - coverage) / alpha);
-        AT(fabs(px[0] - red) <= 4.0);
-        AT(fabs(px[2] - blue) <= 4.0);
-        AT(px[1] <= 2);
+        AT(_transparent_disc_background_pixel_valid(px, background_alpha));
         rim++;
     }
     AT(rim >= 8);
