@@ -912,8 +912,14 @@ static bool _app_apply_runtime_caps(const DvzApp* app, DvzCapabilitySnapshot* ca
     vkGetPhysicalDeviceProperties2(physical_device, &props);
     if (props13.maxBufferSize > caps->max_buffer_size)
         caps->max_buffer_size = props13.maxBufferSize;
-    if (props.properties.limits.maxColorAttachments > caps->max_color_attachments)
-        caps->max_color_attachments = props.properties.limits.maxColorAttachments;
+    caps->max_texture_dimension_2d = props.properties.limits.maxImageDimension2D;
+    /* The packet/runtime arrays can impose stricter limits than the physical device. */
+    caps->max_bind_groups =
+        DVZ_MIN(props.properties.limits.maxBoundDescriptorSets, DVZ_DRP2_MAX_BIND_GROUPS);
+    caps->max_vertex_buffers =
+        DVZ_MIN(props.properties.limits.maxVertexInputBindings, DVZ_SCENE_MAX_NODE_RESOURCES);
+    caps->max_color_attachments =
+        DVZ_MIN(props.properties.limits.maxColorAttachments, DVZ_DRP2_MAX_COLOR_ATTACHMENTS);
     caps->max_readback_size = caps->max_buffer_size;
     caps->supports_readback = true;
     caps->min_texture_copy_bytes_per_row_alignment =

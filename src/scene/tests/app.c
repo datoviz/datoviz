@@ -40,6 +40,8 @@
 #include "datoviz/drp2.h"
 #include "datoviz/ffi.h"
 #include "datoviz/scene.h"
+#include "datoviz/stream.h"
+#include "datoviz/vk/device.h"
 #include "datoviz/vk/gpu_ctx.h"
 #include "datoviz/window.h"
 #include "datoviz/window/backend.h"
@@ -1918,6 +1920,20 @@ int test_app_view_capabilities(TstContext* suite, const TstCase* item)
     AT(dvz_view_capabilities(win, &caps));
     AT(caps.struct_size == sizeof(DvzCapabilitySnapshot));
     AT(caps.max_buffer_size > 0);
+    DvzDevice* device = dvz_stream_device(dvz_canvas_stream(dvz_view_canvas(win)));
+    AT(device != NULL);
+    VkPhysicalDevice physical_device = dvz_device_physical_device(device);
+    AT(physical_device != VK_NULL_HANDLE);
+    VkPhysicalDeviceProperties properties = {0};
+    vkGetPhysicalDeviceProperties(physical_device, &properties);
+    /* Native image validation must use this device's limit, not a portable fallback. */
+    AT(caps.max_texture_dimension_2d == properties.limits.maxImageDimension2D);
+    AT(caps.max_bind_groups ==
+       DVZ_MIN(properties.limits.maxBoundDescriptorSets, DVZ_DRP2_MAX_BIND_GROUPS));
+    AT(caps.max_vertex_buffers ==
+       DVZ_MIN(properties.limits.maxVertexInputBindings, DVZ_SCENE_MAX_NODE_RESOURCES));
+    AT(caps.max_color_attachments ==
+       DVZ_MIN(properties.limits.maxColorAttachments, DVZ_DRP2_MAX_COLOR_ATTACHMENTS));
     AT(caps.max_texture_dimension_2d > 0);
     AT(caps.max_readback_size > 0);
     AT(caps.min_texture_copy_bytes_per_row_alignment > 0);
@@ -5422,6 +5438,50 @@ int test_app_offscreen_image_has_nonblank_pixels(TstContext* suite, const TstCas
             red_count++;
     }
     AT(red_count > 0);
+
+    dvz_free(rgba);
+    rgba = NULL;
+
+    /* Exceed the portable 4096 fallback with only a small, single-row upload. */
+    DvzCapabilitySnapshot caps = {0};
+    AT(dvz_view_capabilities(win, &caps));
+    if (caps.max_texture_dimension_2d >= 4097)
+    {
+        enum { TEXTURE_WIDTH = 4097 };
+        uint8_t wide_pixels[TEXTURE_WIDTH * 4] = {0};
+        for (uint32_t x = 0; x < TEXTURE_WIDTH; x++)
+        {
+            wide_pixels[4 * x + (x < TEXTURE_WIDTH / 2 ? 0 : 2)] = 255;
+            wide_pixels[4 * x + 3] = 255;
+        }
+        AT(_scene_visual_set_texture_rgba8(
+               visual, wide_pixels, TEXTURE_WIDTH, 1, sizeof(wide_pixels)) == DVZ_OK);
+        dvz_app_run(app, 1);
+        AT(dvz_canvas_capture_rgba(canvas, &width, &height, &rgba) == DVZ_OK);
+        const uint8_t* left_px = _pixel_at(rgba, width, height, width / 4, height / 2);
+        const uint8_t* right_px = _pixel_at(rgba, width, height, 3 * width / 4, height / 2);
+        AT(left_px[0] > 200 && left_px[2] < 50);
+        AT(right_px[2] > 200 && right_px[0] < 50);
+    }
+
+    if (caps.max_texture_dimension_2d < UINT32_MAX)
+    {
+        uint32_t invalid_width = caps.max_texture_dimension_2d + 1;
+        uint64_t invalid_size = (uint64_t)invalid_width * 4;
+        /* Bound this negative fixture even if a future device advertises enormous dimensions. */
+        if (invalid_size <= 1024 * 1024)
+        {
+            uint8_t* invalid_pixels = (uint8_t*)dvz_calloc((size_t)invalid_size, 1);
+            AT(invalid_pixels != NULL);
+            AT(_scene_visual_set_texture_rgba8(
+                   visual, invalid_pixels, invalid_width, 1, invalid_size) == DVZ_OK);
+            dvz_free(invalid_pixels);
+            AT_EXPECTED_ERROR_STRICT(suite, dvz_view_render_once(win) < 0);
+            /* An invalid upload must not poison later valid frames. */
+            AT(_scene_visual_set_texture_rgba8(visual, pixels, 4, 4, sizeof(pixels)) == DVZ_OK);
+            AT(dvz_view_render_once(win) == DVZ_CANVAS_FRAME_READY);
+        }
+    }
 
     dvz_free(rgba);
     dvz_app_destroy(app);

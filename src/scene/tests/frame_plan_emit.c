@@ -2010,7 +2010,7 @@ int test_frame_plan_emit_drp2_rejects_small_caps(TstContext* suite, const TstCas
     DvzFramePlan* texture_plan = dvz_frame_plan("figure.convert.small_bind_group_caps", 19);
     ANN(texture_plan);
     AT(_test_frame_plan_upload_texture_2d(
-        texture_plan, "tex.image.rgba", 0, 16, "image.rgba", NULL, 2, 2, 0, 0, 0, 0));
+        texture_plan, "tex.image.rgba", 0, 16, "image.rgba", NULL, 2, 2, 8, 2, 0, 0));
     AT(dvz_frame_plan_render(texture_plan, "panel.0", "target.panel.0.color", false));
     AT(_frame_plan_render_image_fixture_visual(
         texture_plan, "visual.image.0", "buf.image.position", "buf.image.texcoords",
@@ -2025,6 +2025,23 @@ int test_frame_plan_emit_drp2_rejects_small_caps(TstContext* suite, const TstCas
     AT(strcmp(
            dvz_diagnostic_report_get(&report, 0),
            "max_bind_groups is too small for fixture bind groups") == 0);
+
+    /* Validate the allocation extent, not only the smaller update rectangle. */
+    dvz_diagnostic_report_init(&report);
+    caps = dvz_capability_snapshot();
+    caps.max_texture_dimension_2d = 4;
+    stream = dvz_frame_plan_emit_drp2(texture_plan, &caps, &report);
+    AT(stream == NULL);
+    AT(dvz_diagnostic_report_count(&report) == 1);
+    const char* message = dvz_diagnostic_report_get(&report, 0);
+    AT(strstr(message, "texture extent 8") != NULL);
+    AT(strstr(message, "limit 4") != NULL);
+    dvz_diagnostic_report_init(&report);
+    caps.max_texture_dimension_2d = 8;
+    stream = dvz_frame_plan_emit_drp2(texture_plan, &caps, &report);
+    AT(stream != NULL);
+    AT(dvz_diagnostic_report_count(&report) == 0);
+    dvz_drp2_stream_destroy(stream);
 
     dvz_frame_plan_destroy(texture_plan);
     dvz_frame_plan_destroy(plan);

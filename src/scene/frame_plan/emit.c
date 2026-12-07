@@ -366,7 +366,12 @@ bool _validate_capabilities(
     }
     if (has_texture_render && max_texture_extent > caps->max_texture_dimension_2d)
     {
-        _diagnostic(report, "max_texture_dimension_2d is too small for fixture texture upload");
+        char message[160] = {0};
+        dvz_snprintf(
+            message, sizeof(message),
+            "texture extent %u exceeds effective max_texture_dimension_2d limit %u",
+            max_texture_extent, caps->max_texture_dimension_2d);
+        _diagnostic(report, message);
         return false;
     }
     if (max_readback_size > caps->max_buffer_size)
