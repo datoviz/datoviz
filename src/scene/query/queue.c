@@ -76,7 +76,115 @@ static bool _query_request_ids_share_scope(uint64_t lhs_request_id, uint64_t rhs
 
 
 /**
- * Touch one query request freshness scope.
+ * Return whether a freshness scope still owns an outstanding request.
+ *
+ * A scope is live while a queued request belongs to it or a taken request holds it until its
+ * result is pushed or abandoned. Navigation-depth requests never own a scope.
+ *
+ * @param scene the scene
+ * @param scope the scope
+ * @return true when the scope must keep its latest serial
+ */
+static bool _query_scope_live(const DvzScene* scene, const DvzRequestFreshnessScope* scope)
+{
+    ANN(scene);
+    ANN(scope);
+    if (scope->hold_count > 0)
+        return true;
+    for (uint32_t i = 0; i < scene->pending_query_count; i++)
+    {
+        const DvzPendingQueryRequest* pending = &scene->pending_queries[i];
+        if (!pending->navigation_depth && pending->panel == scope->panel &&
+            _query_request_ids_share_scope(pending->request.request_id, scope->request_id))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+
+
+/**
+ * Free the least recently touched scope that owns no outstanding request.
+ *
+ * Such a scope can receive no further result, so forgetting its serial cannot let an old result
+ * pass as current.
+ *
+ * @param scene the scene
+ * @return true when a slot was freed
+ */
+static bool _query_scope_reclaim(DvzScene* scene)
+{
+    ANN(scene);
+    uint32_t victim = UINT32_MAX;
+    uint64_t oldest = UINT64_MAX;
+    for (uint32_t i = 0; i < scene->query_scope_count; i++)
+    {
+        const DvzRequestFreshnessScope* scope = &scene->query_scopes[i];
+        if (scope->touched_serial < oldest && !_query_scope_live(scene, scope))
+        {
+            victim = i;
+            oldest = scope->touched_serial;
+        }
+    }
+    if (victim == UINT32_MAX)
+        return false;
+    scene->query_scope_count--;
+    scene->query_scopes[victim] = scene->query_scopes[scene->query_scope_count];
+    scene->query_scopes[scene->query_scope_count] = (DvzRequestFreshnessScope){0};
+    return true;
+}
+
+
+
+/**
+ * Return the freshness scope of a request, or NULL when none is tracked.
+ *
+ * @param scene the scene
+ * @param panel the panel
+ * @param request_id the request id
+ * @return the scope, or NULL
+ */
+static DvzRequestFreshnessScope*
+_query_scope_find(DvzScene* scene, const DvzPanel* panel, uint64_t request_id)
+{
+    ANN(scene);
+    for (uint32_t i = 0; i < scene->query_scope_count; i++)
+    {
+        DvzRequestFreshnessScope* scope = &scene->query_scopes[i];
+        if (scope->panel == panel && _query_request_ids_share_scope(scope->request_id, request_id))
+            return scope;
+    }
+    return NULL;
+}
+
+
+
+/**
+ * Return whether a new request can be tracked in a freshness scope.
+ *
+ * A request reuses its existing scope. Otherwise a full table first forgets a scope that can
+ * receive no further result; when every scope still owns an outstanding request, the request
+ * must be rejected rather than queued without latest-wins tracking.
+ *
+ * @param scene the scene
+ * @param panel the panel
+ * @param request_id the request id
+ * @return true when _query_track_request_serial() will find or create the scope
+ */
+static bool _query_scope_admit(DvzScene* scene, const DvzPanel* panel, uint64_t request_id)
+{
+    ANN(scene);
+    if (_query_scope_find(scene, panel, request_id) != NULL)
+        return true;
+    return scene->query_scope_count < DVZ_SCENE_MAX_REQUEST_SCOPES || _query_scope_reclaim(scene);
+}
+
+
+
+/**
+ * Touch one query request freshness scope admitted by _query_scope_admit().
  *
  * @param scene the scene
  * @param panel the panel
@@ -88,34 +196,16 @@ static void _query_track_request_serial(
 {
     ANN(scene);
     ANN(panel);
-    if (freshness_serial == 0)
-        return;
-
-    for (uint32_t i = 0; i < scene->query_scope_count; i++)
+    DvzRequestFreshnessScope* scope = _query_scope_find(scene, panel, request_id);
+    if (scope == NULL)
     {
-        DvzRequestFreshnessScope* scope = &scene->query_scopes[i];
-        if (scope->panel == panel && _query_request_ids_share_scope(scope->request_id, request_id))
-        {
-            scope->request_id = request_id;
-            scope->freshness_serial = freshness_serial;
-            scope->touched_serial = freshness_serial;
-            return;
-        }
+        ASSERT(scene->query_scope_count < DVZ_SCENE_MAX_REQUEST_SCOPES);
+        scope = &scene->query_scopes[scene->query_scope_count++];
+        *scope = (DvzRequestFreshnessScope){.panel = panel};
     }
-
-    if (scene->query_scope_count >= DVZ_SCENE_MAX_REQUEST_SCOPES)
-    {
-        log_error("query request freshness scope table is full");
-        return;
-    }
-
-    DvzRequestFreshnessScope* scope = &scene->query_scopes[scene->query_scope_count++];
-    *scope = (DvzRequestFreshnessScope){
-        .panel = panel,
-        .request_id = request_id,
-        .freshness_serial = freshness_serial,
-        .touched_serial = freshness_serial,
-    };
+    scope->request_id = request_id;
+    scope->freshness_serial = freshness_serial;
+    scope->touched_serial = freshness_serial;
 }
 
 
@@ -257,6 +347,57 @@ static void _query_remove_pending_at(DvzScene* scene, uint32_t index)
 
 
 
+/**
+ * Remove one pending query for execution and hold its freshness scope until it is released.
+ *
+ * Use this when the result is pushed later than the removal, for example after a GPU readback.
+ * The hold keeps the scope's latest serial, so a result superseded meanwhile is still dropped.
+ * Navigation-depth requests take no hold.
+ *
+ * @param scene the scene
+ * @param index the pending queue index
+ * @param out the removed request
+ * @return true when a scope hold was taken; release it with _scene_query_release_taken()
+ */
+bool _scene_query_take_pending(DvzScene* scene, uint32_t index, DvzPendingQueryRequest* out)
+{
+    ANN(scene);
+    ANN(out);
+    ASSERT(index < scene->pending_query_count);
+    *out = scene->pending_queries[index];
+    DvzRequestFreshnessScope* scope =
+        out->navigation_depth ? NULL
+                              : _query_scope_find(scene, out->panel, out->request.request_id);
+    if (scope != NULL)
+        scope->hold_count++;
+    _query_remove_pending_at(scene, index);
+    return scope != NULL;
+}
+
+
+
+/**
+ * Release the scope hold of a request taken with _scene_query_take_pending().
+ *
+ * Call it once, after the result was pushed or the request was abandoned.
+ *
+ * @param scene the scene
+ * @param taken the taken request
+ */
+void _scene_query_release_taken(DvzScene* scene, const DvzPendingQueryRequest* taken)
+{
+    ANN(scene);
+    ANN(taken);
+    if (taken->navigation_depth)
+        return;
+    DvzRequestFreshnessScope* scope =
+        _query_scope_find(scene, taken->panel, taken->request.request_id);
+    if (scope != NULL && scope->hold_count > 0)
+        scope->hold_count--;
+}
+
+
+
 /*************************************************************************************************/
 /*  Functions                                                                                    */
 /*************************************************************************************************/
@@ -282,6 +423,13 @@ DvzResult dvz_panel_query_px(DvzPanel* panel, double x, double y, const DvzQuery
     if (request != NULL)
         local = *request;
 
+    // Reject before mutating the queues: a request without a freshness scope could later deliver
+    // a superseded result as current.
+    if (!_query_scope_admit(scene, panel, local.request_id))
+    {
+        log_error("query request rejected: every freshness scope has an outstanding request");
+        return -1;
+    }
     _query_drop_superseded_requests(scene, panel, local.request_id);
     _dvz_scene_query_drop_superseded_results(scene, panel, local.request_id);
     if (scene->pending_query_count >= DVZ_SCENE_MAX_PENDING_REQUESTS)
@@ -398,8 +546,10 @@ uint32_t dvz_figure_process_queries(
         DvzQueryResult result = {0};
         bool completed =
             _dvz_scene_query_process_pending(figure, runtime, executor, caps, &pending, &result);
-        // Remove before callbacks can append, supersede or compact the pending queue.
-        _query_remove_pending_at(scene, i);
+        // Remove before callbacks can append, supersede or compact the pending queue; the hold
+        // keeps the request's freshness scope until its result is pushed.
+        DvzPendingQueryRequest taken = {0};
+        const bool held = _scene_query_take_pending(scene, i, &taken);
         if (pending.navigation_depth)
             _scene_arcball_pan_anchor_finish(&pending, completed ? &result : NULL);
         else if (completed)
@@ -409,6 +559,8 @@ uint32_t dvz_figure_process_queries(
             (void)_scene_query_push_result_stamped(
                 scene, pending.panel, pending.freshness_serial, &stamp, &result);
         }
+        if (held)
+            _scene_query_release_taken(scene, &taken);
         if (completed)
         {
             executor->last_timing.completed_count++;

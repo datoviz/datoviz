@@ -42,20 +42,6 @@ static void _query_result_init(
 
 
 
-static void _remove_pending_query_at(DvzScene* scene, uint32_t index)
-{
-    ANN(scene);
-    ASSERT(index < scene->pending_query_count);
-    for (uint32_t i = index + 1; i < scene->pending_query_count; i++)
-        scene->pending_queries[i - 1] = scene->pending_queries[i];
-    scene->pending_query_count--;
-    dvz_memset(
-        &scene->pending_queries[scene->pending_query_count], sizeof(DvzPendingQueryRequest), 0,
-        sizeof(DvzPendingQueryRequest));
-}
-
-
-
 /**
  * Push one query result to the scene queue and keep a delivery snapshot of it.
  *
@@ -103,6 +89,50 @@ static bool _push_immediate_query_result(
     DvzSceneQueryStamp stamp = {0};
     (void)_scene_query_stamp_capture(panel, &stamp);
     return _push_observed_query_result(scene, panel, freshness_serial, &stamp, result);
+}
+
+
+
+/**
+ * Push the result of a taken request, then release its freshness scope hold.
+ *
+ * @param scene the WASM scene
+ * @param taken the request taken from the scene queue
+ * @param held whether taking the request held its scope
+ * @param result the result
+ * @return true on success
+ */
+static bool _push_taken_query_result(
+    DvzWasmApiScene* scene, const DvzPendingQueryRequest* taken, bool held,
+    const DvzQueryResult* result)
+{
+    ANN(scene);
+    ANN(taken);
+    const bool pushed =
+        _push_immediate_query_result(scene, taken->panel, taken->freshness_serial, result);
+    if (held)
+        _scene_query_release_taken(scene->scene, taken);
+    return pushed;
+}
+
+
+
+/**
+ * Push the result of the active GPU query, then end it and release its freshness scope hold.
+ *
+ * @param scene the WASM scene
+ * @param stamp the freshness stamp the query was emitted against
+ * @param result the result
+ * @return true on success
+ */
+static bool _finish_active_query(
+    DvzWasmApiScene* scene, const DvzSceneQueryStamp* stamp, const DvzQueryResult* result)
+{
+    ANN(scene);
+    const bool pushed = _push_observed_query_result(
+        scene, scene->query_panel, scene->query_pending.freshness_serial, stamp, result);
+    _clear_query(scene);
+    return pushed;
 }
 
 
@@ -480,9 +510,9 @@ int dvz_wasm_api_emit_query_packets(uint32_t scene_handle, uint32_t figure_handl
     (void)_scene_query_stamp_capture(pending.panel, &scene->query_stamp);
     if (!needs_gpu)
     {
-        _remove_pending_query_at(owner, pending_index);
-        if (!_push_immediate_query_result(
-                scene, pending.panel, pending.freshness_serial, &immediate))
+        DvzPendingQueryRequest taken = {0};
+        const bool held = _scene_query_take_pending(owner, pending_index, &taken);
+        if (!_push_taken_query_result(scene, &taken, held, &immediate))
             return _fail(scene, "WASM query result queue push failed");
         return 0;
     }
@@ -519,16 +549,19 @@ int dvz_wasm_api_emit_query_packets(uint32_t scene_handle, uint32_t figure_handl
                 scene->query_visual_type, result.visual_id, pending.request.target,
                 result.profile);
         }
-        _remove_pending_query_at(owner, pending_index);
         _clear_query(scene);
-        if (!_push_immediate_query_result(scene, pending.panel, pending.freshness_serial, &result))
+        DvzPendingQueryRequest taken = {0};
+        const bool held = _scene_query_take_pending(owner, pending_index, &taken);
+        if (!_push_taken_query_result(scene, &taken, held, &result))
             return _fail(scene, "WASM query emission failure push failed");
         return 0;
     }
 
     if (_emit_current_query_packets(scene, query_stream) != 0)
         return -1;
-    _remove_pending_query_at(owner, pending_index);
+    // The readback leaves the queue but keeps its freshness scope until it resolves or clears.
+    scene->query_scope_held =
+        _scene_query_take_pending(owner, pending_index, &scene->query_pending);
     return 0;
 }
 
@@ -551,15 +584,12 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
     }
 
     DvzQueryResult result = scene->query_result;
-    DvzPanel* stamp_panel = scene->query_panel;
     const DvzSceneQueryStamp stamp = scene->query_stamp;
-    if (!_scene_query_stamp_current(stamp_panel, &stamp))
+    if (!_scene_query_stamp_current(scene->query_panel, &stamp))
     {
         // The scene changed while the readback was in flight: never decode against mutated or
         // destroyed visuals, and never report the old hit as current.
-        const uint64_t stale_serial = scene->query_pending.freshness_serial;
-        _clear_query(scene);
-        if (!_push_observed_query_result(scene, stamp_panel, stale_serial, &stamp, &result))
+        if (!_finish_active_query(scene, &stamp, &result))
             return _fail(scene, "WASM query result queue push failed");
         return 0;
     }
@@ -569,10 +599,7 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
         dvz_memcpy(payload, sizeof(payload), bytes, scene->query_plan.byte_size);
         _dvz_scene_query_identity_finish(
             &scene->query_identity, payload, scene->query_plan.byte_size, &result);
-        DvzPanel* panel = scene->query_panel;
-        const uint64_t freshness_serial = scene->query_pending.freshness_serial;
-        _clear_query(scene);
-        if (!_push_observed_query_result(scene, panel, freshness_serial, &stamp, &result))
+        if (!_finish_active_query(scene, &stamp, &result))
             return _fail(scene, "WASM query result queue push failed");
         return 0;
     }
@@ -601,10 +628,7 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
     }
 
     _mark_query_static_upload(scene);
-    DvzPanel* panel = scene->query_panel;
-    const uint64_t freshness_serial = scene->query_pending.freshness_serial;
-    _clear_query(scene);
-    if (!_push_observed_query_result(scene, panel, freshness_serial, &stamp, &result))
+    if (!_finish_active_query(scene, &stamp, &result))
         return _fail(scene, "WASM query result queue push failed");
     return 0;
 }

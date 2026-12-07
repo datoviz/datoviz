@@ -167,8 +167,13 @@ int test_scene_query_queue_processes_native_results(TstContext* suite, const Tst
            &(DvzQueryRequest){DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 11, .target = DVZ_SCENE_TARGET_ITEM}) == 0);
     AT(scene->pending_query_count == 1);
 
+    // A semantic-only runtime (no device): no visual can answer, so no GPU work is needed.
+    DvzDrp2RuntimeConfig runtime_cfg = dvz_drp2_runtime_vklite_config(NULL, NULL);
+    runtime_cfg.semantic_only = true;
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&runtime_cfg);
+    ANN(runtime);
     DvzCapabilitySnapshot caps = dvz_capability_snapshot();
-    AT(dvz_figure_process_queries(figure, (DvzDrp2Runtime*)scene, &caps) == 1);
+    AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
     AT(scene->pending_query_count == 0);
     AT(scene->query_result_count == 1);
 
@@ -185,6 +190,227 @@ int test_scene_query_queue_processes_native_results(TstContext* suite, const Tst
     AT(result.framebuffer_position[1] == 70);
     AT(!dvz_scene_poll_query(scene, &result));
 
+    dvz_drp2_runtime_destroy(runtime);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Queue one request, then take it from the queue as a deferred (GPU readback) execution does.
+ *
+ * @param panel the panel
+ * @param request_id the request id
+ * @param out_taken output taken request
+ * @return whether the request's freshness scope is held
+ */
+static bool
+_scope_queue_and_take(DvzPanel* panel, uint64_t request_id, DvzPendingQueryRequest* out_taken)
+{
+    DvzScene* scene = panel->figure->scene;
+    if (dvz_panel_query_px(
+            panel, 4.0, 4.0,
+            &(DvzQueryRequest){
+                DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = request_id,
+                .target = DVZ_SCENE_TARGET_ITEM}) != 0)
+        return false;
+    for (uint32_t i = scene->pending_query_count; i > 0; i--)
+    {
+        if (scene->pending_queries[i - 1].request.request_id == request_id &&
+            scene->pending_queries[i - 1].panel == panel)
+            return _scene_query_take_pending(scene, i - 1, out_taken);
+    }
+    return false;
+}
+
+
+
+/**
+ * Complete a taken request with a hit naming its own serial, as a resolved readback does.
+ *
+ * @param scene the scene
+ * @param taken the taken request
+ * @param held whether its scope is held
+ * @param out_observed output: whether the bridge observation would record the result
+ * @return whether the push succeeded
+ */
+static bool _scope_complete(
+    DvzScene* scene, const DvzPendingQueryRequest* taken, bool held, bool* out_observed)
+{
+    DvzSceneQueryStamp stamp = {0};
+    (void)_scene_query_stamp_capture(taken->panel, &stamp);
+    DvzQueryResult result = {0};
+    result.request_id = taken->request.request_id;
+    result.freshness_serial = taken->freshness_serial;
+    result.status = DVZ_QUERY_STATUS_HIT;
+    result.hit = true;
+    result.resolved_target = DVZ_SCENE_TARGET_ITEM;
+    result.resolved_id = taken->freshness_serial;
+    DvzQueryResult delivered = {0};
+    *out_observed = _scene_query_result_delivery(
+        scene, taken->panel, taken->freshness_serial, &stamp, &result, &delivered);
+    bool pushed = _scene_query_push_result_stamped(
+        scene, taken->panel, taken->freshness_serial, &stamp, &result);
+    if (held)
+        _scene_query_release_taken(scene, taken);
+    return pushed;
+}
+
+
+
+/**
+ * Latest-wins freshness keeps working after far more distinct request ids than scope slots.
+ *
+ * Natively processed requests and deferred (readback-style) completions both run past the scope
+ * capacity without a full-table error. A deferred request superseded by a newer request with the
+ * same id, which is then abandoned, is still dropped when it completes after hundreds of other
+ * ids, and is not observed; the next request with that id is delivered. Request ids stay scoped
+ * per panel. When every scope holds an outstanding request, a new id is rejected without being
+ * queued, a held id is still admitted, and a new id is admitted again once a hold is released.
+ *
+ * @param suite test context
+ * @param item test metadata
+ * @return test status
+ */
+int test_scene_query_scope_lifecycle_beyond_capacity(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 64, 32, 0);
+    ANN(figure);
+    DvzPanel* left = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 0.5f, 1.0f});
+    DvzPanel* right = dvz_panel(figure, &(DvzPanelDesc){0.5f, 0.0f, 0.5f, 1.0f});
+    ANN(left);
+    ANN(right);
+    DvzDrp2RuntimeConfig runtime_cfg = dvz_drp2_runtime_vklite_config(NULL, NULL);
+    runtime_cfg.semantic_only = true;
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&runtime_cfg);
+    ANN(runtime);
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    const uint32_t lifetime_ids = 3 * DVZ_SCENE_MAX_REQUEST_SCOPES;
+    tst_log_capture_begin(suite);
+
+    /* Native processing of many distinct ids, one at a time. */
+    for (uint64_t id = 1; id <= lifetime_ids; id++)
+    {
+        AT(dvz_panel_query_px(
+               left, 4.0, 4.0,
+               &(DvzQueryRequest){
+                   DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = id,
+                   .target = DVZ_SCENE_TARGET_ITEM}) == 0);
+        AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+        DvzQueryResult result = {0};
+        AT(dvz_scene_poll_query(scene, &result));
+        AT(result.request_id == id);
+        AT(result.status == DVZ_QUERY_STATUS_NO_CAPABLE_VISUAL);
+        AT(!dvz_scene_poll_query(scene, &result));
+    }
+
+    /* A deferred request A1, superseded by A2 which is then abandoned, stays in flight while
+     * hundreds of other ids are queued and completed. */
+    const uint64_t a_id = 100000;
+    DvzPendingQueryRequest a1 = {0};
+    const bool a1_held = _scope_queue_and_take(left, a_id, &a1);
+    AT(a1_held);
+    DvzPendingQueryRequest a2 = {0};
+    const bool a2_held = _scope_queue_and_take(left, a_id, &a2);
+    AT(a2_held);
+    AT(a2.freshness_serial > a1.freshness_serial);
+    _scene_query_release_taken(scene, &a2);
+    for (uint64_t id = 200000; id < 200000 + lifetime_ids; id++)
+    {
+        DvzPendingQueryRequest other = {0};
+        const bool held = _scope_queue_and_take(left, id, &other);
+        AT(held);
+        bool observed = false;
+        AT(_scope_complete(scene, &other, held, &observed));
+        AT(observed);
+        DvzQueryResult result = {0};
+        AT(dvz_scene_poll_query(scene, &result));
+        AT(result.request_id == id);
+        AT(result.status == DVZ_QUERY_STATUS_HIT);
+        AT(result.resolved_id == other.freshness_serial);
+    }
+
+    /* A1 completes late: superseded, so neither observed nor delivered. */
+    bool observed = true;
+    AT(_scope_complete(scene, &a1, a1_held, &observed));
+    AT(!observed);
+    DvzQueryResult result = {0};
+    AT(!dvz_scene_poll_query(scene, &result));
+
+    /* The next request with the same id is current again. */
+    DvzPendingQueryRequest a3 = {0};
+    const bool a3_held = _scope_queue_and_take(left, a_id, &a3);
+    AT(_scope_complete(scene, &a3, a3_held, &observed));
+    AT(observed);
+    AT(dvz_scene_poll_query(scene, &result));
+    AT(result.request_id == a_id);
+    AT(result.status == DVZ_QUERY_STATUS_HIT);
+    AT(result.resolved_id == a3.freshness_serial);
+
+    /* Same id on another panel is a separate scope: it neither supersedes nor is superseded. */
+    DvzPendingQueryRequest l1 = {0};
+    const bool l1_held = _scope_queue_and_take(left, 7, &l1);
+    DvzPendingQueryRequest r1 = {0};
+    const bool r1_held = _scope_queue_and_take(right, 7, &r1);
+    AT(_scope_complete(scene, &l1, l1_held, &observed));
+    AT(observed);
+    AT(_scope_complete(scene, &r1, r1_held, &observed));
+    AT(observed);
+    AT(dvz_scene_poll_query(scene, &result));
+    AT(result.request_id == 7 && result.resolved_id == l1.freshness_serial);
+    AT(dvz_scene_poll_query(scene, &result));
+    AT(result.request_id == 7 && result.resolved_id == r1.freshness_serial);
+
+    AT(!_captured_log_contains(suite, "every freshness scope"));
+    AT(scene->query_scope_count <= DVZ_SCENE_MAX_REQUEST_SCOPES);
+
+    /* Saturation: every scope holds an outstanding deferred request. */
+    DvzPendingQueryRequest held[DVZ_SCENE_MAX_REQUEST_SCOPES] = {0};
+    for (uint32_t i = 0; i < DVZ_SCENE_MAX_REQUEST_SCOPES; i++)
+        AT(_scope_queue_and_take(left, 300000 + i, &held[i]));
+    AT(scene->query_scope_count == DVZ_SCENE_MAX_REQUEST_SCOPES);
+    /* A new id is rejected without queueing anything. */
+    const uint32_t pending_before = scene->pending_query_count;
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_panel_query_px(
+                   left, 4.0, 4.0,
+                   &(DvzQueryRequest){
+                       DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 400000,
+                       .target = DVZ_SCENE_TARGET_ITEM}) != 0);
+    AT(scene->pending_query_count == pending_before);
+    /* A held id keeps its scope: the newer request is admitted and supersedes the held one. */
+    DvzPendingQueryRequest newer = {0};
+    const bool newer_held = _scope_queue_and_take(left, 300000, &newer);
+    AT(newer_held);
+    AT(_scope_complete(scene, &held[0], true, &observed));
+    AT(!observed);
+    AT(_scope_complete(scene, &newer, newer_held, &observed));
+    AT(observed);
+    AT(dvz_scene_poll_query(scene, &result));
+    AT(result.request_id == 300000 && result.resolved_id == newer.freshness_serial);
+    /* Once a hold is released, its idle scope is reclaimed and the new id is admitted. */
+    DvzPendingQueryRequest fresh = {0};
+    const bool fresh_held = _scope_queue_and_take(left, 400000, &fresh);
+    AT(fresh_held);
+    AT(_scope_complete(scene, &fresh, fresh_held, &observed));
+    AT(observed);
+    AT(dvz_scene_poll_query(scene, &result));
+    AT(result.request_id == 400000 && result.resolved_id == fresh.freshness_serial);
+    for (uint32_t i = 1; i < DVZ_SCENE_MAX_REQUEST_SCOPES; i++)
+    {
+        AT(_scope_complete(scene, &held[i], true, &observed));
+        AT(observed);
+        AT(dvz_scene_poll_query(scene, &result));
+        AT(result.request_id == 300000 + i);
+    }
+    AT(!dvz_scene_poll_query(scene, &result));
+
+    dvz_drp2_runtime_destroy(runtime);
     dvz_scene_destroy(scene);
     return 0;
 }
@@ -5904,6 +6130,7 @@ int test_scene_query(TstSuite* suite)
     TST_CASE(test_scene_query_rejects_untyped_render_plan);
     TST_CASE(test_scene_query_queue_processes_native_results);
     TST_CASE(test_scene_query_queue_coalesces_pending_requests);
+    TST_CASE(test_scene_query_scope_lifecycle_beyond_capacity);
     TST_CASE(test_scene_query_queue_preserves_panel_local_y_orientation);
     TST_CASE(test_scene_query_deferred_guide_targets_are_unsupported);
     TST_CASE(test_scene_query_volume_sample_is_explicitly_unsupported);

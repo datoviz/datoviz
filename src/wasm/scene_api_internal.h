@@ -164,6 +164,7 @@ struct DvzWasmApiScene
     DvzSceneQueryIdentityPass query_identity; /* multi-visual identity pass, when composed */
     bool query_composed;
     bool query_active;
+    bool query_scope_held; /* query_pending holds its freshness scope until resolved or cleared */
     DvzQueryResult observed_query; /* delivery snapshot of the last result pushed to the queue */
     uint32_t observed_query_count;
     void* wrappers[DVZ_WASM_API_MAX_WRAPPERS];

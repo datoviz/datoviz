@@ -1144,6 +1144,7 @@ int test_scene_query_rejects_untyped_render_plan(TstContext* suite, const TstCas
 int test_scene_query_queue_processes_native_results(TstContext* suite, const TstCase* item);
 
 int test_scene_query_queue_coalesces_pending_requests(TstContext* suite, const TstCase* item);
+int test_scene_query_scope_lifecycle_beyond_capacity(TstContext* suite, const TstCase* item);
 
 int test_scene_query_queue_preserves_panel_local_y_orientation(
     TstContext* suite, const TstCase* item);

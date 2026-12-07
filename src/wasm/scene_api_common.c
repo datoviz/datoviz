@@ -61,6 +61,9 @@ void _clear_query(DvzWasmApiScene* scene)
         dvz_scene_frame_artifact_destroy(scene->frame_artifact);
     scene->frame_artifact = NULL;
     scene->packet_status = 0;
+    if (scene->query_scope_held && scene->scene != NULL)
+        _scene_query_release_taken(scene->scene, &scene->query_pending);
+    scene->query_scope_held = false;
     scene->query_pending = (DvzPendingQueryRequest){0};
     scene->query_input_revision = 0;
     scene->query_build = (DvzSceneQueryBuildContext){0};

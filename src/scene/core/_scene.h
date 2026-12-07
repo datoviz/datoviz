@@ -1480,6 +1480,7 @@ struct DvzRequestFreshnessScope
     uint64_t request_id;
     uint64_t freshness_serial;
     uint64_t touched_serial;
+    uint32_t hold_count; /* taken requests whose result is still outstanding */
 };
 
 
@@ -2495,6 +2496,10 @@ bool _scene_query_stamp_current(const DvzPanel* panel, const DvzSceneQueryStamp*
 bool _scene_query_push_result_stamped(
     DvzScene* scene, DvzPanel* panel, uint64_t freshness_serial, const DvzSceneQueryStamp* stamp,
     const DvzQueryResult* result);
+
+bool _scene_query_take_pending(DvzScene* scene, uint32_t index, DvzPendingQueryRequest* out);
+
+void _scene_query_release_taken(DvzScene* scene, const DvzPendingQueryRequest* taken);
 
 bool _scene_query_result_delivery(
     const DvzScene* scene, const DvzPanel* panel, uint64_t freshness_serial,
