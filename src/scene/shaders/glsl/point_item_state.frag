@@ -50,7 +50,7 @@ void main()
     vec4 linearColor = semanticColorToLinear(fragColor);
     vec4 color = filled ? mix(linearColor, edgeColor, strokeMask) : edgeColor;
     vec3 rgb = applyDepthCue(color.rgb, fragCue);
-    outColor = vec4(rgb, color.a * coverage);
+    outColor = vec4(rgb, sceneOpaqueAlpha(color.a) * coverage);
 #ifdef DVZ_SCENE_OCCLUSION
     applySceneOcclusion(outColor);
 #endif

@@ -43,5 +43,5 @@ fn main(input: FragmentIn) -> @location(0) vec4f {
     let edge_color = semantic_color_to_linear(material.base_color_factor);
     let input_color = semantic_color_to_linear(input.color);
     let color = mix(input_color, edge_color, stroke_mask);
-    return vec4f(apply_depth_cue(color.rgb, input.cue), color.a * coverage);
+    return vec4f(apply_depth_cue(color.rgb, input.cue), scene_opaque_alpha(color.a) * coverage);
 }

@@ -18,6 +18,30 @@
 
 
 
+/**
+ * Select transparent output before creating figures or recording frames.
+ *
+ * @param scene_handle scene handle
+ * @param enabled zero for opaque, one for transparent
+ * @return zero on success, otherwise a diagnostic error
+ */
+EMSCRIPTEN_KEEPALIVE
+int dvz_wasm_api_set_transparent_output(uint32_t scene_handle, uint32_t enabled)
+{
+    DvzWasmApiScene* scene = _scene(scene_handle);
+    if (scene == NULL)
+        return -1;
+    if (enabled > 1)
+        return _fail(scene, "transparent output flag must be 0 or 1");
+    if (scene->resource_version != 0 || scene->frame_index != 0 || scene->scenario_figure != NULL)
+        return _fail(scene, "transparent output must be selected before frame recording");
+    _clear_payload(scene);
+    scene->transparent_output = enabled != 0;
+    return 0;
+}
+
+
+
 EMSCRIPTEN_KEEPALIVE
 int dvz_wasm_api_set_canvas_format(uint32_t scene_handle, uint32_t color_format)
 {
@@ -77,6 +101,8 @@ static DvzFramePlanEmitConfig _wasm_emit_config(const DvzWasmApiScene* scene)
     ANN(scene);
     DvzFramePlanEmitConfig emit_cfg = dvz_frame_plan_emit_config();
     emit_cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_WGSL;
+    if (scene->transparent_output)
+        emit_cfg.flags |= DVZ_FRAME_PLAN_EMIT_TRANSPARENT;
     emit_cfg.external_color_target = true;
     emit_cfg.color_target_id = 0;
     emit_cfg.color_target_format = scene->color_format;

@@ -1483,7 +1483,8 @@ int test_frame_plan_abi_rejects_invalid_structs(TstContext* suite, const TstCase
 
     dvz_diagnostic_report_init(&report);
     emit_cfg = dvz_frame_plan_emit_config();
-    emit_cfg.flags = 1;
+    // Bit 0 is DVZ_FRAME_PLAN_EMIT_TRANSPARENT; use a bit no flag defines.
+    emit_cfg.flags = 1u << 9;
     AT(dvz_frame_plan_emit_drp2_ex(plan, &caps, &report, &emit_cfg) == NULL);
     AT(dvz_diagnostic_report_count(&report) >= 1);
 
@@ -1977,6 +1978,64 @@ int test_frame_plan_products_reject_incompatible_concrete_format(
     dvz_diagnostic_report_init(&report);
     AT(!dvz_frame_plan_graph_validate(plan, &report));
     AT(_report_contains(&report, "concrete format is incompatible"));
+    dvz_frame_plan_destroy(plan);
+    return 0;
+}
+
+
+
+/**
+ * Transparent-output plans tag scene color with the encoding the working RGB really has.
+ *
+ * Legacy working color stays sRGB-encoded until the final output pass, so a legacy plan accepts
+ * only SRGB_SCENE_COLOR and a linear plan only LINEAR_SCENE_COLOR. Both require a float
+ * premultiplied product. Plans without associated scene color keep the base rules.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_frame_plan_products_associated_encoding(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    const DvzRenderProductEncoding encodings[2] = {
+        DVZ_RENDER_PRODUCT_ENCODING_LINEAR_SCENE_COLOR,
+        DVZ_RENDER_PRODUCT_ENCODING_SRGB_SCENE_COLOR,
+    };
+    // Rows: plan encoding index, product encoding index, expected validity.
+    const uint32_t cases[4][3] = {{0, 0, 1}, {1, 1, 1}, {1, 0, 0}, {0, 1, 0}};
+    for (uint32_t c = 0; c < 4; c++)
+    {
+        DvzFramePlan* plan = _product_test_plan(1);
+        ANN(plan);
+        plan->associated_scene_color = true;
+        plan->associated_scene_color_encoding = encodings[cases[c][0]];
+        plan->graph_resources[0].format = DVZ_FORMAT_R16G16B16A16_SFLOAT;
+        plan->products[0].concrete_format = DVZ_FORMAT_R16G16B16A16_SFLOAT;
+        plan->products[0].encoding = encodings[cases[c][1]];
+        DvzDiagnosticReport report = {0};
+        dvz_diagnostic_report_init(&report);
+        AT(dvz_frame_plan_graph_validate(plan, &report) == (cases[c][2] != 0));
+        dvz_frame_plan_destroy(plan);
+    }
+
+    // The associated rules need a float format: RGBA8 would quantize tiny-alpha color.
+    DvzFramePlan* plan = _product_test_plan(1);
+    ANN(plan);
+    plan->associated_scene_color = true;
+    plan->associated_scene_color_encoding = DVZ_RENDER_PRODUCT_ENCODING_LINEAR_SCENE_COLOR;
+    DvzDiagnosticReport report = {0};
+    dvz_diagnostic_report_init(&report);
+    AT(!dvz_frame_plan_graph_validate(plan, &report));
+    dvz_frame_plan_destroy(plan);
+
+    // Without associated scene color, an sRGB tag is not a scene color encoding.
+    plan = _product_test_plan(1);
+    ANN(plan);
+    plan->products[0].encoding = DVZ_RENDER_PRODUCT_ENCODING_SRGB_SCENE_COLOR;
+    dvz_diagnostic_report_init(&report);
+    AT(!dvz_frame_plan_graph_validate(plan, &report));
     dvz_frame_plan_destroy(plan);
     return 0;
 }
@@ -3175,6 +3234,7 @@ int test_scene_frame_plan(TstSuite* suite)
     TST_CASE(test_frame_plan_products_reject_format_inference);
     TST_CASE(test_frame_plan_products_reject_incoherent_surface_record);
     TST_CASE(test_frame_plan_products_reject_incompatible_concrete_format);
+    TST_CASE(test_frame_plan_products_associated_encoding);
     TST_CASE(test_frame_plan_products_reject_omitted_reader);
     TST_CASE(test_frame_plan_products_reject_intervening_writer);
     TST_CASE(test_frame_plan_products_reject_alias_overlap);

@@ -1370,6 +1370,11 @@ static bool _composition_graph_materialize_products_with_map(
                                         coverage_global_id.value != 0;
         const bool integer = kind == DVZ_RENDER_PRODUCT_OBJECT_ID;
         const bool full_extent = kind == DVZ_RENDER_PRODUCT_SCENE_COLOR || presentation;
+        // Transparent output keeps scene and presentation color associated in the RGBA16F
+        // working target until the single final normalization.
+        const bool associated_color =
+            plan->associated_scene_color &&
+            (kind == DVZ_RENDER_PRODUCT_SCENE_COLOR || presentation);
         DvzRenderProductContract product = {
             .id = map[i].global_id,
             .version = _composition_graph_product_version(snapshot, local_id),
@@ -1384,8 +1389,9 @@ static bool _composition_graph_materialize_products_with_map(
             .width = snapshot->width,
             .height = snapshot->height,
             .render_scale = snapshot->render_scale,
-            .concrete_format =
-                resource->format != 0 ? resource->format : DVZ_FORMAT_R8G8B8A8_UNORM,
+            .concrete_format = resource->format != 0 ? resource->format
+                               : associated_color ? DVZ_FORMAT_R16G16B16A16_SFLOAT
+                                                  : DVZ_FORMAT_R8G8B8A8_UNORM,
             .sample_domain =
                 resolved ? DVZ_RENDER_PRODUCT_SAMPLES_RESOLVED
                          : (resource->sample_count > 1 ? DVZ_RENDER_PRODUCT_SAMPLES_MULTISAMPLE
@@ -1394,7 +1400,7 @@ static bool _composition_graph_materialize_products_with_map(
             .resolve_policy = resolved ? _composition_graph_product_resolve_policy(kind)
                                        : DVZ_RENDER_PRODUCT_RESOLVE_NONE,
             .coordinate_space = DVZ_RENDER_PRODUCT_COORDINATES_PANEL_LOCAL,
-            .alpha = kind == DVZ_RENDER_PRODUCT_TRANSPARENT_ACCUMULATION
+            .alpha = kind == DVZ_RENDER_PRODUCT_TRANSPARENT_ACCUMULATION || associated_color
                          ? DVZ_RENDER_PRODUCT_ALPHA_PREMULTIPLIED
                          : ((kind == DVZ_RENDER_PRODUCT_SCENE_COLOR || presentation)
                                 ? DVZ_RENDER_PRODUCT_ALPHA_STRAIGHT
@@ -1429,6 +1435,13 @@ static bool _composition_graph_materialize_products_with_map(
         product.local_to_target[3] = snapshot->local_to_target[3];
         product.format_class = _composition_graph_product_format_class(kind);
         product.encoding = _composition_graph_product_encoding(kind);
+        if (associated_color)
+        {
+            // No transfer is applied yet: scene and presentation color stay associated working
+            // color, in the encoding the color pipeline blends in.
+            product.format_class = DVZ_RENDER_PRODUCT_FORMAT_LINEAR_COLOR;
+            product.encoding = plan->associated_scene_color_encoding;
+        }
         if (kind == DVZ_RENDER_PRODUCT_AMBIENT_VISIBILITY ||
             kind == DVZ_RENDER_PRODUCT_TRANSPARENT_TRANSMITTANCE)
             product.background_value[0] = 1.0f;

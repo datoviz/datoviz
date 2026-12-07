@@ -3746,9 +3746,9 @@ static DvzGuiViewport* _gui_viewport_from_window(
     viewport->displayed_slot = UINT32_MAX;
     viewport->nonblocking =
         (viewport->config.viewport_flags & DVZ_GUI_VIEWPORT_FLAGS_NONBLOCKING) != 0;
+    // The attach call logs its own rejection reason.
     if (!_dvz_view_gui_viewport_attach(source))
     {
-        log_error("an offscreen source can belong to only one GUI viewport");
         dvz_free(viewport);
         return NULL;
     }

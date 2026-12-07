@@ -531,10 +531,14 @@ char* _shader_glsl_variant(const char* glsl, const char* defines)
 /**
  * Create an owned WGSL variant with local includes resolved.
  *
+ * Every variant declares both color-pipeline constants, so shared includes can test them.
+ *
  * @param wgsl input WGSL source
+ * @param legacy_srgb_blend whether the legacy encoded-RGB pipeline is selected
+ * @param opaque_alpha_one whether OPAQUE/MASK authored alpha is written as 1 (transparent output)
  * @return owned preprocessed source, or NULL on failure
  */
-static char* _shader_wgsl_variant(const char* wgsl, bool legacy_srgb_blend)
+static char* _shader_wgsl_variant(const char* wgsl, bool legacy_srgb_blend, bool opaque_alpha_one)
 {
     if (wgsl == NULL)
         return NULL;
@@ -543,7 +547,10 @@ static char* _shader_wgsl_variant(const char* wgsl, bool legacy_srgb_blend)
     size_t cap = 0;
     const char* prefix = legacy_srgb_blend ? "const DVZ_LEGACY_SRGB_BLEND: bool = true;\n"
                                            : "const DVZ_LEGACY_SRGB_BLEND: bool = false;\n";
-    if (!_shader_builder_append(&out, &len, &cap, prefix, strlen(prefix)))
+    const char* alpha_prefix = opaque_alpha_one ? "const DVZ_OPAQUE_ALPHA_ONE: bool = true;\n"
+                                                : "const DVZ_OPAQUE_ALPHA_ONE: bool = false;\n";
+    if (!_shader_builder_append(&out, &len, &cap, prefix, strlen(prefix)) ||
+        !_shader_builder_append(&out, &len, &cap, alpha_prefix, strlen(alpha_prefix)))
     {
         dvz_free(out);
         return NULL;
@@ -652,10 +659,35 @@ bool _emit_shader(
     DvzDrp2CommandStream* stream, uint64_t id, const char* stage, const char* wgsl,
     const char* glsl, const DvzFramePlanEmitConfig* cfg)
 {
+    return _emit_shader_variant(stream, id, stage, wgsl, glsl, cfg, false);
+}
+
+
+
+/**
+ * Emit a shader module command with the configured source format and alpha variant.
+ *
+ * @param stream the DRP2 stream
+ * @param id the shader id
+ * @param stage the shader stage
+ * @param wgsl the WGSL shader source
+ * @param glsl the GLSL shader source
+ * @param cfg the emission config
+ * @param opaque_alpha_one whether OPAQUE/MASK authored alpha is written as 1
+ * @return whether the command was appended
+ */
+bool _emit_shader_variant(
+    DvzDrp2CommandStream* stream, uint64_t id, const char* stage, const char* wgsl,
+    const char* glsl, const DvzFramePlanEmitConfig* cfg, bool opaque_alpha_one)
+{
     bool legacy = cfg != NULL && cfg->color_pipeline == DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND;
     if (cfg != NULL && cfg->shader_format == DVZ_SCENE_SHADER_FORMAT_GLSL)
     {
-        const char* defines = legacy ? "#define DVZ_LEGACY_SRGB_BLEND 1\n" : NULL;
+        const char* defines =
+            legacy ? (opaque_alpha_one
+                          ? "#define DVZ_LEGACY_SRGB_BLEND 1\n#define DVZ_OPAQUE_ALPHA_ONE 1\n"
+                          : "#define DVZ_LEGACY_SRGB_BLEND 1\n")
+                   : (opaque_alpha_one ? "#define DVZ_OPAQUE_ALPHA_ONE 1\n" : NULL);
         char* glsl_variant = _shader_glsl_variant(glsl, defines);
         if (glsl != NULL && glsl_variant == NULL)
             return false;
@@ -665,7 +697,7 @@ bool _emit_shader(
         return ok;
     }
 
-    char* wgsl_variant = _shader_wgsl_variant(wgsl, legacy);
+    char* wgsl_variant = _shader_wgsl_variant(wgsl, legacy, opaque_alpha_one);
     if (wgsl != NULL && wgsl_variant == NULL)
         return false;
     bool ok = dvz_drp2_stream_create_shader_module_format(
@@ -691,21 +723,48 @@ bool _emit_shader_spirv(
     DvzDrp2CommandStream* stream, uint64_t id, const char* stage, const char* spirv_key,
     const char* glsl, const DvzFramePlanEmitConfig* cfg)
 {
+    return _emit_shader_spirv_variant(stream, id, stage, spirv_key, glsl, cfg, false);
+}
+
+
+
+/**
+ * Emit a shader variant using precompiled SPIR-V when available, or runtime GLSL otherwise.
+ *
+ * Variant resource keys append `_legacy` and then `_alpha1` to the base key, matching the
+ * `.legacy` and `.alpha1` SPIR-V files generated at build time.
+ *
+ * @param stream the DRP2 stream
+ * @param id the shader id
+ * @param stage the shader stage
+ * @param spirv_key the embedded SPIR-V resource key
+ * @param glsl the GLSL fallback source
+ * @param cfg the emission config
+ * @param opaque_alpha_one whether OPAQUE/MASK authored alpha is written as 1
+ * @return whether the command was appended
+ */
+bool _emit_shader_spirv_variant(
+    DvzDrp2CommandStream* stream, uint64_t id, const char* stage, const char* spirv_key,
+    const char* glsl, const DvzFramePlanEmitConfig* cfg, bool opaque_alpha_one)
+{
     bool legacy = cfg != NULL && cfg->shader_format == DVZ_SCENE_SHADER_FORMAT_GLSL &&
                   cfg->color_pipeline == DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND;
+    bool variant = legacy || opaque_alpha_one;
 #if DVZ_HAS_PRECOMPILED_SHADERS
-    char legacy_key[128] = {0};
+    char variant_key[128] = {0};
     const char* resource_key = spirv_key;
-    if (legacy)
+    if (variant)
     {
-        int n = dvz_snprintf(legacy_key, sizeof(legacy_key), "%s_legacy", spirv_key);
-        if (n < 0 || (size_t)n >= sizeof(legacy_key))
+        int n = dvz_snprintf(
+            variant_key, sizeof(variant_key), "%s%s%s", spirv_key, legacy ? "_legacy" : "",
+            opaque_alpha_one ? "_alpha1" : "");
+        if (n < 0 || (size_t)n >= sizeof(variant_key))
         {
-            log_warn("precompiled built-in shader key '%s' (%s, legacy sRGB) is too long; "
+            log_warn("precompiled built-in shader key '%s' (%s, variant) is too long; "
                      "falling back to runtime GLSL compilation", spirv_key, stage);
-            return _emit_shader(stream, id, stage, NULL, glsl, cfg);
+            return _emit_shader_variant(stream, id, stage, NULL, glsl, cfg, opaque_alpha_one);
         }
-        resource_key = legacy_key;
+        resource_key = variant_key;
     }
     DvzSize spv_size = 0;
     const unsigned char* spv = dvz_resource_shader(resource_key, &spv_size);
@@ -718,8 +777,8 @@ bool _emit_shader_spirv(
 #else
     (void)spirv_key;
 #endif
-    if (legacy)
-        return _emit_shader(stream, id, stage, NULL, glsl, cfg);
+    if (variant)
+        return _emit_shader_variant(stream, id, stage, NULL, glsl, cfg, opaque_alpha_one);
     return dvz_drp2_stream_create_shader_module_format(stream, id, stage, "glsl", glsl);
 }
 
@@ -738,6 +797,72 @@ const char* _builtin_shader_glsl(DvzSceneBuiltinShader shader, bool fragment)
     if (key == NULL)
         return NULL;
     return _resource_glsl(key);
+}
+
+
+
+/**
+ * Return whether a built-in color fragment honors the transparent alpha-one coverage contract.
+ *
+ * Transparent output draws OPAQUE and MASK colors with DVZ_OPAQUE_ALPHA_ONE. A fragment qualifies
+ * when every authored alpha goes through sceneOpaqueAlpha()/sceneAlphaOutput() after rejection,
+ * or when its alpha is only coverage or medium opacity (scalar volume slices and MIP). Keep this
+ * list in sync with DVZ_OPAQUE_ALPHA_FRAGMENTS in CMakeLists.txt.
+ *
+ * @param shader the built-in shader whose fragment stage is drawn
+ * @return whether the fragment may be drawn with ASSOCIATED_OPAQUE blending
+ */
+bool _scene_builtin_shader_alpha_coverage_contract(DvzSceneBuiltinShader shader)
+{
+    switch (shader)
+    {
+    case DVZ_SCENE_BUILTIN_SHADER_POINT:
+    case DVZ_SCENE_BUILTIN_SHADER_POINT_DEPTH_CUE:
+    case DVZ_SCENE_BUILTIN_SHADER_POINT_STYLE:
+    case DVZ_SCENE_BUILTIN_SHADER_POINT_STYLE_DEPTH_CUE:
+    case DVZ_SCENE_BUILTIN_SHADER_POINT_ITEM_STATE:
+    case DVZ_SCENE_BUILTIN_SHADER_PIXEL:
+    case DVZ_SCENE_BUILTIN_SHADER_PIXEL_DEPTH_CUE:
+    case DVZ_SCENE_BUILTIN_SHADER_PIXEL_ITEM_STATE:
+    case DVZ_SCENE_BUILTIN_SHADER_SPLAT:
+    case DVZ_SCENE_BUILTIN_SHADER_MARKER:
+    case DVZ_SCENE_BUILTIN_SHADER_MARKER_BITMAP:
+    case DVZ_SCENE_BUILTIN_SHADER_MARKER_DISTANCE:
+    case DVZ_SCENE_BUILTIN_SHADER_MARKER_ITEM_STATE:
+    case DVZ_SCENE_BUILTIN_SHADER_SEGMENT:
+    case DVZ_SCENE_BUILTIN_SHADER_PATH:
+    case DVZ_SCENE_BUILTIN_SHADER_SPHERE:
+    case DVZ_SCENE_BUILTIN_SHADER_SPHERE_ITEM_STATE:
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE:
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_ITEM_STATE:
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_INDEXED_ITEM_STATE:
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_INSTANCED:
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_INSTANCED_ITEM_STATE:
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT:
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT_ITEM_STATE:
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT_INDEXED_ITEM_STATE:
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT_INSTANCED:
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT_INSTANCED_ITEM_STATE:
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_CLIP:
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT_CLIP:
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_INDEXED_ITEM_STATE_CLIP:
+    case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT_INDEXED_ITEM_STATE_CLIP:
+    case DVZ_SCENE_BUILTIN_SHADER_MESH_TEXTURED:
+    case DVZ_SCENE_BUILTIN_SHADER_IMAGE:
+    case DVZ_SCENE_BUILTIN_SHADER_IMAGE_PIXEL:
+    case DVZ_SCENE_BUILTIN_SHADER_LABELS_SINT:
+    case DVZ_SCENE_BUILTIN_SHADER_LABELS_UINT:
+    case DVZ_SCENE_BUILTIN_SHADER_GLYPH:
+    case DVZ_SCENE_BUILTIN_SHADER_VOLUME_SLICE:
+    case DVZ_SCENE_BUILTIN_SHADER_VOLUME_MIP:
+    case DVZ_SCENE_BUILTIN_SHADER_VOLUME_LABELS_SINT_SLICE:
+    case DVZ_SCENE_BUILTIN_SHADER_VOLUME_LABELS_UINT_SLICE:
+    case DVZ_SCENE_BUILTIN_SHADER_VOLUME_LABELS_SINT_COMPOSITE:
+    case DVZ_SCENE_BUILTIN_SHADER_VOLUME_LABELS_UINT_COMPOSITE:
+        return true;
+    default:
+        return false;
+    }
 }
 
 

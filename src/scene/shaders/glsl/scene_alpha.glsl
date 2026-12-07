@@ -33,9 +33,14 @@ bool sceneAlphaCovered(float alpha)
 }
 
 // Return the alpha written by a covered fragment: 1 in mask mode, unchanged otherwise.
+// Transparent output (DVZ_OPAQUE_ALPHA_ONE) writes 1 for every covered OPAQUE fragment too.
 float sceneAlphaOutput(float alpha)
 {
+#ifdef DVZ_OPAQUE_ALPHA_ONE
+    return 1.0;
+#else
     return sceneAlphaMaskEnabled() ? 1.0 : clamp(alpha, 0.0, 1.0);
+#endif
 }
 
 #endif

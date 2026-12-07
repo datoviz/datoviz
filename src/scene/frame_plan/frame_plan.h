@@ -276,6 +276,9 @@ typedef enum
     DVZ_RENDER_PRODUCT_ENCODING_PREMULTIPLIED_ACCUMULATION,
     DVZ_RENDER_PRODUCT_ENCODING_UNIT_TRANSMITTANCE,
     DVZ_RENDER_PRODUCT_ENCODING_PRESENTATION_TRANSFER,
+    // Associated scene color whose RGB is still sRGB-encoded (legacy sRGB-blend pipeline). The
+    // single final output pass decodes it when the destination needs linear values.
+    DVZ_RENDER_PRODUCT_ENCODING_SRGB_SCENE_COLOR,
 } DvzRenderProductEncoding;
 
 
@@ -1190,6 +1193,10 @@ struct DvzFramePlan
     DvzSceneGraphRealization* realizations;
     uint32_t retirement_count;
     DvzFramePlanRetirement retirements[DVZ_FRAME_PLAN_MAX_RETIREMENTS];
+    /* Scene and presentation color hold associated (premultiplied) RGB until final output. */
+    bool associated_scene_color;
+    /* Encoding of associated scene color RGB: linear, or sRGB-encoded for the legacy pipeline. */
+    DvzRenderProductEncoding associated_scene_color_encoding;
 };
 
 

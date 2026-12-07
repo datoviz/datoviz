@@ -377,6 +377,7 @@ int test_frame_plan_products_reject_incoherent_surface_record(
 
 int test_frame_plan_products_reject_incompatible_concrete_format(
     TstContext* suite, const TstCase* item);
+int test_frame_plan_products_associated_encoding(TstContext* suite, const TstCase* item);
 
 int test_frame_plan_products_reject_omitted_reader(TstContext* suite, const TstCase* item);
 
@@ -773,6 +774,34 @@ int test_app_offscreen_point_depth_cue_darkens_far(TstContext* suite, const TstC
 
 int test_app_offscreen_point_default_edge_has_fractional_pixels(
     TstContext* suite, const TstCase* item);
+
+int test_app_transparent_view_policy(TstContext* suite, const TstCase* item);
+
+int test_app_transparent_empty_margins_resize(TstContext* suite, const TstCase* item);
+
+int test_app_transparent_disc_rim_is_straight(TstContext* suite, const TstCase* item);
+
+int test_app_transparent_background_behind_disc(TstContext* suite, const TstCase* item);
+
+int test_app_transparent_translucent_layers_both_orders(TstContext* suite, const TstCase* item);
+
+int test_app_transparent_matches_opaque_over_clear(TstContext* suite, const TstCase* item);
+
+int test_app_transparent_opaque_alpha_policy(TstContext* suite, const TstCase* item);
+
+int test_app_transparent_mask_msaa_coverage(TstContext* suite, const TstCase* item);
+
+int test_app_transparent_msaa_point_rim(TstContext* suite, const TstCase* item);
+
+int test_app_transparent_background_order(TstContext* suite, const TstCase* item);
+
+int test_app_transparent_tiny_alpha(TstContext* suite, const TstCase* item);
+
+int test_app_transparent_path_alpha_policy(TstContext* suite, const TstCase* item);
+
+int test_app_transparent_volume_composite_straight(TstContext* suite, const TstCase* item);
+
+int test_app_transparent_query_bypass(TstContext* suite, const TstCase* item);
 
 int test_app_offscreen_records_dvzr_frames(TstContext* suite, const TstCase* item);
 
@@ -1284,6 +1313,26 @@ int test_scene_point_emit(TstContext* suite, const TstCase* item);
 int test_scene_external_unorm_target_encodes_srgb(TstContext* suite, const TstCase* item);
 
 int test_scene_external_unorm_target_legacy_srgb_blend(TstContext* suite, const TstCase* item);
+
+int test_scene_transparent_emit_output_contract(TstContext* suite, const TstCase* item);
+
+int test_scene_transparent_emit_rejects_unknown_flags(TstContext* suite, const TstCase* item);
+
+int test_scene_transparent_emit_requires_float_targets(TstContext* suite, const TstCase* item);
+
+int test_scene_transparent_emit_wgsl_alpha_variant(TstContext* suite, const TstCase* item);
+
+int test_scene_transparent_alpha_variant_shader_keys(TstContext* suite, const TstCase* item);
+
+int test_scene_transparent_emit_rejects_alpha_to_coverage(TstContext* suite, const TstCase* item);
+
+int test_scene_transparent_emit_bgra_target(TstContext* suite, const TstCase* item);
+int test_scene_transparent_volume_associated_source(TstContext* suite, const TstCase* item);
+int test_scene_transparent_emit_alpha_quantization(TstContext* suite, const TstCase* item);
+int test_scene_transparent_shader_contract(TstContext* suite, const TstCase* item);
+int test_scene_transparent_emit_legacy_encoding(TstContext* suite, const TstCase* item);
+int test_scene_transparent_emit_resize_rebinds_final_pass(TstContext* suite, const TstCase* item);
+int test_scene_transparent_emit_rejects_additive_color(TstContext* suite, const TstCase* item);
 
 int test_scene_path_emit(TstContext* suite, const TstCase* item);
 

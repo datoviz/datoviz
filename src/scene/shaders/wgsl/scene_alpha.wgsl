@@ -26,7 +26,8 @@ fn scene_alpha_covered(alpha: f32) -> bool {
 }
 
 fn scene_alpha_output(alpha: f32) -> f32 {
-    if (scene_alpha_mask_enabled()) {
+    // Transparent output writes 1 for every covered OPAQUE fragment too.
+    if (DVZ_OPAQUE_ALPHA_ONE || scene_alpha_mask_enabled()) {
         return 1.0;
     }
     return clamp(alpha, 0.0, 1.0);

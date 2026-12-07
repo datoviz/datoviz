@@ -267,7 +267,8 @@ void main()
         discard;
     }
     outColor = label_palette_color(id);
-    outColor.a *= volume.params.x * visibility;
+    // Palette alpha times opacity is authored; depth visibility is coverage.
+    outColor.a = sceneOpaqueAlpha(outColor.a * volume.params.x) * visibility;
 #elif defined(DVZ_VOLUME_LABEL_SINT)
     int id = texelFetch(isampler3D(tex, samp), label_coord(uvw), 0).r;
     if (id == 0) {
@@ -275,7 +276,8 @@ void main()
     }
     uint key = uint(id);
     outColor = label_palette_color(key);
-    outColor.a *= volume.params.x * visibility;
+    // Palette alpha times opacity is authored; depth visibility is coverage.
+    outColor.a = sceneOpaqueAlpha(outColor.a * volume.params.x) * visibility;
 #else
     vec4 sample_value = texture(sampler3D(tex, samp), texture_uvw(uvw));
     if (volume.clip_min.w > 0.5) {

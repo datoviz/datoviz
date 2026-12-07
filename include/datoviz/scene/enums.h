@@ -31,6 +31,16 @@ typedef enum
 
 
 
+/** Optional frame-plan emission behavior. */
+typedef enum
+{
+    DVZ_FRAME_PLAN_EMIT_NONE = 0,
+    /** Finish figure composition before normalizing associated color into straight output. */
+    DVZ_FRAME_PLAN_EMIT_TRANSPARENT = 1 << 0,
+} DvzFramePlanEmitFlags;
+
+
+
 /** Direction of a FramePlan copy node. */
 typedef enum
 {

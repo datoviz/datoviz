@@ -28,7 +28,7 @@ void main()
     if (q2 > CUTOFF_SIGMA * CUTOFF_SIGMA)
         discard;
 
-    float alpha = fragColor.a * exp(-0.5 * q2);
+    float alpha = sceneOpaqueAlpha(fragColor.a) * exp(-0.5 * q2);
     if (alpha <= 0.0)
         discard;
 

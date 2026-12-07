@@ -12,6 +12,7 @@ struct FragmentIn {
 
 @fragment
 fn main(input: FragmentIn) -> @location(0) vec4f {
-    return evaluate_scene_material(
+    let color = evaluate_scene_material(
         input.color, input.normal, input.world_position, input.camera_position);
+    return vec4f(color.rgb, scene_opaque_alpha(color.a));
 }

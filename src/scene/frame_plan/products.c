@@ -194,12 +194,64 @@ static uint32_t _pass_resource_usage_flags(const DvzFrameGraphPass* pass, const 
 
 
 
-static bool _product_kind_contract_valid(const DvzRenderProductContract* product)
+/**
+ * Return whether a concrete format can hold associated working color without losing straight
+ * color at small alpha.
+ *
+ * @param concrete_format the product concrete format
+ * @return whether the format is a float RGBA format
+ */
+static bool _associated_color_format(uint32_t concrete_format)
 {
+    return concrete_format == DVZ_FORMAT_R16G16B16A16_SFLOAT ||
+           concrete_format == DVZ_FORMAT_R32G32B32A32_SFLOAT;
+}
+
+
+
+/**
+ * Return whether a scene or presentation color product matches the plan's associated working
+ * color: premultiplied, in a float format, in the encoding the color pipeline blends in.
+ *
+ * @param plan the FramePlan carrying the associated encoding
+ * @param product the color product
+ * @return whether the product is the associated working color of the plan
+ */
+static bool
+_associated_color_product_valid(const DvzFramePlan* plan, const DvzRenderProductContract* product)
+{
+    ANN(plan);
+    ANN(product);
+    return product->format_class == DVZ_RENDER_PRODUCT_FORMAT_LINEAR_COLOR &&
+           product->alpha == DVZ_RENDER_PRODUCT_ALPHA_PREMULTIPLIED &&
+           (plan->associated_scene_color_encoding ==
+                DVZ_RENDER_PRODUCT_ENCODING_LINEAR_SCENE_COLOR ||
+            plan->associated_scene_color_encoding ==
+                DVZ_RENDER_PRODUCT_ENCODING_SRGB_SCENE_COLOR) &&
+           product->encoding == plan->associated_scene_color_encoding &&
+           _associated_color_format(product->concrete_format);
+}
+
+
+
+/**
+ * Return whether a product's format class, encoding and alpha match its kind.
+ *
+ * @param plan the FramePlan owning the product
+ * @param product the product contract
+ * @return whether the contract is valid for its kind
+ */
+static bool
+_product_kind_contract_valid(const DvzFramePlan* plan, const DvzRenderProductContract* product)
+{
+    ANN(plan);
     ANN(product);
     switch (product->kind)
     {
     case DVZ_RENDER_PRODUCT_SCENE_COLOR:
+        // Transparent-output plans keep associated working color until the final output pass.
+        if (plan->associated_scene_color)
+            return _associated_color_product_valid(plan, product);
         return product->format_class == DVZ_RENDER_PRODUCT_FORMAT_LINEAR_COLOR &&
                product->encoding == DVZ_RENDER_PRODUCT_ENCODING_LINEAR_SCENE_COLOR &&
                product->alpha != DVZ_RENDER_PRODUCT_ALPHA_NONE;
@@ -234,6 +286,10 @@ static bool _product_kind_contract_valid(const DvzRenderProductContract* product
                product->encoding == DVZ_RENDER_PRODUCT_ENCODING_LINEAR_VIEW_DEPTH &&
                product->alpha == DVZ_RENDER_PRODUCT_ALPHA_NONE;
     case DVZ_RENDER_PRODUCT_PRESENTATION_COLOR:
+        // Transparent output: presentation stays associated working color; the final output
+        // pass applies the transfer after unassociation.
+        if (plan->associated_scene_color)
+            return _associated_color_product_valid(plan, product);
         return product->format_class == DVZ_RENDER_PRODUCT_FORMAT_PRESENTATION_COLOR &&
                product->encoding == DVZ_RENDER_PRODUCT_ENCODING_PRESENTATION_TRANSFER &&
                product->alpha != DVZ_RENDER_PRODUCT_ALPHA_NONE;
@@ -857,7 +913,8 @@ DVZ_PRODUCT_NAME_FUNCTION(
 DVZ_PRODUCT_NAME_FUNCTION(
     _frame_plan_product_encoding_name, DvzRenderProductEncoding, "none", "linear_scene_color",
     "linear_view_depth", "view_normal", "unit_visibility", "integer_id", "coverage",
-    "premultiplied_accumulation", "unit_transmittance", "presentation_transfer")
+    "premultiplied_accumulation", "unit_transmittance", "presentation_transfer",
+    "srgb_scene_color")
 DVZ_PRODUCT_NAME_FUNCTION(
     _frame_plan_product_alpha_name, DvzRenderProductAlpha, "none", "opaque", "straight",
     "premultiplied")
@@ -1024,7 +1081,7 @@ bool dvz_frame_plan_products_validate(const DvzFramePlan* plan, DvzDiagnosticRep
                 ok = false;
             }
         }
-        if (!_product_kind_contract_valid(product))
+        if (!_product_kind_contract_valid(plan, product))
         {
             _frame_plan_graph_report(
                 report,

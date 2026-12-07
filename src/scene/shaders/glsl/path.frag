@@ -45,7 +45,7 @@ void main()
     if (alpha <= 0.0)
         discard;
     vec4 linearColor = semanticColorToLinear(fragColor);
-    outColor = vec4(linearColor.rgb, linearColor.a * alpha);
+    outColor = vec4(linearColor.rgb, sceneOpaqueAlpha(linearColor.a) * alpha);
     if (outColor.a <= 0.0)
         discard;
 #ifdef DVZ_SCENE_OCCLUSION

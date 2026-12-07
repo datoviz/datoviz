@@ -851,6 +851,14 @@ DvzDrp2CommandStream* _scene_figure_emit_stream_ex(
     DvzFramePlan* plan = dvz_frame_plan(figure_id, 0);
     if (plan == NULL)
         return NULL;
+    // Transparent output keeps associated working color; product and draw contracts follow it.
+    plan->associated_scene_color = (cfg->flags & DVZ_FRAME_PLAN_EMIT_TRANSPARENT) != 0;
+    // Legacy shaders blend sRGB-encoded RGB; the working color keeps that encoding until the
+    // final output pass decodes it.
+    plan->associated_scene_color_encoding =
+        cfg->color_pipeline == DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND
+            ? DVZ_RENDER_PRODUCT_ENCODING_SRGB_SCENE_COLOR
+            : DVZ_RENDER_PRODUCT_ENCODING_LINEAR_SCENE_COLOR;
 
     if (!_scene_append_buffer_retirements(figure->scene, plan))
     {

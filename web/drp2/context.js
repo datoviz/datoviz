@@ -83,17 +83,22 @@ export function runtimeCapabilities(device, canvasFormat, adapter = null) {
   return capabilities;
 }
 
-export function resizeCanvasToDisplaySize(canvas, device, context, format, metrics = null) {
+export function resizeCanvasToDisplaySize(canvas, device, context, format, metrics = null, options = {}) {
   const snapshot = metrics ?? canvasMetrics(canvas);
   const width = snapshot.framebufferWidth;
   const height = snapshot.framebufferHeight;
   const resized = canvas.width !== width || canvas.height !== height;
   const configured = configuredCanvasContexts.get(context) ?? null;
+  const alphaMode = options.alphaMode ?? configured?.alphaMode ?? "opaque";
+  if (alphaMode !== "opaque" && alphaMode !== "premultiplied") {
+    throw new Error("unsupported canvas alpha mode");
+  }
   const needsConfigure = (
     resized ||
     configured === null ||
     configured.device !== device ||
-    configured.format !== format
+    configured.format !== format ||
+    configured.alphaMode !== alphaMode
   );
   if (!needsConfigure) {
     return false;
@@ -105,17 +110,17 @@ export function resizeCanvasToDisplaySize(canvas, device, context, format, metri
   context.configure({
     device,
     format,
-    alphaMode: "opaque",
+    alphaMode,
   });
-  configuredCanvasContexts.set(context, { device, format });
+  configuredCanvasContexts.set(context, { device, format, alphaMode });
   return resized;
 }
 
-export function resizeWebGpuCanvas(canvas, device, context, format, metrics = null) {
-  return resizeCanvasToDisplaySize(canvas, device, context, format, metrics);
+export function resizeWebGpuCanvas(canvas, device, context, format, metrics = null, options = {}) {
+  return resizeCanvasToDisplaySize(canvas, device, context, format, metrics, options);
 }
 
-export async function initWebGPU(canvas) {
+export async function initWebGPU(canvas, options = {}) {
   if (canvas === undefined || canvas === null) {
     throw new Error("initWebGPU needs a canvas");
   }
@@ -135,7 +140,7 @@ export async function initWebGPU(canvas) {
   }
 
   const format = navigator.gpu.getPreferredCanvasFormat();
-  resizeCanvasToDisplaySize(canvas, device, context, format);
+  resizeCanvasToDisplaySize(canvas, device, context, format, null, options);
   const capabilities = runtimeCapabilities(device, format, adapter);
 
   return { device, context, format, capabilities };

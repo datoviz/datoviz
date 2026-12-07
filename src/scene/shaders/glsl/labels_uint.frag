@@ -108,6 +108,7 @@ void main()
             outColor = mix(outColor, boundaryColor, 0.35);
     }
     outColor.a *= labels.floats.x;
+    outColor.a = sceneOpaqueAlpha(outColor.a);
 #ifdef DVZ_SCENE_OCCLUSION
     applySceneOcclusion(outColor);
 #endif

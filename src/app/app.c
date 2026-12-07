@@ -244,6 +244,7 @@ struct DvzView
 #endif
     uint64_t target_id;
     bool is_interactive;
+    bool transparent_output;
     bool render_enabled;
     uint64_t frame_index;
     uint64_t render_serial;
@@ -2540,14 +2541,24 @@ uint64_t _dvz_view_scene_revision(const DvzView* view)
 /**
  * Claim a source for one embedded GUI viewport.
  *
+ * Transparent views and sources already owned by a viewport are rejected with one diagnostic.
+ *
  * @param view source view
- * @return whether no other viewport already owns this source
+ * @return whether the source is opaque and no other viewport already owns it
  */
 bool _dvz_view_gui_viewport_attach(DvzView* view)
 {
     ANN(view);
-    if (view->gui_viewport_ref_count != 0)
+    if (view->transparent_output)
+    {
+        log_error("transparent views cannot be GUI viewport sources");
         return false;
+    }
+    if (view->gui_viewport_ref_count != 0)
+    {
+        log_error("an offscreen source can belong to only one GUI viewport");
+        return false;
+    }
     view->gui_viewport_ref_count++;
     return true;
 }
@@ -4664,6 +4675,12 @@ static void _app_draw(DvzCanvas* canvas, const DvzStreamFrame* frame, void* user
     cfg.clear_color[1]        = 0.05f;
     cfg.clear_color[2]        = 0.08f;
     cfg.clear_color[3]        = 1.0f;
+    if (win->transparent_output)
+    {
+        // Transparent views clear to transparent black and normalize to straight output.
+        cfg.flags |= DVZ_FRAME_PLAN_EMIT_TRANSPARENT;
+        dvz_memset(cfg.clear_color, sizeof(cfg.clear_color), 0, sizeof(cfg.clear_color));
+    }
     if (timing != NULL)
     {
         timing->setup_ns = dvz_time_monotonic_ns() - phase_start;
@@ -5312,6 +5329,17 @@ DvzView* dvz_view(DvzApp* app, DvzFigure* figure, const DvzViewDesc* desc)
 
     DvzResolvedViewDesc resolved = {0};
     _view_desc_resolve(desc, figure, &resolved);
+    if ((resolved.desc.flags & ~(uint32_t)DVZ_VIEW_FLAGS_TRANSPARENT) != 0)
+    {
+        log_error("unknown DvzViewDesc flags 0x%x", resolved.desc.flags);
+        return NULL;
+    }
+    if ((resolved.desc.flags & DVZ_VIEW_FLAGS_TRANSPARENT) != 0 &&
+        resolved.desc.kind != DVZ_VIEW_OFFSCREEN)
+    {
+        log_error("transparent output is supported only by offscreen views");
+        return NULL;
+    }
 
     DvzView* win = NULL;
     switch (resolved.desc.kind)
@@ -5334,6 +5362,8 @@ DvzView* dvz_view(DvzApp* app, DvzFigure* figure, const DvzViewDesc* desc)
     }
     if (win == NULL)
         return NULL;
+
+    win->transparent_output = (resolved.desc.flags & DVZ_VIEW_FLAGS_TRANSPARENT) != 0;
 
     if (resolved.desc.kind == DVZ_VIEW_WINDOW)
     {
@@ -7007,6 +7037,11 @@ DvzResult dvz_view_set_frame_callback(
 DvzGui* dvz_view_gui(DvzView* win, const DvzGuiConfig* config)
 {
     ANN(win);
+    if (win->transparent_output)
+    {
+        log_error("GUI overlays are unsupported on transparent views");
+        return NULL;
+    }
 #if defined(DVZ_HAS_GUI) && DVZ_HAS_GUI
     if (win->gui != NULL)
         return win->gui;

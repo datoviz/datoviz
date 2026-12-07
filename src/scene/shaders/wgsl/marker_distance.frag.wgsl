@@ -49,7 +49,7 @@ fn main(input: FragmentIn) -> @location(0) vec4f {
     }
     let opacity = clamp(screen_pixel_range(uv) * (sd - 0.5) + 0.5, 0.0, 1.0);
     let color = semantic_color_to_linear(input.color);
-    let output = vec4f(color.rgb, color.a * opacity);
+    let output = vec4f(color.rgb, scene_opaque_alpha(color.a) * opacity);
     if output.a <= 0.0 {
         discard;
     }

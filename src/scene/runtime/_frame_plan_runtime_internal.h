@@ -29,6 +29,7 @@
 #include "datoviz/scene.h"
 #include "frame_plan/emit.h"
 #include "frame_plan/frame_plan.h"
+#include "render_contract/render_contract.h"
 
 
 
@@ -181,6 +182,8 @@ struct DvzSceneResolvedShaderStage
     const char* glsl;
     const char* spirv_key;
     bool use_spirv;
+    // Fragment stage of an ASSOCIATED_OPAQUE draw: emit the DVZ_OPAQUE_ALPHA_ONE variant.
+    bool opaque_alpha_one;
 };
 
 
@@ -278,6 +281,9 @@ bool _scene_draw_packet_init(
     DvzDiagnosticReport* report, SceneDrawPacket* out);
 bool _scene_draw_packet_emit(
     DvzDrp2CommandStream* stream, uint64_t render_pass_id, const SceneDrawPacket* packet);
+bool _runtime_associated_shader_validate(
+    const DvzSceneVisualShaderDesc* shader, DvzSceneBlendPolicy policy,
+    DvzDiagnosticReport* report);
 bool _emitter_prepare_render_multi(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const DvzFramePlanNode* render,
     DvzSceneWorkProviderKey provider, const DvzFramePlanEmitConfig* cfg,

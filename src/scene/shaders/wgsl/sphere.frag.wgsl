@@ -88,7 +88,7 @@ fn main(input: FragmentIn, @builtin(position) frag_position: vec4f) -> FragmentO
     let normal_world = normalize(view_to_world_direction(normal_view));
     let shaded = evaluate_scene_material(input.color, normal_world, world_position, camera_position);
     let cue = vec3f(depth, length(camera_position - world_position), length(world_position));
-    let color = vec4f(apply_depth_cue(shaded.rgb, cue), shaded.a);
+    let color = vec4f(apply_depth_cue(shaded.rgb, cue), scene_opaque_alpha(shaded.a));
     if (color.a <= 0.0) {
         discard;
     }

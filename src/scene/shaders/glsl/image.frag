@@ -19,6 +19,7 @@ void main()
 {
     vec4 texel = texture(sampler2D(tex, samp), fragUV);
     outColor = sampledTextureColorToLinear(texel, textureParams.params);
+    outColor.a = sceneOpaqueAlpha(outColor.a);
 #ifdef DVZ_SCENE_OCCLUSION
     applySceneOcclusion(outColor);
 #endif

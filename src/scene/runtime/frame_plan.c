@@ -20,6 +20,7 @@
 
 #include "_alloc.h"
 #include "_assertions.h"
+#include "_compat.h"
 #include "frame_plan/frame_plan.h"
 #include "frame_plan/emit.h"
 #include "_frame_plan_runtime_internal.h"
@@ -30,6 +31,7 @@
 #include "datoviz/scene.h"
 #include "core/frame_artifact_internal.h"
 #include "render_contract/render_contract.h"
+#include "_visual_pipeline.h"
 
 
 
@@ -37,7 +39,7 @@
 /*  Helpers                                                                                      */
 /*************************************************************************************************/
 
-#define DVZ_FRAME_PLAN_EMIT_CONFIG_KNOWN_FLAGS 0u
+#define DVZ_FRAME_PLAN_EMIT_CONFIG_KNOWN_FLAGS ((uint32_t)DVZ_FRAME_PLAN_EMIT_TRANSPARENT)
 
 
 
@@ -57,6 +59,200 @@ static bool _runtime_emit_config_validate(
     return true;
 }
 
+
+
+
+/**
+ * Return whether an emission config requests transparent straight output.
+ *
+ * @param cfg the emission configuration
+ * @return whether the transparent output flag is set
+ */
+static bool _runtime_emit_transparent(const DvzFramePlanEmitConfig* cfg)
+{
+    return cfg != NULL && (cfg->flags & DVZ_FRAME_PLAN_EMIT_TRANSPARENT) != 0;
+}
+
+
+
+/**
+ * Check that scene and presentation color products declare the emitted association.
+ *
+ * Transparent output requires associated color products in the working encoding of the color
+ * pipeline (linear, or sRGB-encoded for the legacy pipeline); opaque output rejects them.
+ *
+ * @param plan the FramePlan
+ * @param cfg the emission configuration
+ * @param report the diagnostic report
+ * @return whether every color product matches the requested output policy
+ */
+static bool _runtime_emit_color_association_validate(
+    const DvzFramePlan* plan, const DvzFramePlanEmitConfig* cfg, DvzDiagnosticReport* report)
+{
+    ANN(plan);
+    const bool transparent = _runtime_emit_transparent(cfg);
+    for (uint32_t i = 0; i < plan->product_count; i++)
+    {
+        const DvzRenderProductContract* product = &plan->products[i];
+        if (product->kind != DVZ_RENDER_PRODUCT_SCENE_COLOR &&
+            product->kind != DVZ_RENDER_PRODUCT_PRESENTATION_COLOR)
+            continue;
+        const bool associated = product->alpha == DVZ_RENDER_PRODUCT_ALPHA_PREMULTIPLIED;
+        if (associated != transparent)
+        {
+            _diagnostic(
+                report, transparent
+                            ? "transparent output requires associated scene color products"
+                            : "opaque output requires straight scene color products");
+            return false;
+        }
+        // Legacy shaders keep sRGB-encoded RGB in the working target until the final decode.
+        const DvzRenderProductEncoding expected =
+            cfg != NULL && cfg->color_pipeline == DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND
+                ? DVZ_RENDER_PRODUCT_ENCODING_SRGB_SCENE_COLOR
+                : DVZ_RENDER_PRODUCT_ENCODING_LINEAR_SCENE_COLOR;
+        if (associated && product->encoding != expected)
+        {
+            _diagnostic(
+                report, "transparent output scene color encoding does not match the color "
+                        "pipeline");
+            return false;
+        }
+    }
+    return true;
+}
+
+
+
+/**
+ * Check that visual draws use the color convention of the requested output.
+ *
+ * Transparent output blends every OPAQUE or MASK color draw source-over with alpha 1 times
+ * coverage (ASSOCIATED_OPAQUE). Volume compositing writes associated color and must use
+ * ASSOCIATED_SOURCE; additive, WBOIT and depth-peeled volume compositing are rejected. Unblended
+ * OPAQUE writes or segment coverage with authored alpha would put straight color into the
+ * associated working target. Opaque output never uses the
+ * associated policy. Alpha-to-coverage draws are rejected in transparent output because their
+ * alpha would both select samples and blend.
+ *
+ * @param plan the FramePlan
+ * @param cfg the emission configuration
+ * @param report the diagnostic report
+ * @return whether every draw matches the requested output policy
+ */
+static bool _runtime_emit_draw_association_validate(
+    const DvzFramePlan* plan, const DvzFramePlanEmitConfig* cfg, DvzDiagnosticReport* report)
+{
+    ANN(plan);
+    const bool transparent = _runtime_emit_transparent(cfg);
+    for (uint32_t i = 0; i < plan->count; i++)
+    {
+        const DvzFramePlanNode* render = &plan->nodes[i];
+        if (render->type != DVZ_FRAME_PLAN_NODE_RENDER || render->u.render.picking)
+            continue;
+        const DvzFrameGraphPass* graph_pass = _graph_pass_for_render(plan, render);
+        const bool alpha_to_coverage = graph_pass != NULL && graph_pass->alpha_to_coverage;
+        for (uint32_t j = 0; j < render->u.render.visual_count; j++)
+        {
+            const DvzFramePlanVisualMeta* meta = &render->u.render.visual_metadata[j];
+            if (!meta->has_draw_contract)
+                continue;
+            const DvzSceneBlendPolicy policy = (DvzSceneBlendPolicy)meta->draw_blend_policy;
+            const bool associated = policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_OPAQUE;
+            const bool associated_source = policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE;
+            if (!transparent && (associated || associated_source))
+            {
+                _diagnostic(report, "opaque output does not accept associated draw contracts");
+                return false;
+            }
+            if (!transparent)
+                continue;
+            // A color fragment that already writes associated color must blend with ONE; any
+            // other policy would apply its coverage twice or treat it as straight color.
+            // Depth-only and G-buffer passes have no blend policy and are not color draws.
+            const bool writes_associated = _draw_visual_writes_associated_color(meta);
+            if ((policy != DVZ_SCENE_BLEND_POLICY_NONE || associated_source) &&
+                writes_associated != associated_source)
+            {
+                _diagnostic(
+                    report, writes_associated
+                                ? "transparent output supports volume compositing only with "
+                                  "OPAQUE, MASK or BLENDED alpha"
+                                : "associated source blending requires a visual that writes "
+                                  "associated color");
+                return false;
+            }
+            // Authored additive color cannot be exported faithfully as straight source-over
+            // RGBA for an arbitrary backdrop. Internal OIT accumulation has its own policy.
+            if (policy == DVZ_SCENE_BLEND_POLICY_ADDITIVE)
+            {
+                _diagnostic(report, "transparent output does not support additive color blending");
+                return false;
+            }
+            if (policy == DVZ_SCENE_BLEND_POLICY_OPAQUE ||
+                policy == DVZ_SCENE_BLEND_POLICY_SEGMENT_COVERAGE)
+            {
+                _diagnostic(
+                    report, "transparent output requires associated opaque draw contracts");
+                return false;
+            }
+            const bool coverage_kind = meta->desc_kind == DVZ_SCENE_VISUAL_DESC_SPHERE ||
+                                       meta->desc_kind == DVZ_SCENE_VISUAL_DESC_POINT ||
+                                       meta->desc_kind == DVZ_SCENE_VISUAL_DESC_PIXEL ||
+                                       meta->desc_kind == DVZ_SCENE_VISUAL_DESC_MARKER;
+            if (associated && alpha_to_coverage && coverage_kind)
+            {
+                _diagnostic(
+                    report, "transparent output does not support MSAA alpha-to-coverage for "
+                            "sphere, point, pixel or marker visuals; disable "
+                            "DvzMsaaDesc.alpha_to_coverage");
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+
+
+/**
+ * Clear the whole transparent working target once before any panel work.
+ *
+ * Panel and region clears only cover their own rectangles. Margins, empty figures and
+ * freshly resized working targets must still start from transparent black.
+ *
+ * @param emitter the candidate emitter
+ * @param stream the destination stream
+ * @param cfg the transparent emission configuration
+ * @return whether the clear submission was emitted
+ */
+static bool _emitter_emit_transparent_working_clear(
+    DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const DvzFramePlanEmitConfig* cfg)
+{
+    ANN(emitter);
+    ANN(stream);
+    uint64_t scene_color_id = 0;
+    uint64_t final_color_id = 0;
+    if (!_render_pass_resolve_scene_color_target(
+            emitter, stream, cfg, &scene_color_id, &final_color_id))
+        return false;
+    if (scene_color_id == 0 || scene_color_id == final_color_id)
+        return false;
+
+    uint64_t encoder_id = 0;
+    uint64_t render_pass_id = 0;
+    uint64_t command_buffer_id = 0;
+    uint64_t submission_id = 0;
+    _render_pass_next_ids(
+        emitter, &encoder_id, &render_pass_id, &command_buffer_id, &submission_id);
+    return dvz_drp2_stream_begin_command_encoder(stream, encoder_id) &&
+           dvz_drp2_stream_begin_render_pass_region_clear(
+               stream, render_pass_id, encoder_id, scene_color_id, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+               0.0f, 1.0f, 1.0f, true) &&
+           dvz_drp2_stream_end_render_pass(stream, render_pass_id) &&
+           _render_pass_copy_finish_submit(
+               stream, encoder_id, command_buffer_id, submission_id, scene_color_id, 0, NULL);
+}
 
 
 /**
@@ -159,6 +355,33 @@ static DvzDrp2CommandStream* _frame_plan_emitter_emit_drp2_candidate(
     }
     if (caps != NULL && !_validate_capabilities(plan, caps, cfg, report))
         return NULL;
+    if (!_runtime_emit_color_association_validate(plan, cfg, report) ||
+        !_runtime_emit_draw_association_validate(plan, cfg, report))
+        return NULL;
+    if (_runtime_emit_transparent(cfg) && caps != NULL && !caps->render_target_format_rgba16float)
+    {
+        _diagnostic(report, "transparent output requires rgba16float render targets");
+        return NULL;
+    }
+    if (_runtime_emit_transparent(cfg) && caps != NULL && !caps->supports_color_blending)
+    {
+        // Every color draw blends source-over onto the associated working target.
+        _diagnostic(report, "transparent output requires color blending support");
+        return NULL;
+    }
+    if (_runtime_emit_transparent(cfg) && compute != NULL && !scene_compute)
+    {
+        _diagnostic(report, "transparent output does not support compute-assisted fixture renders");
+        return NULL;
+    }
+    if (_runtime_emit_transparent(cfg) && !clear_only && !_plan_has_graph_render_passes(plan))
+    {
+        // The figure and per-node compatibility paths normalize per submission, and the
+        // per-node path reads back after the first node. Only graph-backed passes and a lone
+        // clear normalize once after the complete figure.
+        _diagnostic(report, "transparent output requires graph-backed scene passes");
+        return NULL;
+    }
     emitter->max_color_sample_count =
         caps != NULL && caps->max_color_sample_count != 0 ? caps->max_color_sample_count : 16;
     emitter->max_depth_sample_count =
@@ -204,6 +427,12 @@ static DvzDrp2CommandStream* _frame_plan_emitter_emit_drp2_candidate(
 
     if (ok && scene_compute)
         ok = _emitter_emit_compute_passes(emitter, stream, plan, cfg, report);
+    if (ok && _runtime_emit_transparent(cfg))
+    {
+        ok = _emitter_emit_transparent_working_clear(emitter, stream, cfg);
+        if (!ok)
+            _diagnostic(report, "failed to clear the transparent working target");
+    }
 
     ok = ok &&
          (clear_only ? _emitter_emit_clear_only(emitter, stream, clear, readback_copy, true, cfg)
@@ -252,6 +481,17 @@ DvzDrp2CommandStream* dvz_frame_plan_emitter_emit_drp2(
 {
     ANN(emitter);
     ANN(plan);
+
+    DvzFramePlanEmitConfig transparent_config;
+    if (cfg != NULL && (cfg->flags & DVZ_FRAME_PLAN_EMIT_TRANSPARENT) != 0)
+    {
+        // Transparent output always starts from transparent black, whatever the caller set.
+        transparent_config = *cfg;
+        dvz_memset(
+            transparent_config.clear_color, sizeof(transparent_config.clear_color), 0,
+            sizeof(transparent_config.clear_color));
+        cfg = &transparent_config;
+    }
 
     DvzFramePlanEmitter* candidate = (DvzFramePlanEmitter*)dvz_calloc(1, sizeof(*candidate));
     if (candidate == NULL)

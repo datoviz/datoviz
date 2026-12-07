@@ -8,5 +8,5 @@ struct FragmentIn {
 @fragment
 fn main(input: FragmentIn) -> @location(0) vec4f {
     let color = semantic_color_to_linear(input.color);
-    return vec4f(apply_depth_cue(color.rgb, input.cue), color.a);
+    return vec4f(apply_depth_cue(color.rgb, input.cue), scene_opaque_alpha(color.a));
 }

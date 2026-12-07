@@ -9,7 +9,7 @@ layout(location = 0) out vec4 outColor;
 
 void main() {
     vec4 linearColor = semanticColorToLinear(fragColor);
-    outColor = vec4(applyDepthCue(linearColor.rgb, fragCue), linearColor.a);
+    outColor = vec4(applyDepthCue(linearColor.rgb, fragCue), sceneOpaqueAlpha(linearColor.a));
 #ifdef DVZ_SURFACE_DEPTH_OUTPUT
     writeSurfaceDepthFromDevice();
 #endif

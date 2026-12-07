@@ -176,6 +176,7 @@ struct DvzWasmApiScene
     float device_scale_x;
     float device_scale_y;
     uint32_t color_format;
+    bool transparent_output;
     bool scenario_active;
 };
 

@@ -223,6 +223,13 @@ typedef struct DvzSceneVisualShaderDesc
     uint32_t builtin_version;
     const char* builtin_pipeline;
     uint32_t builtin_pipeline_version;
+    // Transparent output: the fragment stage writes alpha 1 for surviving OPAQUE/MASK fragments.
+    bool opaque_alpha_one;
+    // Typed built-in identity of the fragment source (a DvzSceneBuiltinShader value). Derived
+    // define variants keep it; a replacement by another built-in updates it; anything else
+    // leaves has_fragment_builtin false.
+    bool has_fragment_builtin;
+    uint32_t fragment_builtin;
 } DvzSceneVisualShaderDesc;
 
 

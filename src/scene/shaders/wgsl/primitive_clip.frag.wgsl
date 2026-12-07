@@ -10,5 +10,6 @@ struct FragmentIn {
 @fragment
 fn main(input: FragmentIn) -> @location(0) vec4f {
     if (!mesh_fragment_covered(input.clip_distance, input.clip_include_zero)) { discard; }
-    return semantic_color_to_linear(input.color);
+    let color = semantic_color_to_linear(input.color);
+    return vec4f(color.rgb, scene_opaque_alpha(color.a));
 }

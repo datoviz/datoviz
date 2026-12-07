@@ -451,6 +451,17 @@ set(DVZ_EMBED_RESOURCES_SCRIPT "${PROJECT_SOURCE_DIR}/cmake/embed_resources.cmak
 set(DVZ_EMBED_TEXT_RESOURCES_SCRIPT "${PROJECT_SOURCE_DIR}/cmake/embed_text_resources.cmake")
 
 set(SHADERS_C "${CMAKE_BINARY_DIR}/_shaders.c")
+# Fragment shaders drawn with the alpha-one variant by transparent output. Keep this list in sync
+# with _scene_builtin_shader_alpha_coverage_contract() in src/scene/shaders/registry.c.
+set(DVZ_OPAQUE_ALPHA_FRAGMENTS
+    glyph.frag image.frag labels_sint.frag labels_uint.frag marker.frag marker_bitmap.frag
+    marker_distance.frag marker_item_state.frag mesh_textured.frag path.frag pixel.frag
+    pixel_cue.frag pixel_item_state.frag point.frag point_cue.frag point_cue_style.frag
+    point_item_state.frag point_style.frag primitive.frag primitive_clip.frag primitive_lit.frag
+    primitive_lit_clip.frag segment.frag sphere.frag splat.frag
+    volume_labels_sint_composite.frag volume_labels_sint_slice.frag
+    volume_labels_uint_composite.frag volume_labels_uint_slice.frag volume_mip.frag
+    volume_slice.frag)
 if(DVZ_GLSLC_EXECUTABLE)
     set(SPIRV_DIR       "${CMAKE_BINARY_DIR}/shaders")
     file(MAKE_DIRECTORY "${SPIRV_DIR}")
@@ -491,6 +502,30 @@ if(DVZ_GLSLC_EXECUTABLE)
             DEPENDS ${GLSL_INCLUDES}
         )
         list(APPEND SPIRV_OUTPUTS "${legacy_spv_out}")
+        # Transparent output compiles OPAQUE/MASK fragments with DVZ_OPAQUE_ALPHA_ONE. Only
+        # fragment shaders listed in DVZ_OPAQUE_ALPHA_FRAGMENTS carry the hook.
+        list(FIND DVZ_OPAQUE_ALPHA_FRAGMENTS "${shader_name}" _dvz_alpha_index)
+        if(NOT _dvz_alpha_index EQUAL -1)
+            foreach(_dvz_alpha_legacy IN ITEMS OFF ON)
+                if(_dvz_alpha_legacy)
+                    set(alpha_spv_out "${SPIRV_DIR}/${shader_name}.legacy.alpha1.spv")
+                    set(alpha_defines DVZ_LEGACY_SRGB_BLEND=1 DVZ_OPAQUE_ALPHA_ONE=1)
+                else()
+                    set(alpha_spv_out "${SPIRV_DIR}/${shader_name}.alpha1.spv")
+                    set(alpha_defines DVZ_OPAQUE_ALPHA_ONE=1)
+                endif()
+                dvz_compile_glsl(
+                    SOURCE "${glsl_src}"
+                    OUTPUT "${alpha_spv_out}"
+                    STAGE "${shader_stage}"
+                    PROFILE "${shader_profile}"
+                    INCLUDE_DIRS "${GLSL_SOURCE_DIR}"
+                    DEFINES ${alpha_defines}
+                    DEPENDS ${GLSL_INCLUDES}
+                )
+                list(APPEND SPIRV_OUTPUTS "${alpha_spv_out}")
+            endforeach()
+        endif()
     endforeach()
 
     add_custom_target(datoviz_shaders_spirv DEPENDS ${SPIRV_OUTPUTS})

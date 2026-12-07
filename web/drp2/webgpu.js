@@ -2164,8 +2164,9 @@ function destroyBrowserPresentState(state) {
   state.browserPresent = {
     current: null,
     previous: null,
+    completed: null,
     pending: false,
-    resources: null,
+    resources: new Map(),
   };
 }
 
@@ -2205,19 +2206,61 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOut {
   return out;
 }
 
+// Transparent sessions read straight-linear color with alpha from the common output pass.
+override transparent_output: bool = false;
+// Page presentation to a premultiplied canvas; capture keeps straight encoded RGB.
+override premultiplied_output: bool = false;
+
+// Bilinear filtering in associated space, so scaled stale frames do not darken edges.
+fn sample_associated(uv: vec2f) -> vec4f {
+  let size = vec2i(textureDimensions(source_texture));
+  let p = uv * vec2f(size) - vec2f(0.5);
+  let base = floor(p);
+  let f = p - base;
+  let origin = vec2i(base);
+  let last = size - vec2i(1);
+  var sum = vec4f(0.0);
+  for (var j = 0; j < 2; j = j + 1) {
+    for (var i = 0; i < 2; i = i + 1) {
+      let texel = textureLoad(source_texture, clamp(origin + vec2i(i, j), vec2i(0), last), 0);
+      let a = clamp(texel.a, 0.0, 1.0);
+      let w = select(1.0 - f.x, f.x, i == 1) * select(1.0 - f.y, f.y, j == 1);
+      sum = sum + w * vec4f(texel.rgb * a, a);
+    }
+  }
+  return sum;
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4f {
-  let linear = textureSample(source_texture, source_sampler, in.uv);
-  return vec4f(linear_to_srgb(linear.rgb), linear.a);
+  if (!transparent_output) {
+    let linear = textureSample(source_texture, source_sampler, in.uv);
+    return vec4f(linear_to_srgb(linear.rgb), linear.a);
+  }
+  let associated = sample_associated(in.uv);
+  let alpha = clamp(associated.a, 0.0, 1.0);
+  var straight = vec3f(0.0);
+  if (alpha > 0.0) {
+    straight = associated.rgb / alpha;
+  }
+  // Transparent sessions accept only 8-bit canvases. Straight RGB under an alpha byte that
+  // rounds to zero would leak color, so it becomes transparent black here; the float working
+  // texture keeps the tiny alpha.
+  if (alpha < 0.5 / 255.0) {
+    return vec4f(0.0);
+  }
+  let encoded = linear_to_srgb(straight);
+  return vec4f(select(encoded, encoded * alpha, premultiplied_output), alpha);
 }
 `;
 
 
 
-function browserPresentResources(device, state, canvasFormat) {
+function browserPresentResources(device, state, canvasFormat, capture = false) {
   const present = required(state.browserPresent, "browser presentation state is missing");
-  const resources = present.resources;
-  if (resources !== null && resources.canvasFormat === canvasFormat) {
+  const key = `${canvasFormat}:${capture ? "capture" : "page"}:${state.transparentOutput === true}`;
+  const resources = present.resources.get(key) ?? null;
+  if (resources !== null) {
     return resources;
   }
 
@@ -2254,6 +2297,10 @@ function browserPresentResources(device, state, canvasFormat) {
     fragment: {
       module,
       entryPoint: "fs_main",
+      constants: {
+        transparent_output: state.transparentOutput === true,
+        premultiplied_output: state.transparentOutput === true && !capture,
+      },
       targets: [{ format: canvasFormat }],
     },
     primitive: {
@@ -2267,8 +2314,9 @@ function browserPresentResources(device, state, canvasFormat) {
     addressModeU: "clamp-to-edge",
     addressModeV: "clamp-to-edge",
   });
-  present.resources = { canvasFormat, bindGroupLayout, pipeline, sampler };
-  return present.resources;
+  const created = { canvasFormat, bindGroupLayout, pipeline, sampler };
+  present.resources.set(key, created);
+  return created;
 }
 
 
@@ -2300,7 +2348,7 @@ async function browserPresentRecordToCanvas(device, context, canvasFormat, state
         view: context.getCurrentTexture().createView(),
         loadOp: "clear",
         storeOp: "store",
-        clearValue: { r: 0, g: 0, b: 0, a: 1 },
+        clearValue: { r: 0, g: 0, b: 0, a: state.transparentOutput === true ? 0 : 1 },
       },
     ],
   });
@@ -2351,6 +2399,8 @@ async function browserPresentPendingFrame(device, context, canvasFormat, state) 
     return false;
   }
   present.pending = false;
+  // Every submission that wrote this record is queued before any later capture.
+  present.completed = present.current;
   return await browserPresentRecordToCanvas(device, context, canvasFormat, state, present.current);
 }
 
@@ -2395,6 +2445,9 @@ function browserPresentTexture(device, state, extent, format, label = undefined)
     return current.texture;
   }
 
+  if (present.completed === present.previous) {
+    present.completed = null;
+  }
   destroyBrowserPresentTexture(present.previous);
   present.previous = current;
   const texture = device.createTexture({
@@ -2426,10 +2479,11 @@ function destroyExecutionState(state) {
 
 
 
-function createExecutionState(canvas = null, browserPresentFormat = null) {
+function createExecutionState(canvas = null, browserPresentFormat = null, transparentOutput = false) {
   return {
     canvas,
     browserPresentFormat,
+    transparentOutput,
     objects: new Map(),
     buffers: new Map(),
     textures: new Map(),
@@ -2444,8 +2498,9 @@ function createExecutionState(canvas = null, browserPresentFormat = null) {
     browserPresent: {
       current: null,
       previous: null,
+      completed: null,
       pending: false,
-      resources: null,
+      resources: new Map(),
     },
   };
 }
@@ -2589,9 +2644,17 @@ export class Drp2WebGpuRuntime {
     this.device = device;
     this.context = context;
     this.canvasFormat = canvasFormat;
-    this.options = options;
+    this.transparentOutput = options.transparentOutput === true;
+    this.options = { ...options };
+    if (options.transparentOutput === true && options.browserPresentFormat !== "rgba16float") {
+      throw new Error("transparent output requires a straight-linear rgba16float presentation target");
+    }
+    if (options.transparentOutput === true &&
+        canvasFormat !== "bgra8unorm" && canvasFormat !== "rgba8unorm") {
+      throw new Error(`transparent page output does not support canvas format ${canvasFormat}`);
+    }
     this.canvas = options.canvas ?? null;
-    this.state = createExecutionState(this.canvas, options.browserPresentFormat ?? canvasFormat);
+    this.state = createExecutionState(this.canvas, options.browserPresentFormat ?? canvasFormat, this.transparentOutput);
     this.stream = null;
     this.setupCommands = [];
     this.frameCommands = [];
@@ -2603,7 +2666,8 @@ export class Drp2WebGpuRuntime {
   destroy() {
     destroyExecutionState(this.state);
     this.state = createExecutionState(
-      this.canvas, this.options.browserPresentFormat ?? this.canvasFormat);
+      this.canvas, this.options.browserPresentFormat ?? this.canvasFormat,
+      this.transparentOutput);
     this.stream = null;
     this.setupCommands = [];
     this.frameCommands = [];
@@ -2612,13 +2676,26 @@ export class Drp2WebGpuRuntime {
     this.packetFrameIndex = null;
   }
 
+  _validateOutputOptions(options) {
+    if (options.transparentOutput !== undefined &&
+        (options.transparentOutput === true) !== this.transparentOutput) {
+      throw new Error("transparent output is fixed when the runtime is constructed");
+    }
+    if (this.transparentOutput && options.browserPresentFormat !== undefined &&
+        options.browserPresentFormat !== "rgba16float") {
+      throw new Error("transparent output requires a straight-linear rgba16float presentation target");
+    }
+  }
+
   async load(stream, options = {}) {
+    this._validateOutputOptions(options);
     this.stream = stream;
     this.options = { ...this.options, ...options };
     destroyExecutionState(this.state);
     this.canvas = this.options.canvas ?? this.canvas;
     this.state = createExecutionState(
-      this.canvas, this.options.browserPresentFormat ?? this.canvasFormat);
+      this.canvas, this.options.browserPresentFormat ?? this.canvasFormat,
+      this.transparentOutput);
 
     const split = splitStreamCommands(stream);
     this.setupCommands = split.setupCommands;
@@ -2641,6 +2718,7 @@ export class Drp2WebGpuRuntime {
   }
 
   async update(stream, options = {}) {
+    this._validateOutputOptions(options);
     if (this.stream === null) {
       return await this.load(stream, options);
     }
@@ -2668,6 +2746,7 @@ export class Drp2WebGpuRuntime {
   }
 
   async executePacketSet(packetSet, options = {}) {
+    this._validateOutputOptions(options);
     const decoded = decodeDrp2PacketSet(packetSet);
     this.options = { ...this.options, ...options };
 
@@ -2675,7 +2754,8 @@ export class Drp2WebGpuRuntime {
       destroyExecutionState(this.state);
       this.canvas = this.options.canvas ?? this.canvas;
       this.state = createExecutionState(
-        this.canvas, this.options.browserPresentFormat ?? this.canvasFormat);
+        this.canvas, this.options.browserPresentFormat ?? this.canvasFormat,
+        this.transparentOutput);
       this.packetResourceVersion = null;
       this.packetFrameIndex = null;
     }
@@ -2769,6 +2849,7 @@ export class Drp2WebGpuRuntime {
   }
 
   async renderFrame(frameIndex = null, options = {}) {
+    this._validateOutputOptions(options);
     if (this.stream === null) {
       throw new Error("runtime has no loaded stream");
     }
@@ -2792,6 +2873,92 @@ export class Drp2WebGpuRuntime {
         state: this.state,
       },
     );
+  }
+
+  async captureRgba() {
+    if (this._captureInFlight === true) {
+      throw new Error("captureRgba is already running on this runtime");
+    }
+    const device = this.device;
+    const present = this.state.browserPresent;
+    const record = present?.completed ?? null;
+    if (record === null || (record !== present.current && record !== present.previous)) {
+      throw new Error("captureRgba needs a completed presentation frame");
+    }
+    if (record.format !== "rgba16float") {
+      throw new Error("captureRgba needs a straight-linear rgba16float presentation frame");
+    }
+    const { width, height } = record;
+    const rowBytes = width * 4;
+    const bytesPerRow = Math.ceil(rowBytes / 256) * 256;
+    this._captureInFlight = true;
+    try {
+      return await executeWithErrorScopes(device, async () => {
+        let target = null;
+        let readback = null;
+        let mapped = false;
+        try {
+          // The record texture is used only by this synchronous submission.
+          const resources = browserPresentResources(device, this.state, "rgba8unorm", true);
+          target = device.createTexture({
+            label: "capture-straight-srgb",
+            size: { width, height },
+            format: "rgba8unorm",
+            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+          });
+          readback = device.createBuffer({
+            label: "capture-readback",
+            size: bytesPerRow * height,
+            usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+          });
+          const bindings = device.createBindGroup({
+            label: "capture-bind-group",
+            layout: resources.bindGroupLayout,
+            entries: [
+              { binding: 0, resource: record.texture.createView() },
+              { binding: 1, resource: resources.sampler },
+            ],
+          });
+          const encoder = device.createCommandEncoder({ label: "capture-rgba" });
+          const pass = encoder.beginRenderPass({
+            label: "capture-rgba-pass",
+            colorAttachments: [{
+              view: target.createView(),
+              loadOp: "clear",
+              storeOp: "store",
+              clearValue: { r: 0, g: 0, b: 0, a: 0 },
+            }],
+          });
+          pass.setPipeline(resources.pipeline);
+          pass.setBindGroup(0, bindings, []);
+          pass.draw(3, 1, 0, 0);
+          pass.end();
+          encoder.copyTextureToBuffer(
+            { texture: target },
+            { buffer: readback, bytesPerRow, rowsPerImage: height },
+            { width, height },
+          );
+          device.queue.submit([encoder.finish()]);
+          await readback.mapAsync(GPUMapMode.READ);
+          mapped = true;
+          const padded = new Uint8Array(readback.getMappedRange());
+          const data = new Uint8Array(rowBytes * height);
+          for (let row = 0; row < height; row++) {
+            const offset = row * bytesPerRow;
+            data.set(padded.subarray(offset, offset + rowBytes), row * rowBytes);
+          }
+          return { width, height, data };
+        } finally {
+          if (mapped) {
+            readback.unmap();
+          }
+          readback?.destroy();
+          target?.destroy();
+        }
+      });
+    } finally {
+      this._captureInFlight = false;
+    }
   }
 
   resourceStats() {
@@ -2909,7 +3076,8 @@ async function executeDrp2StreamInternal(
     stream.capabilities,
   );
   const state = options.state ?? createExecutionState(
-    options.canvas ?? null, options.browserPresentFormat ?? canvasFormat);
+    options.canvas ?? null, options.browserPresentFormat ?? canvasFormat,
+    options.transparentOutput === true);
   if (state.canvas === null && options.canvas !== undefined) {
     state.canvas = options.canvas;
   }

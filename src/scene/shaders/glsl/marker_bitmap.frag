@@ -32,7 +32,7 @@ void main()
     vec2 uv = mix(fragTexRect.xy, fragTexRect.zw, markerUV);
     vec4 texel = semanticColorToLinear(texture(sampler2D(tex, samp), uv));
     vec4 linearColor = semanticColorToLinear(fragColor);
-    outColor = vec4(linearColor.rgb * texel.rgb, linearColor.a * texel.a);
+    outColor = vec4(linearColor.rgb * texel.rgb, sceneOpaqueAlpha(linearColor.a) * texel.a);
     if (outColor.a <= 0.0)
         discard;
 #ifdef DVZ_SCENE_OCCLUSION

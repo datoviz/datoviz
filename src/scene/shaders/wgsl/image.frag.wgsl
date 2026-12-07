@@ -11,5 +11,6 @@ struct FragmentIn {
 @fragment
 fn main(input: FragmentIn) -> @location(0) vec4f {
     let texel = textureSample(tex, samp, input.uv);
-    return sampled_texture_color_to_linear(texel, texture_params);
+    let color = sampled_texture_color_to_linear(texel, texture_params);
+    return vec4f(color.rgb, scene_opaque_alpha(color.a));
 }

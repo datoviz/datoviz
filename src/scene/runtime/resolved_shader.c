@@ -86,6 +86,7 @@ static void _runtime_shader_stage_resolve(
     out->spirv_key = fragment ? shader->fragment_spirv_key : shader->vertex_spirv_key;
     out->source = format == DVZ_SCENE_SHADER_FORMAT_WGSL ? out->wgsl : out->glsl;
     out->use_spirv = format != DVZ_SCENE_SHADER_FORMAT_WGSL && out->spirv_key != NULL;
+    out->opaque_alpha_one = fragment && shader->opaque_alpha_one;
 }
 
 
@@ -137,11 +138,14 @@ static bool _runtime_shader_emit_stage(
     // The registry selects the precompiled variant matching the color pipeline.
     if (stage->use_spirv)
     {
-        ok = _emit_shader_spirv(stream, id, stage->stage, stage->spirv_key, stage->glsl, cfg);
+        ok = _emit_shader_spirv_variant(
+            stream, id, stage->stage, stage->spirv_key, stage->glsl, cfg,
+            stage->opaque_alpha_one);
     }
     else
     {
-        ok = _emit_shader(stream, id, stage->stage, stage->wgsl, stage->glsl, cfg);
+        ok = _emit_shader_variant(
+            stream, id, stage->stage, stage->wgsl, stage->glsl, cfg, stage->opaque_alpha_one);
     }
 
     if (ok && shader->builtin_family != NULL && shader->builtin_variant != NULL)

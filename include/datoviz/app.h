@@ -111,6 +111,15 @@ typedef enum DvzAppCaptureFlags
 } DvzAppCaptureFlags;
 
 
+/** Optional view behavior; the flags field remains a uint32_t bit mask. */
+typedef enum DvzViewFlags
+{
+    DVZ_VIEW_FLAGS_NONE = 0,
+    /** Offscreen straight-sRGB RGBA capture with transparent-black figure clear. */
+    DVZ_VIEW_FLAGS_TRANSPARENT = 1 << 0,
+} DvzViewFlags;
+
+
 typedef enum DvzViewKind
 {
     DVZ_VIEW_OFFSCREEN,

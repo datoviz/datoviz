@@ -16,8 +16,9 @@ fn main(input: FragmentIn) -> @location(0) vec4f {
         discard;
     }
     let color = semantic_color_to_linear(input.color);
-    if (color.a * alpha <= 0.0) {
+    let authored = scene_opaque_alpha(color.a);
+    if (authored * alpha <= 0.0) {
         discard;
     }
-    return vec4f(apply_depth_cue(color.rgb, input.cue), color.a * alpha);
+    return vec4f(apply_depth_cue(color.rgb, input.cue), authored * alpha);
 }

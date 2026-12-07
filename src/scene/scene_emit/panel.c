@@ -570,6 +570,73 @@ static DvzFramePlanViewportRect _scene_visual_viewport_rect(
 
 
 /**
+ * Return whether a planned visual is the generated panel background.
+ *
+ * @param planned the planned panel visual
+ * @return whether its attachment carries the typed panel-background role
+ */
+static bool _scene_planned_visual_is_background(const DvzPanelRenderVisualPlan* planned)
+{
+    ANN(planned);
+    return planned->attach != NULL && planned->attach->has_generated_role &&
+           planned->attach->generated_role == DVZ_GENERATED_VISUAL_PANEL_BACKGROUND;
+}
+
+
+
+/**
+ * Select the transparent-output blend policy of one draw.
+ *
+ * The working target holds associated color. A partial-alpha panel background keeps its authored
+ * alpha and blends source-over behind later content. Other OPAQUE and MASK color draws use
+ * ASSOCIATED_OPAQUE: the shader writes alpha 1 times coverage and blends source-over. Visuals
+ * whose fragment already writes associated color (volume compositing) use ASSOCIATED_SOURCE in
+ * every alpha mode, so coverage is applied once. Other blended, additive and OIT draws keep their
+ * policies.
+ *
+ * @param attach the panel attachment carrying the typed generated role
+ * @param metadata typed visual metadata, including the alpha mode used by the runtime draw
+ * @param draw the draw contract to update
+ */
+static void _scene_draw_contract_associate(
+    const DvzPanelAttach* attach, const DvzFramePlanVisualMeta* metadata,
+    DvzSceneDrawContract* draw)
+{
+    ANN(attach);
+    ANN(metadata);
+    ANN(draw);
+    const DvzAlphaMode alpha_mode = metadata->alpha_mode;
+    const bool background = attach->has_generated_role &&
+                            attach->generated_role == DVZ_GENERATED_VISUAL_PANEL_BACKGROUND;
+    const bool opaque_alpha = alpha_mode == DVZ_ALPHA_OPAQUE || alpha_mode == DVZ_ALPHA_MASK;
+    const bool source_over_family = draw->blend_policy == DVZ_SCENE_BLEND_POLICY_OPAQUE ||
+                                    draw->blend_policy == DVZ_SCENE_BLEND_POLICY_SEGMENT_COVERAGE ||
+                                    draw->blend_policy == DVZ_SCENE_BLEND_POLICY_SOURCE_OVER;
+    DvzSceneBlendPolicy policy = draw->blend_policy;
+    if (_draw_visual_writes_associated_color(metadata))
+    {
+        // Associated fragment output blends with ONE in every alpha mode. Other policies keep
+        // their value and frame-plan validation rejects them.
+        if (source_over_family)
+            policy = DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE;
+    }
+    else if (background && policy == DVZ_SCENE_BLEND_POLICY_OPAQUE)
+        policy = DVZ_SCENE_BLEND_POLICY_SOURCE_OVER;
+    else if (
+        !background && opaque_alpha &&
+        (policy == DVZ_SCENE_BLEND_POLICY_OPAQUE ||
+         policy == DVZ_SCENE_BLEND_POLICY_SEGMENT_COVERAGE ||
+         policy == DVZ_SCENE_BLEND_POLICY_SOURCE_OVER))
+        policy = DVZ_SCENE_BLEND_POLICY_ASSOCIATED_OPAQUE;
+    if (policy == draw->blend_policy)
+        return;
+    draw->blend_policy = policy;
+    _draw_blend_target_contracts(policy, draw->blend_targets, &draw->blend_target_count);
+}
+
+
+
+/**
  * Append one visual to the active render pass.
  *
  * @param figure the parent figure
@@ -610,7 +677,7 @@ static bool _scene_append_visual_to_render_pass(
                 figure, visual, visual_index, visual_id, sizeof(visual_id)))
             return false;
     }
-    (void)plan;
+    ANN(plan);
     if (node->u.render.visual_count >= DVZ_SCENE_MAX_RENDER_VISUALS)
         return false;
 
@@ -675,6 +742,8 @@ static bool _scene_append_visual_to_render_pass(
             node->u.render.pass_contract_id, visual_index, metadata.draw_contract_id,
             sizeof(metadata.draw_contract_id)))
         return false;
+    if (plan->associated_scene_color)
+        _scene_draw_contract_associate(attach, &metadata, &draw_contract);
     metadata.has_draw_contract = true;
     metadata.draw_depth_policy = draw_contract.depth_policy;
     metadata.draw_blend_policy = (uint32_t)draw_contract.blend_policy;
@@ -1411,15 +1480,27 @@ static bool _scene_emit_panel_render_plan(
             DvzFramePlanNode* node = _scene_frame_plan_node_mut(plan, opaque_node);
             if (node != NULL)
             {
-                for (uint32_t i = 0; i < render_plan->opaque_visual_count; i++)
+                // Transparent output blends the panel background source-over, so it must reach
+                // the working target before every other panel draw, including guide fills and
+                // grids whose z layer is below the background. Opaque output keeps z order.
+                const uint32_t rounds = plan->associated_scene_color ? 2u : 1u;
+                for (uint32_t round = 0; round < rounds; round++)
                 {
-                    if (!_scene_append_planned_visual_to_render_pass(
-                            figure, plan, node, panel, &render_plan->opaque_visuals[i],
-                            render_plan->scene_occlusion_enabled ? &panel->scene_occlusion : NULL,
-                            render_plan->volume_occlusion_enabled ? &panel->volume_occlusion
-                                                                  : NULL,
-                            report))
-                        graph_ok = false;
+                    for (uint32_t i = 0; i < render_plan->opaque_visual_count; i++)
+                    {
+                        const DvzPanelRenderVisualPlan* planned = &render_plan->opaque_visuals[i];
+                        if (rounds == 2u &&
+                            _scene_planned_visual_is_background(planned) != (round == 0))
+                            continue;
+                        if (!_scene_append_planned_visual_to_render_pass(
+                                figure, plan, node, panel, planned,
+                                render_plan->scene_occlusion_enabled ? &panel->scene_occlusion
+                                                                     : NULL,
+                                render_plan->volume_occlusion_enabled ? &panel->volume_occlusion
+                                                                      : NULL,
+                                report))
+                            graph_ok = false;
+                    }
                 }
             }
         }

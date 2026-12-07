@@ -70,6 +70,8 @@ void _scene_shader_desc_set_builtin(DvzSceneVisualShaderDesc* out, DvzSceneBuilt
     out->fragment_glsl = _builtin_shader_glsl(shader, true);
     out->vertex_wgsl = _builtin_shader_wgsl(shader, false);
     out->fragment_wgsl = _builtin_shader_wgsl(shader, true);
+    out->has_fragment_builtin = true;
+    out->fragment_builtin = (uint32_t)shader;
 }
 
 
@@ -264,6 +266,8 @@ bool _scene_visual_shader_desc_apply_query_pick(
 
     shader->fragment_glsl = _builtin_shader_glsl(query_shader, true);
     shader->fragment_wgsl = _builtin_shader_wgsl(query_shader, true);
+    shader->has_fragment_builtin = true;
+    shader->fragment_builtin = (uint32_t)query_shader;
     if (query_shader == DVZ_SCENE_BUILTIN_SHADER_SPHERE_QUERY_U32)
         shader->fragment_spirv_key = "sphere_query_u32_frag";
     else if (query_shader == DVZ_SCENE_BUILTIN_SHADER_SEGMENT_QUERY_U32)
@@ -368,6 +372,8 @@ bool _scene_visual_shader_desc_for_pass(
                 _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_SPHERE_GBUFFER, false);
             shader->fragment_glsl =
                 _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_SPHERE_GBUFFER, true);
+            shader->has_fragment_builtin = true;
+            shader->fragment_builtin = (uint32_t)DVZ_SCENE_BUILTIN_SHADER_SPHERE_GBUFFER;
             shader->vertex_spirv_key = "sphere_gbuffer_vert";
             shader->fragment_spirv_key = "sphere_gbuffer_frag";
         }
@@ -386,6 +392,8 @@ bool _scene_visual_shader_desc_for_pass(
                 _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_GBUFFER_NORMAL, false);
             shader->fragment_glsl =
                 _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_GBUFFER_NORMAL, true);
+            shader->has_fragment_builtin = true;
+            shader->fragment_builtin = (uint32_t)DVZ_SCENE_BUILTIN_SHADER_GBUFFER_NORMAL;
             shader->vertex_spirv_key = "primitive_lit_vert";
             shader->fragment_spirv_key = "gbuffer_normal_frag";
         }
@@ -411,6 +419,8 @@ bool _scene_visual_shader_desc_for_pass(
             _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_VOLUME_OCCLUSION_DEPTH, false);
         shader->fragment_glsl =
             _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_VOLUME_OCCLUSION_DEPTH, true);
+        shader->has_fragment_builtin = true;
+        shader->fragment_builtin = (uint32_t)DVZ_SCENE_BUILTIN_SHADER_VOLUME_OCCLUSION_DEPTH;
         shader->vertex_spirv_key = "volume_slice_vert";
         shader->fragment_spirv_key = "volume_occlusion_depth_frag";
         _scene_shader_desc_set_identity(shader, "scene.volume", "occlusion_depth");
@@ -437,6 +447,8 @@ bool _scene_visual_shader_desc_for_pass(
             _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_VOLUME_OCCLUSION_DEPTH, false);
         shader->fragment_glsl =
             _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_VOLUME_OCCLUSION_DEPTH, true);
+        shader->has_fragment_builtin = true;
+        shader->fragment_builtin = (uint32_t)DVZ_SCENE_BUILTIN_SHADER_VOLUME_OCCLUSION_DEPTH;
         shader->vertex_spirv_key = "volume_slice_vert";
         *out_fragment_glsl_variant = _shader_glsl_variant(
             shader->fragment_glsl, "#define DVZ_SCENE_OCCLUSION_DEPTH_FAR 1\n");
@@ -462,6 +474,8 @@ bool _scene_visual_shader_desc_for_pass(
     shader->vertex_glsl = _builtin_shader_glsl(vertex_shader, false);
     shader->fragment_glsl =
         _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_SCENE_OCCLUSION_DEPTH, true);
+    shader->has_fragment_builtin = true;
+    shader->fragment_builtin = (uint32_t)DVZ_SCENE_BUILTIN_SHADER_SCENE_OCCLUSION_DEPTH;
     shader->vertex_spirv_key = vertex_spirv_key;
     shader->fragment_spirv_key = "scene_occlusion_depth_frag";
     if (visual->kind != DVZ_SCENE_VISUAL_DESC_IMAGE)
@@ -621,6 +635,8 @@ bool _scene_visual_shader_desc_apply_pass_policy(
         DvzSceneBuiltinShader peel_shader =
             _shader_depth_peel_fragment(visual->has_normal, back_pass);
         shader->fragment_glsl = _builtin_shader_glsl(peel_shader, true);
+        shader->has_fragment_builtin = true;
+        shader->fragment_builtin = (uint32_t)peel_shader;
         shader->fragment_spirv_key = _shader_depth_peel_fragment_spirv_key(peel_shader);
     }
     if (controller_mode == DVZ_CONTROLLER_FIXED)
@@ -670,6 +686,8 @@ bool _scene_visual_shader_desc_apply_pass_policy(
                 {
                     shader->fragment_glsl =
                         _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_SPHERE_A2C, true);
+                    shader->has_fragment_builtin = true;
+                    shader->fragment_builtin = (uint32_t)DVZ_SCENE_BUILTIN_SHADER_SPHERE_A2C;
                     shader->fragment_spirv_key = "sphere_a2c_frag";
                 }
             }

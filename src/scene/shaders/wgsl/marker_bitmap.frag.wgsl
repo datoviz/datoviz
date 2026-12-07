@@ -27,7 +27,7 @@ fn main(input: FragmentIn) -> @location(0) vec4f {
     let uv = mix(input.tex_rect.xy, input.tex_rect.zw, marker_uv);
     let texel = semantic_color_to_linear(textureSample(tex, samp, uv));
     let color = semantic_color_to_linear(input.color);
-    let output = vec4f(color.rgb * texel.rgb, color.a * texel.a);
+    let output = vec4f(color.rgb * texel.rgb, scene_opaque_alpha(color.a) * texel.a);
     if output.a <= 0.0 {
         discard;
     }

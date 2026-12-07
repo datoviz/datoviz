@@ -99,6 +99,6 @@ fn main(input: FragmentIn) -> @location(0) vec4f {
             color = mix(color, boundary_color, vec4f(0.35));
         }
     }
-    color.a = color.a * labels.floats.x;
+    color.a = scene_opaque_alpha(color.a * labels.floats.x);
     return color;
 }

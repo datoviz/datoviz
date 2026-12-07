@@ -17,6 +17,19 @@ vec4 semanticColorToLinear(vec4 color)
 #endif
 }
 
+// Authored alpha of an OPAQUE or MASK fragment. Under DVZ_OPAQUE_ALPHA_ONE (transparent output),
+// any positive authored alpha becomes 1 and zero stays zero, so existing zero-alpha rejection
+// still applies. Call it in fragment shaders only, after cutoff rejection and before multiplying
+// analytic coverage. Never call it in shared vertex conversion or before interpolation.
+float sceneOpaqueAlpha(float authoredAlpha)
+{
+#ifdef DVZ_OPAQUE_ALPHA_ONE
+    return authoredAlpha > 0.0 ? 1.0 : 0.0;
+#else
+    return authoredAlpha;
+#endif
+}
+
 vec4 sampledTextureColorToLinear(vec4 color, vec4 params)
 {
     if (params.x > 0.5) {

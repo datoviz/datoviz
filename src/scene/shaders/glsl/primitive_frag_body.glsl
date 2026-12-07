@@ -16,6 +16,7 @@ void main()
     if (outColor.a <= 0.0) {
         discard;
     }
+    outColor.a = sceneOpaqueAlpha(outColor.a);
 #ifdef DVZ_SCENE_OCCLUSION
     applySceneOcclusion(outColor);
 #endif

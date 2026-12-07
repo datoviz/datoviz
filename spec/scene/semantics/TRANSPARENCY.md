@@ -225,3 +225,17 @@ render pass.
 | `interaction/SELECTION.md` | highlight alpha multiplier applied before OIT accumulation |
 | `semantics/LIGHTING.md` | transparent visuals with PBR shading use the same OIT paths |
 | `../semantics/VISUAL_CONTRACT.md` | custom visuals must declare their alpha mode |
+
+
+## Transparent Output
+
+Transparent capture is opt-in. Native callers select `DVZ_VIEW_FLAGS_TRANSPARENT` on an offscreen view, or `DVZ_FRAME_PLAN_EMIT_TRANSPARENT` when emitting a frame plan. The browser scene selects `transparentOutput: true` at construction. Ordinary output keeps its existing behavior.
+
+- Clear uncovered pixels to transparent black. Compose the complete figure in an associated-alpha floating-point working target, then normalize once at the final output boundary. Resolve supported multisampling before normalization.
+- Preserve the working color encoding in product metadata: linear scene color in the ordinary pipeline, encoded scene color in the explicit legacy pipeline. Alpha stays linear in both. Standard capture returns straight sRGB RGBA; a zero alpha byte has zero RGB. Float targets preserve tiny positive alpha.
+- For a surviving OPAQUE or MASK fragment, force authored alpha to one after zero-alpha and mask-cutoff rejection, then apply geometric coverage. This does not turn an antialiased edge into a fully covered pixel. BLENDED fragments retain authored opacity. Built-in composite volumes already produce associated color and use a matching source blend convention.
+- Identity queries use their own formats and bypass color normalization and alpha-one variants.
+- Browser capture returns straight sRGB bytes from the completed presentation frame. Page presentation premultiplies after sRGB encoding. Replacing a working texture on resize must invalidate its dependent final-pass bind group even when the texture id is unchanged.
+- Reject unsupported configurations before emission effects or view mutation. The initial contract excludes native window views, GUI overlays and GUI viewport-source use, per-node compatibility emission, and alpha-to-coverage on visual pipelines that enable it. Ordinary MSAA remains available where qualified. Effective additive color draws are rejected for every visual family because their contribution over an arbitrary backdrop cannot be represented faithfully by this straight-alpha capture contract. Ordinary-output additive rendering and internal OIT accumulation remain separate policies.
+
+The contract does not establish support for every visual family or backend. In particular, browser query, alpha-mode, legacy-pipeline and MSAA controls are not all exposed by the current public WASM wrapper; native tests do not establish browser coverage for those cases.

@@ -40,6 +40,7 @@
 #include "datoviz/canvas.h"
 #include "datoviz/drp2.h"
 #include "datoviz/ffi.h"
+#include "datoviz/gui.h"
 #include "datoviz/scene.h"
 #include "datoviz/stream.h"
 #include "datoviz/vk/device.h"
@@ -13500,6 +13501,1334 @@ const uint8_t* _test_scientific_pixel(const TstScientificCapture* capture, uint3
     return _pixel_at(capture->rgba, capture->width, capture->height, x, y);
 }
 
+/*************************************************************************************************/
+/*  Transparent output                                                                           */
+/*************************************************************************************************/
+
+typedef struct
+{
+    uint32_t width;
+    uint32_t height;
+    uint8_t* rgba;
+} TransparentCapture;
+
+
+
+/**
+ * Decode one sRGB channel to linear light.
+ *
+ * @param value encoded channel in [0, 1]
+ * @return linear channel
+ */
+static double _transparent_srgb_decode(double value)
+{
+    value = value < 0.0 ? 0.0 : (value > 1.0 ? 1.0 : value);
+    return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4);
+}
+
+
+
+/**
+ * Encode one linear channel to sRGB.
+ *
+ * @param value linear channel
+ * @return encoded channel in [0, 1]
+ */
+static double _transparent_srgb_encode(double value)
+{
+    value = value < 0.0 ? 0.0 : (value > 1.0 ? 1.0 : value);
+    return value <= 0.0031308 ? 12.92 * value : 1.055 * pow(value, 1.0 / 2.4) - 0.055;
+}
+
+
+
+/**
+ * Render one offscreen frame, optionally resize and render again, then capture it.
+ *
+ * @param suite active test context
+ * @param scene scene to render
+ * @param figure figure to render
+ * @param view_flags DvzViewDesc flags
+ * @param width initial framebuffer width
+ * @param height initial framebuffer height
+ * @param resize_width framebuffer width after resize, or 0 for no resize
+ * @param resize_height framebuffer height after resize
+ * @param out owned capture of the last rendered frame
+ * @return 0 on success, 1 when the GPU fixture is unavailable, -1 on failure
+ */
+static int _transparent_capture(
+    TstContext* suite, DvzScene* scene, DvzFigure* figure, uint32_t view_flags, uint32_t width,
+    uint32_t height, uint32_t resize_width, uint32_t resize_height, TransparentCapture* out)
+{
+    ANN(out);
+    dvz_memset(out, sizeof(*out), 0, sizeof(*out));
+    DvzApp* app = _app_test_create(suite, scene);
+    if (app == NULL)
+        return 1;
+    DvzViewDesc desc = dvz_view_desc(DVZ_VIEW_OFFSCREEN);
+    DvzViewSizeDesc size = dvz_view_size_desc_framebuffer_px(width, height);
+    desc.size_policy = size.policy;
+    desc.size_width = size.width;
+    desc.size_height = size.height;
+    desc.size_strict_framebuffer_size = size.strict_framebuffer_size;
+    desc.flags = view_flags;
+    DvzView* view = dvz_view(app, figure, &desc);
+    bool ok = view != NULL;
+    if (ok)
+        dvz_app_run(app, 1);
+    if (ok && resize_width > 0)
+    {
+        ok = dvz_view_resize(view, resize_width, resize_height) == DVZ_OK;
+        if (ok)
+        {
+            dvz_view_request_frame(view);
+            ok = dvz_view_render_once(view) >= 0;
+        }
+    }
+    ok = ok &&
+         dvz_canvas_capture_rgba(dvz_view_canvas(view), &out->width, &out->height, &out->rgba) ==
+             DVZ_OK &&
+         out->rgba != NULL;
+    dvz_app_destroy(app);
+    return ok ? 0 : -1;
+}
+
+
+
+/**
+ * Return whether every alpha-zero pixel also has zero RGB.
+ *
+ * @param capture captured straight RGBA
+ * @return whether RGB is zero wherever alpha is zero
+ */
+static bool _transparent_zero_alpha_has_zero_rgb(const TransparentCapture* capture)
+{
+    ANN(capture);
+    for (uint64_t i = 0; i < (uint64_t)capture->width * capture->height; i++)
+    {
+        const uint8_t* px = &capture->rgba[4 * i];
+        if (px[3] == 0 && (px[0] != 0 || px[1] != 0 || px[2] != 0))
+            return false;
+    }
+    return true;
+}
+
+
+
+/**
+ * Add one point visual at the panel center.
+ *
+ * @param scene scene owning the visual
+ * @param panel destination panel
+ * @param color authored color
+ * @param diameter point diameter in pixels
+ * @param mode alpha mode
+ * @return whether the visual was added
+ */
+static bool _transparent_add_point(
+    DvzScene* scene, DvzPanel* panel, DvzColor color, float diameter, DvzAlphaMode mode)
+{
+    DvzVisual* visual = dvz_point(scene, 0);
+    vec3 position[1] = {{0.0f, 0.0f, 0.0f}};
+    return visual != NULL && dvz_visual_set_data(visual, "position", position, 1) == 0 &&
+           dvz_visual_set_data(visual, "color", &color, 1) == 0 &&
+           dvz_visual_set_data(visual, "size", &diameter, 1) == 0 &&
+           dvz_visual_set_alpha_mode(visual, mode) == DVZ_OK &&
+           dvz_visual_set_query_capabilities(visual, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK &&
+           dvz_panel_add_visual(panel, visual, NULL) == 0;
+}
+
+
+
+/**
+ * Transparent output is an offscreen construction choice and refuses GUI overlays.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_transparent_view_policy(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    DvzScene* scene = dvz_scene();
+    AT(scene != NULL);
+    DvzFigure* figure = dvz_figure(scene, 32, 32, 0);
+    AT(figure != NULL);
+    AT(dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f}) != NULL);
+    DvzApp* app = _app_test_create(suite, scene);
+    if (app == NULL)
+    {
+        dvz_scene_destroy(scene);
+        return 0;
+    }
+
+    DvzViewDesc window = dvz_view_desc(DVZ_VIEW_WINDOW);
+    window.flags = DVZ_VIEW_FLAGS_TRANSPARENT;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_view(app, figure, &window) == NULL);
+    DvzViewDesc unknown = dvz_view_desc(DVZ_VIEW_OFFSCREEN);
+    unknown.flags = 1u << 9;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_view(app, figure, &unknown) == NULL);
+
+    DvzViewDesc desc = dvz_view_desc(DVZ_VIEW_OFFSCREEN);
+    desc.flags = DVZ_VIEW_FLAGS_TRANSPARENT;
+    DvzView* view = dvz_view(app, figure, &desc);
+    AT(view != NULL);
+    // The rejected overlay must leave the view rendering exactly as before.
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_view_gui(view, NULL) == NULL);
+    dvz_app_run(app, 1);
+    uint32_t width = 0, height = 0;
+    uint8_t* rgba = NULL;
+    AT(dvz_canvas_capture_rgba(dvz_view_canvas(view), &width, &height, &rgba) == DVZ_OK);
+    AT(rgba != NULL && width > 0 && height > 0);
+    for (uint64_t i = 0; i < 4ull * width * height; i++)
+        AT(rgba[i] == 0);
+    dvz_free(rgba);
+    dvz_app_destroy(app);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Empty panels, margins and freshly resized targets are transparent black.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_transparent_empty_margins_resize(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    for (uint32_t resize = 0; resize < 2; resize++)
+    {
+        DvzScene* scene = dvz_scene();
+        AT(scene != NULL);
+        DvzFigure* figure = dvz_figure(scene, 64, 48, 0);
+        AT(figure != NULL);
+        AT(dvz_panel(figure, &(DvzPanelDesc){0.25f, 0.25f, 0.5f, 0.5f}) != NULL);
+        TransparentCapture capture = {0};
+        int rc = _transparent_capture(
+            suite, scene, figure, DVZ_VIEW_FLAGS_TRANSPARENT, 64, 48, resize ? 80 : 0,
+            resize ? 60 : 0, &capture);
+        if (rc == 1)
+        {
+            dvz_scene_destroy(scene);
+            return 0;
+        }
+        AT(rc == 0);
+        AT(capture.width == (resize ? 80u : 64u));
+        AT(capture.height == (resize ? 60u : 48u));
+        for (uint64_t i = 0; i < 4ull * capture.width * capture.height; i++)
+            AT(capture.rgba[i] == 0);
+        dvz_free(capture.rgba);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
+ * An opaque disc keeps its straight color across the analytic rim in both color pipelines.
+ *
+ * Association errors show up as darkened or brightened rim RGB, whatever the coverage is.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_transparent_disc_rim_is_straight(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    const DvzColorPipeline pipelines[2] = {
+        DVZ_COLOR_PIPELINE_LINEAR_SRGB, DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND};
+    for (uint32_t p = 0; p < 2; p++)
+    {
+        DvzScene* scene = dvz_scene();
+        AT(scene != NULL);
+        DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+        AT(figure != NULL);
+        AT(dvz_figure_set_color_pipeline(figure, pipelines[p]) == DVZ_OK);
+        DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+        AT(panel != NULL);
+        AT(_transparent_add_point(
+            scene, panel, (DvzColor){255, 0, 0, 255}, 28.0f, DVZ_ALPHA_OPAQUE));
+        TransparentCapture capture = {0};
+        int rc = _transparent_capture(
+            suite, scene, figure, DVZ_VIEW_FLAGS_TRANSPARENT, 64, 64, 0, 0, &capture);
+        if (rc == 1)
+        {
+            dvz_scene_destroy(scene);
+            return 0;
+        }
+        AT(rc == 0);
+        const uint8_t* center = _pixel_at(capture.rgba, capture.width, capture.height, 32, 32);
+        AT(center[0] >= 254 && center[1] <= 1 && center[2] <= 1 && center[3] >= 254);
+        AT(_pixel_at(capture.rgba, capture.width, capture.height, 1, 1)[3] == 0);
+        AT(_transparent_zero_alpha_has_zero_rgb(&capture));
+        uint32_t rim = 0;
+        for (uint64_t i = 0; i < (uint64_t)capture.width * capture.height; i++)
+        {
+            const uint8_t* px = &capture.rgba[4 * i];
+            if (px[3] == 0 || px[3] == 255)
+                continue;
+            AT(px[0] >= 250 && px[1] <= 3 && px[2] <= 3);
+            rim++;
+        }
+        AT(rim >= 8);
+        dvz_free(capture.rgba);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
+ * A partial-alpha background composites behind an opaque disc, including its rim.
+ *
+ * Rim expectations come from the measured alpha and an independent linear-light
+ * source-over calculation, not from the renderer.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_transparent_background_behind_disc(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    DvzScene* scene = dvz_scene();
+    AT(scene != NULL);
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    AT(figure != NULL);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+    AT(panel != NULL);
+    AT(dvz_panel_set_background_color(panel, dvz_color_rgba(0, 0, 255, 128)) == DVZ_OK);
+    AT(_transparent_add_point(scene, panel, (DvzColor){255, 0, 0, 255}, 28.0f, DVZ_ALPHA_OPAQUE));
+    TransparentCapture capture = {0};
+    int rc = _transparent_capture(
+        suite, scene, figure, DVZ_VIEW_FLAGS_TRANSPARENT, 64, 64, 0, 0, &capture);
+    if (rc == 1)
+    {
+        dvz_scene_destroy(scene);
+        return 0;
+    }
+    AT(rc == 0);
+
+    const uint8_t* corner = _pixel_at(capture.rgba, capture.width, capture.height, 2, 2);
+    AT(corner[0] <= 1 && corner[1] <= 1 && corner[2] >= 254);
+    AT(abs((int)corner[3] - 128) <= 1);
+    const uint8_t* center = _pixel_at(capture.rgba, capture.width, capture.height, 32, 32);
+    AT(center[0] >= 254 && center[1] <= 1 && center[2] <= 1 && center[3] >= 254);
+
+    const double background_alpha = 128.0 / 255.0;
+    uint32_t rim = 0;
+    for (uint64_t i = 0; i < (uint64_t)capture.width * capture.height; i++)
+    {
+        const uint8_t* px = &capture.rgba[4 * i];
+        if (px[3] <= 130 || px[3] >= 253)
+            continue;
+        // Red coverage c over blue background: A = c + ab (1 - c).
+        const double alpha = px[3] / 255.0;
+        const double coverage = (alpha - background_alpha) / (1.0 - background_alpha);
+        const double red = 255.0 * _transparent_srgb_encode(coverage / alpha);
+        const double blue =
+            255.0 * _transparent_srgb_encode(background_alpha * (1.0 - coverage) / alpha);
+        AT(fabs(px[0] - red) <= 4.0);
+        AT(fabs(px[2] - blue) <= 4.0);
+        AT(px[1] <= 2);
+        rim++;
+    }
+    AT(rim >= 8);
+    dvz_free(capture.rgba);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Two translucent layers follow ordered source-over in both orders and both pipelines.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_transparent_translucent_layers_both_orders(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    const DvzColor red = {255, 0, 0, 128};
+    const DvzColor blue = {0, 0, 255, 128};
+    const double a = 128.0 / 255.0;
+    const double alpha = a + a * (1.0 - a);
+    for (uint32_t legacy = 0; legacy < 2; legacy++)
+    {
+        int first_red = -1;
+        for (uint32_t order = 0; order < 2; order++)
+        {
+            DvzScene* scene = dvz_scene();
+            AT(scene != NULL);
+            DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+            AT(figure != NULL);
+            AT(dvz_figure_set_color_pipeline(
+                   figure, legacy ? DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND
+                                  : DVZ_COLOR_PIPELINE_LINEAR_SRGB) == DVZ_OK);
+            DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+            AT(panel != NULL);
+            const DvzColor bottom = order == 0 ? red : blue;
+            const DvzColor top = order == 0 ? blue : red;
+            AT(_transparent_add_point(scene, panel, bottom, 40.0f, DVZ_ALPHA_BLENDED));
+            AT(_transparent_add_point(scene, panel, top, 40.0f, DVZ_ALPHA_BLENDED));
+            TransparentCapture capture = {0};
+            int rc = _transparent_capture(
+                suite, scene, figure, DVZ_VIEW_FLAGS_TRANSPARENT, 64, 64, 0, 0, &capture);
+            if (rc == 1)
+            {
+                dvz_scene_destroy(scene);
+                return 0;
+            }
+            AT(rc == 0);
+            // Straight red share: top contributes a, bottom a (1 - a), over total alpha.
+            const double red_share = (order == 0 ? a * (1.0 - a) : a) / alpha;
+            const double blue_share = (order == 0 ? a : a * (1.0 - a)) / alpha;
+            const double expected_red =
+                255.0 * (legacy ? red_share : _transparent_srgb_encode(red_share));
+            const double expected_blue =
+                255.0 * (legacy ? blue_share : _transparent_srgb_encode(blue_share));
+            const uint8_t* center = _pixel_at(capture.rgba, capture.width, capture.height, 32, 32);
+            AT(fabs(center[0] - expected_red) <= 2.0);
+            AT(fabs(center[2] - expected_blue) <= 2.0);
+            AT(center[1] <= 1);
+            AT(fabs(center[3] - 255.0 * alpha) <= 1.0);
+            AT(_transparent_zero_alpha_has_zero_rgb(&capture));
+            if (order == 0)
+                first_red = center[0];
+            else
+                AT(abs(first_red - (int)center[0]) > 20);
+            dvz_free(capture.rgba);
+            dvz_scene_destroy(scene);
+        }
+    }
+    return 0;
+}
+
+
+
+/**
+ * Transparent output composited over the opaque clear color reproduces the opaque render.
+ *
+ * The scene has overlapping panels, an opaque background, opaque and translucent content and
+ * empty figure margins. Source-over is associative, so this equality holds pixel by pixel.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_transparent_matches_opaque_over_clear(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    TransparentCapture captures[2] = {0};
+    for (uint32_t transparent = 0; transparent < 2; transparent++)
+    {
+        DvzScene* scene = dvz_scene();
+        AT(scene != NULL);
+        DvzFigure* figure = dvz_figure(scene, 96, 64, 0);
+        AT(figure != NULL);
+        DvzPanel* back = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 0.6f, 0.7f});
+        DvzPanel* front = dvz_panel(figure, &(DvzPanelDesc){0.45f, 0.35f, 0.5f, 0.6f});
+        AT(back != NULL && front != NULL);
+        AT(dvz_panel_set_background_color(back, dvz_color_rgba(40, 60, 90, 255)) == DVZ_OK);
+        AT(_transparent_add_point(
+            scene, back, (DvzColor){255, 0, 0, 255}, 20.0f, DVZ_ALPHA_OPAQUE));
+        AT(_transparent_add_point(
+            scene, front, (DvzColor){0, 0, 255, 128}, 30.0f, DVZ_ALPHA_BLENDED));
+        AT(_transparent_add_point(
+            scene, front, (DvzColor){0, 255, 0, 255}, 10.0f, DVZ_ALPHA_OPAQUE));
+        int rc = _transparent_capture(
+            suite, scene, figure, transparent ? DVZ_VIEW_FLAGS_TRANSPARENT : 0, 96, 64, 0, 0,
+            &captures[transparent]);
+        dvz_scene_destroy(scene);
+        if (rc == 1)
+        {
+            dvz_free(captures[0].rgba);
+            return 0;
+        }
+        AT(rc == 0);
+    }
+    AT(captures[0].width == captures[1].width && captures[0].height == captures[1].height);
+    AT(_transparent_zero_alpha_has_zero_rgb(&captures[1]));
+
+    // Opaque views clear to this linear color in src/app/app.c.
+    const double clear[3] = {0.05, 0.05, 0.08};
+    uint32_t mismatches = 0;
+    for (uint64_t i = 0; i < (uint64_t)captures[0].width * captures[0].height; i++)
+    {
+        const uint8_t* opaque = &captures[0].rgba[4 * i];
+        const uint8_t* straight = &captures[1].rgba[4 * i];
+        const double alpha = straight[3] / 255.0;
+        for (uint32_t c = 0; c < 3; c++)
+        {
+            const double linear =
+                _transparent_srgb_decode(straight[c] / 255.0) * alpha + clear[c] * (1.0 - alpha);
+            const double expected = 255.0 * _transparent_srgb_encode(linear);
+            // Allow one 8-bit step of linear storage in the opaque path.
+            const double step = 255.0 *
+                                (_transparent_srgb_encode(linear + 1.0 / 255.0) -
+                                 _transparent_srgb_encode(linear - 1.0 / 255.0)) /
+                                2.0;
+            if (fabs(opaque[c] - expected) > 2.0 + step)
+                mismatches++;
+        }
+    }
+    AT(mismatches == 0);
+    dvz_free(captures[0].rgba);
+    dvz_free(captures[1].rgba);
+    return 0;
+}
+
+
+
+/**
+ * Render one centered point in a full-figure panel of a transparent 64x64 view.
+ *
+ * @param suite active test context
+ * @param color authored color
+ * @param diameter point diameter in pixels
+ * @param mode alpha mode
+ * @param msaa optional panel MSAA descriptor
+ * @param out owned capture
+ * @return 0 on success, 1 when the GPU fixture is unavailable, -1 on failure
+ */
+static int _transparent_render_point(
+    TstContext* suite, DvzColor color, float diameter, DvzAlphaMode mode, const DvzMsaaDesc* msaa,
+    TransparentCapture* out)
+{
+    DvzScene* scene = dvz_scene();
+    if (scene == NULL)
+        return -1;
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    DvzPanel* panel =
+        figure != NULL ? dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f}) : NULL;
+    bool ok = panel != NULL && (msaa == NULL || dvz_panel_set_msaa(panel, msaa) == DVZ_OK) &&
+              _transparent_add_point(scene, panel, color, diameter, mode);
+    int rc = ok ? _transparent_capture(
+                      suite, scene, figure, DVZ_VIEW_FLAGS_TRANSPARENT, 64, 64, 0, 0, out)
+                : -1;
+    dvz_scene_destroy(scene);
+    return rc;
+}
+
+
+
+/**
+ * Return whether every partially covered pixel keeps straight pure red.
+ *
+ * @param capture captured straight RGBA
+ * @param out_partial number of pixels with alpha strictly between 0 and 255
+ * @return whether all partial pixels are straight red
+ */
+static bool
+_transparent_partial_pixels_are_red(const TransparentCapture* capture, uint32_t* out_partial)
+{
+    ANN(capture);
+    ANN(out_partial);
+    *out_partial = 0;
+    for (uint64_t i = 0; i < (uint64_t)capture->width * capture->height; i++)
+    {
+        const uint8_t* px = &capture->rgba[4 * i];
+        if (px[3] == 0 || px[3] == 255)
+            continue;
+        (*out_partial)++;
+        if (px[0] < 250 || px[1] > 3 || px[2] > 3)
+            return false;
+    }
+    return true;
+}
+
+
+
+/**
+ * Return whether every pixel of a capture is transparent black.
+ *
+ * @param capture captured straight RGBA
+ * @return whether all bytes are zero
+ */
+static bool _transparent_capture_is_empty(const TransparentCapture* capture)
+{
+    ANN(capture);
+    for (uint64_t i = 0; i < 4ull * capture->width * capture->height; i++)
+        if (capture->rgba[i] != 0)
+            return false;
+    return true;
+}
+
+
+
+/**
+ * OPAQUE draws write alpha one times coverage, whatever their authored alpha. Zero authored
+ * alpha still hides the draw, and BLENDED draws keep their authored alpha.
+ *
+ * Expectations: a covered OPAQUE pixel has alpha 1; an edge pixel's alpha is its coverage, so
+ * it is the same for authored alpha 255 and 128; a BLENDED pixel has its authored alpha.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_transparent_opaque_alpha_policy(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    // Analytic points: authored alpha 255, 128 and 1 must give the same alpha everywhere.
+    const uint8_t authored[3] = {255, 128, 1};
+    TransparentCapture points[3] = {0};
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        int rc = _transparent_render_point(
+            suite, (DvzColor){255, 0, 0, authored[i]}, 28.0f, DVZ_ALPHA_OPAQUE, NULL, &points[i]);
+        if (rc == 1)
+        {
+            for (uint32_t j = 0; j < i; j++)
+                dvz_free(points[j].rgba);
+            return 0;
+        }
+        AT(rc == 0);
+        const uint8_t* center =
+            _pixel_at(points[i].rgba, points[i].width, points[i].height, 32, 32);
+        AT(center[0] >= 254 && center[1] <= 1 && center[2] <= 1 && center[3] >= 254);
+        uint32_t partial = 0;
+        AT(_transparent_partial_pixels_are_red(&points[i], &partial));
+        AT(partial >= 8);
+        AT(_transparent_zero_alpha_has_zero_rgb(&points[i]));
+    }
+    for (uint32_t i = 1; i < 3; i++)
+    {
+        AT(points[i].width == points[0].width && points[i].height == points[0].height);
+        for (uint64_t p = 0; p < (uint64_t)points[0].width * points[0].height; p++)
+            AT(abs((int)points[i].rgba[4 * p + 3] - (int)points[0].rgba[4 * p + 3]) <= 1);
+    }
+    for (uint32_t i = 0; i < 3; i++)
+        dvz_free(points[i].rgba);
+
+    // Zero authored alpha hides an OPAQUE point entirely.
+    TransparentCapture hidden = {0};
+    AT(_transparent_render_point(
+           suite, (DvzColor){255, 0, 0, 0}, 28.0f, DVZ_ALPHA_OPAQUE, NULL, &hidden) == 0);
+    AT(_transparent_capture_is_empty(&hidden));
+    dvz_free(hidden.rgba);
+
+    // A BLENDED point keeps its authored alpha at full coverage.
+    TransparentCapture blended = {0};
+    AT(_transparent_render_point(
+           suite, (DvzColor){255, 0, 0, 128}, 28.0f, DVZ_ALPHA_BLENDED, NULL, &blended) == 0);
+    const uint8_t* center = _pixel_at(blended.rgba, blended.width, blended.height, 32, 32);
+    AT(abs((int)center[3] - 128) <= 1);
+    AT(center[0] >= 254 && center[1] <= 1 && center[2] <= 1);
+    dvz_free(blended.rgba);
+
+    // Non-analytic primitives: authored alpha 128 becomes 1 inside; alpha 0 stays hidden.
+    const uint8_t quad_alpha[2] = {128, 0};
+    for (uint32_t q = 0; q < 2; q++)
+    {
+        DvzScene* scene = dvz_scene();
+        AT(scene != NULL);
+        DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+        AT(figure != NULL);
+        DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+        AT(panel != NULL);
+        AT(_app_primitive_add_quad(
+               scene, panel, -0.5f, 0.5f, -0.5f, 0.5f, 0.0f, (DvzColor){0, 255, 0, quad_alpha[q]},
+               DVZ_ALPHA_OPAQUE, false) != NULL);
+        TransparentCapture capture = {0};
+        AT(_transparent_capture(
+               suite, scene, figure, DVZ_VIEW_FLAGS_TRANSPARENT, 64, 64, 0, 0, &capture) == 0);
+        const uint8_t* px = _pixel_at(capture.rgba, capture.width, capture.height, 32, 32);
+        if (q == 0)
+        {
+            AT(px[0] <= 1 && px[1] >= 254 && px[2] <= 1 && px[3] == 255);
+        }
+        else
+        {
+            AT(_transparent_capture_is_empty(&capture));
+        }
+        dvz_free(capture.rgba);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Create a one-triangle unlit textured mesh whose four texels share one RGBA value.
+ *
+ * The triangle has a diagonal edge, so MSAA produces partial coverage along it.
+ *
+ * @param scene scene owning the visual and resources
+ * @param texel RGBA texel value
+ * @param mode alpha mode
+ * @return created mesh, or NULL on setup failure
+ */
+static DvzVisual*
+_transparent_textured_triangle(DvzScene* scene, DvzColor texel, DvzAlphaMode mode)
+{
+    ANN(scene);
+    DvzVisual* visual = dvz_mesh(scene, 0);
+    if (visual == NULL)
+        return NULL;
+    vec3 positions[3] = {{-0.9f, -0.9f, 0.0f}, {-0.9f, 0.9f, 0.0f}, {0.9f, -0.9f, 0.0f}};
+    vec3 normals[3] = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}};
+    vec2 uv[3] = {{0, 0}, {0, 1}, {1, 0}};
+    DvzColor colors[3] = {{255, 255, 255, 255}, {255, 255, 255, 255}, {255, 255, 255, 255}};
+    DvzIndex indices[3] = {0, 1, 2};
+    uint8_t pixels[16] = {0};
+    for (uint32_t i = 0; i < 4; i++)
+    {
+        pixels[4 * i + 0] = texel.r;
+        pixels[4 * i + 1] = texel.g;
+        pixels[4 * i + 2] = texel.b;
+        pixels[4 * i + 3] = texel.a;
+    }
+    DvzSceneBufferDesc buffer_desc = dvz_scene_buffer_desc();
+    buffer_desc.usage = DVZ_SCENE_BUFFER_USAGE_INDEX;
+    buffer_desc.stride = sizeof(DvzIndex);
+    DvzSceneBuffer* buffer = dvz_scene_buffer(scene, &buffer_desc);
+    DvzSampledFieldDesc field_desc = dvz_sampled_field_desc();
+    field_desc.semantic = DVZ_FIELD_SEMANTIC_COLOR;
+    field_desc.color_role = DVZ_COLOR_ROLE_LINEAR_COLOR;
+    field_desc.width = 4;
+    field_desc.height = 1;
+    DvzSampledField* field = dvz_sampled_field(scene, &field_desc);
+    if (buffer == NULL || field == NULL)
+        return NULL;
+    DvzFieldDataView view = dvz_field_data_view();
+    view.data = pixels;
+    view.bytes_per_row = 16;
+    view.rows_per_image = 1;
+    DvzFieldSamplingDesc sampling = dvz_field_sampling_desc();
+    sampling.min_filter = DVZ_FIELD_FILTER_NEAREST;
+    sampling.mag_filter = DVZ_FIELD_FILTER_NEAREST;
+    DvzMaterialDesc material = dvz_material_desc();
+    material.model = DVZ_MATERIAL_MODEL_UNLIT;
+    material.alpha_mode = mode;
+    if (dvz_scene_buffer_set_data(buffer, indices, sizeof(indices)) != DVZ_OK ||
+        dvz_sampled_field_set_data(field, &view) != DVZ_OK ||
+        dvz_visual_set_data(visual, "position", positions, 3) != DVZ_OK ||
+        dvz_visual_set_data(visual, "color", colors, 3) != DVZ_OK ||
+        dvz_visual_set_data(visual, "normal", normals, 3) != DVZ_OK ||
+        dvz_visual_set_data(visual, "texcoords", uv, 3) != DVZ_OK ||
+        dvz_visual_set_buffer(visual, "index", buffer) != DVZ_OK ||
+        dvz_visual_set_field(visual, "texture", field) != DVZ_OK ||
+        dvz_visual_set_field_sampling(visual, "texture", &sampling) != DVZ_OK ||
+        dvz_visual_set_material(visual, &material) != DVZ_OK)
+        return NULL;
+    return visual;
+}
+
+
+
+/**
+ * MASK and OPAQUE meshes keep alpha one inside, honor the cutoff and zero alpha, and get edge
+ * coverage only from MSAA, with straight color on the resolved edge.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_transparent_mask_msaa_coverage(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    typedef struct
+    {
+        DvzAlphaMode mode;
+        uint8_t alpha;
+        bool visible;
+    } MaskCase;
+    // MASK uses cutoff 0.5: 128/255 survives, 64/255 does not. OPAQUE hides only alpha 0.
+    const MaskCase cases[5] = {
+        {DVZ_ALPHA_MASK, 128, true},  {DVZ_ALPHA_MASK, 64, false}, {DVZ_ALPHA_OPAQUE, 64, true},
+        {DVZ_ALPHA_OPAQUE, 0, false}, {DVZ_ALPHA_MASK, 0, false},
+    };
+    for (uint32_t c = 0; c < DVZ_ARRAY_COUNT(cases); c++)
+    {
+        for (uint32_t msaa_on = 0; msaa_on < 2; msaa_on++)
+        {
+            DvzScene* scene = dvz_scene();
+            AT(scene != NULL);
+            DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+            AT(figure != NULL);
+            DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+            AT(panel != NULL);
+            if (msaa_on)
+            {
+                DvzMsaaDesc msaa = dvz_msaa_desc();
+                msaa.sample_count = 4;
+                msaa.alpha_to_coverage = false;
+                AT(dvz_panel_set_msaa(panel, &msaa) == DVZ_OK);
+            }
+            DvzVisual* mesh = _transparent_textured_triangle(
+                scene, (DvzColor){255, 0, 0, cases[c].alpha}, cases[c].mode);
+            AT(mesh != NULL);
+            if (cases[c].mode == DVZ_ALPHA_MASK)
+                AT(dvz_visual_set_alpha_cutoff(mesh, 0.5f) == DVZ_OK);
+            AT(dvz_panel_add_visual(panel, mesh, NULL) == DVZ_OK);
+            TransparentCapture capture = {0};
+            int rc = _transparent_capture(
+                suite, scene, figure, DVZ_VIEW_FLAGS_TRANSPARENT, 64, 64, 0, 0, &capture);
+            if (rc == 1)
+            {
+                dvz_scene_destroy(scene);
+                return 0;
+            }
+            AT(rc == 0);
+            if (!cases[c].visible)
+            {
+                AT(_transparent_capture_is_empty(&capture));
+            }
+            else
+            {
+                uint32_t covered = 0;
+                for (uint64_t i = 0; i < (uint64_t)capture.width * capture.height; i++)
+                {
+                    const uint8_t* px = &capture.rgba[4 * i];
+                    if (px[3] == 255)
+                    {
+                        AT(px[0] >= 254 && px[1] <= 1 && px[2] <= 1);
+                        covered++;
+                    }
+                }
+                uint32_t partial = 0;
+                AT(_transparent_partial_pixels_are_red(&capture, &partial));
+                AT(covered >= 200);
+                // Without MSAA a mesh edge is binary; with 4x MSAA the diagonal is partial.
+                AT(msaa_on ? partial >= 8 : partial == 0);
+                AT(_transparent_zero_alpha_has_zero_rgb(&capture));
+            }
+            dvz_free(capture.rgba);
+            dvz_scene_destroy(scene);
+        }
+    }
+    return 0;
+}
+
+
+
+/**
+ * A supported 4x MSAA panel without alpha-to-coverage keeps a straight analytic point rim.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_transparent_msaa_point_rim(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    DvzMsaaDesc msaa = dvz_msaa_desc();
+    msaa.sample_count = 4;
+    msaa.alpha_to_coverage = false;
+    TransparentCapture capture = {0};
+    int rc = _transparent_render_point(
+        suite, (DvzColor){255, 0, 0, 255}, 28.0f, DVZ_ALPHA_OPAQUE, &msaa, &capture);
+    if (rc == 1)
+        return 0;
+    AT(rc == 0);
+    const uint8_t* center = _pixel_at(capture.rgba, capture.width, capture.height, 32, 32);
+    AT(center[0] >= 254 && center[1] <= 1 && center[2] <= 1 && center[3] >= 254);
+    AT(_pixel_at(capture.rgba, capture.width, capture.height, 1, 1)[3] == 0);
+    uint32_t partial = 0;
+    AT(_transparent_partial_pixels_are_red(&capture, &partial));
+    AT(partial >= 8);
+    AT(_transparent_zero_alpha_has_zero_rgb(&capture));
+    dvz_free(capture.rgba);
+    return 0;
+}
+
+
+
+/**
+ * A partial-alpha panel background stays behind every panel draw, including a lower z layer
+ * OPAQUE point and a BLENDED point.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_transparent_background_order(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    for (uint32_t blended = 0; blended < 2; blended++)
+    {
+        DvzScene* scene = dvz_scene();
+        AT(scene != NULL);
+        DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+        AT(figure != NULL);
+        DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+        AT(panel != NULL);
+        AT(dvz_panel_set_background_color(panel, dvz_color_rgba(0, 0, 255, 128)) == DVZ_OK);
+        DvzVisual* visual = dvz_point(scene, 0);
+        AT(visual != NULL);
+        vec3 position[1] = {{0.0f, 0.0f, 0.0f}};
+        DvzColor color = {255, 0, 0, blended ? 128 : 255};
+        float size = 28.0f;
+        AT(dvz_visual_set_data(visual, "position", position, 1) == 0);
+        AT(dvz_visual_set_data(visual, "color", &color, 1) == 0);
+        AT(dvz_visual_set_data(visual, "size", &size, 1) == 0);
+        AT(dvz_visual_set_alpha_mode(visual, blended ? DVZ_ALPHA_BLENDED : DVZ_ALPHA_OPAQUE) ==
+           DVZ_OK);
+        DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+        attach.z_layer = -5;
+        AT(dvz_panel_add_visual(panel, visual, &attach) == DVZ_OK);
+        TransparentCapture capture = {0};
+        int rc = _transparent_capture(
+            suite, scene, figure, DVZ_VIEW_FLAGS_TRANSPARENT, 64, 64, 0, 0, &capture);
+        if (rc == 1)
+        {
+            dvz_scene_destroy(scene);
+            return 0;
+        }
+        AT(rc == 0);
+        const uint8_t* corner = _pixel_at(capture.rgba, capture.width, capture.height, 2, 2);
+        AT(corner[0] <= 1 && corner[1] <= 1 && corner[2] >= 254);
+        AT(abs((int)corner[3] - 128) <= 1);
+        const uint8_t* center = _pixel_at(capture.rgba, capture.width, capture.height, 32, 32);
+        if (!blended)
+        {
+            AT(center[0] >= 254 && center[1] <= 1 && center[2] <= 1 && center[3] >= 254);
+        }
+        else
+        {
+            // Red a over blue a: A = a + a (1 - a); straight shares a / A and a (1 - a) / A.
+            const double a = 128.0 / 255.0;
+            const double alpha = a + a * (1.0 - a);
+            AT(fabs(center[0] - 255.0 * _transparent_srgb_encode(a / alpha)) <= 2.0);
+            AT(fabs(center[2] - 255.0 * _transparent_srgb_encode(a * (1.0 - a) / alpha)) <= 2.0);
+            AT(center[1] <= 1);
+            AT(fabs(center[3] - 255.0 * alpha) <= 1.0);
+        }
+        dvz_free(capture.rgba);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Tiny authored alpha keeps straight color, and zero authored alpha writes nothing.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_transparent_tiny_alpha(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    TransparentCapture tiny = {0};
+    int rc = _transparent_render_point(
+        suite, (DvzColor){255, 0, 0, 1}, 28.0f, DVZ_ALPHA_BLENDED, NULL, &tiny);
+    if (rc == 1)
+        return 0;
+    AT(rc == 0);
+    const uint8_t* center = _pixel_at(tiny.rgba, tiny.width, tiny.height, 32, 32);
+    AT(center[3] == 1);
+    AT(center[0] >= 253 && center[1] <= 2 && center[2] <= 2);
+    // Rim alpha is coverage / 255. Below half a byte it rounds to 0 and the final pass writes
+    // transparent black; from half a byte it rounds to 1 and keeps straight red.
+    uint32_t kept = 0;
+    uint32_t cleared = 0;
+    for (uint64_t i = 0; i < (uint64_t)tiny.width * tiny.height; i++)
+    {
+        const uint8_t* px = &tiny.rgba[4 * i];
+        if (px[3] == 0)
+        {
+            AT(px[0] == 0 && px[1] == 0 && px[2] == 0);
+            cleared++;
+            continue;
+        }
+        AT(px[3] == 1);
+        AT(px[0] >= 253 && px[1] <= 2 && px[2] <= 2);
+        kept++;
+    }
+    AT(kept >= 1 && cleared >= 1);
+    dvz_free(tiny.rgba);
+
+    TransparentCapture zero = {0};
+    AT(_transparent_render_point(
+           suite, (DvzColor){255, 0, 0, 0}, 28.0f, DVZ_ALPHA_BLENDED, NULL, &zero) == 0);
+    AT(_transparent_capture_is_empty(&zero));
+    dvz_free(zero.rgba);
+    return 0;
+}
+
+
+
+/**
+ * Render one red round-join path with three points into a 64x64 view.
+ *
+ * Transparent views have no panel background. Ordinary views draw over an opaque black
+ * background in the linear pipeline.
+ *
+ * @param suite active test context
+ * @param alpha authored alpha of every point
+ * @param mode alpha mode
+ * @param transparent whether the view uses transparent output
+ * @param out owned capture
+ * @return 0 on success, 1 when the GPU fixture is unavailable, -1 on failure
+ */
+static int _transparent_render_path(
+    TstContext* suite, uint8_t alpha, DvzAlphaMode mode, bool transparent, TransparentCapture* out)
+{
+    DvzScene* scene = dvz_scene();
+    if (scene == NULL)
+        return -1;
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    DvzPanel* panel =
+        figure != NULL ? dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f}) : NULL;
+    DvzVisual* visual = dvz_path(scene, 0);
+    vec3 points[3] = {{-0.6f, -0.4f, 0.0f}, {0.0f, 0.5f, 0.0f}, {0.6f, -0.4f, 0.0f}};
+    DvzColor colors[3] = {{255, 0, 0, alpha}, {255, 0, 0, alpha}, {255, 0, 0, alpha}};
+    float widths[3] = {8.0f, 8.0f, 8.0f};
+    bool ok = panel != NULL && visual != NULL &&
+              (transparent ||
+               dvz_panel_set_background_color(panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK) &&
+              dvz_visual_set_data(visual, "position", points, 3) == DVZ_OK &&
+              dvz_visual_set_data(visual, "color", colors, 3) == DVZ_OK &&
+              dvz_visual_set_data(visual, "stroke_width_px", widths, 3) == DVZ_OK &&
+              dvz_path_set_join(visual, DVZ_PATH_JOIN_ROUND, 4.0f) == DVZ_OK &&
+              dvz_visual_set_alpha_mode(visual, mode) == DVZ_OK &&
+              dvz_panel_add_visual(panel, visual, NULL) == DVZ_OK;
+    int rc = ok ? _transparent_capture(
+                      suite, scene, figure, transparent ? DVZ_VIEW_FLAGS_TRANSPARENT : 0, 64, 64,
+                      0, 0, out)
+                : -1;
+    dvz_scene_destroy(scene);
+    return rc;
+}
+
+
+
+/**
+ * Path fragments apply the authored-alpha hook: OPAQUE paths write alpha one times coverage in
+ * transparent output, while BLENDED paths keep authored alpha in both outputs.
+ *
+ * Expectations, with c the coverage measured from an OPAQUE alpha-255 path:
+ * - transparent OPAQUE alpha 128: alpha byte = c (within 1), straight red on partial pixels;
+ * - transparent OPAQUE alpha 0: nothing is written;
+ * - transparent BLENDED alpha 128: alpha byte = c * 128 / 255 (within 2), straight red;
+ * - ordinary BLENDED alpha 128 over black: linear red = (128 / 255) times the linear red of the
+ *   ordinary OPAQUE alpha-255 path (within 0.012), alpha 255.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_transparent_path_alpha_policy(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    TransparentCapture full = {0};
+    int rc = _transparent_render_path(suite, 255, DVZ_ALPHA_OPAQUE, true, &full);
+    if (rc == 1)
+        return 0;
+    AT(rc == 0);
+    TransparentCapture half = {0};
+    AT(_transparent_render_path(suite, 128, DVZ_ALPHA_OPAQUE, true, &half) == 0);
+    AT(half.width == full.width && half.height == full.height);
+    const uint64_t count = (uint64_t)full.width * full.height;
+    uint32_t covered = 0;
+    for (uint64_t p = 0; p < count; p++)
+    {
+        AT(abs((int)half.rgba[4 * p + 3] - (int)full.rgba[4 * p + 3]) <= 1);
+        if (full.rgba[4 * p + 3] == 255)
+            covered++;
+    }
+    AT(covered >= 32);
+    uint32_t partial = 0;
+    AT(_transparent_partial_pixels_are_red(&half, &partial));
+    AT(partial >= 16);
+    AT(_transparent_zero_alpha_has_zero_rgb(&half));
+    dvz_free(half.rgba);
+
+    TransparentCapture hidden = {0};
+    AT(_transparent_render_path(suite, 0, DVZ_ALPHA_OPAQUE, true, &hidden) == 0);
+    AT(_transparent_capture_is_empty(&hidden));
+    dvz_free(hidden.rgba);
+
+    TransparentCapture blended = {0};
+    AT(_transparent_render_path(suite, 128, DVZ_ALPHA_BLENDED, true, &blended) == 0);
+    AT(blended.width == full.width && blended.height == full.height);
+    uint32_t mid = 0;
+    for (uint64_t p = 0; p < count; p++)
+    {
+        const double expected = full.rgba[4 * p + 3] * 128.0 / 255.0;
+        AT(fabs(blended.rgba[4 * p + 3] - expected) <= 2.0);
+        if (full.rgba[4 * p + 3] == 255)
+            mid++;
+    }
+    AT(mid >= 32);
+    partial = 0;
+    AT(_transparent_partial_pixels_are_red(&blended, &partial));
+    AT(partial >= 32);
+    AT(_transparent_zero_alpha_has_zero_rgb(&blended));
+    dvz_free(blended.rgba);
+    dvz_free(full.rgba);
+
+    TransparentCapture ordinary_full = {0};
+    TransparentCapture ordinary_half = {0};
+    AT(_transparent_render_path(suite, 255, DVZ_ALPHA_OPAQUE, false, &ordinary_full) == 0);
+    AT(_transparent_render_path(suite, 128, DVZ_ALPHA_BLENDED, false, &ordinary_half) == 0);
+    AT(ordinary_half.width == ordinary_full.width &&
+       ordinary_half.height == ordinary_full.height);
+    uint32_t inside = 0;
+    for (uint64_t p = 0; p < (uint64_t)ordinary_full.width * ordinary_full.height; p++)
+    {
+        const uint8_t* f = &ordinary_full.rgba[4 * p];
+        const uint8_t* h = &ordinary_half.rgba[4 * p];
+        AT(f[3] == 255 && h[3] == 255);
+        AT(f[1] <= 1 && f[2] <= 1 && h[1] <= 1 && h[2] <= 1);
+        const double lf = _transparent_srgb_decode(f[0] / 255.0);
+        const double lh = _transparent_srgb_decode(h[0] / 255.0);
+        AT(fabs(lh - lf * 128.0 / 255.0) <= 0.012);
+        if (lf >= 0.99)
+            inside++;
+    }
+    AT(inside >= 32);
+    dvz_free(ordinary_full.rgba);
+    dvz_free(ordinary_half.rgba);
+    return 0;
+}
+
+
+
+/**
+ * Render one composite volume over a uniform red RGBA8 field into a transparent view.
+ *
+ * @param suite the test context
+ * @param mode volume alpha mode
+ * @param background whether the panel has a blue background with alpha 128
+ * @param out owned capture
+ * @return 0 on success, 1 when the GPU fixture is unavailable, -1 on failure
+ */
+static int _transparent_render_volume(
+    TstContext* suite, DvzAlphaMode mode, bool background, TransparentCapture* out)
+{
+    DvzScene* scene = dvz_scene();
+    if (scene == NULL)
+        return -1;
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    DvzPanel* panel =
+        figure != NULL ? dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f}) : NULL;
+    DvzVisual* volume = dvz_volume(scene, 0);
+    DvzSampledField* field = dvz_sampled_field(
+        scene, &(DvzSampledFieldDesc){
+                   DVZ_STRUCT_INIT_FIELDS(DvzSampledFieldDesc),
+                   .dim = DVZ_FIELD_DIM_3D,
+                   .format = DVZ_FIELD_FORMAT_RGBA8_UNORM,
+                   .semantic = DVZ_FIELD_SEMANTIC_COLOR,
+                   .width = 2,
+                   .height = 2,
+                   .depth = 2,
+               });
+    DvzColor voxels[8] = {0};
+    for (uint32_t i = 0; i < 8; i++)
+        voxels[i] = (DvzColor){255, 0, 0, 64};
+    DvzFieldDataView view = {
+        DVZ_STRUCT_INIT_FIELDS(DvzFieldDataView),
+        .data = voxels,
+        .bytes_per_row = 2 * sizeof(DvzColor),
+        .rows_per_image = 2,
+    };
+    bool ok = panel != NULL && volume != NULL && field != NULL &&
+              (!background ||
+               dvz_panel_set_background_color(panel, dvz_color_rgba(0, 0, 255, 128)) ==
+                   DVZ_OK) &&
+              dvz_sampled_field_set_data(field, &view) == DVZ_OK &&
+              dvz_visual_set_field(volume, "field", field) == DVZ_OK &&
+              dvz_volume_set_render_mode(volume, DVZ_VOLUME_RENDER_COMPOSITE) == 0 &&
+              dvz_volume_set_opacity(volume, 0.15f) == 0 &&
+              dvz_visual_set_alpha_mode(volume, mode) == 0 &&
+              dvz_panel_add_visual(panel, volume, NULL) == 0;
+    int rc = ok ? _transparent_capture(
+                      suite, scene, figure, DVZ_VIEW_FLAGS_TRANSPARENT, 64, 64, 0, 0, out)
+                : -1;
+    dvz_scene_destroy(scene);
+    return rc;
+}
+
+
+
+/**
+ * Composite volumes already write associated color, so transparent output blends them with ONE
+ * and normalizes a red volume to straight red at every partial alpha.
+ *
+ * Expectations, from independent equations: over transparent black every covered pixel is
+ * straight red; with source alpha applied twice, a pixel of alpha a would read
+ * 255 * encode(a) instead. Over a blue background of alpha ab, the measured alpha A gives the
+ * volume alpha v = (A - ab) / (1 - ab), red = encode(v / A) and blue = encode(ab (1 - v) / A).
+ * OPAQUE and BLENDED volumes follow the same equations.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_transparent_volume_composite_straight(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    const DvzAlphaMode modes[2] = {DVZ_ALPHA_OPAQUE, DVZ_ALPHA_BLENDED};
+    for (uint32_t m = 0; m < 2; m++)
+    {
+        TransparentCapture alone = {0};
+        int rc = _transparent_render_volume(suite, modes[m], false, &alone);
+        if (rc == 1)
+            return 0;
+        AT(rc == 0);
+        const uint8_t* center = _pixel_at(alone.rgba, alone.width, alone.height, 32, 32);
+        AT(center[3] >= 10 && center[3] <= 245);
+        uint32_t covered = 0;
+        for (uint64_t i = 0; i < (uint64_t)alone.width * alone.height; i++)
+        {
+            const uint8_t* px = &alone.rgba[4 * i];
+            if (px[3] == 0)
+                continue;
+            AT(px[0] >= 250 && px[1] <= 3 && px[2] <= 3);
+            covered++;
+        }
+        AT(covered >= 16);
+        AT(_transparent_zero_alpha_has_zero_rgb(&alone));
+        dvz_free(alone.rgba);
+
+        TransparentCapture over = {0};
+        AT(_transparent_render_volume(suite, modes[m], true, &over) == 0);
+        const double background_alpha = 128.0 / 255.0;
+        uint32_t checked = 0;
+        for (uint64_t i = 0; i < (uint64_t)over.width * over.height; i++)
+        {
+            const uint8_t* px = &over.rgba[4 * i];
+            if (px[3] <= 132 || px[3] >= 253)
+                continue;
+            const double alpha = px[3] / 255.0;
+            const double volume_alpha = (alpha - background_alpha) / (1.0 - background_alpha);
+            const double red = 255.0 * _transparent_srgb_encode(volume_alpha / alpha);
+            const double blue =
+                255.0 * _transparent_srgb_encode(background_alpha * (1.0 - volume_alpha) / alpha);
+            AT(fabs(px[0] - red) <= 4.0);
+            AT(fabs(px[2] - blue) <= 4.0);
+            AT(px[1] <= 2);
+            checked++;
+        }
+        AT(checked >= 16);
+        dvz_free(over.rgba);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Queries bypass output conversion: a transparent view resolves the same hit and miss as an
+ * opaque view for an OPAQUE point with partial authored alpha. Query targets keep their own
+ * identity formats and never receive the alpha-one fragment variant.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_transparent_query_bypass(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    for (uint32_t transparent = 0; transparent < 2; transparent++)
+    {
+        DvzScene* scene = dvz_scene();
+        AT(scene != NULL);
+        DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+        AT(figure != NULL);
+        DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+        AT(panel != NULL);
+        AT(_transparent_add_point(
+            scene, panel, (DvzColor){255, 0, 0, 128}, 20.0f, DVZ_ALPHA_OPAQUE));
+        DvzApp* app = _app_test_create(suite, scene);
+        if (app == NULL)
+        {
+            dvz_scene_destroy(scene);
+            return 0;
+        }
+        DvzViewDesc desc = dvz_view_desc(DVZ_VIEW_OFFSCREEN);
+        DvzViewSizeDesc size = dvz_view_size_desc_framebuffer_px(64, 64);
+        desc.size_policy = size.policy;
+        desc.size_width = size.width;
+        desc.size_height = size.height;
+        desc.size_strict_framebuffer_size = size.strict_framebuffer_size;
+        desc.flags = transparent ? DVZ_VIEW_FLAGS_TRANSPARENT : 0;
+        DvzView* view = dvz_view(app, figure, &desc);
+        AT(view != NULL);
+        AT(dvz_view_render_once(view) >= 0);
+
+        const double xs[2] = {32.0, 2.0};
+        for (uint32_t q = 0; q < 2; q++)
+        {
+            AT(dvz_panel_query_px(
+                   panel, xs[q], xs[q],
+                   &(DvzQueryRequest){
+                       DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 200 + q,
+                       .target = DVZ_SCENE_TARGET_ITEM}) == 0);
+            dvz_view_request_frame(view);
+            AT(dvz_view_render_once(view) >= 0);
+            DvzQueryResult result = {0};
+            AT(dvz_scene_poll_query(scene, &result));
+            AT(result.request_id == 200 + q);
+            // The center hits item 0 of the point; the empty corner misses.
+            AT(result.hit == (q == 0));
+            if (q == 0)
+                AT(result.resolved_id == 0);
+            AT(!dvz_scene_poll_query(scene, &result));
+        }
+        dvz_app_destroy(app);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
 
 #endif
 
@@ -13653,6 +14982,20 @@ int test_scene_app(TstSuite* suite)
 
     TST_GROUP("app-offscreen-shared");
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_clear_color);
+    TST_SCENE_APP_SHARED_CASE(test_app_transparent_view_policy);
+    TST_SCENE_APP_SHARED_CASE(test_app_transparent_empty_margins_resize);
+    TST_SCENE_APP_SHARED_CASE(test_app_transparent_disc_rim_is_straight);
+    TST_SCENE_APP_SHARED_CASE(test_app_transparent_background_behind_disc);
+    TST_SCENE_APP_SHARED_CASE(test_app_transparent_translucent_layers_both_orders);
+    TST_SCENE_APP_SHARED_CASE(test_app_transparent_matches_opaque_over_clear);
+    TST_SCENE_APP_SHARED_CASE(test_app_transparent_opaque_alpha_policy);
+    TST_SCENE_APP_SHARED_CASE(test_app_transparent_mask_msaa_coverage);
+    TST_SCENE_APP_SHARED_CASE(test_app_transparent_msaa_point_rim);
+    TST_SCENE_APP_SHARED_CASE(test_app_transparent_background_order);
+    TST_SCENE_APP_SHARED_CASE(test_app_transparent_tiny_alpha);
+    TST_SCENE_APP_SHARED_CASE(test_app_transparent_path_alpha_policy);
+    TST_SCENE_APP_SHARED_CASE(test_app_transparent_volume_composite_straight);
+    TST_SCENE_APP_SHARED_CASE(test_app_transparent_query_bypass);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_has_nonblank_pixels);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_pixel_square_has_nonblank_pixels);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_image_has_nonblank_pixels);

@@ -31,7 +31,7 @@ void main()
     vec3 normalWorld = normalize(mat3(inverse(mvp.view)) * hit.normalView);
     vec4 shaded = evaluateSceneMaterial(fragColor, normalWorld, surfaceWorld, cameraWorld);
     vec3 cue = vec3(gl_FragDepth, length(cameraWorld - surfaceWorld), length(surfaceWorld));
-    outColor = vec4(applyDepthCue(shaded.rgb, cue), shaded.a);
+    outColor = vec4(applyDepthCue(shaded.rgb, cue), sceneOpaqueAlpha(shaded.a));
     if (outColor.a <= 0.0)
         discard;
 #ifdef DVZ_SURFACE_DEPTH_OUTPUT

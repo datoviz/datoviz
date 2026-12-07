@@ -154,12 +154,29 @@ void _draw_blend_target_contracts(
 
     if (
         blend_policy == DVZ_SCENE_BLEND_POLICY_SOURCE_OVER ||
-        blend_policy == DVZ_SCENE_BLEND_POLICY_SEGMENT_COVERAGE)
+        blend_policy == DVZ_SCENE_BLEND_POLICY_SEGMENT_COVERAGE ||
+        blend_policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_OPAQUE)
     {
         targets[0] = (DvzSceneBlendTargetContract){
             .target_index = 0,
             .blend_enabled = true,
             .src_color_blend_factor = DVZ_BLEND_FACTOR_SRC_ALPHA,
+            .dst_color_blend_factor = DVZ_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+            .color_blend_op = DVZ_BLEND_OP_ADD,
+            .src_alpha_blend_factor = DVZ_BLEND_FACTOR_ONE,
+            .dst_alpha_blend_factor = DVZ_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+            .alpha_blend_op = DVZ_BLEND_OP_ADD,
+            .color_write_mask = DVZ_MASK_COLOR_R | DVZ_MASK_COLOR_G |
+                                DVZ_MASK_COLOR_B | DVZ_MASK_COLOR_A,
+        };
+        *target_count = 1;
+    }
+    else if (blend_policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE)
+    {
+        targets[0] = (DvzSceneBlendTargetContract){
+            .target_index = 0,
+            .blend_enabled = true,
+            .src_color_blend_factor = DVZ_BLEND_FACTOR_ONE,
             .dst_color_blend_factor = DVZ_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
             .color_blend_op = DVZ_BLEND_OP_ADD,
             .src_alpha_blend_factor = DVZ_BLEND_FACTOR_ONE,
@@ -436,4 +453,22 @@ bool _scene_draw_contract_from_visual(
         .uses_volume_set = caps.uses_volume_set,
     };
     return _scene_draw_contract_resolve(&facts, pass_role, out);
+}
+
+
+
+/**
+ * Return whether a visual's color fragment writes associated (premultiplied) color.
+ *
+ * Only ray-marched scalar volume compositing does: it accumulates `rgb * alpha` front to back.
+ * Transparent output blends such draws with DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE.
+ *
+ * @param meta typed visual metadata
+ * @return whether the color fragment output is associated
+ */
+bool _draw_visual_writes_associated_color(const DvzFramePlanVisualMeta* meta)
+{
+    ANN(meta);
+    return meta->desc_kind == DVZ_SCENE_VISUAL_DESC_VOLUME &&
+           meta->volume_state.render_mode == DVZ_VOLUME_RENDER_COMPOSITE;
 }

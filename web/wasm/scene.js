@@ -386,11 +386,21 @@ export class DatovizWasmScene {
   static async create(canvas, options = {}) {
     const Module = await loadDatovizWasmModule(options);
 
-    const gpu = options.gpu ?? await initWebGPU(canvas);
-    resizeWebGpuCanvas(canvas, gpu.device, gpu.context, gpu.format);
+    const gpu = options.gpu ?? await initWebGPU(canvas, {
+      alphaMode: options.transparentOutput === true ? "premultiplied" : "opaque",
+    });
+    resizeWebGpuCanvas(canvas, gpu.device, gpu.context, gpu.format, null, {
+      alphaMode: options.transparentOutput === true ? "premultiplied" : "opaque",
+    });
     const logical = requestedLogicalSize(canvas, options);
     const scene = Module._dvz_wasm_api_scene(logical.width, logical.height);
     requireOk(scene !== 0, "dvz_wasm_api_scene failed");
+    if (options.transparentOutput === true) {
+      requireOk(typeof Module._dvz_wasm_api_set_transparent_output === "function",
+        "WASM module lacks transparent output support; rebuild the runtime");
+      requireOk(Module._dvz_wasm_api_set_transparent_output(scene, 1) === 0,
+        diagnosticMessage(Module, scene, "scene rejected transparent output"));
+    }
     const formatStatus = Module._dvz_wasm_api_set_canvas_format(
       scene, DVZ_FORMAT_R16G16B16A16_SFLOAT);
     if (formatStatus !== 0) {
@@ -416,7 +426,7 @@ export class DatovizWasmScene {
     if (figure === 0) {
       throw new Error(diagnosticMessage(Module, scene, "dvz_wasm_api_figure failed"));
     }
-    return new DatovizWasmScene(Module, gpu, canvas, scene, figure, logical);
+    return new DatovizWasmScene(Module, gpu, canvas, scene, figure, logical, options);
   }
 
   static async createScenario(canvas, scenarioId, options = {}) {
@@ -438,11 +448,21 @@ export class DatovizWasmScene {
         "WASM presentation profiles are stale; rebuild and redeploy the matching runtime and browser assets");
     }
 
-    const gpu = options.gpu ?? await initWebGPU(canvas);
-    resizeWebGpuCanvas(canvas, gpu.device, gpu.context, gpu.format);
+    const gpu = options.gpu ?? await initWebGPU(canvas, {
+      alphaMode: options.transparentOutput === true ? "premultiplied" : "opaque",
+    });
+    resizeWebGpuCanvas(canvas, gpu.device, gpu.context, gpu.format, null, {
+      alphaMode: options.transparentOutput === true ? "premultiplied" : "opaque",
+    });
     const logical = requestedLogicalSize(canvas, options);
     const scene = Module._dvz_wasm_api_scene(logical.width, logical.height);
     requireOk(scene !== 0, "dvz_wasm_api_scene failed");
+    if (options.transparentOutput === true) {
+      requireOk(typeof Module._dvz_wasm_api_set_transparent_output === "function",
+        "WASM module lacks transparent output support; rebuild the runtime");
+      requireOk(Module._dvz_wasm_api_set_transparent_output(scene, 1) === 0,
+        diagnosticMessage(Module, scene, "scene rejected transparent output"));
+    }
     const formatStatus = Module._dvz_wasm_api_set_canvas_format(
       scene, DVZ_FORMAT_R16G16B16A16_SFLOAT);
     if (formatStatus !== 0) {
@@ -484,7 +504,7 @@ export class DatovizWasmScene {
     if (figure === 0) {
       throw new Error(diagnosticMessage(Module, scene, "dvz_wasm_api_scenario_figure failed"));
     }
-    const wrapper = new DatovizWasmScene(Module, gpu, canvas, scene, figure, logical);
+    const wrapper = new DatovizWasmScene(Module, gpu, canvas, scene, figure, logical, options);
     wrapper.scenario = {
       id: scenarioId,
       index,
@@ -495,7 +515,8 @@ export class DatovizWasmScene {
     return wrapper;
   }
 
-  constructor(Module, gpu, canvas, scene, figure, logicalSize = null) {
+  constructor(Module, gpu, canvas, scene, figure, logicalSize = null, options = {}) {
+    this.transparentOutput = options.transparentOutput === true;
     this.Module = Module;
     this.gpu = gpu;
     this.canvas = canvas;
@@ -698,7 +719,9 @@ export class DatovizWasmScene {
     const logical = this.logicalSize ?? canvasLogicalSize(this.canvas);
     const metrics = canvasMetrics(this.canvas, logical);
     const resized = resizeWebGpuCanvas(
-      this.canvas, this.gpu.device, this.gpu.context, this.gpu.format, metrics);
+      this.canvas, this.gpu.device, this.gpu.context, this.gpu.format, metrics, {
+        alphaMode: this.transparentOutput ? "premultiplied" : "opaque",
+      });
     const next = {
       logicalWidth: metrics.logicalWidth,
       logicalHeight: metrics.logicalHeight,
@@ -1283,6 +1306,19 @@ export class DatovizWasmScene {
     throw new Error("WASM scenario query drain exceeded the bounded pass count");
   }
 
+  async captureRgba() {
+    this._requireAlive();
+    requireOk(this.runtime !== null, "render a frame before capturing it");
+    const runtime = this.runtime;
+    const execute = this._runtimeExecution.then(() => {
+      this._requireAlive();
+      requireOk(this.runtime === runtime, "runtime changed before capture");
+      return runtime.captureRgba();
+    });
+    this._runtimeExecution = execute.catch(() => {});
+    return await execute;
+  }
+
   async renderInitial() {
     this._requireAlive();
     const packetSet = this.emitPackets();
@@ -1293,6 +1329,7 @@ export class DatovizWasmScene {
       canvas: this.canvas,
       capabilities: this.gpu.capabilities,
       browserPresentFormat: "rgba16float",
+      transparentOutput: this.transparentOutput,
     });
     this._runtimeExecution = Promise.resolve();
     await this._executePacketSet("initial", packetSet, { reset: true, replaceExistingResources: false });

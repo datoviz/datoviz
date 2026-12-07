@@ -134,6 +134,58 @@ static bool _emit_blend_policy(DvzDrp2CommandStream* stream, DvzSceneBlendPolicy
 
 
 /**
+ * Check that a transparent-output color draw uses a fragment whose output matches its policy.
+ *
+ * ASSOCIATED_OPAQUE draws need a built-in fragment with the alpha-one coverage contract; the
+ * DVZ_OPAQUE_ALPHA_ONE variant does nothing for any other source, so its authored alpha would
+ * leak. ASSOCIATED_SOURCE draws need the built-in fragment that writes associated color. The
+ * check uses the typed built-in identity, never shader keys or names.
+ *
+ * @param shader the final shader descriptor of the draw
+ * @param policy the draw blend policy
+ * @param report the diagnostic report
+ * @return whether the fragment honors the policy, or the policy is not associated
+ */
+bool _runtime_associated_shader_validate(
+    const DvzSceneVisualShaderDesc* shader, DvzSceneBlendPolicy policy,
+    DvzDiagnosticReport* report)
+{
+    ANN(shader);
+    if (policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_OPAQUE)
+    {
+        if (shader->has_fragment_builtin &&
+            _scene_builtin_shader_alpha_coverage_contract(
+                (DvzSceneBuiltinShader)shader->fragment_builtin))
+            return true;
+        char message[192];
+        dvz_snprintf(
+            message, sizeof(message),
+            "transparent output requires a built-in OPAQUE or MASK fragment with the alpha-one "
+            "coverage contract (fragment %s)",
+            shader->fragment_key);
+        _diagnostic(report, message);
+        return false;
+    }
+    if (policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE)
+    {
+        if (shader->has_fragment_builtin &&
+            shader->fragment_builtin == (uint32_t)DVZ_SCENE_BUILTIN_SHADER_VOLUME_COMPOSITE)
+            return true;
+        char message[192];
+        dvz_snprintf(
+            message, sizeof(message),
+            "associated source blending requires the built-in volume composite fragment "
+            "(fragment %s)",
+            shader->fragment_key);
+        _diagnostic(report, message);
+        return false;
+    }
+    return true;
+}
+
+
+
+/**
  * Prepare resources for one panel's draws before opening the render pass.
  *
  * @param emitter frame-plan emitter carrying scene/runtime state.
@@ -350,8 +402,53 @@ bool _emitter_prepare_render_multi(
             if (!ok)
                 break;
         }
+        // Transparent output: the draw contract already selected an associated policy, which
+        // replaces segment coverage. ASSOCIATED_OPAQUE needs the alpha-one fragment variant;
+        // ASSOCIATED_SOURCE keeps the fragment, which already writes associated color.
+        const bool associated_opaque = blend_policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_OPAQUE;
+        const bool associated_source = blend_policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE;
         DvzSceneBlendPolicy effective_blend_policy =
-            segment_coverage_blend ? DVZ_SCENE_BLEND_POLICY_SEGMENT_COVERAGE : blend_policy;
+            associated_opaque || associated_source
+                ? blend_policy
+                : (segment_coverage_blend ? DVZ_SCENE_BLEND_POLICY_SEGMENT_COVERAGE
+                                          : blend_policy);
+        if (associated_opaque || associated_source)
+        {
+            const bool color_draw = !render->u.render.picking && !wboit_accumulation &&
+                                    !depth_peel_pass && !gbuffer_pass && !volume_occlusion_pass &&
+                                    !scene_occlusion_pass;
+            const bool opaque_mode = alpha_mode == DVZ_ALPHA_OPAQUE || alpha_mode == DVZ_ALPHA_MASK;
+            if (!color_draw || (associated_opaque && !opaque_mode))
+            {
+                _diagnostic(
+                    report, associated_opaque
+                                ? "associated opaque draw contract requires an OPAQUE or MASK "
+                                  "color draw"
+                                : "associated source draw contract requires a color draw");
+                _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
+                ok = false;
+                break;
+            }
+            if (!_runtime_associated_shader_validate(&shader, blend_policy, report))
+            {
+                _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
+                ok = false;
+                break;
+            }
+        }
+        if (associated_opaque)
+        {
+            shader.opaque_alpha_one = true;
+            if (!_runtime_key_appendf(
+                    shader.fragment_key, sizeof(shader.fragment_key), report, "_alpha1") ||
+                !_runtime_key_appendf(
+                    shader.pipeline_key, sizeof(shader.pipeline_key), report, "_alpha1"))
+            {
+                _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
+                ok = false;
+                break;
+            }
+        }
 
         DvzSceneResolvedShader resolved_shader = {0};
         if (!_scene_runtime_shader_resolve(
@@ -406,6 +503,14 @@ bool _emitter_prepare_render_multi(
         _scene_visual_pipeline_desc_apply_pass_policy(
             &desc, provider, force_point_depth, pass_sample_count, pass_alpha_to_coverage,
             &pipeline);
+        if (associated_opaque && pipeline.alpha_to_coverage)
+        {
+            // Alpha would both select samples and blend, squaring coverage. Frame-plan
+            // validation rejects this combination first; keep the runtime boundary explicit.
+            _diagnostic(report, "transparent output does not support alpha-to-coverage draws");
+            ok = false;
+            break;
+        }
         pipeline.needs_ambient_visibility_layout =
             ambient_visibility_pass && !render->u.render.picking && desc.material_buffer_id != 0;
         if (!pipeline.needs_item_state_style_layout)

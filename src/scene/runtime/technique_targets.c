@@ -193,9 +193,18 @@ static ResourceId* _auxiliary_buffer_resource(
 
 
 
+/**
+ * Return whether product presentation must encode linear color to sRGB itself.
+ *
+ * Transparent output defers encoding to the single final normalization pass.
+ *
+ * @param cfg the emission configuration
+ * @return whether the presentation shader encodes
+ */
 static bool _presentation_needs_encode(const DvzFramePlanEmitConfig* cfg)
 {
-    return cfg != NULL && cfg->external_color_target &&
+    return cfg != NULL && (cfg->flags & DVZ_FRAME_PLAN_EMIT_TRANSPARENT) == 0 &&
+           cfg->external_color_target &&
            cfg->color_pipeline != DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND &&
            dvz_format_requires_final_srgb_encode((VkFormat)cfg->color_target_format);
 }
@@ -475,9 +484,12 @@ bool _emitter_prepare_presentation_targets(
 
     const bool encode = _presentation_needs_encode(cfg);
     const char* fmt = _shader_format_tag(cfg);
-    const uint32_t target_format = cfg != NULL && cfg->color_target_format != 0
-                                       ? cfg->color_target_format
-                                       : DVZ_FORMAT_R8G8B8A8_UNORM;
+    // Transparent presentation writes the associated working target, not the destination.
+    uint32_t target_format = cfg != NULL && cfg->color_target_format != 0
+                                 ? cfg->color_target_format
+                                 : DVZ_FORMAT_R8G8B8A8_UNORM;
+    if (cfg != NULL && (cfg->flags & DVZ_FRAME_PLAN_EMIT_TRANSPARENT) != 0)
+        target_format = _render_pass_scene_color_target_format(cfg);
     char vs_key[40];
     char fs_key[48];
     char pipe_key[80];

@@ -47,5 +47,5 @@ fn main(input: FragmentIn) -> @location(0) vec4f {
         opacity = distanceOpacity(input.uv, texel.a);
     }
     let color = semantic_color_to_linear(input.color);
-    return vec4f(color.rgb, color.a * opacity);
+    return vec4f(color.rgb, scene_opaque_alpha(color.a) * opacity);
 }

@@ -83,7 +83,7 @@ fn main(input: FragmentIn) -> @location(0) vec4f {
         discard;
     }
     let linear_color = semantic_color_to_linear(input.color);
-    let color = vec4f(linear_color.rgb, linear_color.a * alpha);
+    let color = vec4f(linear_color.rgb, scene_opaque_alpha(linear_color.a) * alpha);
     if (color.a <= 0.0) {
         discard;
     }

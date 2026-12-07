@@ -1087,6 +1087,8 @@ bool _emitter_emit_scene_graph_renders(
     float ca = cfg ? cfg->clear_color[3] : 1.0f;
     bool clear_final = true;
     bool presentation_emitted = false;
+    const bool transparent_output =
+        cfg != NULL && (cfg->flags & DVZ_FRAME_PLAN_EMIT_TRANSPARENT) != 0;
     SceneRenderStateCache scene_cache = {0};
 
     ok = dvz_drp2_stream_begin_command_encoder(stream, encoder_id);
@@ -1782,8 +1784,12 @@ bool _emitter_emit_scene_graph_renders(
             const DvzFrameGraphPass* graph_pass = ordered_graph_pass != NULL
                                                       ? ordered_graph_pass
                                                       : _graph_pass_for_render(plan, render);
+            // Transparent output keeps every panel in the associated working target until the
+            // single final normalization; opaque output presents straight into the destination.
+            const uint64_t presentation_target_id =
+                transparent_output ? scene_color_id : final_color_id;
             uint64_t target_id = _graph_color_attachment_texture_id(
-                graph_pass, 0, final_color_id, &graph_targets, final_color_id);
+                graph_pass, 0, presentation_target_id, &graph_targets, presentation_target_id);
             bool clear_panel =
                 graph_pass != NULL && graph_pass->color_attachment_count > 0 &&
                 graph_pass->color_attachments[0].load_op == DVZ_FRAME_GRAPH_ATTACHMENT_LOAD_CLEAR;
@@ -1792,7 +1798,7 @@ bool _emitter_emit_scene_graph_renders(
                      stream, plan, graph_pass, render, cfg, pass_id, encoder_id, target_id,
                      clear_color, clear_panel, false, &render_rect) &&
                  _stream_apply_graph_color_ops(
-                     stream, graph_pass, final_color_id, &graph_targets) &&
+                     stream, graph_pass, presentation_target_id, &graph_targets) &&
                  dvz_drp2_stream_set_viewport(
                      stream, pass_id, render_rect.x, render_rect.y, render_rect.width,
                      render_rect.height) &&
@@ -1830,7 +1836,7 @@ bool _emitter_emit_scene_graph_renders(
 
     uint64_t command_buffer_id = _emitter_next_transient_id(emitter);
     uint64_t submission_id = _emitter_next_transient_id(emitter);
-    if (ok && !presentation_emitted)
+    if (ok && (!presentation_emitted || transparent_output))
         ok = _render_pass_emit_final_encode(
             emitter, stream, cfg, encoder_id, scene_color_id, final_color_id);
     ok = ok && _render_pass_copy_finish_submit(

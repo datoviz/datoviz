@@ -59,7 +59,7 @@ void main()
         opacity = distanceOpacity(texel.a);
     }
     vec4 linearColor = semanticColorToLinear(fragColor);
-    outColor = vec4(linearColor.rgb, linearColor.a * opacity);
+    outColor = vec4(linearColor.rgb, sceneOpaqueAlpha(linearColor.a) * opacity);
 #ifdef DVZ_SCENE_OCCLUSION
     applySceneOcclusion(outColor);
 #endif

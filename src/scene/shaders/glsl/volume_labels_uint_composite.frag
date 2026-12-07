@@ -208,7 +208,8 @@ void main()
         if (mapped.a <= 0.0) {
             continue;
         }
-        outColor = mapped;
+        // Palette alpha times opacity is authored; the first hit is fully covered.
+        outColor = vec4(mapped.rgb, sceneOpaqueAlpha(mapped.a));
         return;
 #elif defined(DVZ_VOLUME_LABEL_SINT)
         int id = texelFetch(isampler3D(tex, samp), label_coord(uvw), 0).r;
@@ -221,7 +222,8 @@ void main()
         if (mapped.a <= 0.0) {
             continue;
         }
-        outColor = mapped;
+        // Palette alpha times opacity is authored; the first hit is fully covered.
+        outColor = vec4(mapped.rgb, sceneOpaqueAlpha(mapped.a));
         return;
 #else
         vec4 sample_value = texture(sampler3D(tex, samp), texture_uvw(uvw));

@@ -20,7 +20,7 @@ void main() {
     if (alpha <= 0.0)
         discard;
     vec4 linearColor = semanticColorToLinear(fragColor);
-    outColor = vec4(applyDepthCue(linearColor.rgb, fragCue), linearColor.a * alpha);
+    outColor = vec4(applyDepthCue(linearColor.rgb, fragCue), sceneOpaqueAlpha(linearColor.a) * alpha);
 #ifdef DVZ_SCENE_OCCLUSION
     applySceneOcclusion(outColor);
 #endif

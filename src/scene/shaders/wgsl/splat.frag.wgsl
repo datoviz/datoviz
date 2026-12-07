@@ -23,7 +23,7 @@ fn main(input: FragmentIn) -> @location(0) vec4f {
         discard;
     }
 
-    let alpha = input.color.a * exp(-0.5 * q2);
+    let alpha = scene_opaque_alpha(input.color.a) * exp(-0.5 * q2);
     if (alpha <= 0.0) {
         discard;
     }

@@ -72,6 +72,13 @@ typedef enum
     DVZ_SCENE_BLEND_POLICY_SEGMENT_COVERAGE,
     DVZ_SCENE_BLEND_POLICY_WBOIT,
     DVZ_SCENE_BLEND_POLICY_DEPTH_PEEL,
+    // Transparent output only: an OPAQUE or MASK fragment that survives rejection writes straight
+    // RGB with alpha 1 times its coverage, blended source-over onto the associated working target.
+    DVZ_SCENE_BLEND_POLICY_ASSOCIATED_OPAQUE,
+    // Transparent output only: the fragment already writes associated (premultiplied) color, as
+    // ray-marched volume compositing does. It blends with ONE / ONE_MINUS_SRC_ALPHA so its
+    // coverage is not applied a second time.
+    DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE,
 } DvzSceneBlendPolicy;
 
 
@@ -257,6 +264,8 @@ bool _scene_draw_contract_resolve(
 void _draw_blend_target_contracts(
     DvzSceneBlendPolicy blend_policy, DvzSceneBlendTargetContract* targets,
     uint32_t* target_count);
+
+bool _draw_visual_writes_associated_color(const DvzFramePlanVisualMeta* meta);
 
 bool _scene_draw_contract_from_visual(
     const DvzVisual* visual, const DvzPanelAttach* attach, DvzFramePlanRenderPassRole pass_role,

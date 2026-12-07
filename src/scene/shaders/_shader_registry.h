@@ -152,6 +152,16 @@ bool _emit_shader_spirv(
     DvzDrp2CommandStream* stream, uint64_t id, const char* stage, const char* spirv_key,
     const char* glsl, const DvzFramePlanEmitConfig* cfg);
 
+bool _emit_shader_variant(
+    DvzDrp2CommandStream* stream, uint64_t id, const char* stage, const char* wgsl,
+    const char* glsl, const DvzFramePlanEmitConfig* cfg, bool opaque_alpha_one);
+
+bool _scene_builtin_shader_alpha_coverage_contract(DvzSceneBuiltinShader shader);
+
+bool _emit_shader_spirv_variant(
+    DvzDrp2CommandStream* stream, uint64_t id, const char* stage, const char* spirv_key,
+    const char* glsl, const DvzFramePlanEmitConfig* cfg, bool opaque_alpha_one);
+
 char* _shader_glsl_variant(const char* glsl, const char* defines);
 
 void _shader_glsl_variant_destroy(char* glsl);
