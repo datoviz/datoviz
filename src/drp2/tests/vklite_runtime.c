@@ -16,6 +16,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #if !OS_WINDOWS
 #include <unistd.h>
@@ -37,6 +38,7 @@
 #if DVZ_DRP2_HAS_VKLITE
 #include "_log.h"
 #include "../_runtime.h"
+#include "../../vk/_memory.h"
 #include "../../vklite/_buffers.h"
 #if DVZ_TEST_HAS_THREAD
 #include "../../thread/atomic_internal.h"
@@ -3651,6 +3653,687 @@ int test_drp2_runtime_vklite_refresh_defers_retired_descriptors(
     dvz_drp2_stream_destroy(stream);
     return 0;
 }
+#endif
+
+
+
+/*************************************************************************************************/
+/*  Buffer placement probe                                                                       */
+/*************************************************************************************************/
+
+#if DVZ_DRP2_HAS_VKLITE
+
+#define DRP2_PLACEMENT_PROBE_DEFAULT_ITEMS UINT64_C(100000)
+#define DRP2_PLACEMENT_PROBE_MAX_ITEMS     UINT64_C(50000000)
+#define DRP2_PLACEMENT_PROBE_SCHEMA        "datoviz.drp2.vklite.buffer_placement_probe/1"
+
+typedef struct Drp2PlacementProbeBuffer
+{
+    uint64_t id;
+    const char* label;
+    const char* usage_source;
+    uint32_t usage;
+    uint64_t bytes_per_item;
+    uint64_t fixed_size;
+    bool write;
+} Drp2PlacementProbeBuffer;
+
+/* DRP2 usage flags match the scene emit sites named in usage_source. Per-item byte layouts are
+ * representative sizes for each visual family, not extracted from the visual implementations. */
+static const Drp2PlacementProbeBuffer DRP2_PLACEMENT_PROBE_BUFFERS[] = {
+    {1, "point.position", "scene_emit/upload_support.c:_scene_buffer_drp2_usage(VERTEX)",
+     DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_VERTEX, 12, 0, true},
+    {2, "point.color", "scene_emit/upload_support.c:_scene_buffer_drp2_usage(VERTEX)",
+     DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_VERTEX, 4, 0, true},
+    {3, "point.size", "scene_emit/upload_support.c:_scene_buffer_drp2_usage(VERTEX)",
+     DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_VERTEX, 4, 0, true},
+    {4, "segment.endpoints", "scene_emit/upload_support.c:_scene_buffer_drp2_usage(VERTEX)",
+     DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_VERTEX, 24, 0, true},
+    {5, "segment.color", "scene_emit/upload_support.c:_scene_buffer_drp2_usage(VERTEX)",
+     DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_VERTEX, 4, 0, true},
+    {6, "path.position", "scene_emit/upload_support.c:_scene_buffer_drp2_usage(VERTEX)",
+     DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_VERTEX, 12, 0, true},
+    {7, "path.item_state", "visuals/item_state/core.c(STORAGE)+_scene_buffer_drp2_usage",
+     DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_STORAGE, 16, 0, true},
+    {8, "mesh.position", "scene_emit/upload_support.c:_scene_buffer_drp2_usage(VERTEX)",
+     DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_VERTEX, 12, 0, true},
+    {9, "mesh.normal", "scene_emit/upload_support.c:_scene_buffer_drp2_usage(VERTEX)",
+     DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_VERTEX, 12, 0, true},
+    {10, "mesh.index", "scene_emit/upload_support.c(mesh index upload)",
+     DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_INDEX, 12, 0, true},
+    {11, "panel.uniform", "runtime/bind_groups.c(uniform block)",
+     DVZ_DRP2_BUFFER_USAGE_UNIFORM | DVZ_DRP2_BUFFER_USAGE_MAP_WRITE |
+         DVZ_DRP2_BUFFER_USAGE_COPY_DST,
+     0, 256, true},
+    {12, "compute.output", "runtime/upload.c(compute output)",
+     DVZ_DRP2_BUFFER_USAGE_STORAGE | DVZ_DRP2_BUFFER_USAGE_VERTEX, 12, 0, false},
+    {13, "render.readback", "runtime/render_pass.c(readback)",
+     DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_MAP_READ, 0, 256 * 256 * 4, false},
+};
+
+#define DRP2_PLACEMENT_PROBE_COUNT                                                                \
+    (sizeof(DRP2_PLACEMENT_PROBE_BUFFERS) / sizeof(DRP2_PLACEMENT_PROBE_BUFFERS[0]))
+
+
+
+/**
+ * Return the probe item count from DVZ_DRP2_PLACEMENT_PROBE_ITEMS, clamped to a safe range.
+ *
+ * @return the number of logical items per item-sized buffer
+ */
+static uint64_t _drp2_placement_probe_items(void)
+{
+    const char* env = getenv("DVZ_DRP2_PLACEMENT_PROBE_ITEMS");
+    if (env == NULL || env[0] == '\0')
+        return DRP2_PLACEMENT_PROBE_DEFAULT_ITEMS;
+    unsigned long long value = strtoull(env, NULL, 10);
+    if (value == 0)
+        return DRP2_PLACEMENT_PROBE_DEFAULT_ITEMS;
+    return value > DRP2_PLACEMENT_PROBE_MAX_ITEMS ? DRP2_PLACEMENT_PROBE_MAX_ITEMS
+                                                  : (uint64_t)value;
+}
+
+
+
+/**
+ * Return the byte size of one probe buffer.
+ *
+ * @param probe probe buffer description
+ * @param items logical item count
+ * @return requested buffer size in bytes
+ */
+static uint64_t _drp2_placement_probe_size(const Drp2PlacementProbeBuffer* probe, uint64_t items)
+{
+    ANN(probe);
+    return probe->fixed_size != 0 ? probe->fixed_size : probe->bytes_per_item * items;
+}
+
+
+
+/**
+ * Write a string as a JSON string literal.
+ *
+ * @param out output file
+ * @param value NUL-terminated string, or NULL for an empty string
+ */
+static void _drp2_placement_json_string(FILE* out, const char* value)
+{
+    ANN(out);
+    fputc('"', out);
+    for (const char* c = value != NULL ? value : ""; *c != '\0'; c++)
+    {
+        const unsigned char ch = (unsigned char)*c;
+        if (ch == '"' || ch == '\\')
+            dvz_fprintf(out, "\\%c", ch);
+        else if (ch < 0x20)
+            dvz_fprintf(out, "\\u%04x", ch);
+        else
+            fputc(ch, out);
+    }
+    fputc('"', out);
+}
+
+
+
+/**
+ * Write a JSON array naming the set bits of a flag mask.
+ *
+ * @param out output file
+ * @param mask flag mask
+ * @param bits flag bit values
+ * @param names flag names, parallel to bits
+ * @param count number of known flags
+ */
+static void _drp2_placement_json_flags(
+    FILE* out, uint32_t mask, const uint32_t* bits, const char* const* names, uint32_t count)
+{
+    ANN(out);
+    fputc('[', out);
+    bool first = true;
+    uint32_t known = 0;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        known |= bits[i];
+        if ((mask & bits[i]) == 0)
+            continue;
+        dvz_fprintf(out, "%s\"%s\"", first ? "" : ",", names[i]);
+        first = false;
+    }
+    if ((mask & ~known) != 0)
+        dvz_fprintf(out, "%s\"0x%x\"", first ? "" : ",", mask & ~known);
+    fputc(']', out);
+}
+
+
+
+/**
+ * Write the names of Vulkan memory property flags.
+ *
+ * @param out output file
+ * @param flags memory property flags
+ */
+static void _drp2_placement_json_memory_flags(FILE* out, VkMemoryPropertyFlags flags)
+{
+    static const uint32_t bits[] = {
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,       VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
+        VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT,    VK_MEMORY_PROPERTY_PROTECTED_BIT,
+        VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD, VK_MEMORY_PROPERTY_DEVICE_UNCACHED_BIT_AMD,
+    };
+    static const char* const names[] = {
+        "DEVICE_LOCAL",     "HOST_VISIBLE", "HOST_COHERENT",       "HOST_CACHED",
+        "LAZILY_ALLOCATED", "PROTECTED",    "DEVICE_COHERENT_AMD", "DEVICE_UNCACHED_AMD",
+    };
+    _drp2_placement_json_flags(out, (uint32_t)flags, bits, names, 8);
+}
+
+
+
+/**
+ * Write the names of DRP2 buffer usage flags.
+ *
+ * @param out output file
+ * @param usage DRP2 buffer usage flags
+ */
+static void _drp2_placement_json_drp2_usage(FILE* out, uint32_t usage)
+{
+    static const uint32_t bits[] = {
+        DVZ_DRP2_BUFFER_USAGE_COPY_SRC, DVZ_DRP2_BUFFER_USAGE_COPY_DST,
+        DVZ_DRP2_BUFFER_USAGE_MAP_READ, DVZ_DRP2_BUFFER_USAGE_MAP_WRITE,
+        DVZ_DRP2_BUFFER_USAGE_VERTEX,   DVZ_DRP2_BUFFER_USAGE_INDEX,
+        DVZ_DRP2_BUFFER_USAGE_UNIFORM,  DVZ_DRP2_BUFFER_USAGE_STORAGE,
+    };
+    static const char* const names[] = {
+        "COPY_SRC", "COPY_DST", "MAP_READ", "MAP_WRITE", "VERTEX", "INDEX", "UNIFORM", "STORAGE",
+    };
+    _drp2_placement_json_flags(out, usage, bits, names, 8);
+}
+
+
+
+/**
+ * Write the names of Datoviz allocation flags.
+ *
+ * @param out output file
+ * @param flags Datoviz allocation flags
+ */
+static void _drp2_placement_json_alloc_flags(FILE* out, DvzAllocationFlags flags)
+{
+    static const uint32_t bits[] = {
+        DVZ_ALLOC_DEDICATED_MEMORY,
+        DVZ_ALLOC_MAPPED,
+        DVZ_ALLOC_HOST_ACCESS_SEQUENTIAL_WRITE,
+        DVZ_ALLOC_HOST_ACCESS_RANDOM,
+        DVZ_ALLOC_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD,
+    };
+    static const char* const names[] = {
+        "DEDICATED_MEMORY",
+        "MAPPED",
+        "HOST_ACCESS_SEQUENTIAL_WRITE",
+        "HOST_ACCESS_RANDOM",
+        "HOST_ACCESS_ALLOW_TRANSFER_INSTEAD",
+    };
+    _drp2_placement_json_flags(out, flags, bits, names, 5);
+}
+
+
+
+/**
+ * Return the VMA memory usage name used by the allocator.
+ *
+ * @param usage VMA memory usage
+ * @return a stable name
+ */
+static const char* _drp2_placement_vma_usage_name(VmaMemoryUsage usage)
+{
+    switch (usage)
+    {
+    case VMA_MEMORY_USAGE_UNKNOWN:
+        return "UNKNOWN";
+    case VMA_MEMORY_USAGE_AUTO:
+        return "AUTO";
+    case VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE:
+        return "AUTO_PREFER_DEVICE";
+    case VMA_MEMORY_USAGE_AUTO_PREFER_HOST:
+        return "AUTO_PREFER_HOST";
+    default:
+        return "OTHER";
+    }
+}
+
+
+
+/**
+ * Check portable allocation invariants for one live buffer.
+ *
+ * @param vma allocator owning the buffer
+ * @param mem physical-device memory properties
+ * @param buffer live buffer wrapper
+ * @param requested requested byte size
+ * @param drp2_usage DRP2 usage flags, or zero for internal staging
+ * @return whether the reported placement is self-consistent
+ */
+static bool _drp2_placement_allocation_valid(
+    DvzVma* vma, const VkPhysicalDeviceMemoryProperties* mem, DvzBuffer* buffer,
+    uint64_t requested, uint32_t drp2_usage)
+{
+    if (vma == NULL || mem == NULL || buffer == NULL || buffer->alloc == NULL)
+        return false;
+    const DvzAllocation* alloc = buffer->alloc;
+    const uint32_t type = alloc->info.memoryType;
+    if (type >= mem->memoryTypeCount)
+        return false;
+    if (alloc->memory_flags != mem->memoryTypes[type].propertyFlags)
+        return false;
+    if (mem->memoryTypes[type].heapIndex >= mem->memoryHeapCount)
+        return false;
+    if (alloc->info.size < requested)
+        return false;
+    // Explicit map access is an existing contract; placement of other buffers is not fixed yet.
+    const uint32_t map = DVZ_DRP2_BUFFER_USAGE_MAP_READ | DVZ_DRP2_BUFFER_USAGE_MAP_WRITE;
+    if ((drp2_usage & map) != 0 &&
+        (alloc->memory_flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) == 0)
+        return false;
+    return true;
+}
+
+
+
+/**
+ * Write the actual allocation properties of one buffer as JSON object members.
+ *
+ * @param out output file
+ * @param vma allocator owning the buffer
+ * @param mem physical-device memory properties
+ * @param buffer live buffer wrapper
+ */
+static void _drp2_placement_json_allocation(
+    FILE* out, DvzVma* vma, const VkPhysicalDeviceMemoryProperties* mem, DvzBuffer* buffer)
+{
+    ANN(out);
+    ANN(vma);
+    ANN(mem);
+    ANN(buffer);
+    ANN(buffer->alloc);
+    const DvzAllocation* alloc = buffer->alloc;
+    VmaAllocationInfo2 info2 = {0};
+    vmaGetAllocationInfo2(vma->vma, alloc->alloc, &info2);
+    const uint32_t type = alloc->info.memoryType;
+    const uint32_t heap = type < mem->memoryTypeCount ? mem->memoryTypes[type].heapIndex : 0;
+
+    dvz_fprintf(out, "\"vk_usage\":%u,", (uint32_t)buffer->req_usage);
+    dvz_fprintf(out, "\"alloc_flags\":");
+    _drp2_placement_json_alloc_flags(out, buffer->req_alloc_flags);
+    dvz_fprintf(out, ",\"vma_usage\":\"%s\",", _drp2_placement_vma_usage_name(alloc->usage));
+    dvz_fprintf(
+        out, "\"allocation_size\":%llu,\"allocation_offset\":%llu,",
+        (unsigned long long)alloc->info.size, (unsigned long long)alloc->info.offset);
+    dvz_fprintf(
+        out, "\"dedicated\":%s,\"block_size\":%llu,", info2.dedicatedMemory ? "true" : "false",
+        (unsigned long long)info2.blockSize);
+    dvz_fprintf(
+        out, "\"persistently_mapped\":%s,\"memory_type\":%u,\"memory_property_flags\":%u,",
+        alloc->info.pMappedData != NULL ? "true" : "false", type, (uint32_t)alloc->memory_flags);
+    dvz_fprintf(out, "\"memory_properties\":");
+    _drp2_placement_json_memory_flags(out, alloc->memory_flags);
+    dvz_fprintf(
+        out, ",\"heap\":%u,\"heap_flags\":%u,\"heap_device_local\":%s", heap,
+        (uint32_t)mem->memoryHeaps[heap].flags,
+        (mem->memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0 ? "true" : "false");
+}
+
+
+
+/**
+ * Return whether the physical device advertises one device extension.
+ *
+ * @param physical_device physical device
+ * @param name extension name
+ * @return whether the extension is supported
+ */
+static bool _drp2_placement_device_supports(VkPhysicalDevice physical_device, const char* name)
+{
+    uint32_t count = 0;
+    if (vkEnumerateDeviceExtensionProperties(physical_device, NULL, &count, NULL) != VK_SUCCESS ||
+        count == 0)
+        return false;
+    VkExtensionProperties* props =
+        (VkExtensionProperties*)dvz_calloc(count, sizeof(VkExtensionProperties));
+    if (props == NULL)
+        return false;
+    bool found = false;
+    if (vkEnumerateDeviceExtensionProperties(physical_device, NULL, &count, props) == VK_SUCCESS)
+    {
+        for (uint32_t i = 0; i < count && !found; i++)
+            found = strcmp(props[i].extensionName, name) == 0;
+    }
+    dvz_free(props);
+    return found;
+}
+
+
+
+/**
+ * Write device identity, memory types, heaps and budgets as JSON object members.
+ *
+ * @param out output file
+ * @param device logical device
+ * @param mem physical-device memory properties
+ * @param before heap budgets before the probe allocations
+ * @param after heap budgets while the probe allocations are live
+ */
+static void _drp2_placement_json_device(
+    FILE* out, DvzDevice* device, const VkPhysicalDeviceMemoryProperties* mem,
+    const VmaBudget* before, const VmaBudget* after)
+{
+    VkPhysicalDevice physical_device = dvz_device_physical_device(device);
+    VkPhysicalDeviceProperties props = {0};
+    vkGetPhysicalDeviceProperties(physical_device, &props);
+    VkPhysicalDeviceDriverProperties driver = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES,
+    };
+    bool has_driver = false;
+    if (props.apiVersion >= VK_API_VERSION_1_2 && vkGetPhysicalDeviceProperties2 != NULL)
+    {
+        VkPhysicalDeviceProperties2 props2 = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+            .pNext = &driver,
+        };
+        vkGetPhysicalDeviceProperties2(physical_device, &props2);
+        has_driver = true;
+    }
+
+    dvz_fprintf(out, "\"device\":{\"name\":");
+    _drp2_placement_json_string(out, props.deviceName);
+    dvz_fprintf(
+        out,
+        ",\"vendor_id\":%u,\"device_id\":%u,\"device_type\":%u,\"api_version\":\"%u.%u.%u\","
+        "\"driver_version\":%u",
+        props.vendorID, props.deviceID, (uint32_t)props.deviceType,
+        VK_API_VERSION_MAJOR(props.apiVersion), VK_API_VERSION_MINOR(props.apiVersion),
+        VK_API_VERSION_PATCH(props.apiVersion), props.driverVersion);
+    if (has_driver)
+    {
+        dvz_fprintf(out, ",\"driver_id\":%u,\"driver_name\":", (uint32_t)driver.driverID);
+        _drp2_placement_json_string(out, driver.driverName);
+        dvz_fprintf(out, ",\"driver_info\":");
+        _drp2_placement_json_string(out, driver.driverInfo);
+    }
+    dvz_fprintf(
+        out, ",\"non_coherent_atom_size\":%llu},",
+        (unsigned long long)props.limits.nonCoherentAtomSize);
+
+    // The allocator always requests VMA budget queries. The budget structure is
+    // physical-device-level functionality, so the driver reports it whenever the physical device
+    // supports the extension, even if the logical device did not enable it.
+    const bool budget_supported =
+        _drp2_placement_device_supports(physical_device, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    const bool budget_enabled =
+        dvz_device_has_extension(device, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    dvz_fprintf(
+        out,
+        "\"memory_budget\":{\"extension_supported\":%s,\"extension_enabled\":%s,"
+        "\"source\":\"%s\"},",
+        budget_supported ? "true" : "false", budget_enabled ? "true" : "false",
+        budget_supported ? "VK_EXT_memory_budget" : "vma_estimate");
+
+    dvz_fprintf(out, "\"memory_types\":[");
+    for (uint32_t i = 0; i < mem->memoryTypeCount; i++)
+    {
+        dvz_fprintf(
+            out,
+            "%s{\"index\":%u,\"heap\":%u,\"property_flags\":%u,\"properties\":", i == 0 ? "" : ",",
+            i, mem->memoryTypes[i].heapIndex, (uint32_t)mem->memoryTypes[i].propertyFlags);
+        _drp2_placement_json_memory_flags(out, mem->memoryTypes[i].propertyFlags);
+        fputc('}', out);
+    }
+    dvz_fprintf(out, "],\"memory_heaps\":[");
+    for (uint32_t i = 0; i < mem->memoryHeapCount; i++)
+    {
+        dvz_fprintf(
+            out,
+            "%s{\"index\":%u,\"size\":%llu,\"flags\":%u,\"device_local\":%s,"
+            "\"before\":{\"usage\":%llu,\"budget\":%llu,\"block_bytes\":%llu,"
+            "\"allocation_bytes\":%llu},"
+            "\"after\":{\"usage\":%llu,\"budget\":%llu,\"block_bytes\":%llu,"
+            "\"allocation_bytes\":%llu}}",
+            i == 0 ? "" : ",", i, (unsigned long long)mem->memoryHeaps[i].size,
+            (uint32_t)mem->memoryHeaps[i].flags,
+            (mem->memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0 ? "true" : "false",
+            (unsigned long long)before[i].usage, (unsigned long long)before[i].budget,
+            (unsigned long long)before[i].statistics.blockBytes,
+            (unsigned long long)before[i].statistics.allocationBytes,
+            (unsigned long long)after[i].usage, (unsigned long long)after[i].budget,
+            (unsigned long long)after[i].statistics.blockBytes,
+            (unsigned long long)after[i].statistics.allocationBytes);
+    }
+    dvz_fprintf(out, "],");
+}
+
+
+
+/**
+ * Record VMA placement for modeled scene usages and in-frame staging.
+ *
+ * This probe models buffer usages; it does not lower or render a scene. It covers point,
+ * segment, path and mesh data, uniforms, compute outputs and readback. It records the memory type,
+ * heap, property flags and sizes chosen by the allocator. Assertions are limited to portable
+ * invariants because buffer placement policy is not fixed yet. Set
+ * DVZ_DRP2_PLACEMENT_PROBE_JSON to write a JSON report and DVZ_DRP2_PLACEMENT_PROBE_ITEMS to
+ * change the item count.
+ *
+ * @param suite active test context
+ * @param item active test descriptor
+ * @return zero on success
+ */
+int test_drp2_runtime_vklite_probes_buffer_placement(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+
+    DvzGpuCtx* ctx = NULL;
+    DvzDrp2Runtime* runtime = drp2_test_vklite_fixture_runtime(suite, &ctx);
+    if (runtime == NULL)
+        return 0;
+    ANN(ctx);
+    DvzDevice* device = dvz_gpu_ctx_device(ctx);
+    DvzVma* vma = runtime->allocator;
+    ANN(device);
+    ANN(vma);
+    DvzQueue* queue = dvz_device_queue(device, DVZ_QUEUE_MAIN);
+    ANN(queue);
+
+    const VkPhysicalDeviceMemoryProperties* mem = NULL;
+    vmaGetMemoryProperties(vma->vma, &mem);
+    ANN(mem);
+
+    // Preflight: keep all probe buffers, staging and CPU data well inside host-visible memory.
+    const uint64_t items = _drp2_placement_probe_items();
+    uint64_t total = 0;
+    uint64_t largest = 0;
+    for (uint32_t i = 0; i < DRP2_PLACEMENT_PROBE_COUNT; i++)
+    {
+        const uint64_t size = _drp2_placement_probe_size(&DRP2_PLACEMENT_PROBE_BUFFERS[i], items);
+        total += size;
+        largest = size > largest ? size : largest;
+    }
+    uint64_t host_heap = 0;
+    for (uint32_t i = 0; i < mem->memoryTypeCount; i++)
+    {
+        if ((mem->memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) == 0)
+            continue;
+        const uint64_t heap_size = mem->memoryHeaps[mem->memoryTypes[i].heapIndex].size;
+        host_heap = heap_size > host_heap ? heap_size : host_heap;
+    }
+    if (host_heap == 0 || total + largest > host_heap / 4)
+    {
+        tst_skip(suite, "placement probe exceeds a quarter of the largest host-visible heap");
+        return 0;
+    }
+
+    uint8_t* data = (uint8_t*)dvz_malloc(largest);
+    ANN(data);
+    for (uint64_t i = 0; i < largest; i++)
+        data[i] = (uint8_t)(i * 31u + 7u);
+
+    VmaBudget before[VK_MAX_MEMORY_HEAPS] = {0};
+    VmaBudget after[VK_MAX_MEMORY_HEAPS] = {0};
+    vmaGetHeapBudgets(vma->vma, before);
+
+    // Out-of-frame creation and upload, as for retained scene data.
+    DvzDrp2CommandStream* setup = dvz_drp2_stream();
+    ANN(setup);
+    AT(dvz_drp2_stream_hello_renderer(setup, "test-client"));
+    AT(dvz_drp2_stream_renderer_hello_reply(setup, "test-renderer"));
+    for (uint32_t i = 0; i < DRP2_PLACEMENT_PROBE_COUNT; i++)
+    {
+        const Drp2PlacementProbeBuffer* probe = &DRP2_PLACEMENT_PROBE_BUFFERS[i];
+        const uint64_t size = _drp2_placement_probe_size(probe, items);
+        AT(dvz_drp2_stream_create_buffer(setup, probe->id, size, probe->usage));
+        if (probe->write)
+            AT(dvz_drp2_stream_write_buffer_bytes(setup, probe->id, 0, size, data));
+    }
+    DvzDrp2ValidationResult result = dvz_drp2_runtime_execute(runtime, setup);
+    AT(result.ok);
+    vmaGetHeapBudgets(vma->vma, after);
+    // The backend state exists once the runtime has executed its first stream.
+    Drp2VkliteState* state = runtime->vklite_state;
+    ANN(state);
+
+    bool all_valid = true;
+    for (uint32_t i = 0; i < DRP2_PLACEMENT_PROBE_COUNT; i++)
+    {
+        const Drp2PlacementProbeBuffer* probe = &DRP2_PLACEMENT_PROBE_BUFFERS[i];
+        Drp2VkliteObject* object = _vklite_find(state, probe->id);
+        const bool valid =
+            object != NULL &&
+            _drp2_placement_allocation_valid(
+                vma, mem, object->buffer, _drp2_placement_probe_size(probe, items), probe->usage);
+        if (!valid)
+            log_error("placement probe buffer %s has inconsistent allocation data", probe->label);
+        all_valid = all_valid && valid;
+    }
+
+    // In-frame upload of the largest point attribute, recorded into a borrowed command buffer.
+    const Drp2PlacementProbeBuffer* frame_probe = &DRP2_PLACEMENT_PROBE_BUFFERS[0];
+    const uint64_t frame_size = _drp2_placement_probe_size(frame_probe, items);
+    DvzCommands* frame = _vklite_owned_commands_create(device);
+    ANN(frame);
+    AT(dvz_cmd_begin_result(frame) == 0);
+    VkCommandBuffer frame_cb = dvz_commands_handle(frame);
+    const uint32_t deferred_before = state->deferred_count;
+    state->active_borrowed_command_buffer = frame_cb;
+    state->retirement_borrowed_command_buffer = frame_cb;
+    DvzDrp2CommandStream* in_frame = dvz_drp2_stream();
+    ANN(in_frame);
+    AT(dvz_drp2_stream_write_buffer_bytes(in_frame, frame_probe->id, 0, frame_size, data));
+    DvzDrp2ValidationResult frame_result = dvz_drp2_runtime_execute(runtime, in_frame);
+    AT(frame_result.ok);
+    AT(state->active_borrowed_command_buffer == VK_NULL_HANDLE);
+    const uint32_t deferred_after = state->deferred_count;
+    for (uint32_t i = deferred_before; i < deferred_after; i++)
+    {
+        const bool valid = state->deferred[i].object.kind == DRP2_OBJECT_BUFFER &&
+                           _drp2_placement_allocation_valid(
+                               vma, mem, state->deferred[i].object.buffer, frame_size, 0);
+        all_valid = all_valid && valid;
+    }
+    AT(all_valid);
+
+    FILE* out = NULL;
+    const char* json_path = getenv("DVZ_DRP2_PLACEMENT_PROBE_JSON");
+    if (json_path != NULL && json_path[0] != '\0')
+    {
+        out = fopen(json_path, "w");
+        if (out == NULL)
+            log_error("cannot open placement probe output %s", json_path);
+        AT(out != NULL);
+    }
+    if (out != NULL)
+    {
+        dvz_fprintf(
+            out, "{\"schema\":\"%s\",\"items\":%llu,", DRP2_PLACEMENT_PROBE_SCHEMA,
+            (unsigned long long)items);
+        _drp2_placement_json_device(out, device, mem, before, after);
+        dvz_fprintf(out, "\"buffers\":[");
+        for (uint32_t i = 0; i < DRP2_PLACEMENT_PROBE_COUNT; i++)
+        {
+            const Drp2PlacementProbeBuffer* probe = &DRP2_PLACEMENT_PROBE_BUFFERS[i];
+            Drp2VkliteObject* object = _vklite_find(state, probe->id);
+            dvz_fprintf(out, "%s{\"label\":", i == 0 ? "" : ",");
+            _drp2_placement_json_string(out, probe->label);
+            dvz_fprintf(out, ",\"usage_source\":");
+            _drp2_placement_json_string(out, probe->usage_source);
+            dvz_fprintf(
+                out, ",\"id\":%llu,\"drp2_usage\":%u,\"drp2_usage_names\":",
+                (unsigned long long)probe->id, probe->usage);
+            _drp2_placement_json_drp2_usage(out, probe->usage);
+            dvz_fprintf(
+                out, ",\"requested_size\":%llu,\"written_out_of_frame\":%s,",
+                (unsigned long long)_drp2_placement_probe_size(probe, items),
+                probe->write ? "true" : "false");
+            if (object != NULL && object->buffer != NULL && object->buffer->alloc != NULL)
+                _drp2_placement_json_allocation(out, vma, mem, object->buffer);
+            else
+                dvz_fprintf(out, "\"missing\":true");
+            fputc('}', out);
+        }
+        dvz_fprintf(out, "],\"in_frame_write\":{\"label\":");
+        _drp2_placement_json_string(out, frame_probe->label);
+        dvz_fprintf(
+            out, ",\"bytes\":%llu,\"recorded\":\"%s\",\"staging\":[",
+            (unsigned long long)frame_size,
+            deferred_after > deferred_before ? "staged_copy" : "inline_update");
+        for (uint32_t i = deferred_before; i < deferred_after; i++)
+        {
+            dvz_fprintf(
+                out, "%s{\"requested_size\":%llu,", i == deferred_before ? "" : ",",
+                (unsigned long long)frame_size);
+            _drp2_placement_json_allocation(out, vma, mem, state->deferred[i].object.buffer);
+            fputc('}', out);
+        }
+        dvz_fprintf(out, "]}}\n");
+        AT(ferror(out) == 0);
+        AT(fclose(out) == 0);
+    }
+
+    // Complete the borrowed frame, then let the owner retire its staging.
+    AT(dvz_cmd_end_result(frame) == 0);
+    DvzFence* fence = dvz_fence_create_wrapper();
+    ANN(fence);
+    dvz_fence(device, false, fence);
+    DvzSubmit* submit = dvz_submit_create_wrapper();
+    ANN(submit);
+    dvz_submit(submit);
+    dvz_submit_command(submit, frame_cb);
+    VkFence fence_handle = dvz_fence_handle(fence);
+    AT(dvz_submit_send(submit, dvz_queue_handle(queue), fence_handle) == VK_SUCCESS);
+    AT(vkWaitForFences(dvz_device_handle(device), 1, &fence_handle, VK_TRUE, UINT64_MAX) ==
+       VK_SUCCESS);
+    _dvz_drp2_runtime_retire_completed_frame(runtime, frame_cb);
+    AT(state->deferred_count == deferred_before);
+    AT(state->retirement_borrowed_command_buffer == VK_NULL_HANDLE);
+
+    DvzDrp2CommandStream* teardown = dvz_drp2_stream();
+    ANN(teardown);
+    for (uint32_t i = 0; i < DRP2_PLACEMENT_PROBE_COUNT; i++)
+        AT(dvz_drp2_stream_destroy_buffer(teardown, DRP2_PLACEMENT_PROBE_BUFFERS[i].id));
+    result = dvz_drp2_runtime_execute(runtime, teardown);
+    AT(result.ok);
+    AT(drp2_test_vklite_validation_clean(suite, ctx));
+
+    dvz_fence_destroy(fence);
+    dvz_fence_free(fence);
+    dvz_submit_free(submit);
+    _vklite_owned_commands_destroy(frame);
+    dvz_drp2_stream_destroy(teardown);
+    dvz_drp2_stream_destroy(in_frame);
+    dvz_drp2_stream_destroy(setup);
+    dvz_free(data);
+    return 0;
+}
+
+#undef DRP2_PLACEMENT_PROBE_COUNT
 #endif
 
 

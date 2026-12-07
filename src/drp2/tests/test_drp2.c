@@ -292,6 +292,7 @@ int test_drp2(TstSuite* suite)
     TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_refreshes_bind_group_after_texture_recreate);
     TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_refreshes_bind_group_after_buffer_sampler_recreate);
     TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_refresh_defers_retired_descriptors);
+    TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_probes_buffer_placement);
 #if DVZ_HAS_CUDA
     // CUDA selects a device by UUID; exclude it from index-selected GPU campaigns.
     TST_DRP2_GPU_EXEMPT_CASE(test_drp2_runtime_vklite_draws_cuda_external_vertex_buffer);

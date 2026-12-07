@@ -347,6 +347,8 @@ int test_drp2_runtime_vklite_refreshes_bind_group_after_buffer_sampler_recreate(
 
 int test_drp2_runtime_vklite_refresh_defers_retired_descriptors(
     TstContext* suite, const TstCase* item);
+
+int test_drp2_runtime_vklite_probes_buffer_placement(TstContext* suite, const TstCase* item);
 #endif
 
 
