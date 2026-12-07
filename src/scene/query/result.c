@@ -390,6 +390,42 @@ bool _scene_query_push_result_stamped(
 
 
 /**
+ * Return the form in which a stamped result would reach dvz_scene_poll_query() if pushed now.
+ *
+ * This lets host bridges observe the delivered result without consuming the scene queue.
+ *
+ * @param scene the scene
+ * @param panel the panel, or NULL for an unscoped result
+ * @param freshness_serial the originating freshness serial
+ * @param stamp execution-time freshness stamp, or NULL when the result is unstamped
+ * @param result the result
+ * @param out the delivered result: unchanged, or its stale replacement when the stamp moved
+ * @return false when a newer request in the same scope supersedes the result, which a push drops
+ */
+bool _scene_query_result_delivery(
+    const DvzScene* scene, const DvzPanel* panel, uint64_t freshness_serial,
+    const DvzSceneQueryStamp* stamp, const DvzQueryResult* result, DvzQueryResult* out)
+{
+    ANN(scene);
+    ANN(result);
+    ANN(out);
+    if (panel != NULL &&
+        !_query_result_is_current(scene, panel, result->request_id, freshness_serial))
+    {
+        return false;
+    }
+    bool stale =
+        panel != NULL && (panel->figure == NULL || !_scene_query_stamp_current(panel, stamp));
+    if (stale)
+        _query_result_mark_stale(result, out);
+    else
+        *out = *result;
+    return true;
+}
+
+
+
+/**
  * Push one native query result computed against the current scene state.
  *
  * @param scene the scene

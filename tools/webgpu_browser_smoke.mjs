@@ -1056,6 +1056,44 @@ async function smokeQueryWasmPage(page, baseUrl, scenario, screenshotPath) {
         return count;
       };
 
+      // Exact identity checks read the bridge's delivery snapshot of the last queued result.
+      const expectQuery = ${JSON.stringify(scenario.expectQuery ?? null)};
+      const observed = [];
+      const checkObserved = (label, expected, requestId) => {
+        const result = scene.observedQueryResult();
+        if (result === null) return label + ": no observed query result";
+        observed.push({ label, ...result });
+        const visualId = scene.scenarioVisualId(expected.visual);
+        if (visualId === null) return label + ": scenario has no visual named " + expected.visual;
+        const checks = [
+          ["requestId", result.requestId, String(requestId)],
+          ["status", result.status, 1],
+          ["hit", result.hit, true],
+          ["resolvedTarget", result.resolvedTarget, 2],
+          ["visualId", result.visualId, visualId],
+          ["resolvedId", result.resolvedId, String(expected.item)],
+          ["itemId", result.itemId, String(expected.item)],
+          ["linkKeySigned", result.linkKeySigned, String(expected.linkKey)],
+        ];
+        for (const [name, actual, wanted] of checks) {
+          if (actual !== wanted) {
+            return label + ": " + name + "=" + actual + " expected " + wanted + " " + JSON.stringify(result);
+          }
+        }
+        if (result.linkChannel === 0 || result.sceneId === "0" || result.figureId === "0") {
+          return label + ": missing link channel, scene or figure id " + JSON.stringify(result);
+        }
+        return null;
+      };
+      if (expectQuery !== null) {
+        const logical = scene.logicalSize ?? { width: 0, height: 0 };
+        const rectNow = document.querySelector("#viewport").getBoundingClientRect();
+        if (Math.round(rectNow.width) !== expectQuery.width || Math.round(rectNow.height) !== expectQuery.height) {
+          return "expected identity needs a " + expectQuery.width + "x" + expectQuery.height +
+            " canvas, got " + rectNow.width + "x" + rectNow.height + " logical=" + JSON.stringify(logical);
+        }
+      }
+
       stage = "prime-pointer";
       const canvas = document.querySelector("#viewport");
       const beforeHover = canvas.toDataURL("image/png");
@@ -1093,6 +1131,10 @@ async function smokeQueryWasmPage(page, baseUrl, scenario, screenshotPath) {
       if (afterHover === beforeHover) {
         return "resolved hover query did not change rendered output";
       }
+      if (expectQuery !== null) {
+        const failure = checkObserved("hover", expectQuery.hover, expectQuery.hoverRequestId);
+        if (failure !== null) return failure;
+      }
       let clickChanged = false;
       if (${scenario.clickAfterResolve === true ? 'true' : 'false'}) {
         stage = "click-resolved-result";
@@ -1113,8 +1155,36 @@ async function smokeQueryWasmPage(page, baseUrl, scenario, screenshotPath) {
         if (!clickChanged) {
           return "resolved click query did not change rendered output";
         }
+        if (expectQuery !== null) {
+          const failure = checkObserved("click", expectQuery.hover, expectQuery.clickRequestId);
+          if (failure !== null) return failure;
+        }
       }
-      return { processed, frameBefore, frameAfter, hoverChanged: true, clickChanged };
+      if (expectQuery !== null && expectQuery.secondary) {
+        stage = "secondary-hover";
+        const secondary = expectQuery.secondary;
+        scene.scenarioPointer(2, {
+          clientX: rect.left + rect.width * secondary.pointerX,
+          clientY: rect.top + rect.height * secondary.pointerY,
+          button: -1,
+          buttons: 0,
+          shiftKey: false,
+          ctrlKey: false,
+          altKey: false,
+          metaKey: false,
+        });
+        await session.render();
+        await scene.flushScenarioQueries();
+        await session.render();
+        const failure = checkObserved("secondary-hover", secondary, expectQuery.hoverRequestId);
+        if (failure !== null) return failure;
+        const first = observed[0];
+        const last = observed[observed.length - 1];
+        if (first.linkChannel !== last.linkChannel || first.visualId === last.visualId) {
+          return "linked hover did not share the link channel across two visuals " + JSON.stringify(observed);
+        }
+      }
+      return { processed, frameBefore, frameAfter, hoverChanged: true, clickChanged, observed };
     } catch (error) {
       return stage + ": " + (error instanceof Error ? error.message : String(error));
     }
@@ -1233,8 +1303,26 @@ async function main() {
         ['features_scientific_3d_mix', { label: 'Scientific 3D Mix', kind: 'query' }],
         [
           'features_scientific_linked_views',
-          // The figure centre is the gutter between the two panels; aim at a projected 2D site.
-          { label: 'Scientific Linked Views', kind: 'query', pointerX: 0.716, pointerY: 0.574 },
+          {
+            label: 'Scientific Linked Views',
+            kind: 'query',
+            // The figure centre is the gutter between the panels. Aim at site 32, which is below
+            // the slice (signed id -33). The 2D expectation comes from the authored data: the
+            // site's x/-z projection through the grid margins and equal-aspect domain puts its
+            // centre 1.5 px from this probe, which only that point covers. The 3D position comes
+            // from a native query scan of the same 1280x720 scene, a cross-backend comparison.
+            pointerX: 0.88046875,
+            pointerY: 0.69166667,
+            clickAfterResolve: true,
+            expectQuery: {
+              width: 1280,
+              height: 720,
+              hoverRequestId: 41,
+              clickRequestId: 42,
+              hover: { visual: 'sites_2d', item: 32, linkKey: -33 },
+              secondary: { pointerX: 0.3546875, pointerY: 0.725, visual: 'sites_3d', item: 32, linkKey: -33 },
+            },
+          },
         ],
         ['features_reference_grid', { label: 'Reference Grid' }],
         ['features_bounds_overlay', { label: 'Bounds Overlay' }],
@@ -1328,6 +1416,12 @@ async function main() {
         return;
       }
       console.log(passLine(`filtered live ${routeFilter}: ${result.initialStatus}`));
+      for (const item of result.queryDelivery?.observed ?? []) {
+        console.log(
+          `  ${item.label}: request=${item.requestId} status=${item.status} visual=${item.visualId} ` +
+            `item=${item.resolvedId} link_key=${item.linkKeySigned} channel=${item.linkChannel}`,
+        );
+      }
       await writeFile(join(artifactsDir, 'route-proof.json'), JSON.stringify({
         route: routeFilter,
         assertionScope: route.generic

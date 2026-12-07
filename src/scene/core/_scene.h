@@ -2496,6 +2496,10 @@ bool _scene_query_push_result_stamped(
     DvzScene* scene, DvzPanel* panel, uint64_t freshness_serial, const DvzSceneQueryStamp* stamp,
     const DvzQueryResult* result);
 
+bool _scene_query_result_delivery(
+    const DvzScene* scene, const DvzPanel* panel, uint64_t freshness_serial,
+    const DvzSceneQueryStamp* stamp, const DvzQueryResult* result, DvzQueryResult* out);
+
 bool _scene_item_interaction_apply_query_result_stamped(
     DvzItemInteraction* interaction, uint32_t query_kind, const DvzQueryResult* query,
     const DvzSceneQueryStamp* stamp);

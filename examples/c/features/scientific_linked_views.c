@@ -494,23 +494,33 @@ static void _scenario_event(DvzScenarioContext* ctx, const DvzScenarioEvent* eve
 /**
  * Create the shared link channel, hover and selection objects, and the linked site visuals.
  *
+ * @param ctx scenario context
  * @param state scenario state
  * @return true on success
  */
-static bool _add_sites(LinkedViewsState* state)
+static bool _add_sites(DvzScenarioContext* ctx, LinkedViewsState* state)
 {
     DvzLinkChannel* channel = dvz_link_channel(state->scene, "sites");
     if (channel == NULL)
         return false;
+    // Signed site ids: sites below the slice get negative ids. A link key holds the 64-bit
+    // pattern of the signed id, so queries return it unchanged.
     uint64_t keys[SITE_COUNT] = {0};
     for (uint32_t i = 0; i < SITE_COUNT; i++)
-        keys[i] = i + 1u;
+    {
+        const int64_t id = state->sites[i][1] >= SLICE_Y ? (int64_t)i + 1 : -((int64_t)i + 1);
+        keys[i] = (uint64_t)id;
+    }
     DvzVisual* spheres = _add_spheres(state, channel, keys);
     DvzVisual* points = spheres != NULL ? _add_projected(state, channel, keys) : NULL;
     if (points == NULL)
         return false;
     state->visual_ids[0] = dvz_visual_id(spheres);
     state->visual_ids[1] = dvz_visual_id(points);
+    // Named targets let the browser smoke check which visual a query resolved to.
+    if (dvz_scenario_register_visual(ctx, "sites_3d", spheres) != 0 ||
+        dvz_scenario_register_visual(ctx, "sites_2d", points) != 0)
+        return false;
 
     state->selection = dvz_selection(
         state->scene, &(DvzSelectionDesc){
@@ -604,7 +614,7 @@ static bool _scenario_init(DvzScenarioContext* ctx, void** out_user)
 
     ctx->figure = dvz_figure(ctx->scene, ctx->width, ctx->height, 0);
     return ctx->figure != NULL && _add_panels(ctx, state) && _add_slice(state) &&
-           _add_sites(state);
+           _add_sites(ctx, state);
 }
 
 

@@ -244,7 +244,10 @@ def build_scene():
     channel = dvz.dvz_link_channel(scene, b"sites")
     if not channel:
         raise RuntimeError("dvz_link_channel() failed")
-    keys = np.arange(1, SITE_COUNT + 1, dtype=np.uint64)
+    # Signed site ids: sites below the slice get negative ids. A link key holds the 64-bit
+    # pattern of the signed id, so queries return it unchanged.
+    ids = np.arange(1, SITE_COUNT + 1, dtype=np.int64)
+    keys = np.where(sites[:, 1] >= SLICE_Y, ids, -ids).astype(np.int64).view(np.uint64)
     spheres = _add_spheres(scene, panels[0], sites, channel, keys)
     points = _add_projected(scene, panels[1], sites, channel, keys)
     state = {

@@ -1006,6 +1006,83 @@ export class DatovizWasmScene {
     );
   }
 
+  /**
+   * Return the delivery snapshot of the last query result the C bridge pushed to the scene queue.
+   *
+   * The snapshot is the result as polling would have returned it at push time; a later scene
+   * change can still make the queued result poll as stale.
+   *
+   * 64-bit ids are decimal strings; `linkKeySigned` reads the link key as a signed 64-bit id.
+   * Returns null when no result has been observed yet.
+   */
+  observedQueryResult() {
+    this._requireAlive();
+    const Module = this.Module;
+    requireOk(
+      typeof Module._dvz_wasm_api_query_observed_words === "function",
+      "WASM module is stale or missing query observation exports; rebuild and redeploy the WebGPU assets",
+    );
+    const capacity = 32;
+    const ptr = Module._malloc(capacity * 4);
+    requireOk(ptr !== 0, "WASM allocation failed");
+    try {
+      const count = Module._dvz_wasm_api_query_observed_words(this.scene, ptr, capacity);
+      if (count === 0) {
+        return null;
+      }
+      const words = Array.from(Module.HEAPU32.subarray(ptr / 4, ptr / 4 + count));
+      requireOk(words[0] === 1 && words[1] === count, `unexpected query observation layout ${words[0]}`);
+      const u64 = (index) => (BigInt(words[index + 1]) << 32n) | BigInt(words[index]);
+      return {
+        sequence: words[2],
+        status: words[3],
+        hit: words[4] !== 0,
+        visualFamily: words[5],
+        profile: words[6],
+        resolvedTarget: words[7],
+        linkChannel: words[8],
+        requestId: u64(9).toString(),
+        freshnessSerial: u64(11).toString(),
+        sceneId: u64(13).toString(),
+        figureId: u64(15).toString(),
+        panelId: u64(17).toString(),
+        visualId: u64(19).toString(),
+        resolvedId: u64(21).toString(),
+        itemId: u64(23).toString(),
+        faceId: u64(25).toString(),
+        linkKey: u64(27).toString(),
+        linkKeySigned: BigInt.asIntN(64, u64(27)).toString(),
+      };
+    } finally {
+      Module._free(ptr);
+    }
+  }
+
+  /** Return the public id (decimal string) of a visual the scenario registered by name, or null. */
+  scenarioVisualId(name) {
+    this._requireAlive();
+    const Module = this.Module;
+    requireOk(
+      typeof Module._dvz_wasm_api_scenario_visual_id === "function",
+      "WASM module is stale or missing scenario visual id export; rebuild and redeploy the WebGPU assets",
+    );
+    const namePtr = allocCString(Module, name);
+    const out = Module._malloc(8);
+    try {
+      requireOk(out !== 0, "WASM allocation failed");
+      if (Module._dvz_wasm_api_scenario_visual_id(this.scene, namePtr, out) !== 0) {
+        return null;
+      }
+      const words = Module.HEAPU32.subarray(out / 4, out / 4 + 2);
+      return ((BigInt(words[1]) << 32n) | BigInt(words[0])).toString();
+    } finally {
+      if (out !== 0) {
+        Module._free(out);
+      }
+      Module._free(namePtr);
+    }
+  }
+
   _requireAlive() {
     requireOk(this.scene !== 0, "WASM scene has been destroyed");
   }

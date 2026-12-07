@@ -56,6 +56,43 @@ static void _remove_pending_query_at(DvzScene* scene, uint32_t index)
 
 
 
+/**
+ * Push one query result to the scene queue and keep a delivery snapshot of it.
+ *
+ * The snapshot is the form dvz_scene_poll_query() would return at push time. It advances only
+ * when the push succeeds and the queue keeps the result; a superseded result, which the queue
+ * drops, or a failed push leaves it unchanged. Later scene changes can still make the queued
+ * result poll as stale.
+ *
+ * @param scene the WASM scene
+ * @param panel the panel
+ * @param freshness_serial the originating freshness serial
+ * @param stamp the freshness stamp the result was computed against
+ * @param result the result
+ * @return true on success
+ */
+static bool _push_observed_query_result(
+    DvzWasmApiScene* scene, DvzPanel* panel, uint64_t freshness_serial,
+    const DvzSceneQueryStamp* stamp, const DvzQueryResult* result)
+{
+    ANN(scene);
+    ANN(scene->scene);
+    ANN(result);
+    DvzQueryResult delivered = {0};
+    const bool kept = _scene_query_result_delivery(
+        scene->scene, panel, freshness_serial, stamp, result, &delivered);
+    if (!_scene_query_push_result_stamped(scene->scene, panel, freshness_serial, stamp, result))
+        return false;
+    if (kept)
+    {
+        scene->observed_query = delivered;
+        scene->observed_query_count++;
+    }
+    return true;
+}
+
+
+
 static bool _push_immediate_query_result(
     DvzWasmApiScene* scene, DvzPanel* panel, uint64_t freshness_serial,
     const DvzQueryResult* result)
@@ -63,7 +100,9 @@ static bool _push_immediate_query_result(
     ANN(scene);
     ANN(scene->scene);
     ANN(result);
-    return _dvz_scene_query_push_result(scene->scene, panel, freshness_serial, result);
+    DvzSceneQueryStamp stamp = {0};
+    (void)_scene_query_stamp_capture(panel, &stamp);
+    return _push_observed_query_result(scene, panel, freshness_serial, &stamp, result);
 }
 
 
@@ -520,8 +559,7 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
         // destroyed visuals, and never report the old hit as current.
         const uint64_t stale_serial = scene->query_pending.freshness_serial;
         _clear_query(scene);
-        if (!_scene_query_push_result_stamped(
-                scene->scene, stamp_panel, stale_serial, &stamp, &result))
+        if (!_push_observed_query_result(scene, stamp_panel, stale_serial, &stamp, &result))
             return _fail(scene, "WASM query result queue push failed");
         return 0;
     }
@@ -534,8 +572,7 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
         DvzPanel* panel = scene->query_panel;
         const uint64_t freshness_serial = scene->query_pending.freshness_serial;
         _clear_query(scene);
-        if (!_scene_query_push_result_stamped(
-                scene->scene, panel, freshness_serial, &stamp, &result))
+        if (!_push_observed_query_result(scene, panel, freshness_serial, &stamp, &result))
             return _fail(scene, "WASM query result queue push failed");
         return 0;
     }
@@ -567,7 +604,127 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
     DvzPanel* panel = scene->query_panel;
     const uint64_t freshness_serial = scene->query_pending.freshness_serial;
     _clear_query(scene);
-    if (!_scene_query_push_result_stamped(scene->scene, panel, freshness_serial, &stamp, &result))
+    if (!_push_observed_query_result(scene, panel, freshness_serial, &stamp, &result))
         return _fail(scene, "WASM query result queue push failed");
     return 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  Query result observation                                                                     */
+/*************************************************************************************************/
+
+#define DVZ_WASM_QUERY_RESULT_WORDS_VERSION 1u
+#define DVZ_WASM_QUERY_RESULT_WORD_COUNT    29u
+
+
+
+/**
+ * Store a u64 as two little-endian u32 words, low word first.
+ *
+ * @param words output words
+ * @param index index of the low word
+ * @param value value to store
+ */
+static void _put_u64_words(uint32_t* words, uint32_t index, uint64_t value)
+{
+    words[index] = (uint32_t)(value & 0xFFFFFFFFu);
+    words[index + 1] = (uint32_t)(value >> 32);
+}
+
+
+
+/**
+ * Return how many query results the bridge has delivered to the scene queue.
+ *
+ * Superseded results, which the queue drops, and failed pushes are not counted.
+ *
+ * @param scene_handle WASM scene handle
+ * @return the observed result count
+ */
+EMSCRIPTEN_KEEPALIVE
+uint32_t dvz_wasm_api_query_observed_count(uint32_t scene_handle)
+{
+    DvzWasmApiScene* scene = _scene(scene_handle);
+    return scene != NULL ? scene->observed_query_count : 0;
+}
+
+
+
+/**
+ * Copy the delivery snapshot of the last query result the bridge pushed into u32 words.
+ *
+ * The snapshot is the result as dvz_scene_poll_query() would have returned it at push time;
+ * a scene change after the push can still make the queued result poll as stale.
+ *
+ * Layout (version 1): 0 version, 1 word count, 2 observation sequence, 3 status, 4 hit,
+ * 5 visual family, 6 profile, 7 resolved target, 8 link channel, then little-endian u64 pairs
+ * (low word first): 9 request id, 11 freshness serial, 13 scene id, 15 figure id, 17 panel id,
+ * 19 visual id, 21 resolved id, 23 item id, 25 face id, 27 link key.
+ *
+ * @param scene_handle WASM scene handle
+ * @param words output words
+ * @param capacity output capacity in words
+ * @return the number of words written, or 0 when no result was observed or capacity is short
+ */
+EMSCRIPTEN_KEEPALIVE
+uint32_t
+dvz_wasm_api_query_observed_words(uint32_t scene_handle, uint32_t* words, uint32_t capacity)
+{
+    DvzWasmApiScene* scene = _scene(scene_handle);
+    if (scene == NULL || words == NULL || capacity < DVZ_WASM_QUERY_RESULT_WORD_COUNT ||
+        scene->observed_query_count == 0)
+        return 0;
+    const DvzQueryResult* r = &scene->observed_query;
+    words[0] = DVZ_WASM_QUERY_RESULT_WORDS_VERSION;
+    words[1] = DVZ_WASM_QUERY_RESULT_WORD_COUNT;
+    words[2] = scene->observed_query_count;
+    words[3] = (uint32_t)r->status;
+    words[4] = r->hit ? 1u : 0u;
+    words[5] = (uint32_t)r->visual_family;
+    words[6] = (uint32_t)r->profile;
+    words[7] = (uint32_t)r->resolved_target;
+    words[8] = r->link_channel;
+    _put_u64_words(words, 9, r->request_id);
+    _put_u64_words(words, 11, r->freshness_serial);
+    _put_u64_words(words, 13, r->scene_id);
+    _put_u64_words(words, 15, r->figure_id);
+    _put_u64_words(words, 17, r->panel_id);
+    _put_u64_words(words, 19, r->visual_id);
+    _put_u64_words(words, 21, r->resolved_id);
+    _put_u64_words(words, 23, r->item_id);
+    _put_u64_words(words, 25, r->face_id);
+    _put_u64_words(words, 27, r->link_key);
+    return DVZ_WASM_QUERY_RESULT_WORD_COUNT;
+}
+
+
+
+/**
+ * Return the public id of a visual the active scenario registered under a name.
+ *
+ * @param scene_handle WASM scene handle
+ * @param name registered visual target name
+ * @param out_words output id as two little-endian u32 words (low word first)
+ * @return 0 on success, -1 when the scenario has no visual with that name
+ */
+EMSCRIPTEN_KEEPALIVE
+int dvz_wasm_api_scenario_visual_id(uint32_t scene_handle, const char* name, uint32_t* out_words)
+{
+    DvzWasmApiScene* scene = _scene(scene_handle);
+    if (scene == NULL || scene->scene == NULL || !scene->scenario_active || name == NULL ||
+        out_words == NULL)
+        return -1;
+    const DvzScenarioContext* ctx = &scene->scenario_ctx;
+    for (uint32_t i = 0; i < ctx->visual_target_count; i++)
+    {
+        const DvzScenarioVisualTarget* target = &ctx->visual_targets[i];
+        if (target->name != NULL && target->visual != NULL && strcmp(target->name, name) == 0)
+        {
+            _put_u64_words(out_words, 0, _scene_visual_public_id(scene->scene, target->visual));
+            return 0;
+        }
+    }
+    return -1;
 }
