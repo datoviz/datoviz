@@ -64,7 +64,6 @@ typedef struct ControllerTurntableState
 {
     DvzGeometry* geometry;
     DvzTurntable* turntable;
-    DvzCamera* camera;
 } ControllerTurntableState;
 
 
@@ -104,8 +103,7 @@ static bool _scenario_init(DvzScenarioContext* ctx, void** out_user)
     DvzCameraDesc camera = example_controller_camera_desc();
     if (dvz_panel_set_camera_desc(panel, &camera) != 0)
         return false;
-    state->camera = dvz_panel_camera(panel);
-    if (state->camera == NULL)
+    if (dvz_panel_camera(panel) == NULL)
         return false;
     if (!example_add_graphite_cyan_xz_reference_grid(
             panel, EXAMPLE_CONTROLLER_GRID_ORIGIN_Y, true))
@@ -148,7 +146,6 @@ static void _scenario_frame(DvzScenarioContext* ctx, void* user)
 
     ControllerTurntableState* state = (ControllerTurntableState*)user;
     ExamplePreviewTurntableDesc desc = example_preview_turntable_cube_desc();
-    (void)dvz_turntable_set_camera(state->turntable, state->camera);
     example_preview_turntable(
         state->turntable, ctx->preview_frame_index, ctx->preview_frame_count, &desc);
 }

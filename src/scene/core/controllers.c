@@ -103,6 +103,7 @@ void _scene_controller_destroy(DvzController* controller)
     }
     if (controller->turntable != NULL)
     {
+        _dvz_turntable_pose_observer(controller->turntable, NULL, NULL);
         dvz_turntable_destroy(controller->turntable);
         controller->turntable = NULL;
     }
@@ -822,6 +823,31 @@ static void _scene_apply_controller_to_bound_panels(DvzController* controller)
 
 
 /**
+ * Publish a programmatic turntable pose mutation through the canonical scene update path.
+ *
+ * The low-level turntable calls this private observer after reset, pivot, orbit, dolly and pan.
+ * It applies the shared pose to every bound panel camera, propagates links once and requests the
+ * affected figures. Pointer dispatch mutes the observer and publishes once itself.
+ *
+ * @param turntable the mutated turntable payload
+ * @param user_data the stable scene controller slot that owns the payload
+ */
+static void _scene_turntable_pose_changed(DvzTurntable* turntable, void* user_data)
+{
+    DvzController* controller = (DvzController*)user_data;
+    if (!_scene_controller_link_endpoint_valid(controller) ||
+        controller->type != DVZ_CONTROLLER_TYPE_TURNTABLE || controller->turntable != turntable)
+    {
+        return;
+    }
+    _scene_apply_controller_to_bound_panels(controller);
+    _scene_controller_links_propagate_from(controller);
+    _scene_notify_controller_figures(controller);
+}
+
+
+
+/**
  * Convert a pointer event from figure coordinates to panel-local coordinates.
  *
  * @param ev input event
@@ -1114,11 +1140,15 @@ static bool _scene_panel_dispatch_pointer_controller(
         vec2 old_size = {turntable->viewport_size[0], turntable->viewport_size[1]};
         bool old_has_viewport = turntable->has_viewport;
         DvzCamera* old_camera = turntable->camera;
+        bool old_observer_muted = turntable->pose_observer_muted;
         DvzPointerEvent local = {0};
         _scene_panel_local_pointer(ev, x, y, &local);
         dvz_turntable_viewport(turntable, 0.0f, 0.0f, w, h);
         dvz_turntable_set_camera(turntable, panel->camera);
+        // The consumed branch below publishes once; avoid a second publish from the mutation.
+        turntable->pose_observer_muted = true;
         consumed = dvz_turntable_pointer(turntable, &local);
+        turntable->pose_observer_muted = old_observer_muted;
         glm_vec2_copy(old_origin, turntable->viewport_origin);
         glm_vec2_copy(old_size, turntable->viewport_size);
         turntable->has_viewport = old_has_viewport;
@@ -1399,6 +1429,9 @@ DvzController* dvz_turntable(DvzScene* scene, const DvzTurntableDesc* desc)
         _scene_controller_destroy(controller);
         return NULL;
     }
+    // Controller slots live in a fixed scene array and the payload is freed with the slot.
+    _dvz_turntable_pose_observer(
+        controller->turntable, _scene_turntable_pose_changed, controller);
     return controller;
 }
 

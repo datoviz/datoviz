@@ -300,6 +300,27 @@ static void _turntable_update_angles_from_eye(DvzTurntable* turntable)
 
 
 /**
+ * Apply and publish a pose mutation.
+ *
+ * Keeps the explicit-camera contract unchanged, then notifies the private observer once.
+ * Camera attachment and apply-only calls do not notify. A later pose mutation from a host
+ * callback publishes its own state; no payload access follows the observer call.
+ *
+ * @param turntable the turntable controller
+ */
+static void _turntable_pose_changed(DvzTurntable* turntable)
+{
+    ANN(turntable);
+    (void)dvz_turntable_apply_camera(turntable);
+    DvzTurntablePoseObserver observer = turntable->pose_observer;
+    if (observer == NULL || turntable->pose_observer_muted)
+        return;
+    observer(turntable, turntable->pose_observer_data);
+}
+
+
+
+/**
  * Return whether a pointer event is inside the viewport.
  *
  * @param turntable the turntable controller
@@ -527,7 +548,7 @@ DvzResult dvz_turntable_reset(DvzTurntable* turntable)
     turntable->pitch = _turntable_clamp_pitch(turntable, turntable->pitch_init);
     turntable->interacting = false;
     _turntable_update_eye(turntable);
-    (void)dvz_turntable_apply_camera(turntable);
+    _turntable_pose_changed(turntable);
     return DVZ_OK;
 }
 
@@ -589,7 +610,7 @@ DvzResult dvz_turntable_pivot(DvzTurntable* turntable, vec3 pivot)
     _turntable_update_angles_from_eye(turntable);
     turntable->pivot_marker_visible = true;
     turntable->pivot_marker_time_left = DVZ_TURNTABLE_MARKER_S;
-    (void)dvz_turntable_apply_camera(turntable);
+    _turntable_pose_changed(turntable);
     return DVZ_OK;
 }
 
@@ -615,7 +636,7 @@ DvzResult dvz_turntable_orbit(DvzTurntable* turntable, float yaw_delta, float pi
     turntable->pivot_marker_visible = true;
     turntable->pivot_marker_time_left = DVZ_TURNTABLE_MARKER_S;
     _turntable_update_eye(turntable);
-    (void)dvz_turntable_apply_camera(turntable);
+    _turntable_pose_changed(turntable);
     return DVZ_OK;
 }
 
@@ -633,7 +654,7 @@ DvzResult dvz_turntable_dolly(DvzTurntable* turntable, float amount)
         return DVZ_ERROR;
     turntable->distance = _turntable_clamp_distance(turntable, turntable->distance + amount);
     _turntable_update_eye(turntable);
-    (void)dvz_turntable_apply_camera(turntable);
+    _turntable_pose_changed(turntable);
     return DVZ_OK;
 }
 
@@ -661,7 +682,7 @@ DvzResult dvz_turntable_pan(DvzTurntable* turntable, float right_amount, float u
     glm_vec3_add(turntable->eye, delta, turntable->eye);
     turntable->pivot_marker_visible = true;
     turntable->pivot_marker_time_left = DVZ_TURNTABLE_MARKER_S;
-    (void)dvz_turntable_apply_camera(turntable);
+    _turntable_pose_changed(turntable);
     return DVZ_OK;
 }
 
@@ -681,6 +702,27 @@ DvzResult dvz_turntable_set_camera(DvzTurntable* turntable, DvzCamera* camera)
     if (camera == NULL)
         return DVZ_OK;
     return dvz_turntable_apply_camera(turntable);
+}
+
+
+
+/**
+ * Install or clear the private pose observer of a turntable.
+ *
+ * The observer does not own the turntable, and the turntable does not own the observer data.
+ * Its owner must clear it, or destroy the turntable, before the observer data becomes invalid.
+ *
+ * @param turntable the turntable controller
+ * @param observer observer called after pose mutations, or NULL to clear
+ * @param user_data borrowed observer owner
+ */
+void _dvz_turntable_pose_observer(
+    DvzTurntable* turntable, DvzTurntablePoseObserver observer, void* user_data)
+{
+    if (turntable == NULL)
+        return;
+    turntable->pose_observer = observer;
+    turntable->pose_observer_data = observer != NULL ? user_data : NULL;
 }
 
 
@@ -849,5 +891,6 @@ void dvz_turntable_destroy(DvzTurntable* turntable)
 {
     if (turntable == NULL)
         return;
+    _dvz_turntable_pose_observer(turntable, NULL, NULL);
     dvz_free(turntable);
 }

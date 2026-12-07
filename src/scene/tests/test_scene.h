@@ -127,6 +127,16 @@ int test_turntable_double_click_resets(TstContext* suite, const TstCase* item);
 
 int test_turntable_scene_binding_uses_panel_input(TstContext* suite, const TstCase* item);
 
+int test_turntable_scene_orbit_updates_bound_panels(TstContext* suite, const TstCase* item);
+
+int test_turntable_scene_pan_dolly_pivot_reset(TstContext* suite, const TstCase* item);
+
+int test_turntable_scene_input_orbit_publishes_once(TstContext* suite, const TstCase* item);
+
+int test_turntable_scene_destroy_rebind_safe(TstContext* suite, const TstCase* item);
+
+int test_turntable_explicit_camera_contract(TstContext* suite, const TstCase* item);
+
 int test_scene_animation(TstSuite* suite);
 
 int test_scene_animation_offline_timer_every_frame(TstContext* suite, const TstCase* item);
@@ -1618,3 +1628,5 @@ int test_scene_builtin_shader_precompiled_variants(TstContext* suite, const TstC
 int test_scene_builtin_shader_missing_spirv_warns(TstContext* suite, const TstCase* item);
 
 int test_app_offscreen_paused_view_does_not_exhaust_frames(TstContext* suite, const TstCase* item);
+
+int test_turntable_scene_nested_pose_publication(TstContext* suite, const TstCase* item);

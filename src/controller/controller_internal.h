@@ -132,6 +132,19 @@ struct DvzFly
 
 
 
+/**
+ * Private observer called after a turntable pose mutation.
+ *
+ * Scene-owned turntables use it to publish programmatic pose changes to every bound panel
+ * camera. Viewport, camera-attachment and apply-only calls never invoke it.
+ *
+ * @param turntable mutated turntable
+ * @param user_data borrowed observer owner
+ */
+typedef void (*DvzTurntablePoseObserver)(DvzTurntable* turntable, void* user_data);
+
+
+
 struct DvzTurntable
 {
     int flags;
@@ -170,7 +183,20 @@ struct DvzTurntable
     double pivot_marker_time_left;
 
     DvzCamera* camera;
+
+    DvzTurntablePoseObserver pose_observer; /* private scene owner hook, or NULL */
+    void* pose_observer_data;               /* borrowed; owner outlives the payload */
+    bool pose_observer_muted;               /* outer pointer-dispatch suppression */
 };
+
+/**
+ * Install or clear the private pose observer of a turntable.
+ * @param turntable turntable controller
+ * @param observer observer called after pose mutations, or NULL to clear
+ * @param user_data borrowed observer owner
+ */
+void _dvz_turntable_pose_observer(
+    DvzTurntable* turntable, DvzTurntablePoseObserver observer, void* user_data);
 
 /**
  * Evaluate the world translation for the current pointer orbit.
