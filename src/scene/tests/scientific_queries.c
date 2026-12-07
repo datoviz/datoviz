@@ -31,6 +31,7 @@
 #include "_visual_internal.h"
 #include "datoviz/app.h"
 #include "datoviz/canvas.h"
+#include "datoviz/geom.h"
 #include "datoviz/scene.h"
 #include "frame_plan/emit.h"
 #include "scientific.h"
@@ -1664,13 +1665,270 @@ static int test_scientific_queries_vertex_alpha_corner(TstContext* suite, const 
 }
 
 
+/**
+ * Create the bank-bound front mesh: the `_sq_mesh` quad as two triangles with separate vertices,
+ * indexed, with one state-bank slot per triangle and signed FACE link keys.
+ *
+ * @param fx fixture
+ * @param z quad depth
+ * @param mode alpha mode
+ * @param channel FACE link channel
+ * @param faces FACE link keys of faces 0 and 1
+ * @param out_bank output state bank
+ * @return the mesh
+ */
+static DvzVisual* _sq_bank_mesh(
+    SqFixture* fx, float z, DvzAlphaMode mode, DvzLinkChannel* channel, const uint64_t faces[2],
+    DvzItemStateBuffer** out_bank)
+{
+    DvzVisual* mesh = dvz_mesh(fx->scene, 0);
+    ANN(mesh);
+    DvzGeometry* geometry = dvz_geometry(6, 6);
+    ANN(geometry);
+    const double pos[6][2] = {{-1.0, -1.0}, {-1.0, 0.6}, {0.6, -1.0},
+                              {0.6, -1.0},  {-1.0, 0.6}, {0.6, 0.6}};
+    for (uint32_t i = 0; i < 6; i++)
+    {
+        geometry->positions[i][0] = pos[i][0];
+        geometry->positions[i][1] = pos[i][1];
+        geometry->positions[i][2] = z;
+        geometry->normals[i][2] = 1.0;
+        geometry->colors[i] = (DvzColor){60, 200, 90, 255};
+        geometry->indices[i] = i;
+    }
+    bool ok = dvz_mesh_set_geometry(mesh, geometry) == DVZ_OK;
+    dvz_geometry_destroy(geometry);
+    ok = ok && dvz_visual_set_query_capabilities(
+                   mesh, DVZ_QUERY_CAPABILITY_ITEM | DVZ_QUERY_CAPABILITY_FACE) == DVZ_OK;
+    ok = ok && dvz_visual_set_alpha_mode(mesh, mode) == DVZ_OK;
+    ok = ok &&
+         dvz_visual_set_target_link_keys(mesh, DVZ_SCENE_TARGET_FACE, channel, faces, 2) == DVZ_OK;
+    DvzItemStateBufferDesc desc = dvz_item_state_buffer_desc();
+    desc.slot_count = 2;
+    DvzItemStateBuffer* bank = dvz_item_state_buffer(fx->scene, &desc);
+    ok = ok && bank != NULL;
+    const uint32_t slots[6] = {0, 0, 0, 1, 1, 1};
+    ok = ok && dvz_visual_set_item_state_buffer(mesh, bank, slots, 6) == DVZ_OK;
+    *out_bank = bank;
+    return ok ? mesh : NULL;
+}
+
+
+
+/**
+ * Query the panel centre (front face 1) and a pixel inside front face 0, and check which visual
+ * and face answer.
+ *
+ * @param fx fixture
+ * @param front bank-bound front mesh
+ * @param back mesh behind it
+ * @param centre_front whether the front mesh must answer at the centre
+ * @param centre_face expected front face id at the centre
+ * @param centre_key expected front FACE link key at the centre
+ * @param side_face expected front face id at the face-0 pixel
+ * @param side_key expected front FACE link key at the face-0 pixel
+ * @return 0 on success
+ */
+static int _sq_bank_expect(
+    SqFixture* fx, DvzVisual* front, DvzVisual* back, bool centre_front, uint64_t centre_face,
+    uint64_t centre_key, uint64_t side_face, uint64_t side_key)
+{
+    DvzQueryResult face = {0};
+    AT(_sq_query(fx, DVZ_SCENE_TARGET_FACE, &face) == 0);
+    AT(face.status == DVZ_QUERY_STATUS_HIT);
+    AT(face.visual_id == _sq_id(fx, centre_front ? front : back));
+    if (centre_front)
+    {
+        AT(face.face_id == centre_face);
+        AT(face.link_key == centre_key);
+    }
+    DvzQueryResult hit = {0};
+    AT(_sq_query(fx, DVZ_SCENE_TARGET_ITEM, &hit) == 0);
+    AT(hit.status == DVZ_QUERY_STATUS_HIT);
+    AT(hit.visual_id == _sq_id(fx, centre_front ? front : back));
+    /* Pixel (16.5, 46.5) lies in front face 0 and in the back quad. */
+    AT(_sq_query_px(fx, 16.5, 46.5, DVZ_SCENE_TARGET_FACE, &face) == 0);
+    AT(face.status == DVZ_QUERY_STATUS_HIT);
+    AT(face.visual_id == _sq_id(fx, front));
+    AT(face.face_id == side_face);
+    AT(face.link_key == side_key);
+    return 0;
+}
+
+
+
+/**
+ * Authored coverage of a bank-bound mesh decides what queries hit; bank decoration does not.
+ *
+ * In front of an opaque mesh, a bank-bound indexed mesh answers FACE/ITEM queries with its signed
+ * face keys. Hiding the visual, giving the centre triangle zero authored alpha, or replacing the
+ * index buffer without that triangle (with matching face keys) each makes the mesh behind answer
+ * at the centre while the remaining triangle keeps answering. A bank word and style that make
+ * the centre slot fully transparent are decoration: they change neither the query inputs nor
+ * the result. Runs for OPAQUE and WBOIT front meshes in both attachment orders, and alone in the
+ * panel for index replacement and a same-cardinality index permutation.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return 0 on success
+ */
+static int test_scientific_queries_bank_mesh_coverage(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    const DvzAlphaMode modes[2] = {DVZ_ALPHA_OPAQUE, DVZ_ALPHA_WBOIT};
+    const uint64_t faces[2] = {SQ_KEY_NEG315, SQ_KEY_HIGHBIT};
+    for (uint32_t config = 0; config < 4; config++)
+    {
+        SqFixture fx = {0};
+        AT(_sq_scene(&fx) == 0);
+        DvzLinkChannel* channel = dvz_link_channel(fx.scene, "faces");
+        ANN(channel);
+        DvzItemStateBuffer* bank = NULL;
+        DvzVisual* front = _sq_bank_mesh(&fx, SQ_NEAR, modes[config & 1u], channel, faces, &bank);
+        DvzVisual* back =
+            _sq_mesh(&fx, SQ_FAR, DVZ_QUERY_CAPABILITY_ITEM | DVZ_QUERY_CAPABILITY_FACE, 255);
+        AT(_sq_attach(&fx, back, front, (config & 2u) != 0) == 0);
+        bool opened = false;
+        AT(_sq_open(suite, &fx, &opened) == 0);
+        if (!opened)
+        {
+            _sq_close(&fx);
+            return 0;
+        }
+        AT(_sq_bank_expect(&fx, front, back, true, 1, faces[1], 0, faces[0]) == 0);
+
+        /* Bank decoration: the selected centre slot is styled fully transparent. */
+        DvzSceneQueryStamp stamp = {0};
+        AT(_scene_query_stamp_capture(fx.panel, &stamp));
+        const uint64_t revision = fx.figure->query_input_revision;
+        DvzSelectionVisualStyle selection = dvz_selection_visual_style();
+        selection.selected_visual_flags = DVZ_ITEM_STATE_VISUAL_ALPHA;
+        selection.selected_alpha = 0.0f;
+        selection.unselected_visual_flags = DVZ_ITEM_STATE_VISUAL_NONE;
+        DvzItemStateVisualStyle hovered = dvz_item_state_visual_style();
+        AT(dvz_item_state_buffer_style(bank, &selection, &hovered, true) == DVZ_OK);
+        const uint32_t slot = 1;
+        const uint32_t word = DVZ_ITEM_STATE_SELECTED;
+        AT(dvz_item_state_buffer_update(bank, &slot, &word, 1) == DVZ_OK);
+        AT(_scene_query_stamp_current(fx.panel, &stamp));
+        AT(fx.figure->query_input_revision == revision);
+        AT(_sq_bank_expect(&fx, front, back, true, 1, faces[1], 0, faces[0]) == 0);
+
+        /* Authored visibility. */
+        AT(dvz_visual_set_visible(front, false) == DVZ_OK);
+        DvzQueryResult hit = {0};
+        AT(_sq_query(&fx, DVZ_SCENE_TARGET_ITEM, &hit) == 0);
+        AT(hit.status == DVZ_QUERY_STATUS_HIT);
+        AT(hit.visual_id == _sq_id(&fx, back));
+        AT(_sq_query_px(&fx, 16.5, 46.5, DVZ_SCENE_TARGET_ITEM, &hit) == 0);
+        AT(hit.visual_id == _sq_id(&fx, back));
+        AT(dvz_visual_set_visible(front, true) == DVZ_OK);
+        AT(_sq_bank_expect(&fx, front, back, true, 1, faces[1], 0, faces[0]) == 0);
+
+        /* Zero authored alpha on the centre triangle only. */
+        DvzColor colors[6] = {0};
+        for (uint32_t i = 0; i < 6; i++)
+            colors[i] = (DvzColor){60, 200, 90, i < 3 ? 255 : 0};
+        AT(dvz_visual_set_data(front, "color", colors, 6) == 0);
+        AT(_sq_bank_expect(&fx, front, back, false, 0, 0, 0, faces[0]) == 0);
+        for (uint32_t i = 0; i < 6; i++)
+            colors[i].a = 255;
+        AT(dvz_visual_set_data(front, "color", colors, 6) == 0);
+        AT(_sq_bank_expect(&fx, front, back, true, 1, faces[1], 0, faces[0]) == 0);
+
+        /* Index replacement: keep face 0 only, with its key, as downstream region filters do. */
+        const DvzIndex kept[3] = {0, 1, 2};
+        AT(dvz_visual_set_index_data(front, kept, 3) == DVZ_OK);
+        AT(dvz_visual_set_target_link_keys(front, DVZ_SCENE_TARGET_FACE, channel, faces, 1) ==
+           DVZ_OK);
+        AT(_sq_bank_expect(&fx, front, back, false, 0, 0, 0, faces[0]) == 0);
+        /* Keep the centre triangle only: it becomes face 0 with the high-bit key. */
+        const DvzIndex centre[3] = {3, 4, 5};
+        AT(dvz_visual_set_index_data(front, centre, 3) == DVZ_OK);
+        AT(dvz_visual_set_target_link_keys(front, DVZ_SCENE_TARGET_FACE, channel, &faces[1], 1) ==
+           DVZ_OK);
+        DvzQueryResult face = {0};
+        AT(_sq_query(&fx, DVZ_SCENE_TARGET_FACE, &face) == 0);
+        AT(face.status == DVZ_QUERY_STATUS_HIT);
+        AT(face.visual_id == _sq_id(&fx, front));
+        AT(face.face_id == 0);
+        AT(face.link_key == faces[1]);
+        AT(_sq_query_px(&fx, 16.5, 46.5, DVZ_SCENE_TARGET_FACE, &face) == 0);
+        AT(face.visual_id == _sq_id(&fx, back));
+        _sq_close(&fx);
+    }
+
+    /* Alone in its panel, the mesh takes the single-visual route with cached query geometry:
+     * replacing the index buffer must still remove the dropped triangle. */
+    for (uint32_t config = 0; config < 2; config++)
+    {
+        SqFixture fx = {0};
+        AT(_sq_scene(&fx) == 0);
+        DvzLinkChannel* channel = dvz_link_channel(fx.scene, "faces");
+        ANN(channel);
+        DvzItemStateBuffer* bank = NULL;
+        DvzVisual* front = _sq_bank_mesh(&fx, SQ_NEAR, modes[config], channel, faces, &bank);
+        ANN(front);
+        AT(dvz_panel_add_visual(fx.panel, front, NULL) == DVZ_OK);
+        bool opened = false;
+        AT(_sq_open(suite, &fx, &opened) == 0);
+        if (!opened)
+        {
+            _sq_close(&fx);
+            return 0;
+        }
+        DvzQueryResult face = {0};
+        AT(_sq_query(&fx, DVZ_SCENE_TARGET_FACE, &face) == 0);
+        AT(face.status == DVZ_QUERY_STATUS_HIT);
+        AT(face.face_id == 1);
+        AT(face.link_key == faces[1]);
+        const DvzIndex kept[3] = {0, 1, 2};
+        AT(dvz_visual_set_index_data(front, kept, 3) == DVZ_OK);
+        AT(dvz_visual_set_target_link_keys(front, DVZ_SCENE_TARGET_FACE, channel, faces, 1) ==
+           DVZ_OK);
+        AT(_sq_query(&fx, DVZ_SCENE_TARGET_FACE, &face) == 0);
+        AT(face.status == DVZ_QUERY_STATUS_MISS);
+        AT(!face.hit);
+        AT(_sq_query_px(&fx, 16.5, 46.5, DVZ_SCENE_TARGET_FACE, &face) == 0);
+        AT(face.status == DVZ_QUERY_STATUS_HIT);
+        AT(face.visual_id == _sq_id(&fx, front));
+        AT(face.face_id == 0);
+        AT(face.link_key == faces[0]);
+
+        /* Same-cardinality permutation with unchanged FACE keys: only the index contents move,
+         * so each triangle answers with the face id and key of its new draw position. */
+        const DvzIndex both[6] = {0, 1, 2, 3, 4, 5};
+        AT(dvz_visual_set_index_data(front, both, 6) == DVZ_OK);
+        AT(dvz_visual_set_target_link_keys(front, DVZ_SCENE_TARGET_FACE, channel, faces, 2) ==
+           DVZ_OK);
+        AT(_sq_query(&fx, DVZ_SCENE_TARGET_FACE, &face) == 0);
+        AT(face.status == DVZ_QUERY_STATUS_HIT);
+        AT(face.face_id == 1);
+        AT(face.link_key == faces[1]);
+        const DvzIndex swapped[6] = {3, 4, 5, 0, 1, 2};
+        AT(dvz_visual_set_index_data(front, swapped, 6) == DVZ_OK);
+        AT(_sq_query(&fx, DVZ_SCENE_TARGET_FACE, &face) == 0);
+        AT(face.status == DVZ_QUERY_STATUS_HIT);
+        AT(face.face_id == 0);
+        AT(face.link_key == faces[0]);
+        AT(_sq_query_px(&fx, 16.5, 46.5, DVZ_SCENE_TARGET_FACE, &face) == 0);
+        AT(face.status == DVZ_QUERY_STATUS_HIT);
+        AT(face.face_id == 1);
+        AT(face.link_key == faces[1]);
+        _sq_close(&fx);
+    }
+    return 0;
+}
+
+
 
 #endif
 
 
 
 /*************************************************************************************************/
-/*  Registration                                                                                 */
+/*  Registration                                                                               */
 /*************************************************************************************************/
 
 void _test_scientific_queries_register(TstSuite* suite, const char* tags)
@@ -1716,5 +1974,8 @@ void _test_scientific_queries_register(TstSuite* suite, const char* tags)
     _test_scientific_add_gpu_case(
         suite, "scientific_queries_vertex_alpha_corner",
         test_scientific_queries_vertex_alpha_corner, tags);
+    _test_scientific_add_gpu_case(
+        suite, "scientific_queries_bank_mesh_coverage", test_scientific_queries_bank_mesh_coverage,
+        tags);
 #endif
 }
