@@ -1038,21 +1038,21 @@ static int test_scientific_queries_two_meshes_nearest(TstContext* suite, const T
         SqFixture fx = {0};
         AT(_sq_scene(&fx) == 0);
         uint32_t caps = DVZ_QUERY_CAPABILITY_ITEM | DVZ_QUERY_CAPABILITY_FACE;
-        DvzVisual* near = _sq_mesh(&fx, SQ_NEAR, caps, 255);
-        DvzVisual* far = _sq_mesh(&fx, SQ_FAR, caps, 255);
+        DvzVisual* near_mesh = _sq_mesh(&fx, SQ_NEAR, caps, 255);
+        DvzVisual* far_mesh = _sq_mesh(&fx, SQ_FAR, caps, 255);
         DvzLinkChannel* channel = dvz_link_channel(fx.scene, "regions");
         ANN(channel);
         uint64_t near_item[1] = {SQ_KEY_NEG315};
         uint64_t near_faces[2] = {SQ_KEY_HIGHBIT, SQ_KEY_INT64MIN};
         uint64_t far_item[1] = {7};
         uint64_t far_faces[2] = {11, 12};
-        AT(dvz_visual_set_link_keys(near, channel, near_item, 1) == DVZ_OK);
+        AT(dvz_visual_set_link_keys(near_mesh, channel, near_item, 1) == DVZ_OK);
         AT(dvz_visual_set_target_link_keys(
-               near, DVZ_SCENE_TARGET_FACE, channel, near_faces, 2) == DVZ_OK);
-        AT(dvz_visual_set_link_keys(far, channel, far_item, 1) == DVZ_OK);
+               near_mesh, DVZ_SCENE_TARGET_FACE, channel, near_faces, 2) == DVZ_OK);
+        AT(dvz_visual_set_link_keys(far_mesh, channel, far_item, 1) == DVZ_OK);
         AT(dvz_visual_set_target_link_keys(
-               far, DVZ_SCENE_TARGET_FACE, channel, far_faces, 2) == DVZ_OK);
-        AT(_sq_attach(&fx, near, far, order == 1) == 0);
+               far_mesh, DVZ_SCENE_TARGET_FACE, channel, far_faces, 2) == DVZ_OK);
+        AT(_sq_attach(&fx, near_mesh, far_mesh, order == 1) == 0);
         bool opened = false;
         AT(_sq_open(suite, &fx, &opened) == 0);
         if (!opened)
@@ -1065,7 +1065,7 @@ static int test_scientific_queries_two_meshes_nearest(TstContext* suite, const T
         AT(_sq_query(&fx, DVZ_SCENE_TARGET_FACE, &face) == 0);
         AT(face.status == DVZ_QUERY_STATUS_HIT);
         AT(face.hit);
-        AT(face.visual_id == _sq_id(&fx, near));
+        AT(face.visual_id == _sq_id(&fx, near_mesh));
         AT(face.visual_family == DVZ_SCENE_VISUAL_FAMILY_MESH);
         AT(face.resolved_target == DVZ_SCENE_TARGET_FACE);
         AT(face.face_id == 1);
@@ -1076,7 +1076,7 @@ static int test_scientific_queries_two_meshes_nearest(TstContext* suite, const T
         DvzQueryResult hit = {0};
         AT(_sq_query(&fx, DVZ_SCENE_TARGET_ITEM, &hit) == 0);
         AT(hit.status == DVZ_QUERY_STATUS_HIT);
-        AT(hit.visual_id == _sq_id(&fx, near));
+        AT(hit.visual_id == _sq_id(&fx, near_mesh));
         AT(hit.item_id == 0);
         AT((int64_t)hit.link_key == -315);
 
@@ -1085,14 +1085,14 @@ static int test_scientific_queries_two_meshes_nearest(TstContext* suite, const T
             {-1.0f, -1.0f, 1.0f}, {-1.0f, 0.6f, 1.0f}, {0.6f, -1.0f, 1.0f},
             {0.6f, -1.0f, 1.0f},  {-1.0f, 0.6f, 1.0f}, {0.6f, 0.6f, 1.0f},
         };
-        AT(dvz_visual_set_data(far, "position", pos, 6) == 0);
+        AT(dvz_visual_set_data(far_mesh, "position", pos, 6) == 0);
         AT(_sq_query(&fx, DVZ_SCENE_TARGET_FACE, &face) == 0);
         AT(face.status == DVZ_QUERY_STATUS_HIT);
-        AT(face.visual_id == _sq_id(&fx, far));
+        AT(face.visual_id == _sq_id(&fx, far_mesh));
         AT(face.face_id == 1);
         AT(face.link_key == 12);
         AT(_sq_query(&fx, DVZ_SCENE_TARGET_ITEM, &hit) == 0);
-        AT(hit.visual_id == _sq_id(&fx, far));
+        AT(hit.visual_id == _sq_id(&fx, far_mesh));
         AT(hit.link_key == 7);
         _sq_close(&fx);
     }
