@@ -240,6 +240,40 @@ static bool _transparent_target_is_associated_source(const DvzDrp2ColorTarget* t
 
 
 /**
+ * Return whether a color target adds associated shader output with source-over alpha coverage.
+ *
+ * @param target pipeline color target
+ * @return whether color uses ONE / ONE and alpha uses ONE / ONE_MINUS_SRC_ALPHA
+ */
+static bool _transparent_target_is_associated_additive(const DvzDrp2ColorTarget* target)
+{
+    ANN(target);
+    return target->blend_enabled && target->src_color_blend_factor == DVZ_BLEND_FACTOR_ONE &&
+           target->dst_color_blend_factor == DVZ_BLEND_FACTOR_ONE &&
+           target->src_alpha_blend_factor == DVZ_BLEND_FACTOR_ONE &&
+           target->dst_alpha_blend_factor == DVZ_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+}
+
+
+
+/**
+ * Return whether a color target uses the straight-color ADDITIVE factors.
+ *
+ * @param target pipeline color target
+ * @return whether color uses SRC_ALPHA / ONE and alpha uses ONE / ONE_MINUS_SRC_ALPHA
+ */
+static bool _transparent_target_is_straight_additive(const DvzDrp2ColorTarget* target)
+{
+    ANN(target);
+    return target->blend_enabled && target->src_color_blend_factor == DVZ_BLEND_FACTOR_SRC_ALPHA &&
+           target->dst_color_blend_factor == DVZ_BLEND_FACTOR_ONE &&
+           target->src_alpha_blend_factor == DVZ_BLEND_FACTOR_ONE &&
+           target->dst_alpha_blend_factor == DVZ_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+}
+
+
+
+/**
  * Count render pipelines whose first color target blends associated shader output.
  *
  * @param stream emitted command stream
@@ -264,6 +298,33 @@ static uint32_t _transparent_associated_source_count(const DvzDrp2CommandStream*
 
 
 /**
+ * Return the first color target of the first render pipeline whose label contains a part.
+ *
+ * @param stream emitted command stream
+ * @param label_part label substring to look for
+ * @return color target, or NULL when no pipeline matches
+ */
+static const DvzDrp2ColorTarget*
+_transparent_pipeline_target(const DvzDrp2CommandStream* stream, const char* label_part)
+{
+    ANN(stream);
+    ANN(label_part);
+    for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+    {
+        const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+        if (cmd == NULL || cmd->type != DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE ||
+            cmd->u.create_render_pipeline.color_target_count == 0)
+            continue;
+        const char* label = dvz_drp2_stream_label(stream, cmd->u.create_render_pipeline.id);
+        if (label != NULL && strstr(label, label_part) != NULL)
+            return &cmd->u.create_render_pipeline.color_targets[0];
+    }
+    return NULL;
+}
+
+
+
+/**
  * Return the first color target of the composite volume pipeline in a stream.
  *
  * @param stream emitted command stream
@@ -272,18 +333,7 @@ static uint32_t _transparent_associated_source_count(const DvzDrp2CommandStream*
 static const DvzDrp2ColorTarget*
 _transparent_volume_pipeline_target(const DvzDrp2CommandStream* stream)
 {
-    ANN(stream);
-    for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
-    {
-        const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
-        if (cmd == NULL || cmd->type != DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE ||
-            cmd->u.create_render_pipeline.color_target_count == 0)
-            continue;
-        const char* label = dvz_drp2_stream_label(stream, cmd->u.create_render_pipeline.id);
-        if (label != NULL && strstr(label, "vol_composite") != NULL)
-            return &cmd->u.create_render_pipeline.color_targets[0];
-    }
-    return NULL;
+    return _transparent_pipeline_target(stream, "vol_composite");
 }
 
 
@@ -769,7 +819,9 @@ int test_scene_transparent_emit_bgra_target(TstContext* suite, const TstCase* it
 /**
  * Composite volumes write associated color, so transparent output blends them with ONE in the
  * OPAQUE and BLENDED alpha modes and never gives them the alpha-one variant. Additive volume
- * compositing cannot keep one opacity factor and is rejected before any stream is returned.
+ * compositing does not attenuate the color below it, so it has no source-over form with a single
+ * alpha that a later composite over the page could reproduce. It is rejected before any stream is
+ * returned.
  * test_scene_volume_opaque_output_blend_routes covers opaque output.
  *
  * @param suite the test context
@@ -877,7 +929,8 @@ int test_scene_transparent_emit_alpha_quantization(TstContext* suite, const TstC
  *
  * A fragment without a built-in identity, such as a constant half-alpha shader, cannot promise
  * alpha 1 times coverage, so ASSOCIATED_OPAQUE rejects it with a diagnostic. Ordinary blending
- * does not depend on that contract. ASSOCIATED_SOURCE accepts only the volume composite fragment.
+ * does not depend on that contract. ASSOCIATED_SOURCE and ASSOCIATED_ADDITIVE accept only the
+ * volume composite fragment.
  *
  * @param suite the test context
  * @param item the test case
@@ -903,10 +956,18 @@ int test_scene_transparent_shader_contract(TstContext* suite, const TstCase* ite
         &custom, DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE, &report));
     AT(_transparent_report_contains(&report, "volume composite"));
     dvz_diagnostic_report_init(&report);
+    AT(!_runtime_associated_shader_validate(
+        &custom, DVZ_SCENE_BLEND_POLICY_ASSOCIATED_ADDITIVE, &report));
+    AT(_transparent_report_contains(&report, "associated additive"));
+    AT(_transparent_report_contains(&report, "volume composite"));
+    dvz_diagnostic_report_init(&report);
     AT(_runtime_associated_shader_validate(&custom, DVZ_SCENE_BLEND_POLICY_SOURCE_OVER, &report));
+    dvz_diagnostic_report_init(&report);
+    AT(_runtime_associated_shader_validate(&custom, DVZ_SCENE_BLEND_POLICY_ADDITIVE, &report));
     AT(dvz_diagnostic_report_count(&report) == 0);
 
-    // Rows: built-in fragment, accepted by ASSOCIATED_OPAQUE, accepted by ASSOCIATED_SOURCE.
+    // Rows: built-in fragment, accepted by ASSOCIATED_OPAQUE, accepted by ASSOCIATED_SOURCE and
+    // ASSOCIATED_ADDITIVE.
     const struct
     {
         DvzSceneBuiltinShader shader;
@@ -931,6 +992,9 @@ int test_scene_transparent_shader_contract(TstContext* suite, const TstCase* ite
         dvz_diagnostic_report_init(&report);
         AT(_runtime_associated_shader_validate(
                &shader, DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE, &report) == cases[c].source);
+        dvz_diagnostic_report_init(&report);
+        AT(_runtime_associated_shader_validate(
+               &shader, DVZ_SCENE_BLEND_POLICY_ASSOCIATED_ADDITIVE, &report) == cases[c].source);
     }
     return 0;
 }
@@ -974,13 +1038,15 @@ int test_scene_transparent_emit_legacy_encoding(TstContext* suite, const TstCase
 
 
 /**
- * Opaque output blends BLENDED composite volumes as associated source-over and keeps every other
- * existing volume route.
+ * Opaque output blends BLENDED composite volumes with associated factors and keeps OPAQUE
+ * volumes and other additive visuals unchanged.
  *
  * The volume fragment writes associated RGBA. With SRC_ALPHA the color would be scaled by its
  * opacity twice, so BLENDED source-over uses ONE / ONE_MINUS_SRC_ALPHA in both color pipelines
- * and when the volume also feeds volume occlusion. OPAQUE volumes keep their unblended replace.
- * ADDITIVE volumes keep their existing SRC_ALPHA / ONE factors; that route is out of scope.
+ * and when the volume also feeds volume occlusion. BLENDED additive uses ONE / ONE for color and
+ * keeps the ADDITIVE alpha factors ONE / ONE_MINUS_SRC_ALPHA in both color pipelines. OPAQUE
+ * volumes keep their unblended replace. An additive point in the same panel as an additive volume
+ * keeps the straight-color SRC_ALPHA / ONE factors.
  *
  * @param suite the test context
  * @param item the test case
@@ -1001,13 +1067,14 @@ int test_scene_volume_opaque_output_blend_routes(TstContext* suite, const TstCas
         DvzAlphaMode alpha;
         DvzBlendMode blend;
         bool legacy;
-    } cases[4] = {
+    } cases[5] = {
         {DVZ_ALPHA_BLENDED, DVZ_BLEND_SOURCE_OVER, false},
         {DVZ_ALPHA_BLENDED, DVZ_BLEND_SOURCE_OVER, true},
         {DVZ_ALPHA_OPAQUE, DVZ_BLEND_SOURCE_OVER, false},
         {DVZ_ALPHA_BLENDED, DVZ_BLEND_ADDITIVE, false},
+        {DVZ_ALPHA_BLENDED, DVZ_BLEND_ADDITIVE, true},
     };
-    for (uint32_t c = 0; c < 4; c++)
+    for (uint32_t c = 0; c < 5; c++)
     {
         DvzScene* scene = dvz_scene();
         AT(scene != NULL);
@@ -1031,9 +1098,8 @@ int test_scene_volume_opaque_output_blend_routes(TstContext* suite, const TstCas
         }
         else if (cases[c].blend == DVZ_BLEND_ADDITIVE)
         {
-            AT(target->blend_enabled);
-            AT(target->src_color_blend_factor == DVZ_BLEND_FACTOR_SRC_ALPHA);
-            AT(target->dst_color_blend_factor == DVZ_BLEND_FACTOR_ONE);
+            AT(_transparent_target_is_associated_additive(target));
+            AT(!_transparent_target_is_straight_additive(target));
             AT(_transparent_associated_source_count(stream) == 0);
         }
         else
@@ -1071,6 +1137,35 @@ int test_scene_volume_opaque_output_blend_routes(TstContext* suite, const TstCas
     AT(stream != NULL);
     const DvzDrp2ColorTarget* target = _transparent_volume_pipeline_target(stream);
     AT(target != NULL && _transparent_target_is_associated_source(target));
+    _test_scene_stream_destroy(stream);
+    dvz_scene_destroy(scene);
+
+    // An additive point keeps straight-color ADDITIVE next to an additive volume.
+    scene = dvz_scene();
+    AT(scene != NULL);
+    panel = NULL;
+    figure = _transparent_volume_figure_ex(
+        scene, DVZ_ALPHA_BLENDED, DVZ_BLEND_ADDITIVE, &panel, NULL);
+    AT(figure != NULL && panel != NULL);
+    DvzVisual* point = dvz_point(scene, 0);
+    AT(point != NULL);
+    vec3 point_position[1] = {{0.0f, 0.0f, 0.0f}};
+    DvzColor point_color = {0, 255, 0, 128};
+    float point_size = 12.0f;
+    AT(dvz_visual_set_data(point, "position", point_position, 1) == 0);
+    AT(dvz_visual_set_data(point, "color", &point_color, 1) == 0);
+    AT(dvz_visual_set_data(point, "size", &point_size, 1) == 0);
+    AT(dvz_visual_set_alpha_mode(point, DVZ_ALPHA_BLENDED) == DVZ_OK);
+    AT(dvz_visual_set_blend_mode(point, DVZ_BLEND_ADDITIVE) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, point, NULL) == 0);
+    dvz_diagnostic_report_init(&report);
+    stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+    AT(dvz_diagnostic_report_count(&report) == 0);
+    AT(stream != NULL);
+    target = _transparent_volume_pipeline_target(stream);
+    AT(target != NULL && _transparent_target_is_associated_additive(target));
+    target = _transparent_pipeline_target(stream, "_pipe_point");
+    AT(target != NULL && _transparent_target_is_straight_additive(target));
     _test_scene_stream_destroy(stream);
     dvz_scene_destroy(scene);
     return 0;

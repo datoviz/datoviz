@@ -14763,17 +14763,19 @@ int test_app_transparent_volume_composite_straight(TstContext* suite, const TstC
 
 
 /**
- * Add one BLENDED composite volume over a uniform RGBA8 color field.
+ * Add one BLENDED composite volume with a blend mode over a uniform RGBA8 color field.
  *
  * @param scene scene owning the visual
  * @param panel destination panel
  * @param voxel color of every voxel
  * @param opacity volume opacity
+ * @param blend_mode volume blend mode
  * @param z_layer panel draw-order layer
  * @return whether the volume was added
  */
-static bool _volume_default_add(
-    DvzScene* scene, DvzPanel* panel, DvzColor voxel, float opacity, int32_t z_layer)
+static bool _volume_blend_add(
+    DvzScene* scene, DvzPanel* panel, DvzColor voxel, float opacity, DvzBlendMode blend_mode,
+    int32_t z_layer)
 {
     DvzVisual* volume = dvz_volume(scene, 0);
     DvzSampledField* field = dvz_sampled_field(
@@ -14803,7 +14805,26 @@ static bool _volume_default_add(
            dvz_volume_set_step_count(volume, 64) == 0 &&
            dvz_volume_set_opacity(volume, opacity) == 0 &&
            dvz_visual_set_alpha_mode(volume, DVZ_ALPHA_BLENDED) == 0 &&
+           dvz_visual_set_blend_mode(volume, blend_mode) == DVZ_OK &&
            dvz_panel_add_visual(panel, volume, &attach) == DVZ_OK;
+}
+
+
+
+/**
+ * Add one BLENDED source-over composite volume over a uniform RGBA8 color field.
+ *
+ * @param scene scene owning the visual
+ * @param panel destination panel
+ * @param voxel color of every voxel
+ * @param opacity volume opacity
+ * @param z_layer panel draw-order layer
+ * @return whether the volume was added
+ */
+static bool _volume_default_add(
+    DvzScene* scene, DvzPanel* panel, DvzColor voxel, float opacity, int32_t z_layer)
+{
+    return _volume_blend_add(scene, panel, voxel, opacity, DVZ_BLEND_SOURCE_OVER, z_layer);
 }
 
 
@@ -14994,6 +15015,197 @@ int test_app_volume_blended_against_mesh_depth(TstContext* suite, const TstCase*
     AT(_volume_default_linear(outside[0]) >= front + 0.05);
     dvz_free(capture.rgba);
     dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Capture red, or red and green, composite volumes in default opaque output.
+ *
+ * Every volume uses voxel alpha 255, opacity 0.175 and the same box, so each writes the same
+ * medium opacity v at a pixel. With two layers, red and green use z layers 1 and 2 in the order
+ * given by red_on_top.
+ *
+ * @param suite the test context
+ * @param legacy whether the figure uses the legacy sRGB blend pipeline
+ * @param background opaque panel background
+ * @param blend_mode blend mode of every volume
+ * @param layers number of volumes, 1 (red) or 2 (red and green)
+ * @param red_on_top whether red is drawn after green when there are two layers
+ * @param out output capture, owned by the caller on success
+ * @return 0 on success, 1 when the GPU is unavailable, -1 on failure
+ */
+static int _volume_additive_capture(
+    TstContext* suite, bool legacy, DvzColor background, DvzBlendMode blend_mode, uint32_t layers,
+    bool red_on_top, TransparentCapture* out)
+{
+    ANN(out);
+    DvzScene* scene = dvz_scene();
+    if (scene == NULL)
+        return -1;
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    DvzPanel* panel =
+        figure != NULL ? dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f}) : NULL;
+    const DvzColor red = {255, 0, 0, 255};
+    const DvzColor green = {0, 255, 0, 255};
+    bool ok = panel != NULL &&
+              dvz_figure_set_color_pipeline(
+                  figure, legacy ? DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND
+                                 : DVZ_COLOR_PIPELINE_LINEAR_SRGB) == DVZ_OK &&
+              dvz_panel_set_background_color(panel, background) == DVZ_OK;
+    if (ok && layers == 1)
+        ok = _volume_blend_add(scene, panel, red, 0.175f, blend_mode, 0);
+    else if (ok)
+        ok = _volume_blend_add(scene, panel, red, 0.175f, blend_mode, red_on_top ? 2 : 1) &&
+             _volume_blend_add(scene, panel, green, 0.175f, blend_mode, red_on_top ? 1 : 2);
+    int rc = ok ? _transparent_capture(suite, scene, figure, 0, 64, 64, 0, 0, out) : -1;
+    dvz_scene_destroy(scene);
+    return rc;
+}
+
+
+
+/**
+ * Return the blend-space value of one captured byte.
+ *
+ * @param byte captured channel
+ * @param legacy whether the capture used the legacy pipeline, which blends encoded values
+ * @return linear value in default output, encoded value in legacy output
+ */
+static double _volume_additive_value(uint8_t byte, bool legacy)
+{
+    return legacy ? byte / 255.0 : _volume_default_linear(byte);
+}
+
+
+
+/**
+ * A BLENDED additive red volume over an opaque blue background adds its associated color once.
+ *
+ * The volume writes associated (v, 0, 0, v) for an unknown medium opacity v. A source-over capture
+ * of the same volume measures v as 1 - blue. Associated additive blending (ONE / ONE) then gives
+ * red v and leaves blue at 1. The old SRC_ALPHA / ONE blend gave red v * v, at least 0.09 short
+ * for every v the test measures. The check runs in the linear and the legacy pipeline, each in
+ * its own blend space.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_volume_additive_over_background(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    const DvzColor blue = {0, 0, 255, 255};
+    for (uint32_t legacy = 0; legacy < 2; legacy++)
+    {
+        TransparentCapture ref = {0};
+        int rc = _volume_additive_capture(
+            suite, legacy, blue, DVZ_BLEND_SOURCE_OVER, 1, false, &ref);
+        if (rc == 1)
+            return 0;
+        AT(rc == 0);
+        TransparentCapture add = {0};
+        rc = _volume_additive_capture(suite, legacy, blue, DVZ_BLEND_ADDITIVE, 1, false, &add);
+        if (rc == 1)
+        {
+            dvz_free(ref.rgba);
+            return 0;
+        }
+        AT(rc == 0);
+        AT(add.width == ref.width && add.height == ref.height);
+
+        uint32_t measured = 0;
+        for (uint64_t i = 0; i < (uint64_t)add.width * add.height; i++)
+        {
+            const uint8_t* r = &ref.rgba[4 * i];
+            const uint8_t* a = &add.rgba[4 * i];
+            AT(r[3] == 255 && a[3] == 255);
+            AT(r[1] <= 2 && a[1] <= 2);
+            // The source-over reference must itself be associated source-over.
+            const double v = 1.0 - _volume_additive_value(r[2], legacy);
+            AT(fabs(_volume_additive_value(r[0], legacy) - v) <= 0.02);
+            AT(a[2] >= 254);
+            AT(fabs(_volume_additive_value(a[0], legacy) - v) <= 0.02);
+            if (v >= 0.1 && v <= 0.9)
+                measured++;
+        }
+        // The fixture is meaningful only if enough pixels have a partial medium opacity.
+        const uint8_t* center = _pixel_at(ref.rgba, ref.width, ref.height, 32, 32);
+        const double center_v = 1.0 - _volume_additive_value(center[2], legacy);
+        AT(center_v >= 0.1 && center_v <= 0.9);
+        AT(measured >= 64);
+        dvz_free(ref.rgba);
+        dvz_free(add.rgba);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Two BLENDED additive volumes add their associated colors once and in either z-layer order.
+ *
+ * A source-over capture of one red volume over opaque black measures its medium opacity v as the
+ * red value. Red and green additive volumes with the same box then both read v, in both z-layer
+ * orders: additive blending does not attenuate the layer below. The old SRC_ALPHA / ONE blend gave
+ * v * v in both channels, a miss of at least 0.09 for every v the test measures. Associated
+ * source-over would give the bottom layer v (1 - v), a miss of at least 0.04. The check runs in the
+ * linear and the legacy pipeline, each in its own blend space.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_volume_additive_layers(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    const DvzColor black = {0, 0, 0, 255};
+    for (uint32_t legacy = 0; legacy < 2; legacy++)
+    {
+        TransparentCapture ref = {0};
+        int rc = _volume_additive_capture(
+            suite, legacy, black, DVZ_BLEND_SOURCE_OVER, 1, false, &ref);
+        if (rc == 1)
+            return 0;
+        AT(rc == 0);
+        for (uint32_t red_on_top = 0; red_on_top < 2; red_on_top++)
+        {
+            TransparentCapture add = {0};
+            rc = _volume_additive_capture(
+                suite, legacy, black, DVZ_BLEND_ADDITIVE, 2, red_on_top, &add);
+            if (rc == 1)
+            {
+                dvz_free(ref.rgba);
+                return 0;
+            }
+            AT(rc == 0);
+            AT(add.width == ref.width && add.height == ref.height);
+
+            uint32_t measured = 0;
+            for (uint64_t i = 0; i < (uint64_t)add.width * add.height; i++)
+            {
+                const uint8_t* r = &ref.rgba[4 * i];
+                const uint8_t* a = &add.rgba[4 * i];
+                AT(r[3] == 255 && a[3] == 255);
+                AT(a[2] <= 2);
+                const double v = _volume_additive_value(r[0], legacy);
+                AT(fabs(_volume_additive_value(a[0], legacy) - v) <= 0.02);
+                AT(fabs(_volume_additive_value(a[1], legacy) - v) <= 0.02);
+                if (v >= 0.2 && v <= 0.9)
+                    measured++;
+            }
+            AT(measured >= 64);
+            dvz_free(add.rgba);
+        }
+        dvz_free(ref.rgba);
+    }
     return 0;
 }
 
@@ -15235,6 +15447,8 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_volume_blended_over_background);
     TST_SCENE_APP_SHARED_CASE(test_app_volume_blended_layer_order);
     TST_SCENE_APP_SHARED_CASE(test_app_volume_blended_against_mesh_depth);
+    TST_SCENE_APP_SHARED_CASE(test_app_volume_additive_over_background);
+    TST_SCENE_APP_SHARED_CASE(test_app_volume_additive_layers);
     TST_SCENE_APP_SHARED_CASE(test_app_transparent_query_bypass);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_has_nonblank_pixels);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_pixel_square_has_nonblank_pixels);

@@ -187,6 +187,22 @@ void _draw_blend_target_contracts(
         };
         *target_count = 1;
     }
+    else if (blend_policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_ADDITIVE)
+    {
+        targets[0] = (DvzSceneBlendTargetContract){
+            .target_index = 0,
+            .blend_enabled = true,
+            .src_color_blend_factor = DVZ_BLEND_FACTOR_ONE,
+            .dst_color_blend_factor = DVZ_BLEND_FACTOR_ONE,
+            .color_blend_op = DVZ_BLEND_OP_ADD,
+            .src_alpha_blend_factor = DVZ_BLEND_FACTOR_ONE,
+            .dst_alpha_blend_factor = DVZ_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+            .alpha_blend_op = DVZ_BLEND_OP_ADD,
+            .color_write_mask = DVZ_MASK_COLOR_R | DVZ_MASK_COLOR_G |
+                                DVZ_MASK_COLOR_B | DVZ_MASK_COLOR_A,
+        };
+        *target_count = 1;
+    }
     else if (blend_policy == DVZ_SCENE_BLEND_POLICY_ADDITIVE)
     {
         targets[0] = (DvzSceneBlendTargetContract){
@@ -462,7 +478,8 @@ bool _scene_draw_contract_from_visual(
  *
  * Only ray-marched scalar volume compositing does: it accumulates `rgb * alpha` front to back.
  * Blended source-over draws of such visuals use DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE in both
- * outputs; transparent output also uses it for OPAQUE draws.
+ * outputs; transparent output also uses it for OPAQUE draws. Ordinary-output additive draws use
+ * DVZ_SCENE_BLEND_POLICY_ASSOCIATED_ADDITIVE.
  *
  * @param meta typed visual metadata
  * @return whether the color fragment output is associated

@@ -129,12 +129,14 @@ static bool _runtime_emit_color_association_validate(
  *
  * Volume compositing writes associated color. In both outputs its blended source-over draws must
  * use ASSOCIATED_SOURCE, and no other visual may. Opaque output keeps unblended OPAQUE volume
- * draws and the existing additive route, and never uses ASSOCIATED_OPAQUE. Transparent output
- * blends every OPAQUE or MASK color draw source-over with alpha 1 times coverage
- * (ASSOCIATED_OPAQUE), gives every color volume draw ASSOCIATED_SOURCE and rejects additive
- * volume compositing. Unblended OPAQUE writes or segment coverage with authored alpha would put
- * straight color into the associated working target. Alpha-to-coverage draws are rejected in
- * transparent output because their alpha would both select samples and blend.
+ * draws, gives additive volume draws ASSOCIATED_ADDITIVE (no other visual may use it), and never
+ * uses ASSOCIATED_OPAQUE. Transparent output blends every OPAQUE or MASK color draw source-over
+ * with alpha 1 times coverage (ASSOCIATED_OPAQUE), gives every color volume draw
+ * ASSOCIATED_SOURCE and rejects additive volume compositing, whose color does not attenuate the
+ * page and so has no single-alpha source-over form. Unblended OPAQUE writes or segment coverage
+ * with authored alpha would put straight color into the associated working target.
+ * Alpha-to-coverage draws are rejected in transparent output because their alpha would both
+ * select samples and blend.
  *
  * @param plan the FramePlan
  * @param cfg the emission configuration
@@ -161,11 +163,20 @@ static bool _runtime_emit_draw_association_validate(
             const DvzSceneBlendPolicy policy = (DvzSceneBlendPolicy)meta->draw_blend_policy;
             const bool associated = policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_OPAQUE;
             const bool associated_source = policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE;
+            const bool associated_additive =
+                policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_ADDITIVE;
             const bool writes_associated = _draw_visual_writes_associated_color(meta);
             if (associated_source && !writes_associated)
             {
                 _diagnostic(
                     report, "associated source blending requires a visual that writes "
+                            "associated color");
+                return false;
+            }
+            if (associated_additive && !writes_associated)
+            {
+                _diagnostic(
+                    report, "associated additive blending requires a visual that writes "
                             "associated color");
                 return false;
             }
@@ -184,11 +195,21 @@ static bool _runtime_emit_draw_association_validate(
                         report, "blended volume compositing requires associated source blending");
                     return false;
                 }
+                // Additive with SRC_ALPHA would also scale associated volume color twice.
+                if (writes_associated && policy == DVZ_SCENE_BLEND_POLICY_ADDITIVE)
+                {
+                    _diagnostic(
+                        report,
+                        "additive volume compositing requires associated additive blending");
+                    return false;
+                }
                 continue;
             }
             // A color fragment that already writes associated color must blend with ONE; any
             // other policy would apply its opacity twice or treat it as straight color.
-            // Depth-only and G-buffer passes have no blend policy and are not color draws.
+            // Additive color, including ASSOCIATED_ADDITIVE, has no single-alpha source-over form
+            // and stays rejected here. Depth-only and G-buffer passes have no blend policy and are
+            // not color draws.
             if (writes_associated && policy != DVZ_SCENE_BLEND_POLICY_NONE && !associated_source)
             {
                 _diagnostic(
@@ -197,8 +218,9 @@ static bool _runtime_emit_draw_association_validate(
                 return false;
             }
             // Authored additive color cannot be exported faithfully as straight source-over
-            // RGBA for an arbitrary backdrop. Internal OIT accumulation has its own policy.
-            if (policy == DVZ_SCENE_BLEND_POLICY_ADDITIVE)
+            // RGBA for an arbitrary backdrop, whether the source color is straight or associated.
+            // Internal OIT accumulation has its own policy.
+            if (policy == DVZ_SCENE_BLEND_POLICY_ADDITIVE || associated_additive)
             {
                 _diagnostic(report, "transparent output does not support additive color blending");
                 return false;

@@ -639,9 +639,10 @@ static void _scene_draw_contract_associate(
 /**
  * Select the opaque-output blend policy of a draw whose fragment writes associated color.
  *
- * Volume compositing writes associated RGBA. Blended source-over must then use ONE as the source
- * color factor, otherwise SRC_ALPHA scales the color by its opacity a second time. OPAQUE draws
- * keep their unblended replace, and ADDITIVE draws keep their existing route. Other visuals are
+ * Volume compositing writes associated RGBA. Blended source-over and additive draws must then use
+ * ONE as the source color factor, otherwise SRC_ALPHA scales the color by its opacity a second
+ * time. Source-over becomes ASSOCIATED_SOURCE and additive becomes ASSOCIATED_ADDITIVE, which
+ * keeps the additive alpha equation. OPAQUE draws keep their unblended replace. Other visuals are
  * not changed.
  *
  * @param metadata typed visual metadata
@@ -652,10 +653,14 @@ static void _scene_draw_contract_associated_source(
 {
     ANN(metadata);
     ANN(draw);
-    if (!_draw_visual_writes_associated_color(metadata) ||
-        draw->blend_policy != DVZ_SCENE_BLEND_POLICY_SOURCE_OVER)
+    if (!_draw_visual_writes_associated_color(metadata))
         return;
-    draw->blend_policy = DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE;
+    if (draw->blend_policy == DVZ_SCENE_BLEND_POLICY_SOURCE_OVER)
+        draw->blend_policy = DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE;
+    else if (draw->blend_policy == DVZ_SCENE_BLEND_POLICY_ADDITIVE)
+        draw->blend_policy = DVZ_SCENE_BLEND_POLICY_ASSOCIATED_ADDITIVE;
+    else
+        return;
     _draw_blend_target_contracts(
         draw->blend_policy, draw->blend_targets, &draw->blend_target_count);
 }

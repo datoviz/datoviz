@@ -138,8 +138,8 @@ static bool _emit_blend_policy(DvzDrp2CommandStream* stream, DvzSceneBlendPolicy
  *
  * ASSOCIATED_OPAQUE draws need a built-in fragment with the alpha-one coverage contract; the
  * DVZ_OPAQUE_ALPHA_ONE variant does nothing for any other source, so its authored alpha would
- * leak. ASSOCIATED_SOURCE draws need the built-in fragment that writes associated color. The
- * check uses the typed built-in identity, never shader keys or names.
+ * leak. ASSOCIATED_SOURCE and ASSOCIATED_ADDITIVE draws need the built-in fragment that writes
+ * associated color. The check uses the typed built-in identity, never shader keys or names.
  *
  * @param shader the final shader descriptor of the draw
  * @param policy the draw blend policy
@@ -166,7 +166,8 @@ bool _runtime_associated_shader_validate(
         _diagnostic(report, message);
         return false;
     }
-    if (policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE)
+    if (policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE ||
+        policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_ADDITIVE)
     {
         if (shader->has_fragment_builtin &&
             shader->fragment_builtin == (uint32_t)DVZ_SCENE_BUILTIN_SHADER_VOLUME_COMPOSITE)
@@ -174,8 +175,9 @@ bool _runtime_associated_shader_validate(
         char message[192];
         dvz_snprintf(
             message, sizeof(message),
-            "associated source blending requires the built-in volume composite fragment "
+            "associated %s blending requires the built-in volume composite fragment "
             "(fragment %s)",
+            policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE ? "source" : "additive",
             shader->fragment_key);
         _diagnostic(report, message);
         return false;
@@ -404,16 +406,18 @@ bool _emitter_prepare_render_multi(
         }
         // The draw contract already selected an associated policy, which replaces segment
         // coverage. ASSOCIATED_OPAQUE (transparent output) needs the alpha-one fragment variant;
-        // ASSOCIATED_SOURCE (volume compositing, both outputs) keeps the fragment, which already
-        // writes associated color.
+        // ASSOCIATED_SOURCE (volume compositing, both outputs) and ASSOCIATED_ADDITIVE (additive
+        // volume compositing, opaque output) keep the fragment, which already writes associated
+        // color.
         const bool associated_opaque = blend_policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_OPAQUE;
-        const bool associated_source = blend_policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE;
+        const bool associated_volume = blend_policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE ||
+                                       blend_policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_ADDITIVE;
         DvzSceneBlendPolicy effective_blend_policy =
-            associated_opaque || associated_source
+            associated_opaque || associated_volume
                 ? blend_policy
                 : (segment_coverage_blend ? DVZ_SCENE_BLEND_POLICY_SEGMENT_COVERAGE
                                           : blend_policy);
-        if (associated_opaque || associated_source)
+        if (associated_opaque || associated_volume)
         {
             const bool color_draw = !render->u.render.picking && !wboit_accumulation &&
                                     !depth_peel_pass && !gbuffer_pass && !volume_occlusion_pass &&
@@ -425,7 +429,7 @@ bool _emitter_prepare_render_multi(
                     report, associated_opaque
                                 ? "associated opaque draw contract requires an OPAQUE or MASK "
                                   "color draw"
-                                : "associated source draw contract requires a color draw");
+                                : "associated volume draw contract requires a color draw");
                 _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
                 ok = false;
                 break;

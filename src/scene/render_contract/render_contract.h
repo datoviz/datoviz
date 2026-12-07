@@ -79,6 +79,10 @@ typedef enum
     // compositing does. It blends with ONE / ONE_MINUS_SRC_ALPHA so its opacity is not applied a
     // second time. Used by blended volume compositing in both outputs.
     DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE,
+    // Additive blending of a fragment that already writes associated color (volume compositing,
+    // ordinary output only). Color uses ONE / ONE so its opacity is applied once; alpha keeps the
+    // ADDITIVE policy's ONE / ONE_MINUS_SRC_ALPHA source-over coverage.
+    DVZ_SCENE_BLEND_POLICY_ASSOCIATED_ADDITIVE,
 } DvzSceneBlendPolicy;
 
 

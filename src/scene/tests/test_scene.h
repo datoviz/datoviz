@@ -803,6 +803,8 @@ int test_app_transparent_volume_composite_straight(TstContext* suite, const TstC
 int test_app_volume_blended_over_background(TstContext* suite, const TstCase* item);
 int test_app_volume_blended_layer_order(TstContext* suite, const TstCase* item);
 int test_app_volume_blended_against_mesh_depth(TstContext* suite, const TstCase* item);
+int test_app_volume_additive_over_background(TstContext* suite, const TstCase* item);
+int test_app_volume_additive_layers(TstContext* suite, const TstCase* item);
 
 int test_app_transparent_query_bypass(TstContext* suite, const TstCase* item);
 

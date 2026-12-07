@@ -159,7 +159,7 @@ For static scenes or scenes where items do not intersect, it can produce accepta
 
 ## Volume Visuals
 
-Composite volumes already return opacity-weighted RGB from their internal ray integration. Their ordinary `DVZ_ALPHA_BLENDED` source-over pass therefore uses `src.rgb + dst.rgb * (1 - src.a)`; multiplying source RGB by alpha again would darken the medium. Alpha still follows source-over. Opaque volume replacement and non-volume blend equations remain unchanged.
+Composite volumes already return opacity-weighted RGB from their internal ray integration. Their ordinary `DVZ_ALPHA_BLENDED` source-over pass therefore uses `src.rgb + dst.rgb * (1 - src.a)`; multiplying source RGB by alpha again would darken the medium. For `DVZ_BLEND_ADDITIVE`, the corresponding equation is `src.rgb + dst.rgb`. Both modes retain source-over alpha. Opaque volume replacement and non-volume blend equations remain unchanged.
 
 Volume visuals use fragment shader ray casting and handle their own internal compositing. Existing sampled-field slice, MIP, and composite routes do not establish WBOIT or depth-peeling support: the current volume shader has no WBOIT accumulation variant, and generic primitive peeling does not preserve volume semantics. Preserve existing bounded volume behavior; advanced geometry/volume transparency integration is deferred beyond v0.4. The nearest-layer scene/volume occlusion approximation remains governed by [OCCLUSION_EFFECTS.md](../implementation/OCCLUSION_EFFECTS.md).
 
