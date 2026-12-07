@@ -134,7 +134,7 @@ static bool _emit_blend_policy(DvzDrp2CommandStream* stream, DvzSceneBlendPolicy
 
 
 /**
- * Check that a transparent-output color draw uses a fragment whose output matches its policy.
+ * Check that an associated color draw uses a fragment whose output matches its policy.
  *
  * ASSOCIATED_OPAQUE draws need a built-in fragment with the alpha-one coverage contract; the
  * DVZ_OPAQUE_ALPHA_ONE variant does nothing for any other source, so its authored alpha would
@@ -402,9 +402,10 @@ bool _emitter_prepare_render_multi(
             if (!ok)
                 break;
         }
-        // Transparent output: the draw contract already selected an associated policy, which
-        // replaces segment coverage. ASSOCIATED_OPAQUE needs the alpha-one fragment variant;
-        // ASSOCIATED_SOURCE keeps the fragment, which already writes associated color.
+        // The draw contract already selected an associated policy, which replaces segment
+        // coverage. ASSOCIATED_OPAQUE (transparent output) needs the alpha-one fragment variant;
+        // ASSOCIATED_SOURCE (volume compositing, both outputs) keeps the fragment, which already
+        // writes associated color.
         const bool associated_opaque = blend_policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_OPAQUE;
         const bool associated_source = blend_policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE;
         DvzSceneBlendPolicy effective_blend_policy =

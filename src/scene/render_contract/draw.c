@@ -461,7 +461,8 @@ bool _scene_draw_contract_from_visual(
  * Return whether a visual's color fragment writes associated (premultiplied) color.
  *
  * Only ray-marched scalar volume compositing does: it accumulates `rgb * alpha` front to back.
- * Transparent output blends such draws with DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE.
+ * Blended source-over draws of such visuals use DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE in both
+ * outputs; transparent output also uses it for OPAQUE draws.
  *
  * @param meta typed visual metadata
  * @return whether the color fragment output is associated

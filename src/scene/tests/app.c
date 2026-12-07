@@ -14763,6 +14763,243 @@ int test_app_transparent_volume_composite_straight(TstContext* suite, const TstC
 
 
 /**
+ * Add one BLENDED composite volume over a uniform RGBA8 color field.
+ *
+ * @param scene scene owning the visual
+ * @param panel destination panel
+ * @param voxel color of every voxel
+ * @param opacity volume opacity
+ * @param z_layer panel draw-order layer
+ * @return whether the volume was added
+ */
+static bool _volume_default_add(
+    DvzScene* scene, DvzPanel* panel, DvzColor voxel, float opacity, int32_t z_layer)
+{
+    DvzVisual* volume = dvz_volume(scene, 0);
+    DvzSampledField* field = dvz_sampled_field(
+        scene, &(DvzSampledFieldDesc){
+                   DVZ_STRUCT_INIT_FIELDS(DvzSampledFieldDesc),
+                   .dim = DVZ_FIELD_DIM_3D,
+                   .format = DVZ_FIELD_FORMAT_RGBA8_UNORM,
+                   .semantic = DVZ_FIELD_SEMANTIC_COLOR,
+                   .width = 2,
+                   .height = 2,
+                   .depth = 2,
+               });
+    DvzColor voxels[8] = {0};
+    for (uint32_t i = 0; i < 8; i++)
+        voxels[i] = voxel;
+    DvzFieldDataView view = {
+        DVZ_STRUCT_INIT_FIELDS(DvzFieldDataView),
+        .data = voxels,
+        .bytes_per_row = 2 * sizeof(DvzColor),
+        .rows_per_image = 2,
+    };
+    DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+    attach.z_layer = z_layer;
+    return volume != NULL && field != NULL && dvz_sampled_field_set_data(field, &view) == DVZ_OK &&
+           dvz_visual_set_field(volume, "field", field) == DVZ_OK &&
+           dvz_volume_set_render_mode(volume, DVZ_VOLUME_RENDER_COMPOSITE) == 0 &&
+           dvz_volume_set_step_count(volume, 64) == 0 &&
+           dvz_volume_set_opacity(volume, opacity) == 0 &&
+           dvz_visual_set_alpha_mode(volume, DVZ_ALPHA_BLENDED) == 0 &&
+           dvz_panel_add_visual(panel, volume, &attach) == DVZ_OK;
+}
+
+
+
+/**
+ * Return the linear value of one captured sRGB byte.
+ *
+ * @param byte captured channel
+ * @return linear channel
+ */
+static double _volume_default_linear(uint8_t byte)
+{
+    return _transparent_srgb_decode(byte / 255.0);
+}
+
+
+
+/**
+ * A BLENDED red volume over an opaque blue background follows associated source-over.
+ *
+ * The volume writes associated (v, 0, 0, v) for an unknown medium opacity v. Associated
+ * source-over gives linear red v and blue 1 - v, so red + blue = 1 in linear light. The old
+ * SRC_ALPHA blend gave red v * v, so the sum was 1 - v (1 - v), at least 0.09 short for every v the
+ * test accepts. The default capture stays opaque.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_volume_blended_over_background(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    DvzScene* scene = dvz_scene();
+    AT(scene != NULL);
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    AT(figure != NULL);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+    AT(panel != NULL);
+    AT(dvz_panel_set_background_color(panel, dvz_color_rgba(0, 0, 255, 255)) == DVZ_OK);
+    AT(_volume_default_add(scene, panel, (DvzColor){255, 0, 0, 255}, 0.175f, 0));
+    TransparentCapture capture = {0};
+    int rc = _transparent_capture(suite, scene, figure, 0, 64, 64, 0, 0, &capture);
+    if (rc == 1)
+    {
+        dvz_scene_destroy(scene);
+        return 0;
+    }
+    AT(rc == 0);
+
+    uint32_t measured = 0;
+    for (uint64_t i = 0; i < (uint64_t)capture.width * capture.height; i++)
+    {
+        const uint8_t* px = &capture.rgba[4 * i];
+        AT(px[3] == 255);
+        AT(px[1] <= 2);
+        const double red = _volume_default_linear(px[0]);
+        const double blue = _volume_default_linear(px[2]);
+        AT(fabs(red + blue - 1.0) <= 0.02);
+        if (blue >= 0.1 && blue <= 0.9)
+            measured++;
+    }
+    // The fixture is meaningful only if enough pixels have a partial medium opacity.
+    const uint8_t* center = _pixel_at(capture.rgba, capture.width, capture.height, 32, 32);
+    const double center_blue = _volume_default_linear(center[2]);
+    AT(center_blue >= 0.1 && center_blue <= 0.9);
+    AT(measured >= 64);
+    dvz_free(capture.rgba);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Two identical BLENDED volumes follow ordered associated source-over in both z-layer orders.
+ *
+ * Both volumes have the same field alpha, opacity and box, so both write opacity v at each pixel.
+ * Over opaque black, the top color reads v and the bottom color v (1 - v) in linear light. The old
+ * SRC_ALPHA blend gave v^2 and v^2 (1 - v), which misses top (1 - top) by more than 0.05 for every
+ * top value the test accepts.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_volume_blended_layer_order(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    for (uint32_t red_on_top = 0; red_on_top < 2; red_on_top++)
+    {
+        DvzScene* scene = dvz_scene();
+        AT(scene != NULL);
+        DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+        AT(figure != NULL);
+        DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+        AT(panel != NULL);
+        AT(dvz_panel_set_background_color(panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+        AT(_volume_default_add(
+            scene, panel, (DvzColor){255, 0, 0, 255}, 0.175f, red_on_top ? 2 : 1));
+        AT(_volume_default_add(
+            scene, panel, (DvzColor){0, 255, 0, 255}, 0.175f, red_on_top ? 1 : 2));
+        TransparentCapture capture = {0};
+        int rc = _transparent_capture(suite, scene, figure, 0, 64, 64, 0, 0, &capture);
+        if (rc == 1)
+        {
+            dvz_scene_destroy(scene);
+            return 0;
+        }
+        AT(rc == 0);
+
+        const uint32_t top_channel = red_on_top ? 0 : 1;
+        const uint32_t bottom_channel = red_on_top ? 1 : 0;
+        uint32_t measured = 0;
+        for (uint64_t i = 0; i < (uint64_t)capture.width * capture.height; i++)
+        {
+            const uint8_t* px = &capture.rgba[4 * i];
+            AT(px[3] == 255);
+            AT(px[2] <= 2);
+            const double top = _volume_default_linear(px[top_channel]);
+            const double bottom = _volume_default_linear(px[bottom_channel]);
+            if (top < 0.25 || top > 0.85)
+                continue;
+            AT(fabs(bottom - top * (1.0 - top)) <= 0.015);
+            measured++;
+        }
+        AT(measured >= 64);
+        dvz_free(capture.rgba);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
+ * A BLENDED volume stops at an opaque depth-tested mesh and blends over it as associated
+ * source-over.
+ *
+ * A blue quad at z = 0.1 hides the back of a red volume. Inside the quad only the front part
+ * contributes, with opacity vf: linear red vf and blue 1 - vf, so red + blue = 1. Outside the
+ * quad the whole ray contributes over black, so its red exceeds vf. The old SRC_ALPHA blend gave
+ * red vf * vf inside the quad.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_app_volume_blended_against_mesh_depth(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    DvzScene* scene = dvz_scene();
+    AT(scene != NULL);
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    AT(figure != NULL);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+    AT(panel != NULL);
+    AT(dvz_panel_set_background_color(panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+    AT(_app_primitive_add_quad(
+           scene, panel, -0.65f, 0.65f, -0.65f, 0.65f, 0.1f, (DvzColor){0, 0, 255, 255},
+           DVZ_ALPHA_OPAQUE, true) != NULL);
+    AT(_volume_default_add(scene, panel, (DvzColor){255, 0, 0, 255}, 0.175f, 0));
+    TransparentCapture capture = {0};
+    int rc = _transparent_capture(suite, scene, figure, 0, 64, 64, 0, 0, &capture);
+    if (rc == 1)
+    {
+        dvz_scene_destroy(scene);
+        return 0;
+    }
+    AT(rc == 0);
+
+    const uint8_t* inside = _pixel_at(capture.rgba, capture.width, capture.height, 32, 32);
+    const uint8_t* outside = _pixel_at(capture.rgba, capture.width, capture.height, 4, 32);
+    AT(inside[3] == 255 && outside[3] == 255);
+    const double front = 1.0 - _volume_default_linear(inside[2]);
+    AT(front >= 0.05 && front <= 0.9);
+    AT(fabs(_volume_default_linear(inside[0]) - front) <= 0.02);
+    AT(inside[1] <= 2);
+    AT(outside[2] <= 2);
+    AT(_volume_default_linear(outside[0]) >= front + 0.05);
+    dvz_free(capture.rgba);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
  * Queries bypass output conversion: a transparent view resolves the same hit and miss as an
  * opaque view for an OPAQUE point with partial authored alpha. Query targets keep their own
  * identity formats and never receive the alpha-one fragment variant.
@@ -14995,6 +15232,9 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_transparent_tiny_alpha);
     TST_SCENE_APP_SHARED_CASE(test_app_transparent_path_alpha_policy);
     TST_SCENE_APP_SHARED_CASE(test_app_transparent_volume_composite_straight);
+    TST_SCENE_APP_SHARED_CASE(test_app_volume_blended_over_background);
+    TST_SCENE_APP_SHARED_CASE(test_app_volume_blended_layer_order);
+    TST_SCENE_APP_SHARED_CASE(test_app_volume_blended_against_mesh_depth);
     TST_SCENE_APP_SHARED_CASE(test_app_transparent_query_bypass);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_has_nonblank_pixels);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_pixel_square_has_nonblank_pixels);

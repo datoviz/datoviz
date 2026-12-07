@@ -264,15 +264,43 @@ static uint32_t _transparent_associated_source_count(const DvzDrp2CommandStream*
 
 
 /**
+ * Return the first color target of the composite volume pipeline in a stream.
+ *
+ * @param stream emitted command stream
+ * @return color target, or NULL when the stream has no composite volume pipeline
+ */
+static const DvzDrp2ColorTarget*
+_transparent_volume_pipeline_target(const DvzDrp2CommandStream* stream)
+{
+    ANN(stream);
+    for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+    {
+        const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+        if (cmd == NULL || cmd->type != DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE ||
+            cmd->u.create_render_pipeline.color_target_count == 0)
+            continue;
+        const char* label = dvz_drp2_stream_label(stream, cmd->u.create_render_pipeline.id);
+        if (label != NULL && strstr(label, "vol_composite") != NULL)
+            return &cmd->u.create_render_pipeline.color_targets[0];
+    }
+    return NULL;
+}
+
+
+
+/**
  * Build a one-panel figure with one composite volume over a uniform red RGBA8 field.
  *
  * @param scene destination scene
  * @param alpha_mode volume alpha mode
  * @param blend_mode volume blend mode
+ * @param out_panel optional output panel
+ * @param out_volume optional output volume visual
  * @return figure, or NULL on failure
  */
-static DvzFigure*
-_transparent_volume_figure(DvzScene* scene, DvzAlphaMode alpha_mode, DvzBlendMode blend_mode)
+static DvzFigure* _transparent_volume_figure_ex(
+    DvzScene* scene, DvzAlphaMode alpha_mode, DvzBlendMode blend_mode, DvzPanel** out_panel,
+    DvzVisual** out_volume)
 {
     ANN(scene);
     DvzFigure* figure = dvz_figure(scene, TRANSPARENT_TEST_SIZE, TRANSPARENT_TEST_SIZE, 0);
@@ -309,7 +337,27 @@ _transparent_volume_figure(DvzScene* scene, DvzAlphaMode alpha_mode, DvzBlendMod
          dvz_visual_set_blend_mode(volume, blend_mode) != DVZ_OK) ||
         dvz_panel_add_visual(panel, volume, NULL) != 0)
         return NULL;
+    if (out_panel != NULL)
+        *out_panel = panel;
+    if (out_volume != NULL)
+        *out_volume = volume;
     return figure;
+}
+
+
+
+/**
+ * Build a one-panel figure with one composite volume over a uniform red RGBA8 field.
+ *
+ * @param scene destination scene
+ * @param alpha_mode volume alpha mode
+ * @param blend_mode volume blend mode
+ * @return figure, or NULL on failure
+ */
+static DvzFigure*
+_transparent_volume_figure(DvzScene* scene, DvzAlphaMode alpha_mode, DvzBlendMode blend_mode)
+{
+    return _transparent_volume_figure_ex(scene, alpha_mode, blend_mode, NULL, NULL);
 }
 
 
@@ -720,9 +768,9 @@ int test_scene_transparent_emit_bgra_target(TstContext* suite, const TstCase* it
 
 /**
  * Composite volumes write associated color, so transparent output blends them with ONE in the
- * OPAQUE and BLENDED alpha modes and never gives them the alpha-one variant. Opaque output keeps
- * its existing factors. Additive volume compositing cannot keep one coverage factor and is
- * rejected before any stream is returned.
+ * OPAQUE and BLENDED alpha modes and never gives them the alpha-one variant. Additive volume
+ * compositing cannot keep one opacity factor and is rejected before any stream is returned.
+ * test_scene_volume_opaque_output_blend_routes covers opaque output.
  *
  * @param suite the test context
  * @param item the test case
@@ -738,35 +786,24 @@ int test_scene_transparent_volume_associated_source(TstContext* suite, const Tst
     const DvzAlphaMode modes[2] = {DVZ_ALPHA_OPAQUE, DVZ_ALPHA_BLENDED};
     for (uint32_t m = 0; m < 2; m++)
     {
-        for (uint32_t transparent = 0; transparent < 2; transparent++)
-        {
-            DvzScene* scene = dvz_scene();
-            AT(scene != NULL);
-            DvzFigure* figure = _transparent_volume_figure(scene, modes[m], DVZ_BLEND_SOURCE_OVER);
-            AT(figure != NULL);
-            DvzDiagnosticReport report;
-            dvz_diagnostic_report_init(&report);
-            DvzFramePlanEmitConfig cfg = _transparent_emit_config(transparent != 0);
-            DvzDrp2CommandStream* stream =
-                _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
-            AT(dvz_diagnostic_report_count(&report) == 0);
-            AT(stream != NULL);
-            AT(_stream_has_render_pipeline_label_part(stream, "vol_composite"));
-            AT(!_stream_has_render_pipeline_label_part(stream, "_alpha1"));
-            if (transparent)
-            {
-                TransparentStreamFacts facts = {0};
-                _transparent_stream_facts(stream, DVZ_FORMAT_R16G16B16A16_SFLOAT, &facts);
-                AT(facts.working_unblended_count == 0);
-                AT(_transparent_associated_source_count(stream) >= 1);
-            }
-            else
-            {
-                AT(_transparent_associated_source_count(stream) == 0);
-            }
-            _test_scene_stream_destroy(stream);
-            dvz_scene_destroy(scene);
-        }
+        DvzScene* scene = dvz_scene();
+        AT(scene != NULL);
+        DvzFigure* figure = _transparent_volume_figure(scene, modes[m], DVZ_BLEND_SOURCE_OVER);
+        AT(figure != NULL);
+        DvzDiagnosticReport report;
+        dvz_diagnostic_report_init(&report);
+        DvzFramePlanEmitConfig cfg = _transparent_emit_config(true);
+        DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        AT(dvz_diagnostic_report_count(&report) == 0);
+        AT(stream != NULL);
+        AT(_stream_has_render_pipeline_label_part(stream, "vol_composite"));
+        AT(!_stream_has_render_pipeline_label_part(stream, "_alpha1"));
+        TransparentStreamFacts facts = {0};
+        _transparent_stream_facts(stream, DVZ_FORMAT_R16G16B16A16_SFLOAT, &facts);
+        AT(facts.working_unblended_count == 0);
+        AT(_transparent_associated_source_count(stream) >= 1);
+        _test_scene_stream_destroy(stream);
+        dvz_scene_destroy(scene);
     }
 
     DvzScene* scene = dvz_scene();
@@ -929,6 +966,111 @@ int test_scene_transparent_emit_legacy_encoding(TstContext* suite, const TstCase
     AT(_transparent_fragment_source_count(
            stream, "#define DVZ_UNASSOCIATE 1\n#define DVZ_DECODE 0\n#define DVZ_ENCODE 0\n") ==
        1);
+    _test_scene_stream_destroy(stream);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Opaque output blends BLENDED composite volumes as associated source-over and keeps every other
+ * existing volume route.
+ *
+ * The volume fragment writes associated RGBA. With SRC_ALPHA the color would be scaled by its
+ * opacity twice, so BLENDED source-over uses ONE / ONE_MINUS_SRC_ALPHA in both color pipelines
+ * and when the volume also feeds volume occlusion. OPAQUE volumes keep their unblended replace.
+ * ADDITIVE volumes keep their existing SRC_ALPHA / ONE factors; that route is out of scope.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_scene_volume_opaque_output_blend_routes(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+
+    DvzCapabilitySnapshot caps = _transparent_caps(true);
+    caps.supports_render_target_sampling = true;
+    caps.render_target_format_r16float = true;
+    caps.max_color_attachments = 2;
+    // Rows: alpha mode, blend mode, legacy pipeline.
+    const struct
+    {
+        DvzAlphaMode alpha;
+        DvzBlendMode blend;
+        bool legacy;
+    } cases[4] = {
+        {DVZ_ALPHA_BLENDED, DVZ_BLEND_SOURCE_OVER, false},
+        {DVZ_ALPHA_BLENDED, DVZ_BLEND_SOURCE_OVER, true},
+        {DVZ_ALPHA_OPAQUE, DVZ_BLEND_SOURCE_OVER, false},
+        {DVZ_ALPHA_BLENDED, DVZ_BLEND_ADDITIVE, false},
+    };
+    for (uint32_t c = 0; c < 4; c++)
+    {
+        DvzScene* scene = dvz_scene();
+        AT(scene != NULL);
+        DvzFigure* figure = _transparent_volume_figure(scene, cases[c].alpha, cases[c].blend);
+        AT(figure != NULL);
+        DvzDiagnosticReport report;
+        dvz_diagnostic_report_init(&report);
+        DvzFramePlanEmitConfig cfg = _transparent_emit_config(false);
+        if (cases[c].legacy)
+            cfg.color_pipeline = DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND;
+        DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        AT(dvz_diagnostic_report_count(&report) == 0);
+        AT(stream != NULL);
+        const DvzDrp2ColorTarget* target = _transparent_volume_pipeline_target(stream);
+        AT(target != NULL);
+        AT(!_stream_has_render_pipeline_label_part(stream, "_alpha1"));
+        if (cases[c].alpha == DVZ_ALPHA_OPAQUE)
+        {
+            AT(!target->blend_enabled);
+            AT(_transparent_associated_source_count(stream) == 0);
+        }
+        else if (cases[c].blend == DVZ_BLEND_ADDITIVE)
+        {
+            AT(target->blend_enabled);
+            AT(target->src_color_blend_factor == DVZ_BLEND_FACTOR_SRC_ALPHA);
+            AT(target->dst_color_blend_factor == DVZ_BLEND_FACTOR_ONE);
+            AT(_transparent_associated_source_count(stream) == 0);
+        }
+        else
+        {
+            AT(_transparent_target_is_associated_source(target));
+            AT(!_transparent_target_is_source_over(target));
+        }
+        _test_scene_stream_destroy(stream);
+        dvz_scene_destroy(scene);
+    }
+
+    // A BLENDED composite volume that also feeds volume occlusion keeps its depth-only passes
+    // and blends its color draw as associated source-over.
+    DvzScene* scene = dvz_scene();
+    AT(scene != NULL);
+    DvzPanel* panel = NULL;
+    DvzVisual* volume = NULL;
+    DvzFigure* figure = _transparent_volume_figure_ex(
+        scene, DVZ_ALPHA_BLENDED, DVZ_BLEND_SOURCE_OVER, &panel, &volume);
+    AT(figure != NULL && panel != NULL && volume != NULL);
+    AT(dvz_panel_set_volume_occluder(
+           panel, volume,
+           &(DvzVolumeOcclusionDesc){
+               DVZ_STRUCT_INIT_FIELDS(DvzVolumeOcclusionDesc),
+               .enabled = true,
+               .alpha_threshold = 0.005f,
+               .fade_distance = 0.02f,
+               .occluded_alpha = 0.05f,
+           }) == 0);
+    DvzDiagnosticReport report;
+    dvz_diagnostic_report_init(&report);
+    DvzFramePlanEmitConfig cfg = _transparent_emit_config(false);
+    DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+    AT(dvz_diagnostic_report_count(&report) == 0);
+    AT(stream != NULL);
+    const DvzDrp2ColorTarget* target = _transparent_volume_pipeline_target(stream);
+    AT(target != NULL && _transparent_target_is_associated_source(target));
     _test_scene_stream_destroy(stream);
     dvz_scene_destroy(scene);
     return 0;

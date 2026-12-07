@@ -75,9 +75,9 @@ typedef enum
     // Transparent output only: an OPAQUE or MASK fragment that survives rejection writes straight
     // RGB with alpha 1 times its coverage, blended source-over onto the associated working target.
     DVZ_SCENE_BLEND_POLICY_ASSOCIATED_OPAQUE,
-    // Transparent output only: the fragment already writes associated (premultiplied) color, as
-    // ray-marched volume compositing does. It blends with ONE / ONE_MINUS_SRC_ALPHA so its
-    // coverage is not applied a second time.
+    // The fragment already writes associated (premultiplied) color, as ray-marched volume
+    // compositing does. It blends with ONE / ONE_MINUS_SRC_ALPHA so its opacity is not applied a
+    // second time. Used by blended volume compositing in both outputs.
     DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE,
 } DvzSceneBlendPolicy;
 

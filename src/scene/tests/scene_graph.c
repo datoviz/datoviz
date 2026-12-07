@@ -281,6 +281,7 @@ int test_scene_graph(TstSuite* suite)
     TST_CASE(test_scene_transparent_emit_legacy_encoding);
     TST_CASE(test_scene_transparent_emit_resize_rebinds_final_pass);
     TST_CASE(test_scene_transparent_emit_rejects_additive_color);
+    TST_CASE(test_scene_volume_opaque_output_blend_routes);
     TST_CASE(test_scene_path_emit);
     TST_CASE(test_scene_image_emit);
     TST_CASE(test_scene_image_multi_item_emit);

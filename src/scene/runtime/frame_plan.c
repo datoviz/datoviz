@@ -127,13 +127,14 @@ static bool _runtime_emit_color_association_validate(
 /**
  * Check that visual draws use the color convention of the requested output.
  *
- * Transparent output blends every OPAQUE or MASK color draw source-over with alpha 1 times
- * coverage (ASSOCIATED_OPAQUE). Volume compositing writes associated color and must use
- * ASSOCIATED_SOURCE; additive, WBOIT and depth-peeled volume compositing are rejected. Unblended
- * OPAQUE writes or segment coverage with authored alpha would put straight color into the
- * associated working target. Opaque output never uses the
- * associated policy. Alpha-to-coverage draws are rejected in transparent output because their
- * alpha would both select samples and blend.
+ * Volume compositing writes associated color. In both outputs its blended source-over draws must
+ * use ASSOCIATED_SOURCE, and no other visual may. Opaque output keeps unblended OPAQUE volume
+ * draws and the existing additive route, and never uses ASSOCIATED_OPAQUE. Transparent output
+ * blends every OPAQUE or MASK color draw source-over with alpha 1 times coverage
+ * (ASSOCIATED_OPAQUE), gives every color volume draw ASSOCIATED_SOURCE and rejects additive
+ * volume compositing. Unblended OPAQUE writes or segment coverage with authored alpha would put
+ * straight color into the associated working target. Alpha-to-coverage draws are rejected in
+ * transparent output because their alpha would both select samples and blend.
  *
  * @param plan the FramePlan
  * @param cfg the emission configuration
@@ -160,26 +161,39 @@ static bool _runtime_emit_draw_association_validate(
             const DvzSceneBlendPolicy policy = (DvzSceneBlendPolicy)meta->draw_blend_policy;
             const bool associated = policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_OPAQUE;
             const bool associated_source = policy == DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE;
-            if (!transparent && (associated || associated_source))
+            const bool writes_associated = _draw_visual_writes_associated_color(meta);
+            if (associated_source && !writes_associated)
             {
-                _diagnostic(report, "opaque output does not accept associated draw contracts");
+                _diagnostic(
+                    report, "associated source blending requires a visual that writes "
+                            "associated color");
                 return false;
             }
             if (!transparent)
+            {
+                if (associated)
+                {
+                    _diagnostic(
+                        report, "opaque output does not accept associated opaque draw contracts");
+                    return false;
+                }
+                // Source-over with SRC_ALPHA would scale associated volume color twice.
+                if (writes_associated && policy == DVZ_SCENE_BLEND_POLICY_SOURCE_OVER)
+                {
+                    _diagnostic(
+                        report, "blended volume compositing requires associated source blending");
+                    return false;
+                }
                 continue;
+            }
             // A color fragment that already writes associated color must blend with ONE; any
-            // other policy would apply its coverage twice or treat it as straight color.
+            // other policy would apply its opacity twice or treat it as straight color.
             // Depth-only and G-buffer passes have no blend policy and are not color draws.
-            const bool writes_associated = _draw_visual_writes_associated_color(meta);
-            if ((policy != DVZ_SCENE_BLEND_POLICY_NONE || associated_source) &&
-                writes_associated != associated_source)
+            if (writes_associated && policy != DVZ_SCENE_BLEND_POLICY_NONE && !associated_source)
             {
                 _diagnostic(
-                    report, writes_associated
-                                ? "transparent output supports volume compositing only with "
-                                  "OPAQUE, MASK or BLENDED alpha"
-                                : "associated source blending requires a visual that writes "
-                                  "associated color");
+                    report, "transparent output supports volume compositing only with OPAQUE or "
+                            "BLENDED source-over alpha");
                 return false;
             }
             // Authored additive color cannot be exported faithfully as straight source-over

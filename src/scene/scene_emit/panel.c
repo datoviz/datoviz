@@ -591,8 +591,8 @@ static bool _scene_planned_visual_is_background(const DvzPanelRenderVisualPlan* 
  * alpha and blends source-over behind later content. Other OPAQUE and MASK color draws use
  * ASSOCIATED_OPAQUE: the shader writes alpha 1 times coverage and blends source-over. Visuals
  * whose fragment already writes associated color (volume compositing) use ASSOCIATED_SOURCE in
- * every alpha mode, so coverage is applied once. Other blended, additive and OIT draws keep their
- * policies.
+ * place of an OPAQUE, segment-coverage or source-over policy, so opacity is applied once. Other
+ * blended, additive and OIT draws keep their policies.
  *
  * @param attach the panel attachment carrying the typed generated role
  * @param metadata typed visual metadata, including the alpha mode used by the runtime draw
@@ -632,6 +632,32 @@ static void _scene_draw_contract_associate(
         return;
     draw->blend_policy = policy;
     _draw_blend_target_contracts(policy, draw->blend_targets, &draw->blend_target_count);
+}
+
+
+
+/**
+ * Select the opaque-output blend policy of a draw whose fragment writes associated color.
+ *
+ * Volume compositing writes associated RGBA. Blended source-over must then use ONE as the source
+ * color factor, otherwise SRC_ALPHA scales the color by its opacity a second time. OPAQUE draws
+ * keep their unblended replace, and ADDITIVE draws keep their existing route. Other visuals are
+ * not changed.
+ *
+ * @param metadata typed visual metadata
+ * @param draw the draw contract to update
+ */
+static void _scene_draw_contract_associated_source(
+    const DvzFramePlanVisualMeta* metadata, DvzSceneDrawContract* draw)
+{
+    ANN(metadata);
+    ANN(draw);
+    if (!_draw_visual_writes_associated_color(metadata) ||
+        draw->blend_policy != DVZ_SCENE_BLEND_POLICY_SOURCE_OVER)
+        return;
+    draw->blend_policy = DVZ_SCENE_BLEND_POLICY_ASSOCIATED_SOURCE;
+    _draw_blend_target_contracts(
+        draw->blend_policy, draw->blend_targets, &draw->blend_target_count);
 }
 
 
@@ -744,6 +770,8 @@ static bool _scene_append_visual_to_render_pass(
         return false;
     if (plan->associated_scene_color)
         _scene_draw_contract_associate(attach, &metadata, &draw_contract);
+    else
+        _scene_draw_contract_associated_source(&metadata, &draw_contract);
     metadata.has_draw_contract = true;
     metadata.draw_depth_policy = draw_contract.depth_policy;
     metadata.draw_blend_policy = (uint32_t)draw_contract.blend_policy;

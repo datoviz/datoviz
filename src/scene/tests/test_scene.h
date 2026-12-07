@@ -800,6 +800,9 @@ int test_app_transparent_tiny_alpha(TstContext* suite, const TstCase* item);
 int test_app_transparent_path_alpha_policy(TstContext* suite, const TstCase* item);
 
 int test_app_transparent_volume_composite_straight(TstContext* suite, const TstCase* item);
+int test_app_volume_blended_over_background(TstContext* suite, const TstCase* item);
+int test_app_volume_blended_layer_order(TstContext* suite, const TstCase* item);
+int test_app_volume_blended_against_mesh_depth(TstContext* suite, const TstCase* item);
 
 int test_app_transparent_query_bypass(TstContext* suite, const TstCase* item);
 
@@ -1333,6 +1336,7 @@ int test_scene_transparent_shader_contract(TstContext* suite, const TstCase* ite
 int test_scene_transparent_emit_legacy_encoding(TstContext* suite, const TstCase* item);
 int test_scene_transparent_emit_resize_rebinds_final_pass(TstContext* suite, const TstCase* item);
 int test_scene_transparent_emit_rejects_additive_color(TstContext* suite, const TstCase* item);
+int test_scene_volume_opaque_output_blend_routes(TstContext* suite, const TstCase* item);
 
 int test_scene_path_emit(TstContext* suite, const TstCase* item);
 
