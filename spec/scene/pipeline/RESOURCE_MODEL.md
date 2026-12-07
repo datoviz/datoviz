@@ -179,19 +179,15 @@ Roles are frame-dependent and feed `FramePlan` read/write sets.
 
 ## Mutability And Ownership
 
-Resource mutability is planning information, not backend memory-placement policy.
+Attribute mutability declares expected update frequency. A backend may use that advice when choosing its internal allocation policy; the declaration exposes no memory-placement control.
 
 | Attribute hint | C enum | Resource-level class |
 |---|---|---|
-| `static` | `DVZ_MUTABILITY_STATIC` | immutable asset |
-| `dynamic` | `DVZ_MUTABILITY_DYNAMIC` | infrequently updated parameter block or copied data |
-| `streaming` | `DVZ_MUTABILITY_STREAMING` | per-frame dynamic stream |
+| `static` | `DVZ_VISUAL_ATTR_MUTABILITY_STATIC` | retained asset expected to change rarely |
+| `dynamic` | `DVZ_VISUAL_ATTR_MUTABILITY_DYNAMIC` | infrequently updated parameter block or copied data |
+| `streaming` | `DVZ_VISUAL_ATTR_MUTABILITY_STREAMING` | per-frame dynamic stream |
 
-The default write model is `dynamic`: scene copies data on write and the caller may free the source
-buffer after the call. `static` does not imply pointer borrowing; borrowed/zero-copy data requires a
-separate explicit lifetime contract. `streaming` uses scene-owned staging/mapped memory and should
-not require a source-buffer copy each frame. A `static` resource must not be rewritten after initial
-upload without redeclaring it as `dynamic` or `streaming`.
+The default attribute hint is `dynamic`. All three hints preserve copied-write semantics: scene copies data on write and the caller may free the source buffer after the call. A hint neither forbids a later update nor introduces pointer borrowing, persistent mapping or zero-copy guarantees. Explicit ownership, access and frame-lifecycle contracts still apply.
 
 
 ## Identity, Extent, And Lifecycle

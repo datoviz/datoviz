@@ -194,7 +194,7 @@ dvz_style_set_param(style, "stroke_width_px", &lw);
 dvz_visual_set_style(visual, style);
 
 // Mutability hint (optional, default is DYNAMIC)
-dvz_visual_set_mutability(visual, "position", DVZ_MUTABILITY_STATIC);
+dvz_visual_set_attr_mutability(visual, "position", DVZ_VISUAL_ATTR_MUTABILITY_STATIC);
 ```
 
 
@@ -320,7 +320,7 @@ determines the source: `1` → CONSTANT, `item_count` → PER_ITEM, `span_count`
 Span sizes for span-structured visuals (path, glyph) are written via the `"span_sizes"` attribute.
 Semantic groups are written through `"group_id"`: per item for flat visuals, per span for
 span-structured visuals.
-Partial updates via `dvz_visual_set_data_range`. Mutability hints via `dvz_visual_set_mutability`.
+Partial updates via `dvz_visual_set_data_range`. Mutability hints via `dvz_visual_set_attr_mutability`.
 
 **Allocation** — separated from creation. Visuals are created without a committed item count.
 Size is established on first write. An optional `dvz_visual_alloc(visual, n)` hint is available

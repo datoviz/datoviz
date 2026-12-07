@@ -193,20 +193,17 @@ feature-layout keys such as `position=PER_ITEM,color=PER_ITEM,size=CONSTANT`.
 
 | Hint | C enum | Meaning |
 |---|---|---|
-| `static` | `DVZ_MUTABILITY_STATIC` | set once, not expected to change |
-| `dynamic` | `DVZ_MUTABILITY_DYNAMIC` | occasional changes; default |
-| `streaming` | `DVZ_MUTABILITY_STREAMING` | every-frame or nearly every-frame changes |
+| `static` | `DVZ_VISUAL_ATTR_MUTABILITY_STATIC` | set once, not expected to change |
+| `dynamic` | `DVZ_VISUAL_ATTR_MUTABILITY_DYNAMIC` | occasional changes; default |
+| `streaming` | `DVZ_VISUAL_ATTR_MUTABILITY_STREAMING` | every-frame or nearly every-frame changes |
 
 The hint should be set before first data write for best effect:
 
 ```c
-dvz_visual_set_mutability(visual, attr_name, hint)
+dvz_visual_set_attr_mutability(visual, attr_name, hint);
 ```
 
-It does not determine pointer ownership. `dvz_visual_set_data()` copies by default for all levels;
-borrowed/zero-copy data requires an explicit lifetime contract. When attributes in one visual have
-incompatible mutability, the resource layout should be allowed to split them into separate resources.
-Whole-resource mutability rules are canonical in [RESOURCE_MODEL.md](RESOURCE_MODEL.md).
+The hint does not determine ownership or prohibit later writes. `dvz_visual_set_data()` copies for all three levels; borrowed or zero-copy data needs an explicit lifetime contract. A backend may choose separate resources for attributes with different update patterns. [RESOURCE_MODEL.md](RESOURCE_MODEL.md) defines the ownership and frequency distinction.
 
 
 ## Minimal Pixel Example
