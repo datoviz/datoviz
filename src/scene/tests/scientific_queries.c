@@ -24,6 +24,7 @@
 
 #include "../../drp2/_stream.h"
 #include "../query/internal.h"
+#include "_alloc.h"
 #include "_assertions.h"
 #include "_compat.h"
 #include "_log.h"
@@ -1923,6 +1924,92 @@ static int test_scientific_queries_bank_mesh_coverage(TstContext* suite, const T
 
 
 
+/**
+ * Check asymmetric projection against independent pixel/depth references in both draw orders.
+ * @param suite test context
+ * @param item test descriptor
+ * @return zero on success
+ */
+static int test_scientific_queries_perspective_bounds(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    for (uint32_t order = 0; order < 2; order++)
+    {
+        SqFixture fx = {0};
+        AT(_sq_scene(&fx) == 0);
+        DvzCamera* camera = dvz_panel_camera(fx.panel);
+        ANN(camera);
+        AT(dvz_camera_set_perspective_bounds(camera, -.08f, .12f, -.06f, .14f, .1f, 10) == DVZ_OK);
+        DvzVisual* front = _sq_mesh(&fx, SQ_NEAR, DVZ_QUERY_CAPABILITY_FACE, 255);
+        DvzVisual* back = _sq_mesh(&fx, SQ_FAR, DVZ_QUERY_CAPABILITY_FACE, 255);
+        ANN(front);
+        ANN(back);
+        DvzColor front_colors[6], back_colors[6];
+        for (uint32_t i = 0; i < 6; i++)
+        {
+            front_colors[i] = (DvzColor){230, 50, 20, 255};
+            back_colors[i] = (DvzColor){20, 50, 230, 255};
+        }
+        AT(dvz_visual_set_data(front, "color", front_colors, 6) == DVZ_OK);
+        AT(dvz_visual_set_data(back, "color", back_colors, 6) == DVZ_OK);
+        DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+        attach.coord_space = DVZ_VISUAL_COORD_VIEW;
+        attach.controller_mode = DVZ_CONTROLLER_APPLY_VIEW_PROJ;
+        AT(dvz_panel_add_visual(fx.panel, order ? back : front, &attach) == DVZ_OK);
+        AT(dvz_panel_add_visual(fx.panel, order ? front : back, &attach) == DVZ_OK);
+        bool opened = false;
+        AT(_sq_open(suite, &fx, &opened) == 0);
+        if (!opened)
+        {
+            _sq_close(&fx);
+            return 0;
+        }
+
+        // The camera-axis landmark has NDC (-.2, -.4), hence pixel (25.6, 44.8).
+        const double x = 25.6, y = 44.8;
+        DvzQueryRequest request = {
+            DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = fx.request_id++,
+            .target = DVZ_SCENE_TARGET_FACE, .profile = DVZ_QUERY_PROFILE_U64_RG32};
+        AT(dvz_panel_query_px(fx.panel, x, y, &request) == DVZ_OK);
+        AT(dvz_view_render_once(fx.view) == DVZ_CANVAS_FRAME_READY);
+        DvzQueryResult hit = {0};
+        AT(dvz_scene_poll_query(fx.scene, &hit));
+        AT(hit.request_id == request.request_id);
+        AT(hit.status == DVZ_QUERY_STATUS_HIT && hit.hit);
+        AT(hit.visual_id == _sq_id(&fx, front));
+        AT(hit.has_depth);
+        // Forward perspective depth at eye distance 4 - SQ_NEAR, calculated without a matrix.
+        const double distance = 4.0 - SQ_NEAR;
+        const double expected_depth = 10.0 / 9.9 - 1.0 / (9.9 * distance);
+        AC(hit.depth, expected_depth, 2e-6);
+
+        uint32_t width = 0, height = 0;
+        uint8_t* rgba = NULL;
+        AT(dvz_canvas_capture_rgba(dvz_view_canvas(fx.view), &width, &height, &rgba) == DVZ_OK);
+        AT(width == SQ_SIZE && height == SQ_SIZE && rgba != NULL);
+        const uint8_t* pixel = rgba + 4 * (44 * width + 25);
+        AT(pixel[0] > 200 && pixel[2] < 50);
+        dvz_free(rgba);
+
+        // A narrowed depth slab excludes both surfaces without changing the lateral frustum.
+        AT(dvz_camera_set_perspective_bounds(camera, -3.28f, 4.92f, -2.46f, 5.74f, 4.1f, 4.4f) == DVZ_OK);
+        DvzQueryResult miss = {0};
+        AT(_sq_query_px(&fx, x, y, DVZ_SCENE_TARGET_FACE, &miss) == 0);
+        AT(miss.status == DVZ_QUERY_STATUS_MISS && !miss.hit);
+
+        AT(dvz_camera_set_perspective_bounds(camera, -.08f, .12f, -.06f, .14f, .1f, 10) == DVZ_OK);
+        AT(dvz_view_resize(fx.view, 128, 64) == DVZ_OK);
+        AT(_sq_query_px(&fx, 2 * x, y, DVZ_SCENE_TARGET_FACE, &hit) == 0);
+        AT(hit.status == DVZ_QUERY_STATUS_HIT && hit.visual_id == _sq_id(&fx, front));
+        _sq_close(&fx);
+    }
+    return 0;
+}
+
+
+
+
 #endif
 
 
@@ -1950,6 +2037,9 @@ void _test_scientific_queries_register(TstSuite* suite, const char* tags)
     fallback.tags = tags;
     tst_suite_add_case(suite, fallback);
 #if defined(DVZ_HAS_APP) && DVZ_HAS_APP
+    _test_scientific_add_gpu_case(
+        suite, "scientific_queries_perspective_bounds", test_scientific_queries_perspective_bounds,
+        tags);
     _test_scientific_add_gpu_case(
         suite, "scientific_queries_two_meshes_nearest", test_scientific_queries_two_meshes_nearest,
         tags);

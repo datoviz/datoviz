@@ -648,6 +648,36 @@ export class DatovizWasmScene {
     );
   }
 
+  setPerspectiveBounds(panel, bounds) {
+    this._requireAlive();
+    const values = [bounds?.left, bounds?.right, bounds?.bottom,
+      bounds?.top, bounds?.near, bounds?.far];
+    if (!values.every(Number.isFinite)) {
+      throw new TypeError("Perspective bounds require six finite numbers");
+    }
+    this._requireStatus(
+      this.Module._dvz_wasm_api_panel_set_perspective_bounds(panel, ...values),
+      "dvz_wasm_api_panel_set_perspective_bounds failed",
+    );
+  }
+
+  getPerspectiveBounds(panel) {
+    this._requireAlive();
+    const pointer = this.Module._malloc(6 * Float32Array.BYTES_PER_ELEMENT);
+    if (!pointer) throw new Error("Unable to allocate perspective bounds output");
+    try {
+      this._requireStatus(
+        this.Module._dvz_wasm_api_panel_get_perspective_bounds(panel, pointer),
+        "dvz_wasm_api_panel_get_perspective_bounds failed",
+      );
+      const values = this.Module.HEAPF32.slice(pointer / 4, pointer / 4 + 6);
+      return { left: values[0], right: values[1], bottom: values[2],
+        top: values[3], near: values[4], far: values[5] };
+    } finally {
+      this.Module._free(pointer);
+    }
+  }
+
   setDomain(panel, dim, min, max) {
     this._requireAlive();
     this._requireStatus(

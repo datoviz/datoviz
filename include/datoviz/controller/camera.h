@@ -179,6 +179,51 @@ DVZ_EXPORT DvzResult dvz_camera_set_perspective(
 
 
 /**
+ * Set explicit asymmetric perspective bounds on the near plane.
+ *
+ * Bounds must be finite and ordered, with 0 < near < far, and produce a finite invertible float
+ * projection. Invalid input leaves the camera unchanged. Resize and view changes preserve the
+ * bounds. Ordinary perspective and orthographic setters clear this mode.
+ *
+ * The projection uses the same right-handed OpenGL clip convention as the ordinary camera.
+ * Request another view frame after changing a camera retained by a scene panel.
+ *
+ * @param camera the camera
+ * @param left left near-plane bound
+ * @param right right near-plane bound
+ * @param bottom bottom near-plane bound
+ * @param top top near-plane bound
+ * @param near near clipping distance
+ * @param far far clipping distance
+ * @return DVZ_OK on success, DVZ_ERROR on validation error
+ */
+DVZ_EXPORT DvzResult dvz_camera_set_perspective_bounds(
+    DvzCamera* camera, float left, float right, float bottom, float top, float near, float far);
+
+
+/**
+ * Return explicit perspective bounds.
+ *
+ * Every output pointer is optional. Outputs remain unchanged when explicit bounds are inactive.
+ * `dvz_camera_get_projection()` reports a centered-equivalent vertical field of view, which is
+ * not a lossless description of these bounds; use this getter or the actual projection matrix.
+ *
+ * @param camera the camera
+ * @param out_left optional output left near-plane bound
+ * @param out_right optional output right near-plane bound
+ * @param out_bottom optional output bottom near-plane bound
+ * @param out_top optional output top near-plane bound
+ * @param out_near optional output near clipping distance
+ * @param out_far optional output far clipping distance
+ * @return DVZ_OK when explicit bounds are active, DVZ_ERROR otherwise
+ */
+DVZ_EXPORT DvzResult dvz_camera_get_perspective_bounds(
+    const DvzCamera* camera, float* out_left, float* out_right, float* out_bottom, float* out_top,
+    float* out_near, float* out_far);
+
+
+
+/**
  * Set orthographic projection parameters.
  *
  * @param camera the camera

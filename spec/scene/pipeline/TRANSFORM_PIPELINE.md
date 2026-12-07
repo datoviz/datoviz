@@ -62,6 +62,15 @@ CPU-authored scene matrices use a right-handed OpenGL clip convention with Carte
 Framebuffer pixels use a top-left origin on both runtime paths. Panel-local intermediate textures also use top-left texel coordinates. A product presentation pass maps fragment coordinates into source texels from the explicit target rectangle; it must not derive texture orientation from fullscreen-triangle clip coordinates. Browser canvas scaling is a later backend-private presentation boundary and must not compensate for scene, product, or framebuffer orientation.
 
 
+## Perspective Bounds
+
+`dvz_camera_set_perspective_bounds()` sets an explicit near-plane rectangle: left/right and bottom/top are ordered camera-space coordinates at `z = -near`, with `0 < near < far`. All six inputs, the resulting float projection and its computed inverse must be finite and representable. Invalid input leaves the camera unchanged. `dvz_camera_get_perspective_bounds()` returns that state only while explicit bounds are active; it leaves output arguments untouched otherwise.
+
+The bounds produce the canonical perspective projection in the projection slot. They preserve world-space geometry and lighting rather than embedding a compensating shear in the model transform. Resize and camera-view changes preserve the bounds. Ordinary perspective and orthographic setters clear this mode. `DvzCameraProjection` alone does not retain explicit bounds, so callers copying camera state must use the bounds getter too.
+
+Low-level camera mutation follows existing scheduling: request a view frame after changing it. Controllers retain their existing view/model ownership and do not silently reset the projection bounds. FIXED overlays retain their documented transform bypass. Backend clip conversion still applies exactly once as specified above.
+
+
 ## Transform Stages
 
 | Stage | Input -> Output | Owner | Invalidated by | Not invalidated by |

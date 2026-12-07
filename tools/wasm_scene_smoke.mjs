@@ -4964,6 +4964,38 @@ try {
     const panel3d = Module._dvz_wasm_api_panel_full(figure3d);
     requireOk(figure3d !== 0 && panel3d !== 0, "api 3D figure/panel failed");
     expectStatus(Module._dvz_wasm_api_panel_set_camera(panel3d, 0, 0, 3, 0, 0, 0, Math.PI / 4, 0.1, 100), 0, "api 3D camera");
+    const perspectiveBounds = new Float32Array([-0.07, 0.13, -0.04, 0.09, 0.1, 100]);
+    const boundsPtr = Module._malloc(24);
+    requireOk(boundsPtr !== 0, "perspective bounds output allocation failed");
+    try {
+      expectStatus(Module._dvz_wasm_api_panel_set_perspective_bounds(panel3d,
+        ...perspectiveBounds), 0, "api asymmetric perspective");
+      expectStatus(Module._dvz_wasm_api_panel_get_perspective_bounds(panel3d, boundsPtr), 0,
+        "api asymmetric perspective roundtrip");
+      for (let i = 0; i < 6; i++) {
+        requireOk(Math.abs(Module.HEAPF32[boundsPtr / 4 + i] - perspectiveBounds[i]) < 1e-6,
+          `perspective bound ${i} changed during bridge roundtrip`);
+      }
+      expectStatus(Module._dvz_wasm_api_panel_set_perspective_bounds(panel3d,
+        1, -1, -0.04, 0.09, 0.1, 100), -1, "api invalid perspective rejects");
+      expectStatus(Module._dvz_wasm_api_panel_get_perspective_bounds(panel3d, boundsPtr), 0,
+        "api invalid perspective preserves bounds");
+      for (let i = 0; i < 6; i++) {
+        requireOk(Math.abs(Module.HEAPF32[boundsPtr / 4 + i] - perspectiveBounds[i]) < 1e-6,
+          `invalid perspective mutation changed bound ${i}`);
+      }
+      expectStatus(Module._dvz_wasm_api_panel_set_camera(panel3d,
+        0, 0, 3, 0, 0, 0, Math.PI / 4, 0.1, 100), 0, "api centered perspective resets bounds");
+      Module.HEAPF32.fill(123, boundsPtr / 4, boundsPtr / 4 + 6);
+      expectStatus(Module._dvz_wasm_api_panel_get_perspective_bounds(panel3d, boundsPtr), -1,
+        "api centered perspective has no explicit bounds");
+      requireOk(Module.HEAPF32.subarray(boundsPtr / 4, boundsPtr / 4 + 6).every(x => x === 123),
+        "inactive perspective getter overwrote caller output");
+      expectStatus(Module._dvz_wasm_api_panel_set_camera(panel3d,
+        0, 0, 3, 0, 0, 0, Math.PI / 4, 0.1, 100), 0, "api restore clean camera state");
+    } finally {
+      Module._free(boundsPtr);
+    }
     const sphere3d = Module._dvz_wasm_api_visual(scene3d, DVZ_WASM_VISUAL_SPHERE, 0);
     setF32(Module, sphere3d, positionNamePtr, cubePtrs[5], spherePositions.length / 3, "api 3D sphere position");
     setRGBA8(Module, sphere3d, colorNamePtr, cubePtrs[6], sphereColors.length / 4, "api 3D sphere color");

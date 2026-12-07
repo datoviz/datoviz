@@ -48,3 +48,5 @@ int test_controller_desc_abi_rejects_invalid_structs(TstContext* suite, const Ts
 
 
 int test_controller(TstSuite* suite);
+
+int test_controller_camera_perspective_bounds(TstContext* suite, const TstCase* item);

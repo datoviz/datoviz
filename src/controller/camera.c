@@ -56,6 +56,11 @@ struct DvzCamera
     float near_clip;
     float far_clip;
     float ortho_height;
+    bool persp_has_bounds;
+    float persp_left;
+    float persp_right;
+    float persp_bottom;
+    float persp_top;
     bool ortho_has_bounds;
     float ortho_left;
     float ortho_right;
@@ -338,10 +343,97 @@ DvzResult dvz_camera_set_perspective(DvzCamera* camera, float fov_y, float near,
     if (!_camera_valid_perspective(fov_y, near, far))
         return DVZ_ERROR;
     camera->type = DVZ_CAMERA_PERSPECTIVE;
+    camera->persp_has_bounds = false;
     camera->ortho_has_bounds = false;
     camera->fov_y = fov_y;
     camera->near_clip = near;
     camera->far_clip = far;
+    return DVZ_OK;
+}
+
+
+
+/**
+ * Set explicit finite forward perspective bounds without changing the camera view.
+ *
+ * @param camera the camera
+ * @param left left near-plane bound
+ * @param right right near-plane bound
+ * @param bottom bottom near-plane bound
+ * @param top top near-plane bound
+ * @param near near clipping distance
+ * @param far far clipping distance
+ * @return DVZ_OK on success, DVZ_ERROR without mutation for invalid bounds
+ */
+DvzResult dvz_camera_set_perspective_bounds(
+    DvzCamera* camera, float left, float right, float bottom, float top, float near, float far)
+{
+    if (camera == NULL || !isfinite(left) || !isfinite(right) || !isfinite(bottom) ||
+        !isfinite(top) || !isfinite(near) || !isfinite(far) || left >= right || bottom >= top ||
+        near <= 0.0f || far <= near)
+        return DVZ_ERROR;
+
+    // Validate the actual float projection before changing retained camera state.
+    mat4 projection = {0};
+    glm_frustum(left, right, bottom, top, near, far, projection);
+    for (uint32_t column = 0; column < 4; column++)
+        for (uint32_t row = 0; row < 4; row++)
+            if (!isfinite(projection[column][row]))
+                return DVZ_ERROR;
+    if (projection[0][0] <= 0.0f || projection[1][1] <= 0.0f || projection[3][2] >= 0.0f)
+        return DVZ_ERROR;
+    mat4 inverse_projection = {0};
+    glm_mat4_inv(projection, inverse_projection);
+    for (uint32_t column = 0; column < 4; column++)
+        for (uint32_t row = 0; row < 4; row++)
+            if (!isfinite(inverse_projection[column][row]))
+                return DVZ_ERROR;
+
+    camera->type = DVZ_CAMERA_PERSPECTIVE;
+    camera->persp_has_bounds = true;
+    camera->persp_left = left;
+    camera->persp_right = right;
+    camera->persp_bottom = bottom;
+    camera->persp_top = top;
+    camera->ortho_has_bounds = false;
+    camera->near_clip = near;
+    camera->far_clip = far;
+    camera->fov_y = (float)(2.0 * atan(((double)top - bottom) / (2.0 * near)));
+    return DVZ_OK;
+}
+
+
+
+/**
+ * Return explicit perspective bounds when that mode is active.
+ *
+ * @param camera the camera
+ * @param out_left optional output left near-plane bound
+ * @param out_right optional output right near-plane bound
+ * @param out_bottom optional output bottom near-plane bound
+ * @param out_top optional output top near-plane bound
+ * @param out_near optional output near clipping distance
+ * @param out_far optional output far clipping distance
+ * @return DVZ_OK when explicit perspective bounds are active, DVZ_ERROR otherwise
+ */
+DvzResult dvz_camera_get_perspective_bounds(
+    const DvzCamera* camera, float* out_left, float* out_right, float* out_bottom, float* out_top,
+    float* out_near, float* out_far)
+{
+    if (camera == NULL || camera->type != DVZ_CAMERA_PERSPECTIVE || !camera->persp_has_bounds)
+        return DVZ_ERROR;
+    if (out_left != NULL)
+        *out_left = camera->persp_left;
+    if (out_right != NULL)
+        *out_right = camera->persp_right;
+    if (out_bottom != NULL)
+        *out_bottom = camera->persp_bottom;
+    if (out_top != NULL)
+        *out_top = camera->persp_top;
+    if (out_near != NULL)
+        *out_near = camera->near_clip;
+    if (out_far != NULL)
+        *out_far = camera->far_clip;
     return DVZ_OK;
 }
 
@@ -362,6 +454,7 @@ DvzResult dvz_camera_set_orthographic(DvzCamera* camera, float height, float nea
     if (!_camera_valid_orthographic(height, near, far))
         return DVZ_ERROR;
     camera->type = DVZ_CAMERA_ORTHOGRAPHIC;
+    camera->persp_has_bounds = false;
     camera->ortho_has_bounds = false;
     camera->ortho_height = height;
     camera->near_clip = near;
@@ -392,6 +485,7 @@ DvzResult dvz_camera_set_orthographic_bounds(
     camera->type = DVZ_CAMERA_ORTHOGRAPHIC;
     camera->near_clip = near;
     camera->far_clip = far;
+    camera->persp_has_bounds = false;
     camera->ortho_has_bounds = true;
     camera->ortho_left = left;
     camera->ortho_right = right;
@@ -490,6 +584,12 @@ void dvz_camera_mvp(DvzCamera* camera, DvzMVP* mvp)
                 -0.5f * width, +0.5f * width, -0.5f * height, +0.5f * height, camera->near_clip,
                 camera->far_clip, mvp->proj);
         }
+    }
+    else if (camera->persp_has_bounds)
+    {
+        glm_frustum(
+            camera->persp_left, camera->persp_right, camera->persp_bottom, camera->persp_top,
+            camera->near_clip, camera->far_clip, mvp->proj);
     }
     else
     {

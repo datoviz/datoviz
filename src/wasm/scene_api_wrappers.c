@@ -447,6 +447,59 @@ int dvz_wasm_api_panel_set_camera(
 
 
 
+/**
+ * Set explicit perspective bounds on an existing WASM panel camera.
+ *
+ * @param panel_handle panel wrapper handle
+ * @param left left near-plane bound
+ * @param right right near-plane bound
+ * @param bottom bottom near-plane bound
+ * @param top top near-plane bound
+ * @param near near clipping distance
+ * @param far far clipping distance
+ * @return zero on success, negative on invalid camera or bounds
+ */
+EMSCRIPTEN_KEEPALIVE
+int dvz_wasm_api_panel_set_perspective_bounds(
+    uint32_t panel_handle, float left, float right, float bottom, float top, float near, float far)
+{
+    DvzWasmApiPanel* panel = _panel(panel_handle);
+    if (panel == NULL || panel->owner == NULL || panel->panel == NULL)
+        return _fail(panel != NULL ? panel->owner : NULL, "invalid WASM panel handle");
+    DvzCamera* camera = dvz_panel_camera(panel->panel);
+    if (camera == NULL)
+        return _fail(panel->owner, "WASM perspective bounds require an existing panel camera");
+    if (dvz_camera_set_perspective_bounds(camera, left, right, bottom, top, near, far) != DVZ_OK)
+        return _fail(panel->owner, "invalid WASM perspective bounds");
+    _clear_payload(panel->owner);
+    return 0;
+}
+
+
+
+/**
+ * Copy six active perspective bounds to caller-owned WASM memory.
+ *
+ * @param panel_handle panel wrapper handle
+ * @param out_bounds space for left, right, bottom, top, near and far
+ * @return zero on success, negative when bounds are inactive or output is NULL
+ */
+EMSCRIPTEN_KEEPALIVE
+int dvz_wasm_api_panel_get_perspective_bounds(uint32_t panel_handle, float* out_bounds)
+{
+    DvzWasmApiPanel* panel = _panel(panel_handle);
+    if (panel == NULL || panel->owner == NULL || panel->panel == NULL || out_bounds == NULL)
+        return _fail(panel != NULL ? panel->owner : NULL, "invalid WASM perspective bounds query");
+    DvzCamera* camera = dvz_panel_camera(panel->panel);
+    if (camera == NULL || dvz_camera_get_perspective_bounds(
+            camera, &out_bounds[0], &out_bounds[1], &out_bounds[2], &out_bounds[3],
+            &out_bounds[4], &out_bounds[5]) != DVZ_OK)
+        return _fail(panel->owner, "WASM perspective bounds are inactive");
+    return 0;
+}
+
+
+
 EMSCRIPTEN_KEEPALIVE
 int dvz_wasm_api_panel_set_domain(uint32_t panel_handle, uint32_t dim, double min, double max)
 {

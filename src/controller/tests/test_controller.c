@@ -15,6 +15,7 @@
 /*************************************************************************************************/
 
 #include <math.h>
+#include <float.h>
 
 #include "_assertions.h"
 #include "controller_internal.h"
@@ -28,6 +29,103 @@
 
 /*************************************************************************************************/
 /*  Tests                                                                                        */
+/**
+ * Project authored near/far corners through an asymmetric camera and verify mode transitions.
+ *
+ * @param suite test context
+ * @param item test descriptor
+ * @return zero on success
+ */
+int test_controller_camera_perspective_bounds(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzCamera* camera = dvz_camera_create(NULL);
+    ANN(camera);
+    float bounds[6] = {-0.7f, 1.3f, -0.4f, 0.9f, 1.0f, 9.0f};
+    AT(dvz_camera_set_perspective_bounds(camera, bounds[0], bounds[1], bounds[2], bounds[3],
+                                         bounds[4], bounds[5]) == DVZ_OK);
+    DvzMVP mvp = {0};
+    dvz_camera_mvp(camera, &mvp);
+    // These are view-space corners, independent of the camera's look-at view.
+    for (uint32_t layer = 0; layer < 2; layer++)
+        for (uint32_t side_x = 0; side_x < 2; side_x++)
+            for (uint32_t side_y = 0; side_y < 2; side_y++)
+            {
+                const double distance = bounds[4 + layer];
+                double point[4] = {bounds[side_x] * distance / bounds[4],
+                                   bounds[2 + side_y] * distance / bounds[4], -distance, 1.0};
+                double clip[4] = {0};
+                for (uint32_t row = 0; row < 4; row++)
+                    for (uint32_t column = 0; column < 4; column++)
+                        clip[row] += mvp.proj[column][row] * point[column];
+                AT(clip[3] > 0);
+                AC(clip[0] / clip[3], side_x ? 1.0 : -1.0, 1e-5);
+                AC(clip[1] / clip[3], side_y ? 1.0 : -1.0, 1e-5);
+                AC(clip[2] / clip[3], layer ? 1.0 : -1.0, 1e-5);
+            }
+    float actual[6] = {0};
+    AT(dvz_camera_get_perspective_bounds(camera, &actual[0], &actual[1], &actual[2], &actual[3],
+                                         &actual[4], &actual[5]) == DVZ_OK);
+    for (uint32_t i = 0; i < 6; i++)
+        AC(actual[i], bounds[i], 1e-7);
+    AT(dvz_camera_get_perspective_bounds(camera, NULL, NULL, NULL, NULL, NULL, NULL) == DVZ_OK);
+    AT(dvz_camera_resize(camera, 1600, 300) == DVZ_OK);
+    DvzCameraView view = dvz_camera_view();
+    view.eye[0] = 2;
+    view.eye[1] = 1;
+    AT(dvz_camera_set_view(camera, &view) == DVZ_OK);
+    DvzMVP changed = {0};
+    dvz_camera_mvp(camera, &changed);
+    for (uint32_t column = 0; column < 4; column++)
+        for (uint32_t row = 0; row < 4; row++)
+            AC(changed.proj[column][row], mvp.proj[column][row], 1e-7);
+
+    const float rejected[][6] = {
+        {NAN, 1.3f, -.4f, .9f, 1, 9}, {-.7f, INFINITY, -.4f, .9f, 1, 9},
+        {2, 1, -.4f, .9f, 1, 9}, {-.7f, 1.3f, 1, 1, 1, 9},
+        {-.7f, 1.3f, -.4f, .9f, 0, 9}, {-.7f, 1.3f, -.4f, .9f, -1, 9},
+        {-.7f, 1.3f, -.4f, .9f, 1, 1}, {-.7f, 1.3f, -.4f, .9f, 9, 1},
+        {-FLT_MAX, FLT_MAX, -.4f, .9f, 1, 9},
+        {-1e20f, 1e20f, -1e20f, 1e20f, 1e-20f, 9}};
+    for (uint32_t i = 0; i < sizeof(rejected) / sizeof(rejected[0]); i++)
+    {
+        const float* b = rejected[i];
+        AT(dvz_camera_set_perspective_bounds(camera, b[0], b[1], b[2], b[3], b[4], b[5]) ==
+           DVZ_ERROR);
+        dvz_camera_mvp(camera, &changed);
+        for (uint32_t column = 0; column < 4; column++)
+            for (uint32_t row = 0; row < 4; row++)
+                AC(changed.proj[column][row], mvp.proj[column][row], 1e-7);
+    }
+    AT(dvz_camera_set_perspective_bounds(NULL, -.7f, 1.3f, -.4f, .9f, 1, 9) == DVZ_ERROR);
+    AT(dvz_camera_set_perspective(camera, GLM_PI_4f, .1f, 100) == DVZ_OK);
+    actual[0] = 123;
+    AT(dvz_camera_get_perspective_bounds(camera, &actual[0], NULL, NULL, NULL, NULL, NULL) ==
+       DVZ_ERROR);
+    AC(actual[0], 123, 1e-7);
+    dvz_camera_mvp(camera, &changed);
+    AC(changed.proj[2][0], 0, 1e-7);
+    AC(changed.proj[2][1], 0, 1e-7);
+    const float wide_x_scale = changed.proj[0][0];
+    AT(dvz_camera_resize(camera, 800, 300) == DVZ_OK);
+    dvz_camera_mvp(camera, &changed);
+    AC(changed.proj[0][0], 2 * wide_x_scale, 1e-6);
+    for (uint32_t mode = 0; mode < 2; mode++)
+    {
+        AT(dvz_camera_set_perspective_bounds(camera, -.7f, 1.3f, -.4f, .9f, 1, 9) == DVZ_OK);
+        AT((mode == 0 ? dvz_camera_set_orthographic(camera, 2, .1f, 100) :
+                        dvz_camera_set_orthographic_bounds(camera, -2, 2, -1, 1, .1f, 100)) ==
+           DVZ_OK);
+        AT(dvz_camera_get_perspective_bounds(camera, NULL, NULL, NULL, NULL, NULL, NULL) ==
+           DVZ_ERROR);
+    }
+    dvz_camera_destroy(camera);
+    return 0;
+}
+
+
+
 /*************************************************************************************************/
 
 int test_controller_panzoom_create(TstContext* suite, const TstCase* item)
@@ -542,6 +640,7 @@ int test_controller(TstSuite* suite)
     TST_CASE(test_controller_arcball_create);
     TST_CASE(test_controller_arcball_router_mvp);
     TST_CASE(test_controller_camera_create);
+    TST_CASE(test_controller_camera_perspective_bounds);
     TST_CASE(test_controller_camera_orthographic_bounds);
     TST_CASE(test_controller_fly_create);
     TST_CASE(test_controller_fly_z_up_lookat_drag);
