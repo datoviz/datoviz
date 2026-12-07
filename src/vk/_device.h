@@ -60,6 +60,7 @@ struct DvzDevice
 void dvz_gpu_device(DvzGpu* gpu, DvzDevice* device);
 void dvz_device_request_queues(DvzDevice* device, uint32_t family, uint32_t count);
 int dvz_device_build(DvzDevice* device);
+VkResult _dvz_device_wait_result(DvzDevice* device);
 void dvz_device_request_canvas_extensions(DvzDevice* device);
 bool dvz_device_request_extension(DvzDevice* device, const char* extension);
 VkPhysicalDeviceFeatures* dvz_device_request_features10(DvzDevice* device);

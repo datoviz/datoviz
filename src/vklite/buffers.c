@@ -23,6 +23,7 @@
 #endif
 
 #include "_vk_utils.h"
+#include "../vk/_memory.h"
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_buffers.h"
@@ -737,16 +738,54 @@ void dvz_buffer_unmap(DvzBuffer* buffer)
 
 
 
-void dvz_buffer_upload(DvzBuffer* buffer, DvzSize offset, DvzSize size, const void* data)
+/**
+ * Return whether CPU writes may map a buffer allocation directly.
+ *
+ * VMA grants mapping only to allocations created with a host-access flag. A host-visible memory
+ * type alone does not grant that permission, and requested host access alone does not prove the
+ * selected memory type is host-visible.
+ *
+ * @param buffer created buffer
+ * @return whether host access was requested and the selected memory type is host-visible
+ */
+bool _dvz_buffer_host_writable(DvzBuffer* buffer)
+{
+    if (buffer == NULL || buffer->alloc == NULL || !dvz_obj_is_created(&buffer->obj))
+        return false;
+    const DvzAllocationFlags host_access =
+        DVZ_ALLOC_HOST_ACCESS_SEQUENTIAL_WRITE | DVZ_ALLOC_HOST_ACCESS_RANDOM;
+    return (buffer->alloc->flags & host_access) != 0 &&
+           (buffer->alloc->memory_flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0;
+}
+
+
+
+/**
+ * Upload bytes into a mapped buffer allocation and report whether the copy succeeded.
+ *
+ * The allocator flushes noncoherent memory after the copy.
+ *
+ * @param buffer destination buffer
+ * @param offset byte offset within the buffer
+ * @param size number of bytes to upload
+ * @param data source CPU bytes
+ * @return zero on success and non-zero on failure
+ */
+int _dvz_buffer_upload_result(DvzBuffer* buffer, DvzSize offset, DvzSize size, const void* data)
 {
     ANN(buffer);
     ANN(data);
     ASSERT(size > 0);
-    ANN(buffer->alloc);
-    if (offset + size > dvz_allocation_size(buffer->alloc))
+    if (buffer->alloc == NULL)
+    {
+        log_error("cannot upload data to a buffer without an allocation");
+        return 1;
+    }
+    const DvzSize allocation_size = dvz_allocation_size(buffer->alloc);
+    if (size > allocation_size || offset > allocation_size - size)
     {
         log_error("the data is too large for the buffer");
-        return;
+        return 1;
     }
 
     char size_str[64] = {0};
@@ -754,8 +793,16 @@ void dvz_buffer_upload(DvzBuffer* buffer, DvzSize offset, DvzSize size, const vo
     if (dvz_allocator_copy_to(buffer->allocator, buffer->alloc, offset, data, size) != 0)
     {
         log_error("failed to upload data to buffer");
-        return;
+        return 1;
     }
+    return 0;
+}
+
+
+
+void dvz_buffer_upload(DvzBuffer* buffer, DvzSize offset, DvzSize size, const void* data)
+{
+    (void)_dvz_buffer_upload_result(buffer, offset, size, data);
 }
 
 

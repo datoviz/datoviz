@@ -356,6 +356,22 @@ int dvz_device_allocator(
 
 
 
+/**
+ * Return whether an allocation lives in host-visible memory and can therefore be mapped.
+ *
+ * Allocations requested with ALLOW_TRANSFER_INSTEAD may land in device-local memory that the host
+ * cannot map; their users must copy through a staging buffer instead.
+ *
+ * @param alloc the allocation
+ * @return whether the selected memory type is host-visible
+ */
+static bool _dvz_allocation_host_visible(const DvzAllocation* alloc)
+{
+    return (alloc->memory_flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0;
+}
+
+
+
 int dvz_allocator_buffer(
     DvzVma* allocator, VkBufferCreateInfo* info, DvzAllocationFlags flags, DvzAllocation* alloc,
     VkBuffer* vk_buffer)
@@ -367,16 +383,17 @@ int dvz_allocator_buffer(
 
     VmaAllocationCreateInfo alloc_info = {0};
     VmaMemoryUsage usage = VMA_MEMORY_USAGE_AUTO;
-    if (dvz_allocation_flags_contains(flags, DVZ_ALLOC_HOST_ACCESS_SEQUENTIAL_WRITE))
+    const bool host_access =
+        dvz_allocation_flags_contains(flags, DVZ_ALLOC_HOST_ACCESS_SEQUENTIAL_WRITE) ||
+        dvz_allocation_flags_contains(flags, DVZ_ALLOC_HOST_ACCESS_RANDOM);
+    if (host_access &&
+        !dvz_allocation_flags_contains(flags, DVZ_ALLOC_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD))
     {
         usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
         alloc_info.requiredFlags |= VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
     }
-    if (dvz_allocation_flags_contains(flags, DVZ_ALLOC_HOST_ACCESS_RANDOM))
-    {
-        usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
-        alloc_info.requiredFlags |= VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
-    }
+    // With ALLOW_TRANSFER_INSTEAD, VMA may choose device-local memory that is not host-visible.
+    // Callers must check memory_flags for HOST_VISIBLE before mapping, or use a staged transfer.
     alloc_info.usage = alloc->usage = usage;
     alloc->flags = flags;
     alloc_info.flags = _dvz_to_vma_allocation_flags(flags);
@@ -567,6 +584,11 @@ int dvz_allocator_copy_to(
     {
         return 0;
     }
+    if (!_dvz_allocation_host_visible(alloc))
+    {
+        log_error("cannot copy into an allocation whose memory is not host-visible");
+        return -1;
+    }
 
     VkResult res = vmaCopyMemoryToAllocation(allocator->vma, data, alloc->alloc, offset, size);
     return res == VK_SUCCESS ? 0 : -1;
@@ -592,6 +614,12 @@ int dvz_allocator_copy_from(
     if (size == 0)
     {
         return 0;
+    }
+
+    if (!_dvz_allocation_host_visible(alloc))
+    {
+        log_error("cannot copy from an allocation whose memory is not host-visible");
+        return -1;
     }
 
     VkResult res = vmaCopyAllocationToMemory(allocator->vma, alloc->alloc, offset, data, size);

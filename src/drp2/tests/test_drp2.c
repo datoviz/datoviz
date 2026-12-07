@@ -75,6 +75,22 @@
         tst_suite_add_case((suite), _tst_desc);                                                   \
     } while (0)
 
+// Serial GPU case that replaces process-wide Vulkan entry points or the allocator.
+#define TST_DRP2_GLOBAL_GPU_CASE(test)                                                            \
+    do                                                                                            \
+    {                                                                                             \
+        TstCaseDesc _tst_desc = tst_case_desc(#test, #test, (test));                              \
+        _tst_desc.tags = tags;                                                                    \
+        _tst_desc.resources = TST_RES_CPU | TST_RES_GPU | TST_RES_VULKAN | TST_RES_GLOBAL_STATE;  \
+        _tst_desc.isolation = TST_ISOLATION_EXCLUSIVE;                                            \
+        _tst_desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;                                     \
+        _tst_desc.fixture = TST_DRP2_VKLITE_FIXTURE;                                              \
+        _tst_desc.fixture_scope = TST_FIXTURE_SCOPE_PROCESS;                                      \
+        _tst_desc.setup = drp2_test_vklite_validation_setup;                                      \
+        _tst_desc.teardown = drp2_test_vklite_validation_teardown;                                \
+        tst_suite_add_case((suite), _tst_desc);                                                   \
+    } while (0)
+
 int test_drp2(TstSuite* suite)
 {
     ANN(suite);
@@ -262,6 +278,11 @@ int test_drp2(TstSuite* suite)
         TST_RES_CPU | TST_RES_GPU | TST_RES_VULKAN | TST_RES_GLOBAL_STATE,
         TST_ISOLATION_EXCLUSIVE);
     TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_writes_buffer_contents);
+    TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_buffer_placement_policy);
+    TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_standalone_staged_writes);
+    TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_standalone_write_failure_poisons);
+    TST_DRP2_GLOBAL_GPU_CASE(test_drp2_runtime_vklite_standalone_write_checked_completion);
+    TST_DRP2_GLOBAL_GPU_CASE(test_drp2_runtime_vklite_standalone_chunk_command_failure);
     TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_copies_buffer_contents);
     TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_owned_copy_between_borrowed_reads);
     TST_DRP2_GPU_CASE(test_drp2_runtime_vklite_borrowed_writes_order_copy_compute);

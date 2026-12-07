@@ -783,10 +783,29 @@ VkDescriptorPool dvz_device_descriptor_pool(DvzDevice* device)
 
 
 
+/**
+ * Wait for a device to become idle and return the Vulkan result.
+ *
+ * Only VK_SUCCESS proves that submitted work completed. VK_ERROR_DEVICE_LOST permits device-loss
+ * teardown; any other failure proves nothing about pending work.
+ *
+ * @param device the device
+ * @return the vkDeviceWaitIdle() result
+ */
+VkResult _dvz_device_wait_result(DvzDevice* device)
+{
+    ANN(device);
+    return vkDeviceWaitIdle(device->vk_device);
+}
+
+
+
 void dvz_device_wait(DvzDevice* device)
 {
     ANN(device);
-    vkDeviceWaitIdle(device->vk_device);
+    VkResult res = _dvz_device_wait_result(device);
+    if (res != VK_SUCCESS)
+        log_error("device wait failed (VkResult %d)", res);
 }
 
 

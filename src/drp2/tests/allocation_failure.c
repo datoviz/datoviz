@@ -15,6 +15,7 @@
 /*************************************************************************************************/
 
 #include <stdint.h>
+#include <string.h>
 
 #include "_alloc.h"
 #include "_assertions.h"
@@ -27,6 +28,9 @@
 #include "testing.h"
 
 #if DVZ_DRP2_HAS_VKLITE
+#include <volk.h>
+
+#include "../../vklite/_buffers.h"
 #include "datoviz/vk/gpu_ctx.h"
 #include "datoviz/vk/memory.h"
 #include "datoviz/vklite/buffers.h"
@@ -68,6 +72,45 @@ static void* _reject_realloc(void* pointer, DvzSize size)
     (void)pointer;
     (void)size;
     return NULL;
+}
+
+
+
+/**
+ * Read device storage through an independent owned transfer, bypassing a poisoned runtime.
+ *
+ * @param ctx GPU context owning the device and allocator
+ * @param source buffer with transfer-source usage
+ * @param size number of bytes to read from offset zero
+ * @param out destination CPU bytes
+ * @return whether the copy and download succeeded
+ */
+static bool _read_device_buffer(DvzGpuCtx* ctx, DvzBuffer* source, DvzSize size, void* out)
+{
+    DvzDevice* device = dvz_gpu_ctx_device(ctx);
+    DvzBuffer* readback = dvz_buffer_create_wrapper();
+    if (readback == NULL)
+        return false;
+    dvz_buffer(device, dvz_gpu_ctx_alloc(ctx), readback);
+    dvz_buffer_size(readback, size);
+    dvz_buffer_usage(readback, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+    dvz_buffer_flags(readback, DVZ_ALLOC_HOST_ACCESS_RANDOM);
+    bool ok = dvz_buffer_create(readback) == 0;
+    DvzCommands* cmds = ok ? _vklite_owned_commands_create(device) : NULL;
+    ok = cmds != NULL && _vklite_owned_commands_begin(cmds) == 0;
+    if (ok)
+    {
+        VkBufferCopy copy = {.size = size};
+        vkCmdCopyBuffer(
+            dvz_commands_handle(cmds), dvz_buffer_handle(source), dvz_buffer_handle(readback), 1,
+            &copy);
+        ok = _vklite_owned_commands_end_submit(cmds, 0).ok;
+    }
+    _vklite_owned_commands_destroy(cmds);
+    ok = ok && _dvz_buffer_download_result(readback, 0, size, out) == 0;
+    dvz_buffer_destroy(readback);
+    dvz_buffer_free(readback);
+    return ok;
 }
 #endif
 
@@ -596,6 +639,503 @@ int test_drp2_runtime_vklite_buffer_allocation_wrapper_failure(
     dvz_buffer_free(buffer);
     AT(drp2_test_vklite_validation_clean(suite, ctx));
     dvz_gpu_ctx_destroy(ctx);
+    return 0;
+}
+
+
+
+/**
+ * Poison the runtime and keep storage intact when a standalone staged write fails before effects.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return 0 on success
+ */
+int test_drp2_runtime_vklite_standalone_write_failure_poisons(
+    TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzGpuCtx* ctx = NULL;
+    DvzDrp2Runtime* runtime = drp2_test_vklite_fixture_runtime(suite, &ctx);
+    if (runtime == NULL)
+        return 0;
+
+    enum
+    {
+        SIZE = 4096
+    };
+    uint8_t initial[SIZE] = {0};
+    uint8_t update[100] = {0};
+    uint8_t contents[SIZE] = {0};
+    for (uint32_t i = 0; i < SIZE; i++)
+        initial[i] = (uint8_t)(i * 3 + 1);
+    for (uint32_t i = 0; i < sizeof(update); i++)
+        update[i] = (uint8_t)(255 - i);
+
+    DvzDrp2CommandStream* setup = dvz_drp2_stream();
+    ANN(setup);
+    AT(dvz_drp2_stream_hello_renderer(setup, "test-client"));
+    AT(dvz_drp2_stream_renderer_hello_reply(setup, "test-renderer"));
+    AT(dvz_drp2_stream_create_buffer(
+        setup, 1, SIZE,
+        DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_COPY_SRC |
+            DVZ_DRP2_BUFFER_USAGE_VERTEX));
+    DvzDrp2CommandStream* fill = dvz_drp2_stream();
+    ANN(fill);
+    AT(dvz_drp2_stream_write_buffer_bytes(fill, 1, 0, SIZE, initial));
+    DvzDrp2ValidationResult result = dvz_drp2_runtime_execute(runtime, setup);
+    AT(result.ok);
+    AT(drp2_test_force_unmappable_buffer(runtime, 1));
+    AT(dvz_drp2_runtime_execute(runtime, fill).ok);
+    Drp2VkliteObject* object = _vklite_find(runtime->vklite_state, 1);
+    ANN(object);
+    ANN(object->buffer);
+
+    // The unaligned write needs staging; its allocation fails before any transfer is recorded.
+    DvzDrp2CommandStream* write = dvz_drp2_stream();
+    ANN(write);
+    AT(dvz_drp2_stream_write_buffer_bytes(write, 1, 1, sizeof(update), update));
+    runtime->test_alloc_site = DRP2_TEST_ALLOC_BUFFER_WRAPPER;
+    runtime->test_alloc_fail_at = 1;
+    tst_expect_error_begin(suite);
+    result = dvz_drp2_runtime_execute(runtime, write);
+    const int expected_errors = tst_expect_error_end(suite);
+    AT(expected_errors == 0);
+    AT(runtime->test_alloc_site == DRP2_TEST_ALLOC_NONE);
+    AT(runtime->test_alloc_fail_at == 0);
+    AT(!result.ok);
+    AT(result.code == DVZ_DRP2_VALIDATION_INVALID_STATE);
+    AT(result.command_index == 0);
+    AT(runtime->backend_failed);
+    AT(_read_device_buffer(ctx, object->buffer, SIZE, contents));
+    AT(memcmp(contents, initial, SIZE) == 0);
+
+    DvzDrp2CommandStream* rejected = dvz_drp2_stream();
+    ANN(rejected);
+    tst_expect_error_begin(suite);
+    result = dvz_drp2_runtime_execute(runtime, rejected);
+    (void)tst_expect_error_end(suite);
+    AT(!result.ok);
+    AT(result.code == DVZ_DRP2_VALIDATION_INVALID_STATE);
+    dvz_drp2_runtime_reset(runtime);
+    AT(!runtime->backend_failed);
+
+    // After reset, the same staged write succeeds.
+    AT(dvz_drp2_runtime_execute(runtime, setup).ok);
+    AT(drp2_test_force_unmappable_buffer(runtime, 1));
+    AT(dvz_drp2_runtime_execute(runtime, fill).ok);
+    AT(dvz_drp2_runtime_execute(runtime, write).ok);
+    object = _vklite_find(runtime->vklite_state, 1);
+    ANN(object);
+    AT(_read_device_buffer(ctx, object->buffer, SIZE, contents));
+    bool updated = true;
+    for (uint32_t i = 0; i < SIZE; i++)
+    {
+        const uint8_t expected = i >= 1 && i < 1 + sizeof(update) ? update[i - 1] : initial[i];
+        updated = updated && contents[i] == expected;
+    }
+    AT(updated);
+    AT(drp2_test_vklite_validation_clean(suite, ctx));
+
+    dvz_drp2_stream_destroy(rejected);
+    dvz_drp2_stream_destroy(write);
+    dvz_drp2_stream_destroy(fill);
+    dvz_drp2_stream_destroy(setup);
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  Checked-completion injection                                                                 */
+/*************************************************************************************************/
+
+static PFN_vkQueueWaitIdle _real_queue_wait_idle = NULL;
+static PFN_vkDeviceWaitIdle _real_device_wait_idle = NULL;
+static VkResult _injected_wait_result = VK_SUCCESS;
+
+
+
+/**
+ * Reject a queue submission before the queue receives any work.
+ *
+ * @param queue unused queue
+ * @param count unused submit count
+ * @param submits unused submit infos
+ * @param fence unused fence
+ * @return deterministic device-memory exhaustion
+ */
+static VKAPI_ATTR VkResult VKAPI_CALL
+_reject_queue_submit2(VkQueue queue, uint32_t count, const VkSubmitInfo2* submits, VkFence fence)
+{
+    (void)queue;
+    (void)count;
+    (void)submits;
+    (void)fence;
+    return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+}
+
+
+
+/**
+ * Wait for the queue, then report the injected result instead of success.
+ *
+ * The real wait keeps the GPU state valid for later checks; the caller only sees the failure.
+ *
+ * @param queue queue to wait on
+ * @return the injected result when the real wait succeeded
+ */
+static VKAPI_ATTR VkResult VKAPI_CALL _queue_wait_then_fail(VkQueue queue)
+{
+    VkResult res = _real_queue_wait_idle(queue);
+    return res != VK_SUCCESS ? res : _injected_wait_result;
+}
+
+
+
+/**
+ * Wait for the device, then report the injected result instead of success.
+ *
+ * @param device device to wait on
+ * @return the injected result when the real wait succeeded
+ */
+static VKAPI_ATTR VkResult VKAPI_CALL _device_wait_then_fail(VkDevice device)
+{
+    VkResult res = _real_device_wait_idle(device);
+    return res != VK_SUCCESS ? res : _injected_wait_result;
+}
+
+
+
+/**
+ * Count deferred objects retained because their submitted work has unproven completion.
+ *
+ * @param runtime runtime to inspect
+ * @param staging_count output count of retained objects holding a buffer
+ * @return number of unproven deferred objects
+ */
+static uint32_t _unproven_count(const DvzDrp2Runtime* runtime, uint32_t* staging_count)
+{
+    uint32_t count = 0;
+    *staging_count = 0;
+    const Drp2VkliteState* state = runtime->vklite_state;
+    for (uint32_t i = 0; state != NULL && i < state->deferred_count; i++)
+    {
+        if (state->deferred[i].generation != DRP2_UNPROVEN_GENERATION)
+            continue;
+        count++;
+        if (state->deferred[i].object.buffer != NULL)
+            (*staging_count)++;
+    }
+    return count;
+}
+
+
+
+/**
+ * Create buffer 1 as unmappable transfer storage and fill it with known bytes.
+ *
+ * @param runtime runtime without buffer 1
+ * @param size buffer size in bytes
+ * @param initial initial bytes
+ * @return whether setup succeeded
+ */
+static bool _setup_staged_buffer(DvzDrp2Runtime* runtime, uint64_t size, const uint8_t* initial)
+{
+    DvzDrp2CommandStream* setup = dvz_drp2_stream();
+    DvzDrp2CommandStream* fill = dvz_drp2_stream();
+    bool ok = setup != NULL && fill != NULL &&
+              dvz_drp2_stream_hello_renderer(setup, "test-client") &&
+              dvz_drp2_stream_renderer_hello_reply(setup, "test-renderer") &&
+              dvz_drp2_stream_create_buffer(
+                  setup, 1, size,
+                  DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_COPY_SRC |
+                      DVZ_DRP2_BUFFER_USAGE_VERTEX) &&
+              dvz_drp2_stream_write_buffer_bytes(fill, 1, 0, size, initial);
+    ok = ok && dvz_drp2_runtime_execute(runtime, setup).ok;
+    ok = ok && drp2_test_force_unmappable_buffer(runtime, 1);
+    ok = ok && dvz_drp2_runtime_execute(runtime, fill).ok;
+    dvz_drp2_stream_destroy(fill);
+    dvz_drp2_stream_destroy(setup);
+    return ok;
+}
+
+
+
+/**
+ * Read buffer 1 through an independent transfer and compare it with expected bytes.
+ *
+ * @param ctx GPU context
+ * @param runtime runtime owning buffer 1
+ * @param size number of bytes to compare
+ * @param expected expected bytes
+ * @return whether the buffer holds exactly the expected bytes
+ */
+static bool
+_buffer_matches(DvzGpuCtx* ctx, DvzDrp2Runtime* runtime, uint64_t size, const uint8_t* expected)
+{
+    Drp2VkliteObject* object =
+        runtime->vklite_state != NULL ? _vklite_find(runtime->vklite_state, 1) : NULL;
+    uint8_t* contents = (uint8_t*)dvz_calloc(1, size);
+    bool ok = object != NULL && object->buffer != NULL && contents != NULL &&
+              _read_device_buffer(ctx, object->buffer, size, contents) &&
+              memcmp(contents, expected, size) == 0;
+    dvz_free(contents);
+    return ok;
+}
+
+
+
+/**
+ * Execute one stream while expecting the failure to log errors.
+ *
+ * @param suite test suite collecting expected errors
+ * @param runtime runtime to execute on
+ * @param stream stream to execute
+ * @param logged output whether the expected errors were logged
+ * @return validation result
+ */
+static DvzDrp2ValidationResult _execute_expect_errors(
+    TstContext* suite, DvzDrp2Runtime* runtime, const DvzDrp2CommandStream* stream, bool* logged)
+{
+    tst_expect_error_begin(suite);
+    DvzDrp2ValidationResult result = dvz_drp2_runtime_execute(runtime, stream);
+    *logged = tst_expect_error_end(suite) == 0;
+    return result;
+}
+
+
+
+/**
+ * Keep staged-write resources until a checked wait proves completion after injected failures.
+ *
+ * Covers a rejected submission, a failed queue wait without device loss, a refused reset after a
+ * failed device wait, a queue wait reporting device loss, and an inline update whose wait fails.
+ * Every replaced Vulkan function is restored before the assertions that follow it.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return 0 on success
+ */
+int test_drp2_runtime_vklite_standalone_write_checked_completion(
+    TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzGpuCtx* ctx = NULL;
+    DvzDrp2Runtime* runtime = drp2_test_vklite_fixture_runtime(suite, &ctx);
+    if (runtime == NULL)
+        return 0;
+
+    enum
+    {
+        SIZE = 4096,
+        OFFSET = 1,
+        COUNT = 100
+    };
+    uint8_t initial[SIZE] = {0};
+    uint8_t updated[SIZE] = {0};
+    uint8_t update[COUNT] = {0};
+    for (uint32_t i = 0; i < SIZE; i++)
+        initial[i] = (uint8_t)(i * 3 + 1);
+    for (uint32_t i = 0; i < COUNT; i++)
+        update[i] = (uint8_t)(255 - i);
+    dvz_memcpy(updated, sizeof(updated), initial, SIZE);
+    dvz_memcpy(updated + OFFSET, sizeof(updated) - OFFSET, update, COUNT);
+
+    // The unaligned write needs staging and one owned submission.
+    DvzDrp2CommandStream* write = dvz_drp2_stream();
+    ANN(write);
+    AT(dvz_drp2_stream_write_buffer_bytes(write, 1, OFFSET, COUNT, update));
+    uint32_t staging = 0;
+    bool logged = false;
+
+    // A rejected submission leaves resources unaffected: staging is freed, bytes are unchanged.
+    AT(_setup_staged_buffer(runtime, SIZE, initial));
+    const uint32_t deferred_before = runtime->vklite_state->deferred_count;
+    PFN_vkQueueSubmit2 real_submit = vkQueueSubmit2;
+    vkQueueSubmit2 = _reject_queue_submit2;
+    DvzDrp2ValidationResult result = _execute_expect_errors(suite, runtime, write, &logged);
+    vkQueueSubmit2 = real_submit;
+    AT(logged);
+    AT(!result.ok);
+    AT(result.code == DVZ_DRP2_VALIDATION_INVALID_STATE);
+    AT(runtime->backend_failed);
+    AT(_unproven_count(runtime, &staging) == 0);
+    AT(runtime->vklite_state->deferred_count == deferred_before);
+    AT(_buffer_matches(ctx, runtime, SIZE, initial));
+    dvz_drp2_runtime_reset(runtime);
+    AT(!runtime->backend_failed);
+
+    // A failed queue wait proves nothing: staging stays retained and the runtime is poisoned.
+    AT(_setup_staged_buffer(runtime, SIZE, initial));
+    _real_queue_wait_idle = vkQueueWaitIdle;
+    _injected_wait_result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    vkQueueWaitIdle = _queue_wait_then_fail;
+    result = _execute_expect_errors(suite, runtime, write, &logged);
+    vkQueueWaitIdle = _real_queue_wait_idle;
+    AT(logged);
+    AT(!result.ok);
+    AT(result.code == DVZ_DRP2_VALIDATION_INVALID_STATE);
+    AT(runtime->backend_failed);
+    AT(_unproven_count(runtime, &staging) == 1);
+    AT(staging == 1);
+
+    // A reset whose device wait fails keeps every resource and stays poisoned.
+    _real_device_wait_idle = vkDeviceWaitIdle;
+    vkDeviceWaitIdle = _device_wait_then_fail;
+    tst_expect_error_begin(suite);
+    dvz_drp2_runtime_reset(runtime);
+    logged = tst_expect_error_end(suite) == 0;
+    vkDeviceWaitIdle = _real_device_wait_idle;
+    AT(logged);
+    AT(runtime->backend_failed);
+    AT(runtime->vklite_state != NULL);
+    AT(_unproven_count(runtime, &staging) == 1);
+    AT(staging == 1);
+    // The injected wait really completed, so the retained copy ran to completion.
+    AT(_buffer_matches(ctx, runtime, SIZE, updated));
+    dvz_drp2_runtime_reset(runtime);
+    AT(!runtime->backend_failed);
+    AT(_unproven_count(runtime, &staging) == 0);
+
+    // Device loss reported by the queue wait permits teardown: staging is released.
+    AT(_setup_staged_buffer(runtime, SIZE, initial));
+    _injected_wait_result = VK_ERROR_DEVICE_LOST;
+    vkQueueWaitIdle = _queue_wait_then_fail;
+    result = _execute_expect_errors(suite, runtime, write, &logged);
+    vkQueueWaitIdle = _real_queue_wait_idle;
+    AT(logged);
+    AT(!result.ok);
+    AT(runtime->backend_failed);
+    AT(_unproven_count(runtime, &staging) == 0);
+    dvz_drp2_runtime_reset(runtime);
+    AT(!runtime->backend_failed);
+
+    // An inline update has no staging; its unproven command buffer stays in the pool.
+    DvzDrp2CommandStream* inline_write = dvz_drp2_stream();
+    ANN(inline_write);
+    AT(dvz_drp2_stream_write_buffer_bytes(inline_write, 1, 0, 64, update));
+    AT(_setup_staged_buffer(runtime, SIZE, initial));
+    _injected_wait_result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    vkQueueWaitIdle = _queue_wait_then_fail;
+    result = _execute_expect_errors(suite, runtime, inline_write, &logged);
+    vkQueueWaitIdle = _real_queue_wait_idle;
+    _injected_wait_result = VK_SUCCESS;
+    AT(logged);
+    AT(!result.ok);
+    AT(runtime->backend_failed);
+    AT(_unproven_count(runtime, &staging) == 0);
+    dvz_drp2_runtime_reset(runtime);
+    AT(!runtime->backend_failed);
+
+    // After recovery the same staged write completes and reports success.
+    AT(_setup_staged_buffer(runtime, SIZE, initial));
+    AT(dvz_drp2_runtime_execute(runtime, write).ok);
+    AT(_buffer_matches(ctx, runtime, SIZE, updated));
+    AT(drp2_test_vklite_validation_clean(suite, ctx));
+
+    dvz_drp2_stream_destroy(inline_write);
+    dvz_drp2_stream_destroy(write);
+    return 0;
+}
+
+
+
+/**
+ * Fail owned command allocation before the first chunk and after a completed chunk.
+ *
+ * Also checks that the commands wrapper allocator reports NULL instead of asserting.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return 0 on success
+ */
+int test_drp2_runtime_vklite_standalone_chunk_command_failure(
+    TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzGpuCtx* ctx = NULL;
+    DvzDrp2Runtime* runtime = drp2_test_vklite_fixture_runtime(suite, &ctx);
+    if (runtime == NULL)
+        return 0;
+
+    // A rejected wrapper allocation returns NULL through the owned helper.
+    const DvzAllocator* previous_allocator = dvz_get_allocator();
+    DvzAllocator failing_allocator = *previous_allocator;
+    failing_allocator.calloc_fn = _reject_calloc;
+    dvz_set_allocator(&failing_allocator);
+    DvzCommands* wrapper = dvz_commands_create_wrapper();
+    DvzCommands* owned = _vklite_owned_commands_create(dvz_gpu_ctx_device(ctx));
+    dvz_set_allocator(previous_allocator);
+    AT(wrapper == NULL);
+    AT(owned == NULL);
+
+    // Two staging chunks: 16 MiB, then the 4099-byte tail.
+    const uint64_t chunk = 16u * 1024u * 1024u;
+    const uint64_t size = chunk + 8192u;
+    const uint64_t offset = 3;
+    const uint64_t count = chunk + 4099u;
+    uint8_t* initial = (uint8_t*)dvz_calloc(1, size);
+    uint8_t* update = (uint8_t*)dvz_calloc(1, count);
+    uint8_t* expected = (uint8_t*)dvz_calloc(1, size);
+    ANN(initial);
+    ANN(update);
+    ANN(expected);
+    for (uint64_t i = 0; i < size; i++)
+        initial[i] = (uint8_t)(i * 7 + 5);
+    for (uint64_t i = 0; i < count; i++)
+        update[i] = (uint8_t)(i * 13 + 11);
+    DvzDrp2CommandStream* write = dvz_drp2_stream();
+    ANN(write);
+    AT(dvz_drp2_stream_write_buffer_bytes(write, 1, offset, count, update));
+    uint32_t staging = 0;
+    bool logged = false;
+
+    // Before the first transfer: nothing changes.
+    AT(_setup_staged_buffer(runtime, size, initial));
+    runtime->test_alloc_site = DRP2_TEST_ALLOC_OWNED_COMMANDS;
+    runtime->test_alloc_fail_at = 1;
+    DvzDrp2ValidationResult result = _execute_expect_errors(suite, runtime, write, &logged);
+    AT(logged);
+    AT(runtime->test_alloc_site == DRP2_TEST_ALLOC_NONE);
+    AT(!result.ok);
+    AT(result.code == DVZ_DRP2_VALIDATION_INVALID_STATE);
+    AT(runtime->backend_failed);
+    AT(_unproven_count(runtime, &staging) == 0);
+    AT(_buffer_matches(ctx, runtime, size, initial));
+    dvz_drp2_runtime_reset(runtime);
+    AT(!runtime->backend_failed);
+
+    // After the first chunk completed: only that chunk is written, and the runtime is poisoned.
+    AT(_setup_staged_buffer(runtime, size, initial));
+    runtime->test_alloc_site = DRP2_TEST_ALLOC_OWNED_COMMANDS;
+    runtime->test_alloc_fail_at = 2;
+    result = _execute_expect_errors(suite, runtime, write, &logged);
+    AT(logged);
+    AT(runtime->test_alloc_site == DRP2_TEST_ALLOC_NONE);
+    AT(!result.ok);
+    AT(runtime->backend_failed);
+    AT(_unproven_count(runtime, &staging) == 0);
+    dvz_memcpy(expected, size, initial, size);
+    dvz_memcpy(expected + offset, size - offset, update, chunk);
+    AT(_buffer_matches(ctx, runtime, size, expected));
+    dvz_drp2_runtime_reset(runtime);
+    AT(!runtime->backend_failed);
+
+    // After reset, the whole write succeeds.
+    AT(_setup_staged_buffer(runtime, size, initial));
+    AT(dvz_drp2_runtime_execute(runtime, write).ok);
+    dvz_memcpy(expected + offset, size - offset, update, count);
+    AT(_buffer_matches(ctx, runtime, size, expected));
+    AT(drp2_test_vklite_validation_clean(suite, ctx));
+
+    dvz_drp2_stream_destroy(write);
+    dvz_free(expected);
+    dvz_free(update);
+    dvz_free(initial);
     return 0;
 }
 #endif

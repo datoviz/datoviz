@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <volk.h>
 
+#include "../vk/_queues.h"
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_commands.h"
@@ -40,9 +41,36 @@
  */
 DvzCommands* dvz_commands_create_wrapper(void)
 {
-    DvzCommands* cmds = (DvzCommands*)dvz_calloc(1, sizeof(DvzCommands));
-    ANN(cmds);
-    return cmds;
+    return (DvzCommands*)dvz_calloc(1, sizeof(DvzCommands));
+}
+
+
+
+/**
+ * Return whether submitted command buffers may still execute after a failed queue wait.
+ *
+ * @param cmds the commands wrapper, or NULL
+ * @return whether completion of the last submission is unproven
+ */
+bool _dvz_commands_completion_unknown(const DvzCommands* cmds)
+{
+    return cmds != NULL && cmds->completion_unknown;
+}
+
+
+
+/**
+ * Record that a later checked device wait proved completion of the last submission.
+ *
+ * The caller must hold that proof, or a device-loss result that permits teardown. The command
+ * buffers may then be reset, begun again or freed.
+ *
+ * @param cmds the commands wrapper, or NULL
+ */
+void _dvz_commands_completion_proven(DvzCommands* cmds)
+{
+    if (cmds != NULL)
+        cmds->completion_unknown = false;
 }
 
 
@@ -79,6 +107,18 @@ static void _commands_release(DvzCommands* cmds)
     {
         cmds->count = 0;
         cmds->current = 0;
+        return;
+    }
+    if (cmds->completion_unknown)
+    {
+        // The GPU may still execute these buffers. The command pool keeps them alive and frees
+        // them when the device destroys it.
+        log_warn(
+            "retain %u command buffer(s) with unproven completion in their pool", cmds->count);
+        dvz_memset(cmds->cmds, sizeof(cmds->cmds), 0, sizeof(cmds->cmds));
+        cmds->count = 0;
+        cmds->current = 0;
+        cmds->completion_unknown = false;
         return;
     }
 
@@ -243,6 +283,11 @@ int dvz_cmd_begin_result(DvzCommands* cmds)
         log_error("cannot begin a borrowed recording command buffer");
         return 1;
     }
+    if (cmds->completion_unknown)
+    {
+        log_error("cannot begin a command buffer whose previous submission may still execute");
+        return 1;
+    }
 
 
     // log_trace("begin command buffer");
@@ -283,6 +328,11 @@ int dvz_cmd_end_result(DvzCommands* cmds)
         log_error("cannot end a borrowed recording command buffer");
         return 1;
     }
+    if (cmds->completion_unknown)
+    {
+        log_error("cannot end a command buffer whose previous submission may still execute");
+        return 1;
+    }
 
     // log_trace("end command buffer");
     VkCommandBuffer cmd = dvz_commands_handle(cmds);
@@ -317,6 +367,11 @@ void dvz_cmd_reset(DvzCommands* cmds)
     if (cmds->borrowed_recording)
     {
         log_error("cannot reset a borrowed recording command buffer");
+        return;
+    }
+    if (cmds->completion_unknown)
+    {
+        log_error("cannot reset a command buffer whose previous submission may still execute");
         return;
     }
 
@@ -370,6 +425,11 @@ int dvz_cmd_submit_result(DvzCommands* cmds)
         log_error("cannot submit a borrowed recording command buffer");
         return 1;
     }
+    if (cmds->completion_unknown)
+    {
+        log_error("cannot resubmit a command buffer whose previous submission may still execute");
+        return 1;
+    }
     if (!dvz_obj_is_created(&cmds->obj))
     {
         log_error("cannot submit commands before recording them");
@@ -408,8 +468,15 @@ int dvz_cmd_submit_result(DvzCommands* cmds)
         return 1;
     }
 
-    // Wait.
-    dvz_queue_wait(queue);
+    // Only a successful wait proves completion. Device loss permits teardown; any other wait
+    // failure leaves the submitted command buffers possibly pending.
+    res = _dvz_queue_wait_result(queue);
+    if (res != VK_SUCCESS)
+    {
+        vk_result_check(res, __FILE__, __LINE__);
+        cmds->completion_unknown = res != VK_ERROR_DEVICE_LOST;
+        return 1;
+    }
     return 0;
 }
 

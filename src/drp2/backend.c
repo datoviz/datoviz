@@ -52,18 +52,28 @@ static VkBufferUsageFlags _vklite_buffer_usage(uint32_t usage)
 }
 
 
+/**
+ * Derive allocation placement from explicit DRP2 mapping usages.
+ *
+ * MAP_READ and MAP_WRITE keep their host-visible, mappable placement. COPY_DST alone allows
+ * transfer writes without requiring host access: it requests sequential host writes but lets the
+ * allocator choose device-local memory that the host cannot map. Unified and resizable-BAR
+ * memory then stay mappable, while a separate device heap is written through staging. Callers
+ * map only when the selected memory type is host-visible.
+ *
+ * @param usage DRP2 buffer usage flags
+ * @return allocation flags for the vklite buffer
+ */
 static DvzAllocationFlags _vklite_buffer_alloc_flags(uint32_t usage)
 {
-    DvzAllocationFlags flags = DVZ_ALLOC_FLAGS_NONE;
     if ((usage & DVZ_DRP2_BUFFER_USAGE_MAP_READ) != 0)
-    {
-        flags |= DVZ_ALLOC_HOST_ACCESS_RANDOM;
-    }
-    else if ((usage & (DVZ_DRP2_BUFFER_USAGE_MAP_WRITE | DVZ_DRP2_BUFFER_USAGE_COPY_DST)) != 0)
-    {
-        flags |= DVZ_ALLOC_HOST_ACCESS_SEQUENTIAL_WRITE;
-    }
-    return flags;
+        return DVZ_ALLOC_HOST_ACCESS_RANDOM;
+    if ((usage & DVZ_DRP2_BUFFER_USAGE_MAP_WRITE) != 0)
+        return DVZ_ALLOC_HOST_ACCESS_SEQUENTIAL_WRITE;
+    if ((usage & DVZ_DRP2_BUFFER_USAGE_COPY_DST) != 0)
+        return DVZ_ALLOC_HOST_ACCESS_SEQUENTIAL_WRITE |
+               DVZ_ALLOC_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD;
+    return DVZ_ALLOC_FLAGS_NONE;
 }
 
 
@@ -211,10 +221,9 @@ static DvzDrp2ValidationResult _vklite_create_buffer(
             return _vklite_fail_destroy_object(
                 &replacement, DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
     }
-    else if (state->deferred_count > 0)
-        _vklite_flush_deferred(state);
-    else if (state->runtime != NULL && state->runtime->device != NULL)
-        dvz_device_wait(state->runtime->device);
+    else if (!_vklite_quiescent_proof(state))
+        return _vklite_fail_destroy_object(
+            &replacement, DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
 
     Drp2VkliteObject retired = *previous;
     *previous = replacement;
@@ -723,10 +732,8 @@ static DvzDrp2ValidationResult _vklite_destroy_backend_object(
     else if (kind == DRP2_OBJECT_BUFFER && state->runtime != NULL &&
              state->runtime->device != NULL)
     {
-        if (state->deferred_count > 0)
-            _vklite_flush_deferred(state);
-        else
-            dvz_device_wait(state->runtime->device);
+        if (!_vklite_quiescent_proof(state))
+            return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
     }
     _vklite_destroy_object_slot(state, object);
     return _drp2_ok();

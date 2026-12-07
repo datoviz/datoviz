@@ -19,17 +19,31 @@
 
 #include <volk.h>
 
+#include "../vk/_queues.h"
+#include "../vklite/_buffers.h"
+#include "../vklite/_commands.h"
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_base64.h"
 #include "_runtime.h"
 #include "_stream.h"
-#include "../vklite/_buffers.h"
 #include "datoviz/vklite/sync.h"
 
 
 
 #if DVZ_DRP2_HAS_VKLITE
+/*************************************************************************************************/
+/*  Constants                                                                                    */
+/*************************************************************************************************/
+
+/* Largest vkCmdUpdateBuffer payload; larger or unaligned writes use a staging copy. */
+#define DRP2_INLINE_BUFFER_UPDATE_MAX 65536u
+
+/* Bounded staging size reused by chunked standalone writes into unmappable storage. */
+#define DRP2_STANDALONE_STAGING_CHUNK (16u * 1024u * 1024u)
+
+
+
 /*************************************************************************************************/
 /*  Helpers                                                                                      */
 /*************************************************************************************************/
@@ -274,6 +288,37 @@ void _vklite_transition_image_access(
 }
 
 
+/**
+ * Release owned commands and their staging buffer after a standalone submission.
+ *
+ * When the queue wait failed without device loss, the GPU may still read the staging buffer, so it
+ * moves to the unproven retirement list instead of being freed. The command buffer stays in its
+ * pool. The caller must have reserved one deferred slot before submitting.
+ *
+ * @param state vklite runtime state
+ * @param cmds owned commands wrapper, or NULL
+ * @param staging staging buffer used by the submission, or NULL
+ */
+static void
+_vklite_release_owned_transfer(Drp2VkliteState* state, DvzCommands* cmds, DvzBuffer* staging)
+{
+    ANN(state);
+    const bool unproven = _dvz_commands_completion_unknown(cmds);
+    _vklite_owned_commands_destroy(cmds);
+    if (staging == NULL)
+        return;
+    Drp2VkliteObject retirement = {.kind = DRP2_OBJECT_BUFFER, .buffer = staging};
+    if (!unproven)
+    {
+        _vklite_destroy_object(&retirement);
+        return;
+    }
+    if (!_vklite_retain_unproven(state, &retirement))
+        log_error("leaking staging storage: no reserved slot to retain unproven transfer work");
+}
+
+
+
 static bool _vklite_create_staging_buffer(
     Drp2VkliteState* state, uint64_t size, DvzBuffer** buffer, VkBufferUsageFlags usage)
 {
@@ -365,7 +410,8 @@ static bool _vklite_record_buffer_write(
     if (cmds == NULL)
         return false;
     DvzBuffer* staging = NULL;
-    const bool inline_update = size <= 65536 && offset % 4 == 0 && size % 4 == 0;
+    const bool inline_update =
+        size <= DRP2_INLINE_BUFFER_UPDATE_MAX && offset % 4 == 0 && size % 4 == 0;
     if (!inline_update)
     {
         // Reserve before recording: a failed allocation must never free a recorded staging use.
@@ -408,6 +454,114 @@ static bool _vklite_record_buffer_write(
 
 
 
+/**
+ * Write unmappable storage at a quiescent standalone boundary through synchronous transfers.
+ *
+ * Small aligned writes are recorded inline. Larger or unaligned writes reuse one bounded staging
+ * buffer and submit one owned command buffer per chunk. Each successful submission waits on the
+ * main queue before the staging bytes are overwritten or freed. A failure after an earlier chunk
+ * ran leaves a partial write; the caller reports a backend failure, which poisons the runtime.
+ *
+ * @param state runtime state without an active borrowed recording
+ * @param buffer destination buffer with transfer-destination usage
+ * @param offset first updated byte
+ * @param size number of updated bytes
+ * @param data source bytes, copied before this function returns
+ * @return whether every chunk was recorded, submitted and completed
+ */
+static bool _vklite_submit_buffer_write(
+    Drp2VkliteState* state, DvzBuffer* buffer, uint64_t offset, uint64_t size, const void* data)
+{
+    ANN(state);
+    ANN(buffer);
+    ANN(data);
+    ASSERT(state->active_borrowed_command_buffer == VK_NULL_HANDLE);
+    if ((dvz_buffer_usage_value(buffer) & VK_BUFFER_USAGE_TRANSFER_DST_BIT) == 0)
+    {
+        log_error("standalone writes to unmappable buffers require transfer-destination storage");
+        return false;
+    }
+    const uint64_t buffer_size = (uint64_t)dvz_buffer_size_value(buffer);
+    if (size > buffer_size || offset > buffer_size - size)
+    {
+        log_error("standalone buffer write exceeds the destination buffer");
+        return false;
+    }
+
+    const bool inline_update =
+        size <= DRP2_INLINE_BUFFER_UPDATE_MAX && offset % 4 == 0 && size % 4 == 0;
+    const uint64_t chunk = inline_update || size < DRP2_STANDALONE_STAGING_CHUNK
+                               ? size
+                               : DRP2_STANDALONE_STAGING_CHUNK;
+    DvzBuffer* staging = NULL;
+    // Allocate staging before recording any effect so its failure leaves the destination intact.
+    if (!inline_update &&
+        (_drp2_test_allocation_fail(state->runtime, DRP2_TEST_ALLOC_BUFFER_WRAPPER) ||
+         !_vklite_create_staging_buffer(state, chunk, &staging, VK_BUFFER_USAGE_TRANSFER_SRC_BIT)))
+    {
+        log_error("failed to allocate staging storage for a standalone buffer write");
+        return false;
+    }
+    // Reserve the slot that keeps staging alive if a queue wait fails to prove completion.
+    if (staging != NULL && !_vklite_deferred_reserve(state, 1))
+    {
+        Drp2VkliteObject unused = {.kind = DRP2_OBJECT_BUFFER, .buffer = staging};
+        _vklite_destroy_object(&unused);
+        return false;
+    }
+
+    const uint8_t* bytes = (const uint8_t*)data;
+    VkBuffer destination = dvz_buffer_handle(buffer);
+    bool ok = true;
+    for (uint64_t done = 0; ok && done < size; done += chunk)
+    {
+        const uint64_t count = size - done < chunk ? size - done : chunk;
+        if (staging != NULL &&
+            dvz_allocator_copy_to(staging->allocator, staging->alloc, 0, bytes + done, count) != 0)
+        {
+            log_error("failed to fill staging storage for a standalone buffer write");
+            ok = false;
+            break;
+        }
+        // Owned begin/end barriers order this transfer against earlier and later queue work.
+        DvzCommands* cmds =
+            _drp2_test_allocation_fail(state->runtime, DRP2_TEST_ALLOC_OWNED_COMMANDS)
+                ? NULL
+                : _vklite_owned_commands_create(state->runtime->device);
+        if (cmds == NULL || _vklite_owned_commands_begin(cmds) != 0)
+        {
+            log_error(
+                "failed to record a standalone buffer write after %llu bytes",
+                (unsigned long long)done);
+            _vklite_owned_commands_destroy(cmds);
+            ok = false;
+            break;
+        }
+        if (inline_update)
+            vkCmdUpdateBuffer(dvz_commands_handle(cmds), destination, offset, size, data);
+        else
+        {
+            VkBufferCopy copy = {.dstOffset = offset + done, .size = count};
+            vkCmdCopyBuffer(
+                dvz_commands_handle(cmds), dvz_buffer_handle(staging), destination, 1, &copy);
+        }
+        // dvz_cmd_submit_result() reports success only after a successful queue wait.
+        ok = _vklite_owned_commands_end_submit(cmds, 0).ok;
+        if (_dvz_commands_completion_unknown(cmds))
+        {
+            // The GPU may still read staging; retain it and stop without reusing it.
+            _vklite_release_owned_transfer(state, cmds, staging);
+            return false;
+        }
+        _vklite_owned_commands_destroy(cmds);
+    }
+
+    _vklite_release_owned_transfer(state, NULL, staging);
+    return ok;
+}
+
+
+
 DvzDrp2ValidationResult _vklite_write_buffer(
     Drp2VkliteState* state, const DvzDrp2Command* command, uint32_t command_index)
 {
@@ -442,8 +596,12 @@ DvzDrp2ValidationResult _vklite_write_buffer(
         // submitted and must never be used as a recording destination.
         ok = _vklite_record_buffer_write(state, object->buffer, offset, size, data);
     }
+    // Standalone writes run at quiescent boundaries: the unarmed preflight rejects them while
+    // borrowed work is open or incomplete. Map only when the allocation permits it.
+    else if (_dvz_buffer_host_writable(object->buffer))
+        ok = _dvz_buffer_upload_result(object->buffer, offset, size, data) == 0;
     else
-        dvz_buffer_upload(object->buffer, offset, size, data);
+        ok = _vklite_submit_buffer_write(state, object->buffer, offset, size, data);
     dvz_free(decoded);
     return ok ? _drp2_ok() : _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
 }
@@ -512,16 +670,15 @@ DvzDrp2ValidationResult _vklite_write_texture(
         &region, command->u.write_texture.origin_x, command->u.write_texture.origin_y,
         command->u.write_texture.origin_z);
 
-    if (borrowed)
+    // Borrowed staging retires with its generation. Owned staging needs a reserved slot in case a
+    // failed queue wait leaves its completion unproven.
+    Drp2VkliteObject retirement = {.kind = DRP2_OBJECT_BUFFER, .buffer = staging};
+    if (!_vklite_deferred_reserve(state, 1) ||
+        (borrowed && !_vklite_defer_destroy_object(state, &retirement, state->active_generation)))
     {
-        Drp2VkliteObject retirement = {.kind = DRP2_OBJECT_BUFFER, .buffer = staging};
-        if (!_vklite_deferred_reserve(state, 1) ||
-            !_vklite_defer_destroy_object(state, &retirement, state->active_generation))
-        {
-            _vklite_destroy_object(&retirement);
-            _vklite_commands_destroy(cmds, borrowed);
-            return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
-        }
+        _vklite_destroy_object(&retirement);
+        _vklite_commands_destroy(cmds, borrowed);
+        return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
     }
     _vklite_transition_image_access(cmds, texture, DRP2_TEXTURE_ACCESS_TRANSFER_WRITE);
     dvz_cmd_copy_buffer_to_image(
@@ -529,12 +686,10 @@ DvzDrp2ValidationResult _vklite_write_texture(
         _vklite_texture_access_layout(DRP2_TEXTURE_ACCESS_TRANSFER_WRITE), &region);
     DvzDrp2ValidationResult result =
         _vklite_commands_end_submit(cmds, borrowed, command_index);
-    _vklite_commands_destroy(cmds, borrowed);
-    if (!borrowed)
-    {
-        dvz_buffer_destroy(staging);
-        dvz_buffer_free(staging);
-    }
+    if (borrowed)
+        _vklite_commands_destroy(cmds, borrowed);
+    else
+        _vklite_release_owned_transfer(state, cmds, staging);
     return result;
 }
 
@@ -679,7 +834,17 @@ DvzDrp2ValidationResult _vklite_copy_buffer_to_texture(
                 if (dvz_submit_send(submit, dvz_queue_handle(queue), VK_NULL_HANDLE) != VK_SUCCESS)
                     result = _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
                 else
-                    dvz_queue_wait(queue);
+                {
+                    // Without a successful wait the copy may still run: keep its command buffer
+                    // in the pool. Runtime objects stay alive until a checked reset wait.
+                    VkResult wait = _dvz_queue_wait_result(queue);
+                    if (wait != VK_SUCCESS)
+                    {
+                        log_error("external timeline copy wait failed (VkResult %d)", wait);
+                        cmds->completion_unknown = wait != VK_ERROR_DEVICE_LOST;
+                        result = _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
+                    }
+                }
                 dvz_submit_free(submit);
             }
         }

@@ -122,6 +122,7 @@ typedef enum
     DRP2_TEST_ALLOC_DESCRIPTOR_REPLACEMENTS,
     DRP2_TEST_ALLOC_DESCRIPTOR_WRAPPER,
     DRP2_TEST_ALLOC_DEFERRED_RESERVE,
+    DRP2_TEST_ALLOC_OWNED_COMMANDS,
 } Drp2TestAllocationSite;
 
 
@@ -368,6 +369,10 @@ struct Drp2VkliteObject
 
 typedef struct Drp2DeferredDestroy Drp2DeferredDestroy;
 
+/* Deferred generation for objects used by a submission whose completion is unproven. Frame
+   frontiers never reach it; only a checked device wait, reset or destroy retires the object. */
+#define DRP2_UNPROVEN_GENERATION UINT64_MAX
+
 struct Drp2DeferredDestroy
 {
     /* Destroy once every recording generation <= this value is completed or discarded. */
@@ -452,7 +457,13 @@ bool _vklite_deferred_reserve(Drp2VkliteState* state, uint32_t additional_count)
 uint64_t _vklite_retirement_generation(const Drp2VkliteState* state);
 // Free deferred objects and frame-target depth of every generation <= frontier.
 void _vklite_retire_generations(Drp2VkliteState* state, uint64_t frontier);
-void _vklite_flush_deferred(Drp2VkliteState* state);
+// Wait for the device; true when completion is proven or device loss permits teardown.
+bool _vklite_device_wait_proof(DvzDevice* device);
+// Keep an owned object whose submitted work has no completion proof until a checked device wait.
+bool _vklite_retain_unproven(Drp2VkliteState* state, Drp2VkliteObject* object);
+bool _vklite_flush_deferred(Drp2VkliteState* state);
+// Flush deferred objects or wait for the device; false when completion is unproven.
+bool _vklite_quiescent_proof(Drp2VkliteState* state);
 DvzCommands* _vklite_owned_commands_create(DvzDevice* device);
 int _vklite_owned_commands_begin(DvzCommands* cmds);
 int _vklite_owned_commands_end(DvzCommands* cmds);

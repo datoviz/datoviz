@@ -56,3 +56,7 @@ struct DvzBufferViews
 
 int _dvz_buffer_download_result(
     DvzBuffer* buffer, DvzSize offset, DvzSize size, void* data);
+
+bool _dvz_buffer_host_writable(DvzBuffer* buffer);
+
+int _dvz_buffer_upload_result(DvzBuffer* buffer, DvzSize offset, DvzSize size, const void* data);

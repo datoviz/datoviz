@@ -396,10 +396,29 @@ VkQueue dvz_queue_handle(DvzQueue* queue)
 
 
 
+/**
+ * Wait for a queue to become idle and return the Vulkan result.
+ *
+ * Only VK_SUCCESS proves that submitted work completed. VK_ERROR_DEVICE_LOST permits device-loss
+ * teardown; any other failure proves nothing about pending work.
+ *
+ * @param queue the queue
+ * @return the vkQueueWaitIdle() result
+ */
+VkResult _dvz_queue_wait_result(DvzQueue* queue)
+{
+    ANN(queue);
+    return vkQueueWaitIdle(queue->vk_queue);
+}
+
+
+
 void dvz_queue_wait(DvzQueue* queue)
 {
     ANN(queue);
-    vkQueueWaitIdle(queue->vk_queue);
+    VkResult res = _dvz_queue_wait_result(queue);
+    if (res != VK_SUCCESS)
+        log_error("queue wait failed (VkResult %d)", res);
 }
 
 

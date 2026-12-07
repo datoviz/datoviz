@@ -26,3 +26,4 @@
 /*************************************************************************************************/
 
 DvzQueueCaps* dvz_gpu_queue_caps(DvzGpu* gpu);
+VkResult _dvz_queue_wait_result(DvzQueue* queue);

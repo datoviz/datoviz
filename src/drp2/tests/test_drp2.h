@@ -16,6 +16,10 @@
 /*  Includes                                                                                     */
 /*************************************************************************************************/
 
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "datoviz/drp2/runtime.h"
 #include "testing.h"
 
 
@@ -272,6 +276,19 @@ int test_drp2_runtime_vklite_buffer_allocation_wrapper_failure(
     TstContext* suite, const TstCase* item);
 
 int test_drp2_runtime_vklite_writes_buffer_contents(TstContext* suite, const TstCase* item);
+
+bool drp2_test_force_unmappable_buffer(DvzDrp2Runtime* runtime, uint64_t id);
+
+int test_drp2_runtime_vklite_buffer_placement_policy(TstContext* suite, const TstCase* item);
+
+int test_drp2_runtime_vklite_standalone_staged_writes(TstContext* suite, const TstCase* item);
+
+int test_drp2_runtime_vklite_standalone_write_failure_poisons(
+    TstContext* suite, const TstCase* item);
+int test_drp2_runtime_vklite_standalone_write_checked_completion(
+    TstContext* suite, const TstCase* item);
+int test_drp2_runtime_vklite_standalone_chunk_command_failure(
+    TstContext* suite, const TstCase* item);
 
 int test_drp2_runtime_vklite_copies_buffer_contents(TstContext* suite, const TstCase* item);
 

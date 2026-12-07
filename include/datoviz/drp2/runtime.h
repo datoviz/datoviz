@@ -168,6 +168,8 @@ DVZ_EXPORT DvzDrp2RuntimeConfig dvz_drp2_runtime_get_config(const DvzDrp2Runtime
  * Vklite-backed runtimes wait for submitted device work before releasing owned backend resources.
  * The host must first discard every open borrowed recording, or never submit it afterwards:
  * destruction frees the objects it refers to. A remaining open recording is logged as abandoned.
+ * If the device wait fails without device loss, completion remains unproven. Destruction releases
+ * CPU semantic state but deliberately leaks backend GPU resources rather than freeing in-use objects.
  *
  * @param runtime the runtime
  */
@@ -186,6 +188,8 @@ DVZ_EXPORT void dvz_drp2_runtime_destroy(DvzDrp2Runtime* runtime);
  * Reset invalidates every frame token. The host must first discard every open borrowed recording,
  * or never submit it afterwards: reset frees the objects it refers to. A remaining open recording
  * is logged as abandoned. Submitted recordings are covered by the device wait.
+ * If that wait fails without device loss, reset retains all resources and the runtime stays
+ * poisoned until a later reset proves completion. Frame tokens remain valid after a refused reset.
  *
  * @param runtime the runtime
  */

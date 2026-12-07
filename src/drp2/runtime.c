@@ -446,12 +446,14 @@ static uint32_t _min_u32(uint32_t a, uint32_t b)
  * Wait for submitted vklite work before releasing runtime-owned backend resources.
  *
  * @param runtime the runtime
+ * @return false when the wait failed without device loss, so GPU work may still use resources
  */
-static void _runtime_wait_backend_idle(DvzDrp2Runtime* runtime)
+static bool _runtime_wait_backend_idle(DvzDrp2Runtime* runtime)
 {
     ANN(runtime);
-    if (!runtime->semantic_only && runtime->device != NULL)
-        dvz_device_wait(runtime->device);
+    if (runtime->semantic_only)
+        return true;
+    return _vklite_device_wait_proof(runtime->device);
 }
 #endif
 
@@ -674,13 +676,22 @@ void dvz_drp2_runtime_destroy(DvzDrp2Runtime* runtime)
         return;
     _drp2_frames_warn_abandoned(runtime, "destroy");
 #if DVZ_DRP2_HAS_VKLITE
-    _runtime_wait_backend_idle(runtime);
+    const bool backend_idle = _runtime_wait_backend_idle(runtime);
 #endif
     _drp2_runtime_state_cleanup(runtime->semantic_state);
     dvz_free(runtime->semantic_state);
 #if DVZ_DRP2_HAS_VKLITE
-    _vklite_state_cleanup(runtime->vklite_state);
-    dvz_free(runtime->vklite_state);
+    if (backend_idle)
+    {
+        _vklite_state_cleanup(runtime->vklite_state);
+        dvz_free(runtime->vklite_state);
+    }
+    else
+    {
+        // Without completion proof, destroying GPU objects could free memory still in use. Leak
+        // them; the device owner must prove completion or handle device loss before teardown.
+        log_error("leaking DRP2 GPU resources: device completion is unproven at destroy");
+    }
 #endif
     dvz_free(runtime);
 }
@@ -700,7 +711,13 @@ void dvz_drp2_runtime_reset(DvzDrp2Runtime* runtime)
     // The device wait below covers submitted recordings; open ones are abandoned by contract.
     _drp2_frames_warn_abandoned(runtime, "reset");
 #if DVZ_DRP2_HAS_VKLITE
-    _runtime_wait_backend_idle(runtime);
+    if (!_runtime_wait_backend_idle(runtime))
+    {
+        // Keep every resource and stay poisoned. A later reset retries the checked wait.
+        log_error("DRP2 reset refused: device completion is unproven");
+        runtime->backend_failed = true;
+        return;
+    }
 #endif
 
     if (runtime->semantic_state != NULL)

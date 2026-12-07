@@ -21,6 +21,7 @@
 #include "../../thread/thread_internal.h"
 #include "../../thread/atomic_internal.h"
 #include "../../vk/_device.h"
+#include "../_commands.h"
 #include "_time_utils.h"
 #include "test_vk.h"
 #include "_assertions.h"
@@ -656,4 +657,152 @@ int test_vklite_submit_reset_reuse(TstContext* suite, const TstCase* tstitem)
     dvz_gpu_ctx_destroy(ctx);
 
     return err_count > 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  Failed-wait lifecycle guard                                                                  */
+/*************************************************************************************************/
+
+static PFN_vkQueueWaitIdle _commands_saved_wait_idle = NULL;
+static uint32_t _commands_guard_dispatches[4] = {0};
+
+/**
+ * Complete real work, then report an error that provides no completion proof to the caller.
+ * @param queue submitted queue
+ * @return the real failure, or an injected out-of-memory result after success
+ */
+static VKAPI_ATTR VkResult VKAPI_CALL _commands_wait_without_proof(VkQueue queue)
+{
+    VkResult result = _commands_saved_wait_idle(queue);
+    return result == VK_SUCCESS ? VK_ERROR_OUT_OF_HOST_MEMORY : result;
+}
+
+/**
+ * Count an unexpected begin dispatch without changing Vulkan state.
+ * @param command unused command buffer
+ * @param info unused begin description
+ * @return success
+ */
+static VKAPI_ATTR VkResult VKAPI_CALL
+_commands_count_begin(VkCommandBuffer command, const VkCommandBufferBeginInfo* info)
+{
+    (void)command;
+    (void)info;
+    _commands_guard_dispatches[0]++;
+    return VK_SUCCESS;
+}
+
+/**
+ * Count an unexpected end dispatch without changing Vulkan state.
+ * @param command unused command buffer
+ * @return success
+ */
+static VKAPI_ATTR VkResult VKAPI_CALL _commands_count_end(VkCommandBuffer command)
+{
+    (void)command;
+    _commands_guard_dispatches[1]++;
+    return VK_SUCCESS;
+}
+
+/**
+ * Count an unexpected reset dispatch without changing Vulkan state.
+ * @param command unused command buffer
+ * @param flags unused reset flags
+ * @return success
+ */
+static VKAPI_ATTR VkResult VKAPI_CALL
+_commands_count_reset(VkCommandBuffer command, VkCommandBufferResetFlags flags)
+{
+    (void)command;
+    (void)flags;
+    _commands_guard_dispatches[2]++;
+    return VK_SUCCESS;
+}
+
+/**
+ * Count an unexpected resubmission without sending commands to Vulkan.
+ * @param queue unused queue
+ * @param count unused submission count
+ * @param info unused submission descriptions
+ * @param fence unused fence
+ * @return success
+ */
+static VKAPI_ATTR VkResult VKAPI_CALL _commands_count_submit(
+    VkQueue queue, uint32_t count, const VkSubmitInfo2* info, VkFence fence)
+{
+    (void)queue;
+    (void)count;
+    (void)info;
+    (void)fence;
+    _commands_guard_dispatches[3]++;
+    return VK_SUCCESS;
+}
+
+/**
+ * Reject all lifecycle dispatches until a later checked wait proves completion.
+ * @param suite test context
+ * @param tstitem test descriptor
+ * @return zero on success
+ */
+int test_vklite_commands_failed_wait_rejects_lifecycle(
+    TstContext* suite, const TstCase* tstitem)
+{
+    ANN(suite);
+    ANN(tstitem);
+    DvzGpuCtx* ctx = _commands_ctx(suite);
+    ANN(ctx);
+    DvzDevice* device = dvz_gpu_ctx_device(ctx);
+    DvzQueue* queue = dvz_device_queue(device, DVZ_QUEUE_MAIN);
+    DvzCommands* cmds = dvz_commands_create_wrapper();
+    ANN(cmds);
+    dvz_commands(device, queue, 1, cmds);
+    AT(dvz_cmd_begin_result(cmds) == 0);
+    AT(dvz_cmd_end_result(cmds) == 0);
+
+    _commands_saved_wait_idle = vkQueueWaitIdle;
+    tst_expect_error_begin(suite);
+    vkQueueWaitIdle = _commands_wait_without_proof;
+    int submitted = dvz_cmd_submit_result(cmds);
+    vkQueueWaitIdle = _commands_saved_wait_idle;
+    int submit_errors = tst_expect_error_end(suite);
+    AT(submit_errors == 0);
+    AT(submitted != 0);
+
+    PFN_vkBeginCommandBuffer saved_begin = vkBeginCommandBuffer;
+    PFN_vkEndCommandBuffer saved_end = vkEndCommandBuffer;
+    PFN_vkResetCommandBuffer saved_reset = vkResetCommandBuffer;
+    PFN_vkQueueSubmit2 saved_submit = vkQueueSubmit2;
+    memset(_commands_guard_dispatches, 0, sizeof(_commands_guard_dispatches));
+    tst_expect_error_begin(suite);
+    vkBeginCommandBuffer = _commands_count_begin;
+    vkEndCommandBuffer = _commands_count_end;
+    vkResetCommandBuffer = _commands_count_reset;
+    vkQueueSubmit2 = _commands_count_submit;
+    int begun = dvz_cmd_begin_result(cmds);
+    dvz_cmd_reset(cmds);
+    int ended = dvz_cmd_end_result(cmds);
+    int resubmitted = dvz_cmd_submit_result(cmds);
+    vkBeginCommandBuffer = saved_begin;
+    vkEndCommandBuffer = saved_end;
+    vkResetCommandBuffer = saved_reset;
+    vkQueueSubmit2 = saved_submit;
+    int guard_errors = tst_expect_error_end(suite);
+    AT(guard_errors == 0);
+    AT(begun != 0 && ended != 0 && resubmitted != 0);
+    for (uint32_t i = 0; i < 4; i++)
+        AT(_commands_guard_dispatches[i] == 0);
+
+    AT(vkDeviceWaitIdle(dvz_device_handle(device)) == VK_SUCCESS);
+    _dvz_commands_completion_proven(cmds);
+    dvz_cmd_reset(cmds);
+    AT(dvz_cmd_begin_result(cmds) == 0);
+    AT(dvz_cmd_end_result(cmds) == 0);
+    AT(dvz_cmd_submit_result(cmds) == 0);
+    dvz_commands_destroy(cmds);
+    dvz_commands_free(cmds);
+    uint32_t errors = dvz_gpu_ctx_error_count(ctx);
+    dvz_gpu_ctx_destroy(ctx);
+    return errors > 0;
 }

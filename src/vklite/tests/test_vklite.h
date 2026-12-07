@@ -179,3 +179,6 @@ int test_technique_wboit(TstContext* suite, const TstCase* tstitem);
 
 
 int test_vklite(TstSuite* suite);
+
+int test_vklite_commands_failed_wait_rejects_lifecycle(
+    TstContext* suite, const TstCase* tstitem);

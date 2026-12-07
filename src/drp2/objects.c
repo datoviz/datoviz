@@ -17,8 +17,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "../vk/_device.h"
+#include "../vklite/_commands.h"
 #include "_alloc.h"
 #include "_assertions.h"
+#include "_log.h"
 #include "_overflow.h"
 #include "_runtime.h"
 #include "datoviz/vk/device.h"
@@ -343,6 +346,16 @@ void _vklite_destroy_object(Drp2VkliteObject* object)
 void _vklite_destroy_object_slot(Drp2VkliteState* state, Drp2VkliteObject* object)
 {
     ANN(state);
+    ANN(object);
+    // An owned pass whose queue wait failed may still execute: keep it and its resources.
+    if (!object->destroyed && object->commands != NULL && !object->borrowed_commands &&
+        _dvz_commands_completion_unknown(object->commands) &&
+        !_vklite_retain_unproven(state, object))
+    {
+        log_error("leaking a DRP2 pass whose submitted work has unproven completion");
+        dvz_memset(object, sizeof(Drp2VkliteObject), 0, sizeof(Drp2VkliteObject));
+        object->destroyed = true;
+    }
     _vklite_destroy_object(object);
     _vklite_trim_destroyed_tail(state);
 }
@@ -369,6 +382,22 @@ VkImageView _vklite_object_image_view(const Drp2VkliteObject* object)
 
 
 /**
+ * Destroy one deferred object after its completion is proven or device loss permits teardown.
+ *
+ * @param deferred deferred record whose object to destroy
+ */
+static void _vklite_destroy_deferred(Drp2DeferredDestroy* deferred)
+{
+    ANN(deferred);
+    // Callers hold a checked wait proof, so unproven owned commands may now be freed.
+    if (deferred->generation == DRP2_UNPROVEN_GENERATION && !deferred->object.borrowed_commands)
+        _dvz_commands_completion_proven(deferred->object.commands);
+    _vklite_destroy_object(&deferred->object);
+}
+
+
+
+/**
  * Destroy all vklite runtime objects and deferred objects.
  *
  * @param state vklite runtime state to clean up
@@ -378,7 +407,7 @@ void _vklite_state_cleanup(Drp2VkliteState* state)
     if (state == NULL)
         return;
     for (uint32_t i = state->deferred_count; i > 0; i--)
-        _vklite_destroy_object(&state->deferred[i - 1].object);
+        _vklite_destroy_deferred(&state->deferred[i - 1]);
     dvz_free(state->deferred);
     state->deferred = NULL;
     state->deferred_capacity = 0;
@@ -514,22 +543,97 @@ void _vklite_retire_generations(Drp2VkliteState* state, uint64_t frontier)
 
 
 /**
- * Destroy every deferred backend object after an explicit device completion wait.
+ * Wait for a device to become idle and report whether resources may be released.
+ *
+ * VK_SUCCESS proves completion of all submitted work. VK_ERROR_DEVICE_LOST permits device-loss
+ * teardown. Any other result proves nothing, so callers must keep resources that pending work
+ * may use.
+ *
+ * @param device the device, or NULL when there is no GPU work to wait for
+ * @return whether completion is proven or device loss permits teardown
+ */
+bool _vklite_device_wait_proof(DvzDevice* device)
+{
+    if (device == NULL)
+        return true;
+    VkResult res = _dvz_device_wait_result(device);
+    if (res == VK_SUCCESS)
+        return true;
+    if (res == VK_ERROR_DEVICE_LOST)
+    {
+        log_error("device lost while waiting for DRP2 work; releasing its resources");
+        return true;
+    }
+    log_error("device wait failed (VkResult %d); keeping resources pending work may use", res);
+    return false;
+}
+
+
+
+/**
+ * Keep an owned object used by a submission whose completion is unproven.
+ *
+ * The object is retired only by a checked device wait, through _vklite_flush_deferred(), runtime
+ * reset or runtime destroy. Frame frontiers never retire it. Callers that reserve one deferred
+ * slot before submitting make retention infallible.
  *
  * @param state vklite runtime state
+ * @param object owned object to keep, cleared on success
+ * @return whether the object was retained
  */
-void _vklite_flush_deferred(Drp2VkliteState* state)
+bool _vklite_retain_unproven(Drp2VkliteState* state, Drp2VkliteObject* object)
+{
+    ANN(state);
+    ANN(object);
+    if (!_vklite_deferred_ensure_capacity(state))
+        return false;
+    Drp2DeferredDestroy* deferred = &state->deferred[state->deferred_count++];
+    deferred->generation = DRP2_UNPROVEN_GENERATION;
+    deferred->object = *object;
+    dvz_memset(object, sizeof(Drp2VkliteObject), 0, sizeof(Drp2VkliteObject));
+    object->destroyed = true;
+    return true;
+}
+
+
+
+/**
+ * Prove that no submitted work uses runtime objects before an immediate release.
+ *
+ * Flushes deferred objects when there are any, otherwise waits for the device.
+ *
+ * @param state vklite runtime state
+ * @return false when the device wait failed without device loss
+ */
+bool _vklite_quiescent_proof(Drp2VkliteState* state)
+{
+    ANN(state);
+    if (state->deferred_count > 0)
+        return _vklite_flush_deferred(state);
+    return state->runtime == NULL || _vklite_device_wait_proof(state->runtime->device);
+}
+
+
+
+/**
+ * Destroy every deferred backend object after a checked device completion wait.
+ *
+ * @param state vklite runtime state
+ * @return false when the wait failed without device loss; deferred objects are then kept
+ */
+bool _vklite_flush_deferred(Drp2VkliteState* state)
 {
     ANN(state);
     if (state->deferred_count == 0)
-        return;
-    if (state->runtime != NULL && state->runtime->device != NULL)
-        dvz_device_wait(state->runtime->device);
+        return true;
+    if (state->runtime != NULL && !_vklite_device_wait_proof(state->runtime->device))
+        return false;
     for (uint32_t i = state->deferred_count; i > 0; i--)
     {
-        _vklite_destroy_object(&state->deferred[i - 1].object);
+        _vklite_destroy_deferred(&state->deferred[i - 1]);
         state->deferred[i - 1] = (Drp2DeferredDestroy){0};
     }
     state->deferred_count = 0;
+    return true;
 }
 #endif

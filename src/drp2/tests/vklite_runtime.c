@@ -436,6 +436,300 @@ int test_drp2_runtime_vklite_writes_buffer_contents(TstContext* suite, const Tst
 
 
 
+/**
+ * Recreate a quiescent, unbound DRP2 buffer without host access so writes must stage.
+ *
+ * COPY_DST buffers placed in host-visible device-local memory are mapped directly; this keeps
+ * staged-path coverage on every memory topology.
+ *
+ * @param runtime vklite runtime without pending work
+ * @param id DRP2 buffer id
+ * @return whether the buffer now lacks mapping permission
+ */
+bool drp2_test_force_unmappable_buffer(DvzDrp2Runtime* runtime, uint64_t id)
+{
+    Drp2VkliteObject* object = _vklite_find(runtime->vklite_state, id);
+    if (object == NULL || object->buffer == NULL)
+        return false;
+    if (!_dvz_buffer_host_writable(object->buffer))
+        return true;
+    dvz_buffer_destroy(object->buffer);
+    dvz_buffer_flags(object->buffer, DVZ_ALLOC_FLAGS_NONE);
+    return dvz_buffer_create(object->buffer) == 0 && !_dvz_buffer_host_writable(object->buffer);
+}
+
+
+
+/**
+ * Check that mapping usages decide host access and actual memory properties decide mapping.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return 0 on success
+ */
+int test_drp2_runtime_vklite_buffer_placement_policy(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzGpuCtx* ctx = NULL;
+    DvzDrp2Runtime* runtime = drp2_test_vklite_fixture_runtime(suite, &ctx);
+    if (runtime == NULL)
+        return 0;
+
+    const uint32_t usages[] = {
+        DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_VERTEX,
+        DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_INDEX,
+        DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_STORAGE,
+        DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_UNIFORM,
+        DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_COPY_SRC,
+        DVZ_DRP2_BUFFER_USAGE_MAP_WRITE | DVZ_DRP2_BUFFER_USAGE_COPY_SRC,
+        DVZ_DRP2_BUFFER_USAGE_MAP_WRITE | DVZ_DRP2_BUFFER_USAGE_COPY_DST |
+            DVZ_DRP2_BUFFER_USAGE_UNIFORM,
+        DVZ_DRP2_BUFFER_USAGE_MAP_READ | DVZ_DRP2_BUFFER_USAGE_COPY_DST,
+    };
+    const uint32_t count = (uint32_t)(sizeof(usages) / sizeof(usages[0]));
+    DvzDrp2CommandStream* stream = dvz_drp2_stream();
+    ANN(stream);
+    AT(dvz_drp2_stream_hello_renderer(stream, "test-client"));
+    AT(dvz_drp2_stream_renderer_hello_reply(stream, "test-renderer"));
+    for (uint32_t i = 0; i < count; i++)
+        AT(dvz_drp2_stream_create_buffer(stream, i + 1, 256, usages[i]));
+    DvzDrp2ValidationResult result = dvz_drp2_runtime_execute(runtime, stream);
+    AT(result.ok);
+
+    DvzDevice* device = dvz_gpu_ctx_device(ctx);
+    VkPhysicalDeviceMemoryProperties memory = {0};
+    vkGetPhysicalDeviceMemoryProperties(dvz_device_physical_device(device), &memory);
+    const DvzAllocationFlags transfer_instead =
+        DVZ_ALLOC_HOST_ACCESS_SEQUENTIAL_WRITE | DVZ_ALLOC_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        Drp2VkliteObject* object = _vklite_find(runtime->vklite_state, i + 1);
+        ANN(object);
+        ANN(object->buffer);
+        const DvzAllocation* allocation = object->buffer->alloc;
+        ANN(allocation);
+        const bool map_read = (usages[i] & DVZ_DRP2_BUFFER_USAGE_MAP_READ) != 0;
+        const bool map_write = (usages[i] & DVZ_DRP2_BUFFER_USAGE_MAP_WRITE) != 0;
+        if (map_read || map_write)
+        {
+            const DvzAllocationFlags requested =
+                map_read ? DVZ_ALLOC_HOST_ACCESS_RANDOM : DVZ_ALLOC_HOST_ACCESS_SEQUENTIAL_WRITE;
+            AT((allocation->flags & requested) != 0);
+            AT((allocation->memory_flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0);
+            AT(_dvz_buffer_host_writable(object->buffer));
+            continue;
+        }
+        // COPY_DST alone lets the allocator pick memory the host cannot map. Direct writes are
+        // allowed exactly when the selected memory type is host-visible.
+        AT(allocation->flags == transfer_instead);
+        const bool host_visible =
+            (allocation->memory_flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0;
+        AT(_dvz_buffer_host_writable(object->buffer) == host_visible);
+        VkMemoryRequirements requirements = {0};
+        vkGetBufferMemoryRequirements(
+            dvz_device_handle(device), dvz_buffer_handle(object->buffer), &requirements);
+        bool device_local_allowed = false;
+        for (uint32_t type = 0; type < memory.memoryTypeCount; type++)
+        {
+            const bool allowed = (requirements.memoryTypeBits & (1u << type)) != 0;
+            const VkMemoryPropertyFlags flags = memory.memoryTypes[type].propertyFlags;
+            if (allowed && (flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0)
+                device_local_allowed = true;
+        }
+        // Buffers the GPU reads in shaders stay device-local when allowed. Transfer-only buffers
+        // are staging-like, so the allocator may keep them in host memory.
+        const uint32_t device_access = DVZ_DRP2_BUFFER_USAGE_VERTEX | DVZ_DRP2_BUFFER_USAGE_INDEX |
+                                       DVZ_DRP2_BUFFER_USAGE_UNIFORM |
+                                       DVZ_DRP2_BUFFER_USAGE_STORAGE;
+        if (device_local_allowed && (usages[i] & device_access) != 0)
+            AT((allocation->memory_flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0);
+    }
+    AT(drp2_test_vklite_validation_clean(suite, ctx));
+    dvz_drp2_stream_destroy(stream);
+    return 0;
+}
+
+
+
+/**
+ * Copy a DRP2 buffer range into a MAP_READ buffer and download it at a standalone boundary.
+ *
+ * @param runtime vklite runtime without pending borrowed work
+ * @param source source buffer id with COPY_SRC usage
+ * @param readback MAP_READ destination buffer id
+ * @param size number of bytes copied from offset zero
+ * @param serial unique id seed for encoder, command buffer and submission ids
+ * @param out destination CPU bytes
+ * @return whether the copy and download succeeded
+ */
+static bool _staged_readback(
+    DvzDrp2Runtime* runtime, uint64_t source, uint64_t readback, uint64_t size, uint64_t serial,
+    uint8_t* out)
+{
+    DvzDrp2CommandStream* stream = dvz_drp2_stream();
+    if (stream == NULL)
+        return false;
+    const uint64_t base = 1000 + 3 * serial;
+    bool ok = dvz_drp2_stream_begin_command_encoder(stream, base) &&
+              dvz_drp2_stream_copy_buffer_to_buffer(stream, base, source, 0, readback, 0, size) &&
+              dvz_drp2_stream_finish_command_encoder(stream, base, base + 1) &&
+              dvz_drp2_stream_queue_submit(stream, base + 1, base + 2);
+    ok = ok && dvz_drp2_runtime_execute(runtime, stream).ok;
+    dvz_drp2_stream_destroy(stream);
+    return ok && dvz_drp2_runtime_download_buffer(runtime, readback, 0, size, out);
+}
+
+
+
+/**
+ * Check standalone writes into unmappable storage: inline, staged, chunked and many small writes.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return 0 on success
+ */
+int test_drp2_runtime_vklite_standalone_staged_writes(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzGpuCtx* ctx = NULL;
+    DvzDrp2Runtime* runtime = drp2_test_vklite_fixture_runtime(suite, &ctx);
+    if (runtime == NULL)
+        return 0;
+
+    // Larger than the backend's 16 MiB standalone staging chunk, so one write spans two chunks.
+    const uint64_t size = (16u << 20) + 8192u;
+    const uint64_t large_offset = 3, large_size = (16u << 20) + 4099u;
+    uint8_t* oracle = (uint8_t*)dvz_calloc(size, 1);
+    uint8_t* payload = (uint8_t*)dvz_calloc(size, 1);
+    uint8_t* contents = (uint8_t*)dvz_calloc(size, 1);
+    ANN(oracle);
+    ANN(payload);
+    ANN(contents);
+
+    DvzDrp2CommandStream* setup = dvz_drp2_stream();
+    ANN(setup);
+    AT(dvz_drp2_stream_hello_renderer(setup, "test-client"));
+    AT(dvz_drp2_stream_renderer_hello_reply(setup, "test-renderer"));
+    const uint32_t device_usage = DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_COPY_SRC |
+                                  DVZ_DRP2_BUFFER_USAGE_VERTEX;
+    AT(dvz_drp2_stream_create_buffer(setup, 1, size, device_usage));
+    AT(dvz_drp2_stream_create_buffer(
+        setup, 2, size, DVZ_DRP2_BUFFER_USAGE_MAP_READ | DVZ_DRP2_BUFFER_USAGE_COPY_DST));
+    AT(dvz_drp2_stream_create_buffer(
+        setup, 3, 4096, DVZ_DRP2_BUFFER_USAGE_MAP_WRITE | DVZ_DRP2_BUFFER_USAGE_COPY_SRC));
+    DvzDrp2ValidationResult result = dvz_drp2_runtime_execute(runtime, setup);
+    AT(result.ok);
+    AT(drp2_test_force_unmappable_buffer(runtime, 1));
+
+    // Initial full write: aligned, chunked through staging.
+    for (uint64_t i = 0; i < size; i++)
+        oracle[i] = (uint8_t)(i * 7 + 1);
+    DvzDrp2CommandStream* initial = dvz_drp2_stream();
+    ANN(initial);
+    AT(dvz_drp2_stream_write_buffer_bytes(initial, 1, 0, size, oracle));
+    result = dvz_drp2_runtime_execute(runtime, initial);
+    AT(result.ok);
+    AT(_staged_readback(runtime, 1, 2, size, 0, contents));
+    AT(memcmp(contents, oracle, size) == 0);
+
+    // One stream: inline aligned, small unaligned, large unaligned and many small writes.
+    for (uint64_t i = 0; i < size; i++)
+        payload[i] = (uint8_t)(i * 13 + 5);
+    DvzDrp2CommandStream* writes = dvz_drp2_stream();
+    ANN(writes);
+    AT(dvz_drp2_stream_write_buffer_bytes(writes, 1, 64, 256, payload));
+    dvz_memcpy(oracle + 64, size - 64, payload, 256);
+    AT(dvz_drp2_stream_write_buffer_bytes(writes, 1, 5, 7, payload + 300));
+    dvz_memcpy(oracle + 5, size - 5, payload + 300, 7);
+    AT(dvz_drp2_stream_write_buffer_bytes(writes, 1, large_offset, large_size, payload + 11));
+    dvz_memcpy(oracle + large_offset, size - large_offset, payload + 11, large_size);
+    for (uint64_t i = 0; i < 64; i++)
+    {
+        const uint64_t offset = size - 6000 + 37 * i;
+        AT(dvz_drp2_stream_write_buffer_bytes(writes, 1, offset, 12, payload + 2 * i));
+        dvz_memcpy(oracle + offset, size - offset, payload + 2 * i, 12);
+    }
+    // A 1% range update at an unaligned offset.
+    const uint64_t range_offset = size / 3 + 1, range_size = size / 100 + 3;
+    AT(dvz_drp2_stream_write_buffer_bytes(writes, 1, range_offset, range_size, payload + 17));
+    dvz_memcpy(oracle + range_offset, size - range_offset, payload + 17, range_size);
+    result = dvz_drp2_runtime_execute(runtime, writes);
+    AT(result.ok);
+    AT(_staged_readback(runtime, 1, 2, size, 1, contents));
+    AT(memcmp(contents, oracle, size) == 0);
+
+    // MAP_WRITE without COPY_DST stays mappable and keeps direct standalone writes.
+    Drp2VkliteObject* mapped = _vklite_find(runtime->vklite_state, 3);
+    ANN(mapped);
+    AT(_dvz_buffer_host_writable(mapped->buffer));
+    DvzDrp2CommandStream* map_write = dvz_drp2_stream();
+    ANN(map_write);
+    AT(dvz_drp2_stream_write_buffer_bytes(map_write, 3, 0, 4096, payload + 1));
+    AT(dvz_drp2_stream_write_buffer_bytes(map_write, 3, 7, 1001, payload + 9000));
+    result = dvz_drp2_runtime_execute(runtime, map_write);
+    AT(result.ok);
+    uint8_t expected_mapped[4096] = {0};
+    dvz_memcpy(expected_mapped, sizeof(expected_mapped), payload + 1, 4096);
+    dvz_memcpy(expected_mapped + 7, sizeof(expected_mapped) - 7, payload + 9000, 1001);
+    AT(_staged_readback(runtime, 3, 2, 4096, 2, contents));
+    AT(memcmp(contents, expected_mapped, 4096) == 0);
+
+    // Replacement gets fresh storage, unmappable unless memory is unified, that accepts writes.
+    DvzDrp2CommandStream* replace = dvz_drp2_stream();
+    ANN(replace);
+    AT(dvz_drp2_stream_create_buffer(replace, 1, 4096, device_usage));
+    AT(dvz_drp2_stream_write_buffer_bytes(replace, 1, 1, 4095, payload + 23));
+    AT(dvz_drp2_stream_write_buffer_bytes(replace, 1, 0, 1, payload + 99));
+    result = dvz_drp2_runtime_execute(runtime, replace);
+    AT(result.ok);
+    AT(_staged_readback(runtime, 1, 2, 4096, 3, contents));
+    AT(contents[0] == payload[99]);
+    AT(memcmp(contents + 1, payload + 23, 4095) == 0);
+
+    // A destroyed buffer rejects later writes.
+    DvzDrp2CommandStream* destroy = dvz_drp2_stream();
+    ANN(destroy);
+    AT(dvz_drp2_stream_destroy_buffer(destroy, 1));
+    AT(dvz_drp2_runtime_execute(runtime, destroy).ok);
+    DvzDrp2CommandStream* stale = dvz_drp2_stream();
+    ANN(stale);
+    AT(dvz_drp2_stream_write_buffer_bytes(stale, 1, 0, 16, payload));
+    AT(!dvz_drp2_runtime_execute(runtime, stale).ok);
+
+    // Reset discards every object; recreated storage accepts writes again.
+    dvz_drp2_runtime_reset(runtime);
+    AT(!runtime->backend_failed);
+    DvzDrp2CommandStream* again = dvz_drp2_stream();
+    ANN(again);
+    AT(dvz_drp2_stream_hello_renderer(again, "test-client"));
+    AT(dvz_drp2_stream_renderer_hello_reply(again, "test-renderer"));
+    AT(dvz_drp2_stream_create_buffer(again, 1, 4096, device_usage));
+    AT(dvz_drp2_stream_create_buffer(
+        again, 2, 4096, DVZ_DRP2_BUFFER_USAGE_MAP_READ | DVZ_DRP2_BUFFER_USAGE_COPY_DST));
+    AT(dvz_drp2_stream_write_buffer_bytes(again, 1, 0, 4096, payload + 31));
+    AT(dvz_drp2_runtime_execute(runtime, again).ok);
+    AT(_staged_readback(runtime, 1, 2, 4096, 4, contents));
+    AT(memcmp(contents, payload + 31, 4096) == 0);
+    AT(drp2_test_vklite_validation_clean(suite, ctx));
+
+    dvz_drp2_stream_destroy(again);
+    dvz_drp2_stream_destroy(stale);
+    dvz_drp2_stream_destroy(destroy);
+    dvz_drp2_stream_destroy(replace);
+    dvz_drp2_stream_destroy(map_write);
+    dvz_drp2_stream_destroy(writes);
+    dvz_drp2_stream_destroy(initial);
+    dvz_drp2_stream_destroy(setup);
+    dvz_free(contents);
+    dvz_free(payload);
+    dvz_free(oracle);
+    return 0;
+}
+
+
+
 int test_drp2_runtime_vklite_copies_buffer_contents(TstContext* suite, const TstCase* item)
 {
     ANN(suite);
