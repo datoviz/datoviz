@@ -978,7 +978,7 @@ function expect2DSceneStreamShape(stream, label) {
     `${label} segment`,
     (pipeline) => pipeline.builtin_pipeline === "scene.segment",
   );
-  requireOk(segmentPipeline.topology === "triangle-list", `${label} segment: unexpected topology`);
+  requireOk((segmentPipeline.topology ?? "triangle-list") === "triangle-list", `${label} segment: unexpected topology`);
   requireOk(
     JSON.stringify(pipelineAttributeFormats(segmentPipeline)) ===
       JSON.stringify([

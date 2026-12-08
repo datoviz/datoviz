@@ -675,6 +675,51 @@ int test_drp2_write_buffer_bytes_large_json_roundtrip(TstContext* suite, const T
 
 
 
+/**
+ * Preserve primitive assembly when a pipeline pulls vertices without vertex-buffer layouts.
+ *
+ * @param suite active test context
+ * @param item active case
+ * @return zero on success
+ */
+int test_drp2_render_pipeline_pulled_topology_json(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    const struct { uint32_t topology; const char* name; } cases[] = {
+        {DVZ_PRIMITIVE_TOPOLOGY_LINE_LIST, "line-list"},
+        {DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, "triangle-strip"},
+        {DVZ_PRIMITIVE_TOPOLOGY_POINT_LIST, "point-list"},
+        {DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, "triangle-list"}};
+    for (uint32_t ci = 0; ci < DVZ_ARRAY_COUNT(cases); ci++)
+    {
+        DvzDrp2CommandStream* stream = dvz_drp2_stream();
+        DvzDrp2RenderPipelineDesc pipeline = dvz_drp2_render_pipeline_desc();
+        pipeline.id = 10;
+        pipeline.vertex_shader_module_id = 9000;
+        pipeline.fragment_shader_module_id = 9001;
+        pipeline.vertex_buffer_slots = 0;
+        pipeline.topology = cases[ci].topology;
+        AT(dvz_drp2_stream_create_render_pipeline(stream, &pipeline));
+        char* json = dvz_drp2_stream_json(stream, "pulled_topology");
+        ANN(json);
+        const bool has_topology = strstr(json, "\"topology\"") != NULL;
+        // The protocol defaults to triangle-list; every other topology must be explicit.
+        if (has_topology || cases[ci].topology != DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST)
+        {
+            char expected[64] = {0};
+            dvz_snprintf(expected, sizeof(expected), "\"topology\": \"%s\"", cases[ci].name);
+            AT(strstr(json, expected) != NULL);
+        }
+        AT(strstr(json, "\"vertex_buffers\": []") != NULL);
+        dvz_drp2_stream_json_destroy(json);
+        dvz_drp2_stream_destroy(stream);
+    }
+    return 0;
+}
+
+
+
 int test_drp2_render_pipeline_step_modes_json(TstContext* suite, const TstCase* item)
 {
     ANN(suite);

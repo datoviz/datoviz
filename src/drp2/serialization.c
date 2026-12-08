@@ -327,6 +327,11 @@ static void _json_append_vertex_buffers(JsonBuilder* builder, const DvzDrp2Comma
 
     if (command->u.create_render_pipeline.binding_count == 0)
     {
+        // A missing topology defaults to triangle-list, independent of vertex input layout.
+        if (command->u.create_render_pipeline.topology != DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST)
+            _json_append(
+                builder, ", \"topology\": \"%s\"",
+                _topology_name(command->u.create_render_pipeline.topology));
         if (command->u.create_render_pipeline.vertex_buffer_slots == 0)
             _json_append(builder, ", \"vertex_buffers\": []");
         return;
