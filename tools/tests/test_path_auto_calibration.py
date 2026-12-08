@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import importlib.util
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,6 +32,27 @@ class CalibrationTests(unittest.TestCase):
     def test_numeric_model_invariants(self):
         """Known baseline history and uncertainty direction must retain the intended policy."""
         fit.self_test()
+
+    def test_fit_rejects_replaced_build_receipt(self):
+        """A matrix cannot quietly substitute the fixture's recorded build provenance."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            frozen = root / 'fixture-identity'
+            frozen.mkdir()
+            (frozen / 'identity.json').write_text('{}')
+            manifest = {
+                'probe_sha256': 'fixture',
+                'executable_sha256': 'binary',
+                'build_identity_sha256': 'original receipt hash',
+            }
+            (root / 'source-identity.json').write_text(json.dumps(manifest))
+            (root / 'runs.json').write_text(
+                json.dumps(
+                    {'identity': {'fixture_sha256': 'fixture', 'executable_sha256': 'binary'}}
+                )
+            )
+            with self.assertRaisesRegex(ValueError, 'build identity changed'):
+                fit.load_pairs(root, False)
 
     def test_complete_pairs_and_reserved_workloads(self):
         """Every frozen workload has both representations and a distinct reserved split."""
