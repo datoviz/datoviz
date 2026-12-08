@@ -1096,22 +1096,21 @@ DvzResult dvz_panel_add_composite(
         if (_panel_has_visual(panel, visual))
             continue;
 
-        DvzPanelAttach* slot = &panel->visuals[panel->visual_count];
-        slot->visual = visual;
-        slot->z_layer = (desc != NULL ? desc->z_layer : 0) +
-                        (visual->paint ? 0 : composite->visuals[i].z_offset);
+        DvzVisualAttachDesc child_desc = desc != NULL ? *desc : dvz_visual_attach_desc();
+        // Preserve the composite's historical NULL-description coordinate space.
+        if (desc == NULL)
+            child_desc.coord_space = DVZ_VISUAL_COORD_VIEW;
+        child_desc.z_layer += visual->paint ? 0 : composite->visuals[i].z_offset;
+        // Use the ordinary attachment route, including its fresh source/status identity.
+        if (dvz_panel_add_visual(panel, visual, &child_desc) != DVZ_OK)
+            return DVZ_ERROR;
+        DvzPanelAttach* slot = &panel->visuals[panel->visual_count - 1];
         if (visual->paint)
         {
             slot->has_parent_order = true;
             slot->parent_insertion_index = parent_insertion_index;
             slot->role_order = i;
         }
-        slot->controller_mode = desc != NULL ? desc->controller_mode : DVZ_CONTROLLER_APPLY;
-        slot->coord_space = desc != NULL ? desc->coord_space : DVZ_VISUAL_COORD_VIEW;
-        slot->clip_rect = desc != NULL ? desc->clip_rect : DVZ_VISUAL_CLIP_AUTO;
-        slot->viewport_rect = desc != NULL ? desc->viewport_rect : DVZ_VISUAL_VIEWPORT_AUTO;
-        slot->insertion_index = panel->visual_count;
-        panel->visual_count++;
     }
     _scene_notify_request_frame(panel->figure);
     return 0;

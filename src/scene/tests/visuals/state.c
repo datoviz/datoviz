@@ -2250,6 +2250,62 @@ int test_scene_graph_composite(TstContext* suite, const TstCase* item)
     const float* path_positions = path_position_view.data;
     AC(path_positions[12], 2.0f, EPS);
 
+    // Curved graph edges must emit and commit their public path status on both shader routes.
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.shader_format_glsl = caps.shader_format_wgsl = true;
+    caps.supports_color_blending = true;
+    for (uint32_t format = 0; format < 2; format++)
+    {
+        DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+        cfg.shader_format =
+            format == 0 ? DVZ_SCENE_SHADER_FORMAT_GLSL : DVZ_SCENE_SHADER_FORMAT_WGSL;
+        cfg.target_width = cfg.target_height = 64;
+        DvzDiagnosticReport report;
+        dvz_diagnostic_report_init(&report);
+        DvzDrp2CommandStream* stream =
+            _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        AT(stream != NULL);
+        DvzPathLineStatus status = {0};
+        AT(dvz_panel_path_line_status(panel, path_edges, &status) == DVZ_OK);
+        AT(status.effective == DVZ_PATH_LINE_STROKED && status.reason == DVZ_PATH_LINE_REASON_NONE);
+        AT(status.emit_serial > 0 && status.columns == 64);
+        AT(status.submitted_samples == 10 && status.submitted_segments == 8);
+        AT(status.submitted_runs == 2);
+        bool curved_draw = false;
+        for (uint32_t ci = 0; ci < dvz_drp2_stream_count(stream); ci++)
+        {
+            const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, ci);
+            curved_draw |= cmd->type == DVZ_DRP2_COMMAND_DRAW_INDEXED &&
+                           cmd->u.draw_indexed.index_count == 6 * 8;
+        }
+        AT(curved_draw);
+        _test_scene_stream_destroy(stream);
+    }
+
+    // Re-adding is idempotent; another panel gets distinct attachment history for the same roles.
+    uint64_t serials[3] = {0};
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        serials[i] = panel->visuals[i].attach_serial;
+        AT(serials[i] != 0);
+        for (uint32_t j = 0; j < i; j++)
+            AT(serials[i] != serials[j]);
+    }
+    AT(dvz_panel_add_composite(panel, composite, NULL) == DVZ_OK && panel->visual_count == 3);
+    for (uint32_t i = 0; i < 3; i++)
+        AT(panel->visuals[i].attach_serial == serials[i]);
+    DvzPanel* second = dvz_panel(figure, &(DvzPanelDesc){.5f, 0, .5f, 1});
+    ANN(second);
+    AT(dvz_panel_add_composite(second, composite, NULL) == DVZ_OK);
+    AT(second->visual_count == 3);
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        AT(second->visuals[i].coord_space == DVZ_VISUAL_COORD_VIEW);
+        AT(second->visuals[i].attach_serial != 0);
+        for (uint32_t j = 0; j < 3; j++)
+            AT(second->visuals[i].attach_serial != serials[j]);
+    }
+
     dvz_graph_destroy(graph);
     AT(dvz_composite_visual_count(composite) == 0);
     AT(!node_visual->visible);
