@@ -1561,6 +1561,7 @@ int test_app_offscreen_path_join_alpha_at_pixel_centers(TstContext* suite, const
 int test_app_offscreen_path_join_near_plane_neighbour(TstContext* suite, const TstCase* item);
 
 int test_app_offscreen_path_far_joint_miter_reaches_view(TstContext* suite, const TstCase* item);
+int test_app_offscreen_path_raster_viewport_offset(TstContext* suite, const TstCase* item);
 int test_app_offscreen_path_far_joint_bodies_share_ownership(
     TstContext* suite, const TstCase* item);
 int test_app_offscreen_path_far_joint_depth_ownership(TstContext* suite, const TstCase* item);

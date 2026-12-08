@@ -19,6 +19,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "core/raster_rect.h"
+
 #include "_scene.h"
 #include "datoviz/scene.h"
 
@@ -246,3 +248,8 @@ bool _validate_capabilities(
     DvzDiagnosticReport* report);
 
 uint64_t _color_target_id(const DvzFramePlanEmitConfig* cfg);
+
+/* Shared attachment facts for rendering and successful-emission diagnostics. */
+DvzSceneRasterTarget _scene_frame_plan_raster_target(
+    const DvzFramePlan* plan, const DvzFrameGraphPass* graph_pass, const DvzFramePlanNode* render,
+    const DvzFramePlanEmitConfig* cfg);

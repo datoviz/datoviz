@@ -571,8 +571,8 @@ int test_scene_panel_local_intermediate_realization(TstContext* suite, const Tst
         {
             AC(command->u.set_viewport.viewport[0], 0.0f, 1e-6f);
             AC(command->u.set_viewport.viewport[1], 0.0f, 1e-6f);
-            AC(command->u.set_viewport.viewport[2], 75.11f, 1e-4f);
-            AC(command->u.set_viewport.viewport[3], 56.17f, 1e-4f);
+            AC(command->u.set_viewport.viewport[2], 75.0f, 1e-6f);
+            AC(command->u.set_viewport.viewport[3], 56.0f, 1e-6f);
             found_local_viewport = true;
         }
         if (command->type == DVZ_DRP2_COMMAND_SET_SCISSOR &&
@@ -580,8 +580,8 @@ int test_scene_panel_local_intermediate_realization(TstContext* suite, const Tst
         {
             AC(command->u.set_scissor.scissor[0], 0.0f, 1e-6f);
             AC(command->u.set_scissor.scissor[1], 0.0f, 1e-6f);
-            AC(command->u.set_scissor.scissor[2], 75.11f, 1e-4f);
-            AC(command->u.set_scissor.scissor[3], 56.17f, 1e-4f);
+            AC(command->u.set_scissor.scissor[2], 75.0f, 1e-6f);
+            AC(command->u.set_scissor.scissor[3], 56.0f, 1e-6f);
             found_local_scissor = true;
         }
     }

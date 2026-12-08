@@ -1,3 +1,4 @@
+#include "common.wgsl"
 #include "scene_material.wgsl"
 #include "stroke.wgsl"
 #include "path_gap.wgsl"
@@ -17,9 +18,11 @@ struct FragmentIn {
 }
 
 @fragment
-fn main(input: FragmentIn) -> @location(0) vec4f {
+fn main(input: FragmentIn, @builtin(position) position: vec4f) -> @location(0) vec4f {
+    // Coverage uses the raster pixel, avoiding cancellation when huge proxy quads are clipped.
+    let pixel = position.xy - viewport.rect.xy;
     var alpha = dvz_path_coverage(
-        input.pixel, input.points01, input.points23, input.nears, input.widths, input.next_widths,
+        pixel, input.points01, input.points23, input.nears, input.widths, input.next_widths,
         input.ends, material.params);
     alpha *= dvz_path_endpoint_coverage(input.gap_start, input.gap_end);
     if (alpha <= 0.0) {

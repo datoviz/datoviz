@@ -5383,6 +5383,279 @@ static bool _app_incoming_half_miter(const double q[3][2], double half, vec2 a, 
 
 
 /**
+ * Keep snapped-empty panels from aborting visible panels or the required figure clear.
+ *
+ * @param suite active test context
+ * @param item active case
+ * @return zero on success
+ */
+static int test_app_offscreen_empty_raster_panel(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+    for (uint32_t mode = 0; mode < 12; mode++)
+    {
+        const bool transparent = mode >= 6;
+        const uint32_t scenario = mode % 6;
+        const bool bottom = scenario % 2 != 0;
+        const bool only_empty = scenario >= 4;
+        const bool empty_first = scenario < 2 || only_empty;
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 100, 100, 0);
+        DvzPanel* visible = NULL;
+        if (!empty_first)
+            visible = dvz_panel(figure, &(DvzPanelDesc){0, 0, .5f, 1});
+        DvzPanelDesc tiny_desc = bottom ? (DvzPanelDesc){0, .998f, 1, .001f}
+                                       : (DvzPanelDesc){.998f, 0, .001f, 1};
+        DvzPanel* tiny = dvz_panel(figure, &tiny_desc);
+        ANN(tiny);
+        AT(dvz_panel_set_background_color(tiny, dvz_color_rgba(255, 0, 0, 255)) == DVZ_OK);
+        if (empty_first && !only_empty)
+            visible = dvz_panel(figure, &(DvzPanelDesc){0, 0, .5f, 1});
+        if (visible != NULL)
+            AT(dvz_panel_set_background_color(visible, dvz_color_rgba(0, 0, 255, 255)) == DVZ_OK);
+        DvzFigure* blank = dvz_figure(scene, 100, 100, 0);
+        ANN(blank);
+        // A valid normal render with fully clipped geometry is the independent clear reference.
+        DvzPanel* blank_panel = dvz_panel(
+            blank, &(DvzPanelDesc){0, 0, only_empty ? 1 : .5f, 1});
+        if (!only_empty)
+            AT(dvz_panel_set_background_color(blank_panel, dvz_color_rgba(0, 0, 255, 255)) == DVZ_OK);
+        DvzVisual* clipped = dvz_point(scene, 0);
+        vec3 clipped_position[1] = {{4, 4, 0}};
+        DvzColor clipped_color[1] = {{255, 255, 255, 255}};
+        float clipped_size[1] = {1};
+        AT(dvz_visual_set_data(clipped, "position", clipped_position, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(clipped, "color", clipped_color, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(clipped, "size", clipped_size, 1) == DVZ_OK);
+        DvzVisualAttachDesc fixed = {
+            DVZ_STRUCT_INIT_FIELDS(DvzVisualAttachDesc), .controller_mode = DVZ_CONTROLLER_FIXED};
+        AT(dvz_panel_add_visual(blank_panel, clipped, &fixed) == DVZ_OK);
+        DvzApp* app = _app_test_create(suite, scene);
+        if (app == NULL)
+        {
+            dvz_scene_destroy(scene);
+            tst_skip(suite, "GPU context creation failed");
+            return 0;
+        }
+        DvzViewDesc desc = dvz_view_desc(DVZ_VIEW_OFFSCREEN);
+        desc.flags = transparent ? DVZ_VIEW_FLAGS_TRANSPARENT : 0;
+        desc.size_width = desc.size_height = 100;
+        DvzView* view = dvz_view(app, figure, &desc);
+        ANN(view);
+        DvzView* blank_view = dvz_view(app, blank, &desc);
+        ANN(blank_view);
+        dvz_app_run(app, 1);
+        uint32_t width = 0, height = 0;
+        uint8_t* rgba = NULL;
+        AT(dvz_canvas_capture_rgba(dvz_view_canvas(view), &width, &height, &rgba) == DVZ_OK);
+        ANN(rgba);
+        AT(width == 100 && height == 100);
+        uint32_t blank_width = 0, blank_height = 0;
+        uint8_t* reference = NULL;
+        AT(dvz_canvas_capture_rgba(
+               dvz_view_canvas(blank_view), &blank_width, &blank_height, &reference) == DVZ_OK);
+        ANN(reference);
+        AT(blank_width == width && blank_height == height);
+        const uint8_t* clear_pixel = _pixel_at(reference, width, height, 99, 99);
+        const uint8_t* outside = _pixel_at(rgba, width, height, 99, 99);
+        // The global background depends on the composition route. Require a defined uniform
+        // clear outside visible content, and compare the all-empty case to an ordinary clear.
+        bool outside_ok = only_empty ? memcmp(outside, clear_pixel, 4) == 0
+                                     : outside[0] < 230 && outside[1] < 230 && outside[2] < 230;
+        for (uint32_t y = 0; y < height; y++)
+            for (uint32_t x = only_empty ? 0 : 50; x < width; x++)
+                outside_ok = outside_ok && memcmp(_pixel_at(rgba, width, height, x, y), outside, 4) == 0;
+        AT(outside[3] == (transparent ? 0 : 255));
+        const uint8_t* sentinel = _pixel_at(rgba, width, height, 25, 50);
+        bool sentinel_ok = only_empty
+            ? memcmp(rgba, reference, (size_t)width * height * 4) == 0
+            : sentinel[0] == 0 && sentinel[1] == 0 && sentinel[2] == 255 && sentinel[3] == 255;
+        if (!outside_ok || !sentinel_ok)
+            log_warn("empty panel mode %u: outside=(%u,%u,%u,%u), clear=(%u,%u,%u,%u)",
+                     mode, outside[0], outside[1], outside[2], outside[3],
+                     clear_pixel[0], clear_pixel[1], clear_pixel[2], clear_pixel[3]);
+        dvz_free(reference);
+        dvz_free(rgba);
+        dvz_app_destroy(app);
+        dvz_scene_destroy(scene);
+        AT(outside_ok && sentinel_ok);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Keep path coverage in local pixels when its viewport has a framebuffer offset.
+ *
+ * @param suite active test suite
+ * @param item active test item
+ * @return zero on success
+ */
+int test_app_offscreen_path_raster_viewport_offset(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+    // Integer and fractional panels, transparent output, MSAA, plot/target views and endpoint disks.
+    for (uint32_t mode = 0; mode < 14; mode++)
+    {
+        const bool fractional = mode >= 10;
+        const bool gaps = mode >= 7 && mode <= 9;
+        const bool plot = mode == 3 || mode == 5 || mode == 6 || mode >= 12;
+        const bool transparent = mode == 1 || mode == 5 || mode == 11 || mode == 13;
+        const bool multisampled = mode == 2 || mode == 6;
+        const uint32_t extent = plot ? (fractional ? 191 : 192)
+                                     : mode == 4 ? 512 : fractional ? 255 : 256;
+        const uint32_t inset = plot ? 32 : 0;
+        DvzScene* scene = dvz_scene();
+        const uint32_t figure_width = fractional ? 1024 : 512;
+        const uint32_t origin_x = fractional ? 1 : 0;
+        const uint32_t origin_y = fractional ? 1 : 0;
+        const uint32_t offset_x = fractional ? 513 : 256;
+        const uint32_t offset_y = fractional ? 1 : 256;
+        DvzFigure* figure = dvz_figure(scene, figure_width, 512, 0);
+        if (fractional)
+        {
+            // Paint this first: a regional clear rounded as origin + width would erase it.
+            DvzPanel* sentinel = dvz_panel(
+                figure, &(DvzPanelDesc){256.0f / 1024, 1.0f / 512, 1.0f / 1024, 255.0f / 512});
+            ANN(sentinel);
+            dvz_panel_set_background_color(sentinel, dvz_color_rgba(0, 255, 0, 255));
+        }
+        DvzPanelDesc origin_desc = fractional
+            ? (DvzPanelDesc){.5f / 1024, .5f / 512, 255.8f / 1024, 255.8f / 512}
+            : (DvzPanelDesc){0, 0, .5f, .5f};
+        DvzPanelDesc offset_desc = fractional
+            ? (DvzPanelDesc){512.5f / 1024, .5f / 512, 255.8f / 1024, 255.8f / 512}
+            : (DvzPanelDesc){.5f, .5f, .5f, .5f};
+        DvzPanel* origin = dvz_panel(figure, &origin_desc);
+        DvzPanel* offset = dvz_panel(figure, &offset_desc);
+        ANN(origin);
+        ANN(offset);
+        dvz_panel_set_background_color(origin, dvz_color_rgba(0, 0, 0, 255));
+        dvz_panel_set_background_color(offset, dvz_color_rgba(0, 0, 0, 255));
+        if (plot)
+        {
+            DvzPanelReserve reserve = {32, 32, 32, 32};
+            AT(dvz_panel_set_reserve(origin, &reserve) == DVZ_OK);
+            AT(dvz_panel_set_reserve(offset, &reserve) == DVZ_OK);
+        }
+        if (multisampled)
+        {
+            DvzMsaaDesc msaa = dvz_msaa_desc();
+            msaa.enabled = true;
+            msaa.sample_count = 4;
+            msaa.alpha_to_coverage = false;
+            AT(dvz_panel_set_msaa(origin, &msaa) == DVZ_OK);
+            AT(dvz_panel_set_msaa(offset, &msaa) == DVZ_OK);
+        }
+        DvzVisual* path = dvz_path(scene, 0);
+        ANN(path);
+        const double pixels[3][2] = {{-10000, 127}, {-9000, 128.5}, {-10000, 130}};
+        vec3 positions[3] = {0};
+        for (uint32_t i = 0; i < 3; i++)
+            _app_px_to_ndc(extent, extent, pixels[i][0], pixels[i][1], positions[i]);
+        DvzColor colors[3] = {{255, 0, 0, 255}, {255, 0, 0, 255}, {255, 0, 0, 255}};
+        const float widths[3] = {40, 40, 40};
+        AT(dvz_visual_set_data(path, "position", positions, 3) == DVZ_OK);
+        AT(dvz_visual_set_data(path, "color", colors, 3) == DVZ_OK);
+        AT(dvz_visual_set_data(path, "stroke_width_px", widths, 3) == DVZ_OK);
+        AT(dvz_path_set_caps(path, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT) == DVZ_OK);
+        AT(dvz_path_set_join(path, DVZ_PATH_JOIN_MITER, 2000) == DVZ_OK);
+        if (gaps)
+            AT(dvz_path_set_endpoint_gaps(path, mode == 8 ? 0 : 10128, mode == 7 ? 0 : 10128) ==
+               DVZ_OK);
+        DvzVisualAttachDesc attach = {
+            DVZ_STRUCT_INIT_FIELDS(DvzVisualAttachDesc), .controller_mode = DVZ_CONTROLLER_FIXED,
+            .viewport_rect = plot        ? DVZ_VISUAL_VIEWPORT_PLOT
+                             : mode == 4 ? DVZ_VISUAL_VIEWPORT_TARGET
+                                         : DVZ_VISUAL_VIEWPORT_PANEL,
+            .clip_rect = plot ? DVZ_VISUAL_CLIP_PLOT : DVZ_VISUAL_CLIP_PANEL};
+        AT(dvz_panel_add_visual(origin, path, &attach) == DVZ_OK);
+        DvzVisual* offset_path = path;
+        if (mode == 4)
+        {
+            // TARGET spans the complete 512x512 attachment, rather than each 256x256 panel.
+            // Translate the second authored shape in that global coordinate system.
+            offset_path = dvz_path(scene, 0);
+            ANN(offset_path);
+            vec3 translated[3] = {0};
+            for (uint32_t i = 0; i < 3; i++)
+                _app_px_to_ndc(512, 512, pixels[i][0] + 256, pixels[i][1] + 256, translated[i]);
+            AT(dvz_visual_set_data(offset_path, "position", translated, 3) == DVZ_OK);
+            AT(dvz_visual_set_data(offset_path, "color", colors, 3) == DVZ_OK);
+            AT(dvz_visual_set_data(offset_path, "stroke_width_px", widths, 3) == DVZ_OK);
+            AT(dvz_path_set_caps(offset_path, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT) ==
+               DVZ_OK);
+            AT(dvz_path_set_join(offset_path, DVZ_PATH_JOIN_MITER, 2000) == DVZ_OK);
+        }
+        AT(dvz_panel_add_visual(offset, offset_path, &attach) == DVZ_OK);
+        DvzApp* app = _app_test_create(suite, scene);
+        if (app == NULL)
+        {
+            dvz_scene_destroy(scene);
+            tst_skip(suite, "GPU context creation failed");
+            return 0;
+        }
+        DvzViewDesc view_desc = dvz_view_desc(DVZ_VIEW_OFFSCREEN);
+        view_desc.flags = transparent ? DVZ_VIEW_FLAGS_TRANSPARENT : 0;
+        view_desc.size_width = figure_width;
+        view_desc.size_height = 512;
+        DvzView* view = dvz_view(app, figure, &view_desc);
+        ANN(view);
+        dvz_app_run(app, 1);
+        uint32_t width = 0, height = 0;
+        uint8_t* rgba = NULL;
+        AT(dvz_canvas_capture_rgba(dvz_view_canvas(view), &width, &height, &rgba) == DVZ_OK);
+        ANN(rgba);
+        AT(width == figure_width && height == 512);
+        // These are interior and exterior geometric landmarks, away from antialiased edges.
+        const uint32_t samples[][3] = {{128, 125, 1}, {128, 131, 1}, {8, 125, 1},
+                                       {168, 131, 1}, {128, 110, 0}, {128, 146, 0}};
+        const uint32_t gap_samples[][3] = {
+            {126, 125, 0}, {131, 125, 1}, {126, 131, 0}, {131, 131, 1}};
+        const uint32_t(*probes)[3] = gaps ? gap_samples : samples;
+        const uint32_t probe_count =
+            gaps ? DVZ_ARRAY_COUNT(gap_samples) : DVZ_ARRAY_COUNT(samples);
+        for (uint32_t i = 0; i < probe_count; i++)
+        {
+            const uint8_t* a =
+                _pixel_at(rgba, width, height, probes[i][0] + origin_x + inset, probes[i][1] + origin_y + inset);
+            const uint8_t* b = _pixel_at(
+                rgba, width, height, probes[i][0] + offset_x + inset, probes[i][1] + offset_y + inset);
+            if (probes[i][2])
+            {
+                if (a[0] < 230 || a[1] >= 10 || a[2] >= 10 || b[0] < 230 || b[1] >= 10 ||
+                    b[2] >= 10)
+                    log_warn(
+                        "path viewport mode %u sample %u origin=(%u,%u,%u) offset=(%u,%u,%u)",
+                        mode, i, a[0], a[1], a[2], b[0], b[1], b[2]);
+                AT(a[0] >= 230 && a[1] < 10 && a[2] < 10);
+                AT(b[0] >= 230 && b[1] < 10 && b[2] < 10);
+            }
+            else
+            {
+                AT(a[0] < 10);
+                AT(b[0] < 10);
+            }
+        }
+        if (fractional)
+        {
+            const uint8_t* sentinel = _pixel_at(rgba, width, height, 256, 128);
+            AT(sentinel[0] < 10 && sentinel[1] >= 230 && sentinel[2] < 10);
+        }
+        dvz_free(rgba);
+        dvz_app_destroy(app);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+/**
  * Draw the visible tip of a long miter whose joint and segments lie far outside the view.
  *
  * Screen points A = (-10000, 127), J = (-9000, 128.5) and B = (-10000, 130) in a 256 px view,
@@ -15395,6 +15668,8 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_join_alpha_at_pixel_centers);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_join_near_plane_neighbour);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_far_joint_miter_reaches_view);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_empty_raster_panel);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_raster_viewport_offset);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_far_joint_bodies_share_ownership);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_far_joint_depth_ownership);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_closed_star_seam_has_pixels);

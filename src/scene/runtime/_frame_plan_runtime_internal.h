@@ -20,6 +20,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "core/raster_rect.h"
+
 #include "_scene.h"
 #include "_shader_registry.h"
 #include "_technique.h"
@@ -287,19 +289,22 @@ bool _runtime_associated_shader_validate(
 bool _emitter_prepare_render_multi(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const DvzFramePlanNode* render,
     DvzSceneWorkProviderKey provider, const DvzFramePlanEmitConfig* cfg,
-    bool pass_has_depth_attachment, bool force_point_depth, const uint32_t* color_target_formats,
-    uint32_t color_target_count, uint64_t sampled_depth_id, bool sampled_depth_is_volume_occlusion,
-    uint64_t scene_occlusion_depth_id, uint64_t ambient_visibility_bgl_id,
-    uint64_t ambient_visibility_bg_id, uint64_t depth_peel_sampled_bgl_id,
-    uint64_t depth_peel_sampled_bg_id, uint64_t depth_peel_dummy_bg_id, uint32_t pass_sample_count,
-    bool pass_alpha_to_coverage, DvzDiagnosticReport* report, SceneDrawPacket* draws,
-    uint32_t* draw_count_out);
+    DvzSceneRasterTarget raster_target, bool pass_has_depth_attachment, bool force_point_depth,
+    const uint32_t* color_target_formats, uint32_t color_target_count, uint64_t sampled_depth_id,
+    bool sampled_depth_is_volume_occlusion, uint64_t scene_occlusion_depth_id,
+    uint64_t ambient_visibility_bgl_id, uint64_t ambient_visibility_bg_id,
+    uint64_t depth_peel_sampled_bgl_id, uint64_t depth_peel_sampled_bg_id,
+    uint64_t depth_peel_dummy_bg_id, uint32_t pass_sample_count, bool pass_alpha_to_coverage,
+    DvzDiagnosticReport* report, SceneDrawPacket* draws, uint32_t* draw_count_out);
+DvzPanelDesc _render_viewport_rect(
+    const DvzFramePlanNode* render, DvzFramePlanViewportRect selection,
+    const DvzFramePlanEmitConfig* cfg, DvzSceneRasterTarget raster_target);
 DvzPanelDesc
 _render_desc_framebuffer_rect(const DvzPanelDesc* desc, const DvzFramePlanEmitConfig* cfg);
 bool _emitter_emit_render_multi_draws(
     DvzDrp2CommandStream* stream, const DvzFramePlanNode* render,
     const DvzFramePlanEmitConfig* cfg, uint64_t render_pass_id, const SceneDrawPacket* draws,
-    uint32_t draw_count, bool attachment_panel_local, SceneRenderStateCache* cache);
+    uint32_t draw_count, DvzSceneRasterTarget raster_target, SceneRenderStateCache* cache);
 void _emit_target_extent(const DvzFramePlanEmitConfig* cfg, uint32_t* width, uint32_t* height);
 const DvzFrameGraphResource*
 _graph_resource_by_id(const DvzFramePlan* plan, const char* resource_id);

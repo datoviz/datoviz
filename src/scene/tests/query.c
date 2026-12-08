@@ -3861,6 +3861,27 @@ int test_scene_path_query_join_ownership(TstContext* suite, const TstCase* item)
             if (expect)
                 AT(query.item_id == expected_item);
         }
+        // Endpoint disks remain active on a giant offscreen proxy. The disk centered at
+        // x=-10000 with radius10128 excludes x126.5 and preserves x131.5 at y125.5.
+        const float gap_radii[3][2] = {{10128, 0}, {0, 10128}, {10128, 10128}};
+        for (uint32_t gap = 0; gap < 3; gap++)
+        {
+            AT(dvz_path_set_endpoint_gaps(path, gap_radii[gap][0], gap_radii[gap][1]) == DVZ_OK);
+            for (uint32_t side = 0; side < 2; side++)
+            {
+                DvzQueryRequest request = {
+                    DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = ++request_id,
+                    .target = DVZ_SCENE_TARGET_ITEM};
+                AT(dvz_panel_query_px(panel, side ? 131.5 : 126.5, 125.5, &request) == DVZ_OK);
+                AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+                DvzQueryResult query = {0};
+                AT(dvz_scene_poll_query(scene, &query));
+                AT(query.request_id == request_id);
+                AT(query.hit == (side != 0));
+                if (side)
+                    AT(query.item_id == 0);
+            }
+        }
         dvz_scene_destroy(scene);
     }
 

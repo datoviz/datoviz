@@ -14,6 +14,7 @@
 /*************************************************************************************************/
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -174,22 +175,73 @@ static bool _graph_render_rect(
 
 
 /**
- * Return whether one typed pass renders into panel-local attachment coordinates.
+ * Return a figure-size raster target for legacy render paths.
+ *
+ * @param cfg emission configuration
+ * @return attachment dimensions in figure coordinates
+ */
+static DvzSceneRasterTarget _figure_raster_target(const DvzFramePlanEmitConfig* cfg)
+{
+    DvzSceneRasterTarget target = {0};
+    _emit_target_extent(cfg, &target.width, &target.height);
+    return target;
+}
+
+
+
+/**
+ * Identify a valid panel with no physical pixels in the final framebuffer.
+ *
+ * @param render render node with a normalized panel rectangle
+ * @param cfg emission configuration
+ * @return whether its positive panel region snaps empty
+ */
+static bool _render_panel_raster_empty(
+    const DvzFramePlanNode* render, const DvzFramePlanEmitConfig* cfg)
+{
+    const DvzPanelDesc desc = render->u.render.desc;
+    if (!isfinite(desc.x) || !isfinite(desc.y) || !isfinite(desc.width) ||
+        !isfinite(desc.height) || !(desc.width > 0) || !(desc.height > 0))
+        return false;
+    const DvzSceneRasterTarget target = _figure_raster_target(cfg);
+    if (target.width == 0 || target.height == 0)
+        return false;
+    DvzPanelDesc raster = _scene_raster_rect(_render_desc_framebuffer_rect(&desc, cfg), target);
+    return !(raster.width > 0) || !(raster.height > 0);
+}
+
+
+
+/**
+ * Resolve the dimensions and coordinate convention of a typed pass attachment.
  *
  * @param plan source FramePlan
  * @param graph_pass typed graph pass
  * @param render render node
  * @param cfg emission configuration
- * @return whether the first color attachment is panel local
+ * @return actual attachment dimensions, with zero extents on resolution failure
  */
-static bool _graph_render_target_is_panel_local(
+DvzSceneRasterTarget _scene_frame_plan_raster_target(
     const DvzFramePlan* plan, const DvzFrameGraphPass* graph_pass, const DvzFramePlanNode* render,
     const DvzFramePlanEmitConfig* cfg)
 {
+    DvzSceneRasterTarget target = {0};
+    _emit_target_extent(cfg, &target.width, &target.height);
     DvzPanelDesc rect = {0};
-    bool borrowed_target = true;
-    return _graph_render_rect(plan, graph_pass, render, cfg, &rect, &borrowed_target) &&
-           !borrowed_target;
+    bool borrowed = true;
+    if (!_graph_render_rect(plan, graph_pass, render, cfg, &rect, &borrowed))
+        return (DvzSceneRasterTarget){0};
+    if (!borrowed)
+    {
+        if (!isfinite(rect.width) || !isfinite(rect.height) ||
+            !(rect.width > 0) || !(rect.height > 0) ||
+            (double)rect.width > UINT32_MAX || (double)rect.height > UINT32_MAX)
+            return (DvzSceneRasterTarget){0};
+        target.width = (uint32_t)rect.width;
+        target.height = (uint32_t)rect.height;
+        target.panel_local = true;
+    }
+    return target;
 }
 
 
@@ -224,6 +276,12 @@ static bool _stream_begin_render_pass_graph_rect(
     ANN(out_rect);
     bool borrowed_target = true;
     if (!_graph_render_rect(plan, graph_pass, render, cfg, out_rect, &borrowed_target))
+        return false;
+
+    DvzSceneRasterTarget raster_target =
+        _scene_frame_plan_raster_target(plan, graph_pass, render, cfg);
+    *out_rect = _scene_raster_rect(*out_rect, raster_target);
+    if (!(out_rect->width > 0) || !(out_rect->height > 0))
         return false;
 
     uint32_t target_width = 0;
@@ -278,6 +336,9 @@ static bool _stream_begin_render_pass_panel_rect(
     uint32_t target_height = 0;
     _emit_target_extent(cfg, &target_width, &target_height);
     DvzPanelDesc rect = _render_desc_framebuffer_rect(region, cfg);
+    rect = _scene_raster_rect(rect, _figure_raster_target(cfg));
+    if (!(rect.width > 0) || !(rect.height > 0))
+        return false;
 
     DvzDrp2RenderPassDesc desc = dvz_drp2_render_pass_desc();
     desc.id = pass_id;
@@ -505,6 +566,9 @@ static bool _emitter_emit_graph_unordered_plain_render(
         return true;
     }
 
+    if (_render_panel_raster_empty(render, cfg))
+        return true;
+
     bool clear = *clear_final;
     uint64_t pass_id = _emitter_next_transient_id(emitter);
     _label_render_pass_contract(stream, pass_id, render);
@@ -536,7 +600,8 @@ static bool _emitter_emit_graph_unordered_plain_render(
     SceneRenderStateCache scene_cache = {0};
     ok = ok &&
          _emitter_emit_render_multi_draws(
-             stream, render, cfg, pass_id, batch->draws, batch->draw_count, false, &scene_cache) &&
+             stream, render, cfg, pass_id, batch->draws, batch->draw_count,
+                _figure_raster_target(cfg), &scene_cache) &&
          dvz_drp2_stream_end_render_pass(stream, pass_id);
 
     if (ok)
@@ -666,7 +731,9 @@ bool _emitter_emit_render_multi(
     DvzSceneWorkProviderKey provider =
         resolved != NULL ? resolved->provider : DVZ_SCENE_WORK_PROVIDER_OPAQUE;
     ok = _emitter_prepare_render_multi(
-        emitter, stream, render, provider, cfg, pass_has_depth_attachment, false,
+        emitter, stream, render, provider, cfg,
+        _figure_raster_target(cfg),
+        pass_has_depth_attachment, false,
         color_target_formats, color_target_count, sampled_depth_id, false, 0, 0, 0, 0, 0, 0,
         pass_sample_count, graph_pass != NULL && graph_pass->alpha_to_coverage, report, draws,
         &draw_count);
@@ -692,7 +759,8 @@ bool _emitter_emit_render_multi(
     }
     ok = ok &&
          _emitter_emit_render_multi_draws(
-             stream, render, cfg, render_pass_id, draws, draw_count, false, cache) &&
+             stream, render, cfg, render_pass_id, draws, draw_count,
+             _figure_raster_target(cfg), cache) &&
          dvz_drp2_stream_end_render_pass(stream, render_pass_id);
     ok = ok && _render_pass_emit_final_encode(
                    emitter, stream, cfg, encoder_id, scene_color_id, final_color_id);
@@ -764,9 +832,9 @@ bool _emitter_emit_scene_figure_renders(
         batch->render = render;
         uint32_t report_start = dvz_diagnostic_report_count(report);
         ok = _emitter_prepare_render_multi(
-            emitter, stream, render, DVZ_SCENE_WORK_PROVIDER_OPAQUE, cfg, needs_depth, false,
-            &scene_color_format, 1, 0, false, 0, 0, 0, 0, 0, 0, 1, false, report, batch->draws,
-            &batch->draw_count);
+            emitter, stream, render, DVZ_SCENE_WORK_PROVIDER_OPAQUE, cfg, _figure_raster_target(cfg), needs_depth,
+            false, &scene_color_format, 1, 0, false, 0, 0, 0, 0, 0, 0, 1, false, report,
+            batch->draws, &batch->draw_count);
         if (!ok && dvz_diagnostic_report_count(report) == report_start)
             _diagnostic(report, "scene figure render preparation failed");
         if (ok)
@@ -796,7 +864,7 @@ bool _emitter_emit_scene_figure_renders(
     {
         ok = _emitter_emit_render_multi_draws(
             stream, batches[i].render, cfg, render_pass_id, batches[i].draws,
-            batches[i].draw_count, false, &scene_cache);
+            batches[i].draw_count, _figure_raster_target(cfg), &scene_cache);
         if (!ok)
             _diagnostic(report, "scene figure render draw emission failed");
     }
@@ -884,7 +952,7 @@ bool _emitter_emit_scene_graph_renders(
     for (uint32_t i = 0; ok && i < plan->count; i++)
     {
         const DvzFramePlanNode* render = &plan->nodes[i];
-        if (render->type != DVZ_FRAME_PLAN_NODE_RENDER)
+        if (render->type != DVZ_FRAME_PLAN_NODE_RENDER || _render_panel_raster_empty(render, cfg))
             continue;
         const DvzFrameGraphPass* render_graph_pass = _graph_pass_for_render(plan, render);
         const DvzSceneResolvedPass* resolved = _graph_composition_pass(plan, render_graph_pass);
@@ -1050,9 +1118,10 @@ bool _emitter_emit_scene_graph_renders(
                 plan, render_graph_pass, cfg, color_target_formats);
             ok = color_target_count > 0 &&
                  _emitter_prepare_render_multi(
-                     emitter, stream, render, provider, cfg, pass_has_depth_attachment, false,
-                     color_target_formats, color_target_count, sampled_depth_id,
-                     sampled_depth_is_volume_occlusion, scene_occlusion_depth_id,
+                     emitter, stream, render, provider, cfg,
+                     _scene_frame_plan_raster_target(plan, render_graph_pass, render, cfg),
+                     pass_has_depth_attachment, false, color_target_formats, color_target_count,
+                     sampled_depth_id, sampled_depth_is_volume_occlusion, scene_occlusion_depth_id,
                      ambient_visibility_bgl_id, ambient_visibility_bg_id,
                      depth_peel_sampled_bgl_id, depth_peel_sampled_bg_id,
                      depth_peel_dummy_bg_id != 0 ? depth_peel_dummy_bg_id : ambient_dummy_bg_id,
@@ -1102,7 +1171,8 @@ bool _emitter_emit_scene_graph_renders(
             use_graph_order ? dvz_frame_plan_graph_pass_get(plan, i) : NULL;
         const DvzFramePlanNode* render =
             use_graph_order ? _graph_render_for_pass(plan, ordered_graph_pass) : &plan->nodes[i];
-        if (render == NULL || render->type != DVZ_FRAME_PLAN_NODE_RENDER)
+        if (render == NULL || render->type != DVZ_FRAME_PLAN_NODE_RENDER ||
+            _render_panel_raster_empty(render, cfg))
             continue;
         const DvzSceneResolvedPass* resolved = _graph_composition_pass(plan, ordered_graph_pass);
         DvzSceneWorkProviderKey provider =
@@ -1180,7 +1250,7 @@ bool _emitter_emit_scene_graph_renders(
                 scene_cache.bg_set0 = 0;
                 ok = _emitter_emit_render_multi_draws(
                     stream, render, cfg, pass_id, batch->draws, batch->draw_count,
-                    _graph_render_target_is_panel_local(plan, graph_pass, render, cfg),
+                    _scene_frame_plan_raster_target(plan, graph_pass, render, cfg),
                     &scene_cache);
             }
             ok = ok && dvz_drp2_stream_end_render_pass(stream, pass_id);
@@ -1294,7 +1364,7 @@ bool _emitter_emit_scene_graph_renders(
                 scene_cache.bg_set0 = 0;
                 ok = _emitter_emit_render_multi_draws(
                     stream, render, cfg, pass_id, batch->draws, batch->draw_count,
-                    _graph_render_target_is_panel_local(plan, graph_pass, render, cfg),
+                    _scene_frame_plan_raster_target(plan, graph_pass, render, cfg),
                     &scene_cache);
             }
             ok = ok && dvz_drp2_stream_end_render_pass(stream, pass_id);
@@ -1372,7 +1442,7 @@ bool _emitter_emit_scene_graph_renders(
                 scene_cache.bg_set0 = 0;
                 ok = _emitter_emit_render_multi_draws(
                     stream, render, cfg, pass_id, batch->draws, batch->draw_count,
-                    _graph_render_target_is_panel_local(plan, graph_pass, render, cfg),
+                    _scene_frame_plan_raster_target(plan, graph_pass, render, cfg),
                     &scene_cache);
             }
             ok = ok && dvz_drp2_stream_end_render_pass(stream, pass_id);
@@ -1430,7 +1500,7 @@ bool _emitter_emit_scene_graph_renders(
                 scene_cache.bg_set0 = 0;
                 ok = _emitter_emit_render_multi_draws(
                     stream, render, cfg, pass_id, batch->draws, batch->draw_count,
-                    _graph_render_target_is_panel_local(plan, graph_pass, render, cfg),
+                    _scene_frame_plan_raster_target(plan, graph_pass, render, cfg),
                     &scene_cache);
             }
             ok = ok && dvz_drp2_stream_end_render_pass(stream, pass_id);
@@ -1476,7 +1546,7 @@ bool _emitter_emit_scene_graph_renders(
                 scene_cache.bg_set0 = 0;
                 ok = _emitter_emit_render_multi_draws(
                     stream, render, cfg, pass_id, batch->draws, batch->draw_count,
-                    _graph_render_target_is_panel_local(plan, graph_pass, render, cfg),
+                    _scene_frame_plan_raster_target(plan, graph_pass, render, cfg),
                     &scene_cache);
             }
             ok = ok && dvz_drp2_stream_end_render_pass(stream, pass_id);
@@ -1540,7 +1610,7 @@ bool _emitter_emit_scene_graph_renders(
                 scene_cache.bg_set0 = 0;
                 ok = _emitter_emit_render_multi_draws(
                     stream, render, cfg, pass_id, batch->draws, batch->draw_count,
-                    _graph_render_target_is_panel_local(plan, graph_pass, render, cfg),
+                    _scene_frame_plan_raster_target(plan, graph_pass, render, cfg),
                     &scene_cache);
             }
             ok = ok && dvz_drp2_stream_end_render_pass(stream, pass_id);
@@ -1833,6 +1903,18 @@ bool _emitter_emit_scene_graph_renders(
         ok = _emitter_emit_graph_unordered_plain_renders_for_role(
             emitter, stream, plan, cfg, encoder_id, scene_color_id, clear_color, batches,
             batch_count, DVZ_FRAME_PLAN_RENDER_PASS_TRANSPARENT_BLEND, &clear_final);
+
+    // Empty panels must not suppress the figure's independently required initialization.
+    if (ok && clear_final)
+    {
+        uint64_t clear_pass_id = _emitter_next_transient_id(emitter);
+        ok = dvz_drp2_stream_begin_render_pass_region_clear(
+                 stream, clear_pass_id, encoder_id, scene_color_id, cr, cg, cb, ca,
+                 0, 0, 1, 1, true) &&
+             dvz_drp2_stream_end_render_pass(stream, clear_pass_id);
+        if (ok)
+            clear_final = false;
+    }
 
     uint64_t command_buffer_id = _emitter_next_transient_id(emitter);
     uint64_t submission_id = _emitter_next_transient_id(emitter);

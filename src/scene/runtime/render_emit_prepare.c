@@ -195,6 +195,7 @@ bool _runtime_associated_shader_validate(
  * @param render render node to prepare.
  * @param provider typed work provider selecting render policy.
  * @param cfg optional frame-plan emit configuration.
+ * @param raster_target actual attachment dimensions and coordinate convention.
  * @param pass_has_depth_attachment whether the render pass will carry a depth attachment.
  * @param force_point_depth whether point-like visuals must emit depth writes.
  * @param color_target_formats effective color target formats for this render pass.
@@ -212,19 +213,25 @@ bool _runtime_associated_shader_validate(
 bool _emitter_prepare_render_multi(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const DvzFramePlanNode* render,
     DvzSceneWorkProviderKey provider, const DvzFramePlanEmitConfig* cfg,
-    bool pass_has_depth_attachment, bool force_point_depth, const uint32_t* color_target_formats,
-    uint32_t color_target_count, uint64_t sampled_depth_id, bool sampled_depth_is_volume_occlusion,
-    uint64_t scene_occlusion_depth_id, uint64_t ambient_visibility_bgl_id,
-    uint64_t ambient_visibility_bg_id, uint64_t depth_peel_sampled_bgl_id,
-    uint64_t depth_peel_sampled_bg_id, uint64_t depth_peel_dummy_bg_id, uint32_t pass_sample_count,
-    bool pass_alpha_to_coverage, DvzDiagnosticReport* report, SceneDrawPacket* draws,
-    uint32_t* draw_count_out)
+    DvzSceneRasterTarget raster_target, bool pass_has_depth_attachment, bool force_point_depth,
+    const uint32_t* color_target_formats, uint32_t color_target_count, uint64_t sampled_depth_id,
+    bool sampled_depth_is_volume_occlusion, uint64_t scene_occlusion_depth_id,
+    uint64_t ambient_visibility_bgl_id, uint64_t ambient_visibility_bg_id,
+    uint64_t depth_peel_sampled_bgl_id, uint64_t depth_peel_sampled_bg_id,
+    uint64_t depth_peel_dummy_bg_id, uint32_t pass_sample_count, bool pass_alpha_to_coverage,
+    DvzDiagnosticReport* report, SceneDrawPacket* draws, uint32_t* draw_count_out)
 {
     ANN(emitter);
     ANN(stream);
     ANN(render);
     ANN(draws);
     ANN(draw_count_out);
+
+    if (raster_target.width == 0 || raster_target.height == 0)
+    {
+        _diagnostic(report, "invalid raster attachment extent");
+        return false;
+    }
 
     bool ok = true;
     bool is_new = false;
@@ -315,7 +322,8 @@ bool _emitter_prepare_render_multi(
         if (bind.uses_common_set0)
         {
             ok = _scene_common_bindings_resolve_visual_set(
-                emitter, stream, render, provider, i, common_bgl_id, viewport_rect, &vis_bg_set0);
+                emitter, stream, render, provider, i, common_bgl_id, viewport_rect, cfg,
+                raster_target, &vis_bg_set0);
             if (!ok)
                 break;
         }

@@ -1,3 +1,4 @@
+#include "common.wgsl"
 // datoviz-builtin-shader: scene.path query_u32 fragment v1
 
 #include "scene_material.wgsl"
@@ -22,9 +23,11 @@ struct FragmentIn {
 }
 
 @fragment
-fn main(input: FragmentIn) -> @location(0) u32 {
+fn main(input: FragmentIn, @builtin(position) position: vec4f) -> @location(0) u32 {
+    // Coverage uses the raster pixel, avoiding cancellation when huge proxy quads are clipped.
+    let pixel = position.xy - viewport.rect.xy;
     var alpha = dvz_path_coverage(
-        input.pixel, input.points01, input.points23, input.nears, input.widths, input.next_widths,
+        pixel, input.points01, input.points23, input.nears, input.widths, input.next_widths,
         input.ends, material.params);
     alpha *= dvz_path_endpoint_coverage(input.gap_start, input.gap_end);
     // ID zero marks content that renders nothing (transparent); it never occludes.

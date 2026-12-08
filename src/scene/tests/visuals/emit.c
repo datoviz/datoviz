@@ -1474,6 +1474,7 @@ int test_scene_image_emit_uses_common_and_texture_sets(TstContext* suite, const 
 
     DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
     cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+    cfg.target_width = cfg.target_height = 64;
 
     DvzDiagnosticReport report;
     dvz_diagnostic_report_init(&report);

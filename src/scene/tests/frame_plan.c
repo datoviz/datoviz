@@ -25,6 +25,7 @@
 #include "_technique.h"
 #include "_visual_pipeline.h"
 #include "core/frame_trace_internal.h"
+#include "core/raster_rect.h"
 #include "datoviz/drp2.h"
 #include "datoviz/scene.h"
 #include "frame_plan/emit.h"
@@ -194,6 +195,73 @@ int test_frame_plan_render_pass_roles(TstContext* suite, const TstCase* item)
     dvz_frame_plan_destroy(plan);
     return 0;
 }
+
+
+/**
+ * Check pixel-edge snapping and physical columns without deriving expectations from the helper.
+ *
+ * @param suite active test context
+ * @param item active case
+ * @return zero on success
+ */
+static int test_scene_raster_rect(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    struct
+    {
+        double start, size;
+        uint32_t extent, begin, end;
+        bool drawable;
+    } cases[] = {
+        {.5, 10.2, 32, 1, 11, true},
+        {.49, 10.02, 32, 0, 11, true},
+        {.499, 10, 32, 0, 10, true},
+        {.501, 10, 32, 1, 11, true},
+        {1.25, 12.5, 32, 1, 14, true},
+        {1.5, 15, 32, 2, 17, true},
+        {-2.5, 5, 32, 0, 3, true},
+        {30.2, 10, 32, 30, 32, true},
+        {.1, .1, 32, 0, 1, true},
+        {31.1, .1, 32, 31, 32, true},
+        {31.8, .1, 32, 0, 0, false},
+        {-2, 2, 32, 0, 0, false},
+        {32, 1, 32, 0, 0, false},
+        {0, 0, 32, 0, 0, false},
+        {0, -1, 32, 0, 0, false},
+        {0, 1, 0, 0, 0, false},
+        {NAN, 1, 32, 0, 0, false},
+        {0, INFINITY, 32, 0, 0, false},
+        {-INFINITY, INFINITY, 32, 0, 0, false},
+        {0, 4294967295., UINT32_MAX, 0, UINT32_MAX, true},
+    };
+    for (uint32_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+    {
+        uint32_t begin = 123, end = 456;
+        bool drawable = _scene_raster_interval(
+            cases[i].start, cases[i].size, cases[i].extent, &begin, &end);
+        AT(drawable == cases[i].drawable);
+        AT(begin == cases[i].begin && end == cases[i].end);
+    }
+
+    DvzSceneRasterTarget target = {.width = 32, .height = 24};
+    DvzPanelDesc viewport = _scene_raster_rect((DvzPanelDesc){.5f, 1.5f, 10.2f, 12}, target);
+    AT(viewport.x == 1 && viewport.y == 2 && viewport.width == 10 && viewport.height == 12);
+    DvzPanelDesc scissor = _scene_raster_rect((DvzPanelDesc){4.5f, 2, 3, 10}, target);
+    AT(_scene_raster_columns(viewport, scissor) == 3);
+    // Scissoring must not shrink or translate the projection viewport.
+    AT(viewport.x == 1 && viewport.width == 10);
+    scissor = _scene_raster_rect((DvzPanelDesc){1, 14, 10, 5}, target);
+    AT(_scene_raster_columns(viewport, scissor) == 0);
+    scissor = _scene_raster_rect((DvzPanelDesc){11, 2, 4, 10}, target);
+    AT(_scene_raster_columns(viewport, scissor) == 0);
+    scissor = _scene_raster_rect((DvzPanelDesc){1, 2, 0, 10}, target);
+    AT(_scene_raster_columns(viewport, scissor) == 0);
+    viewport = _scene_raster_rect((DvzPanelDesc){30.2f, 22.2f, 10, 10}, target);
+    AT(viewport.x == 30 && viewport.y == 22 && viewport.width == 2 && viewport.height == 2);
+    return 0;
+}
+
 
 
 int test_frame_plan_clear(TstContext* suite, const TstCase* item)
@@ -3202,6 +3270,7 @@ int test_scene_frame_plan(TstSuite* suite)
     TST_CASE(test_scene_capabilities_diagnostics);
     TST_CASE(test_frame_plan_static_render);
     TST_CASE(test_frame_plan_render_pass_roles);
+    TST_CASE(test_scene_raster_rect);
     TST_CASE(test_frame_plan_clear);
     TST_CASE(test_frame_plan_growth_json);
     TST_CASE(test_frame_plan_render_visual_growth);

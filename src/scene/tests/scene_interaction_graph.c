@@ -1344,6 +1344,8 @@ int test_scene_panel_plot_clip_rect_metadata(TstContext* suite, const TstCase* i
     AT(dvz_diagnostic_report_count(&report) == 0);
     ANN(stream);
 
+    // Logical layout remains fractional; commands and shader coordinates use snapped edges.
+    const DvzRect raster_plot_rect = {24, 16, 90, 73};
     bool saw_plot_viewport = false;
     bool saw_plot_scissor = false;
     bool saw_panel_viewport_uniform = false;
@@ -1356,19 +1358,19 @@ int test_scene_panel_plot_clip_rect_metadata(TstContext* suite, const TstCase* i
         if (cmd->type == DVZ_DRP2_COMMAND_SET_VIEWPORT)
         {
             viewport_count++;
-            if (fabsf(cmd->u.set_viewport.viewport[0] - plot_rect.x) < 1e-6f &&
-                fabsf(cmd->u.set_viewport.viewport[1] - plot_rect.y) < 1e-6f &&
-                fabsf(cmd->u.set_viewport.viewport[2] - plot_rect.width) < 1e-6f &&
-                fabsf(cmd->u.set_viewport.viewport[3] - plot_rect.height) < 1e-6f)
+            if (fabsf(cmd->u.set_viewport.viewport[0] - raster_plot_rect.x) < 1e-6f &&
+                fabsf(cmd->u.set_viewport.viewport[1] - raster_plot_rect.y) < 1e-6f &&
+                fabsf(cmd->u.set_viewport.viewport[2] - raster_plot_rect.width) < 1e-6f &&
+                fabsf(cmd->u.set_viewport.viewport[3] - raster_plot_rect.height) < 1e-6f)
                 saw_plot_viewport = true;
         }
         else if (cmd->type == DVZ_DRP2_COMMAND_SET_SCISSOR)
         {
             scissor_count++;
-            if (fabsf(cmd->u.set_scissor.scissor[0] - plot_rect.x) < 1e-6f &&
-                fabsf(cmd->u.set_scissor.scissor[1] - plot_rect.y) < 1e-6f &&
-                fabsf(cmd->u.set_scissor.scissor[2] - plot_rect.width) < 1e-6f &&
-                fabsf(cmd->u.set_scissor.scissor[3] - plot_rect.height) < 1e-6f)
+            if (fabsf(cmd->u.set_scissor.scissor[0] - raster_plot_rect.x) < 1e-6f &&
+                fabsf(cmd->u.set_scissor.scissor[1] - raster_plot_rect.y) < 1e-6f &&
+                fabsf(cmd->u.set_scissor.scissor[2] - raster_plot_rect.width) < 1e-6f &&
+                fabsf(cmd->u.set_scissor.scissor[3] - raster_plot_rect.height) < 1e-6f)
                 saw_plot_scissor = true;
         }
         else if (
@@ -1384,10 +1386,10 @@ int test_scene_panel_plot_clip_rect_metadata(TstContext* suite, const TstCase* i
             {
                 saw_panel_viewport_uniform = true;
             }
-            if (fabsf(viewport->x - plot_rect.x) < 1e-6f &&
-                fabsf(viewport->y - plot_rect.y) < 1e-6f &&
-                fabsf(viewport->width - plot_rect.width) < 1e-6f &&
-                fabsf(viewport->height - plot_rect.height) < 1e-6f)
+            if (fabsf(viewport->x - raster_plot_rect.x) < 1e-6f &&
+                fabsf(viewport->y - raster_plot_rect.y) < 1e-6f &&
+                fabsf(viewport->width - raster_plot_rect.width) < 1e-6f &&
+                fabsf(viewport->height - raster_plot_rect.height) < 1e-6f)
             {
                 saw_plot_viewport_uniform = true;
             }

@@ -1,5 +1,6 @@
 #version 450
 
+#include "common.glsl"
 #include "stroke.glsl"
 #include "path_gap.glsl"
 #include "path_join.glsl"
@@ -31,8 +32,10 @@ layout(set = 1, binding = 0) uniform SceneMaterial {
 
 void main()
 {
+    // Coverage uses the raster pixel, avoiding cancellation when huge proxy quads are clipped.
+    vec2 pixel = gl_FragCoord.xy - viewport.rect.xy;
     float alpha = dvz_path_coverage(
-        fragPixel, fragPoints01, fragPoints23, fragNears, fragWidths, fragNextWidths, fragEnds,
+        pixel, fragPoints01, fragPoints23, fragNears, fragWidths, fragNextWidths, fragEnds,
         material.params);
     alpha *= dvz_path_endpoint_coverage(fragGapStart, fragGapEnd);
     if (alpha <= 0.0)

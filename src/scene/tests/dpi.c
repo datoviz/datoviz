@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "_assertions.h"
+#include "_log.h"
 #include "../../drp2/_stream.h"
 #include "domain/field_internal.h"
 #include "frame_plan/frame_plan.h"
@@ -692,10 +693,133 @@ static int test_scene_dpi_user_scale_pixel_reserve(TstContext* suite, const TstC
 
 
 
+/**
+ * Keep emitted raster commands and shader pixel coordinates on the same fractional-DPI edges.
+ *
+ * @param suite active test context
+ * @param item active case
+ * @return zero on success
+ */
+static int test_scene_dpi_fractional_raster_edges(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    // These physical rectangles are authored expectations, not calls to the snapping helper.
+    const struct
+    {
+        uint32_t width, height;
+        float scale_x, scale_y;
+        DvzPanelDesc expected;
+    } cases[] = {
+        {500, 450, 1.25f, 1.5f, {1, 0, 10, 14}},
+        {600, 450, 1.5f, 1.5f, {1, 0, 12, 14}},
+        {800, 600, 2, 2, {1, 1, 16, 18}},
+    };
+    for (uint32_t format = 0; format < 2; format++)
+    for (uint32_t variant = 0; variant < 3; variant++)
+    for (uint32_t ci = 0; ci < DVZ_ARRAY_COUNT(cases); ci++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 400, 300, 0);
+        DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){.001f, .001f, .0204f, .03f});
+        ANN(panel);
+        if (variant == 1)
+        {
+            DvzPanelReserve reserve = {.2f, .2f, .2f, .2f};
+            AT(dvz_panel_set_reserve(panel, &reserve) == DVZ_OK);
+        }
+        DvzVisual* point = dvz_point(scene, 0);
+        vec3 position[1] = {{0, 0, 0}};
+        AT(dvz_visual_set_data(point, "position", position, 1) == DVZ_OK);
+        DvzColor color[1] = {{255, 255, 255, 255}};
+        float size[1] = {2};
+        AT(dvz_visual_set_data(point, "color", color, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(point, "size", size, 1) == DVZ_OK);
+        DvzVisualAttachDesc attach = {
+            DVZ_STRUCT_INIT_FIELDS(DvzVisualAttachDesc),
+            .controller_mode = DVZ_CONTROLLER_FIXED,
+            .viewport_rect = variant == 1 ? DVZ_VISUAL_VIEWPORT_PLOT
+                             : variant == 2 ? DVZ_VISUAL_VIEWPORT_TARGET
+                                            : DVZ_VISUAL_VIEWPORT_PANEL,
+            .clip_rect = variant == 1 ? DVZ_VISUAL_CLIP_PLOT : DVZ_VISUAL_CLIP_PANEL};
+        AT(dvz_panel_add_visual(panel, point, &attach) == DVZ_OK);
+        DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+        caps.shader_format_glsl = caps.shader_format_wgsl = true;
+        caps.max_vertex_buffers = 16;
+        caps.max_bind_groups = 4;
+        caps.max_buffer_size = 1024 * 1024;
+        DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+        cfg.shader_format = format == 0 ? DVZ_SCENE_SHADER_FORMAT_GLSL
+                                       : DVZ_SCENE_SHADER_FORMAT_WGSL;
+        cfg.target_width = cases[ci].width;
+        cfg.target_height = cases[ci].height;
+        cfg.device_scale_x = cases[ci].scale_x;
+        cfg.device_scale_y = cases[ci].scale_y;
+        DvzDiagnosticReport report = {0};
+        dvz_diagnostic_report_init(&report);
+        DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        for (uint32_t di = 0; di < dvz_diagnostic_report_count(&report); di++)
+            log_warn("fractional emission format=%u variant=%u case=%u: %s", format, variant, ci,
+                     dvz_diagnostic_report_get(&report, di));
+        AT(stream != NULL);
+        AT(dvz_diagnostic_report_count(&report) == 0);
+        DvzPanelDesc expected = cases[ci].expected;
+        if (variant == 1)
+        {
+            // A .2 logical-pixel reserve at each edge is independently rounded after DPI.
+            if (ci == 0) expected = (DvzPanelDesc){1, 1, 9, 13};
+            if (ci == 1) expected = (DvzPanelDesc){1, 1, 12, 13};
+            if (ci == 2) expected = (DvzPanelDesc){1, 1, 16, 17};
+        }
+        if (variant == 2)
+            expected = (DvzPanelDesc){0, 0, (float)cfg.target_width, (float)cfg.target_height};
+        bool found_viewport = false, found_uniform = false, found_scissor = false;
+        for (uint32_t k = 0; k < dvz_drp2_stream_count(stream); k++)
+        {
+            const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, k);
+            if (cmd->type == DVZ_DRP2_COMMAND_SET_VIEWPORT)
+            {
+                const float* v = cmd->u.set_viewport.viewport;
+                if (v[0] == expected.x && v[1] == expected.y &&
+                    v[2] == expected.width && v[3] == expected.height)
+                    found_viewport = true;
+            }
+            if (cmd->type == DVZ_DRP2_COMMAND_SET_SCISSOR)
+            {
+                DvzPanelDesc clip = variant == 2 ? cases[ci].expected : expected;
+                const float* v = cmd->u.set_scissor.scissor;
+                if (v[0] == clip.x && v[1] == clip.y && v[2] == clip.width && v[3] == clip.height)
+                    found_scissor = true;
+            }
+            if (cmd->type == DVZ_DRP2_COMMAND_WRITE_BUFFER &&
+                cmd->u.write_buffer.size == sizeof(DvzSceneViewportUniform))
+            {
+                const char* label = dvz_drp2_stream_label(stream, cmd->u.write_buffer.buffer_id);
+                if (label == NULL || strstr(label, "viewport") == NULL)
+                    continue;
+                const DvzSceneViewportUniform* v = cmd->u.write_buffer.data_raw;
+                if (v->x == expected.x && v->y == expected.y &&
+                    v->width == expected.width && v->height == expected.height)
+                    found_uniform = true;
+            }
+        }
+        if (!found_viewport || !found_scissor || !found_uniform)
+            log_warn("fractional raster format=%u variant=%u case=%u: viewport=%d scissor=%d uniform=%d",
+                     format, variant, ci, found_viewport, found_scissor, found_uniform);
+        AT(found_viewport && found_scissor && found_uniform);
+        _test_scene_stream_destroy(stream);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
 int test_scene_dpi(TstSuite* suite)
 {
     ANN(suite);
     const char* tags = "scene,dpi";
+    TST_CASE(test_scene_dpi_fractional_raster_edges);
     TST_CASE(test_scene_dpi_physical_viewport_and_screen_scale);
     TST_CASE(test_scene_dpi_sphere_radius_stays_in_data_space);
     TST_CASE(test_scene_dpi_user_scale_marker_edge_width);

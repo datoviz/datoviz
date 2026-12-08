@@ -20,13 +20,14 @@
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_compat.h"
-#include "frame_plan/emit.h"
+#include "_frame_plan_runtime_internal.h"
 #include "_scene_common_bindings.h"
 #include "_scene_shader_abi.h"
+#include "datoviz/controller/panzoom.h"
 #include "datoviz/drp2.h"
 #include "datoviz/drp2/stream.h"
 #include "datoviz/math/_cglm.h"
-#include "datoviz/controller/panzoom.h"
+#include "frame_plan/emit.h"
 
 
 
@@ -181,19 +182,21 @@ static void _mvp_uniform_copy(DvzMVP* dst, const DvzMVP* src)
  * @param emitter the persistent emitter
  * @param stream the DRP2 command stream
  * @param render the render node
- * @param provider typed work provider owning the draw
  * @param common_bgl_id the shared common bind group layout id
  * @param mode_tag the controller mode tag
  * @param viewport_rect viewport rectangle selection
  * @param fixed whether the MVP should be identity
  * @param mvp_flags extra MVP flags to OR into the uploaded uniform
+ * @param override_mvp optional visual MVP override
+ * @param override_viewport optional effective raster viewport
  * @param out_bg_id the resolved bind group id
  * @return whether the common bind group was resolved
  */
 static bool _resolve_common_set(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const DvzFramePlanNode* render,
     uint64_t common_bgl_id, const char* mode_tag, DvzFramePlanViewportRect viewport_rect,
-    bool fixed, uint32_t mvp_flags, const DvzMVP* override_mvp, uint64_t* out_bg_id)
+    bool fixed, uint32_t mvp_flags, const DvzMVP* override_mvp,
+    const DvzSceneViewportUniform* override_viewport, uint64_t* out_bg_id)
 {
     ANN(emitter);
     ANN(stream);
@@ -283,7 +286,10 @@ static bool _resolve_common_set(
     local_mvp.flags |= mvp_flags;
 
     DvzSceneViewportUniform local_viewport = {0};
-    _viewport_uniform_from_render(render, viewport_rect, &local_viewport);
+    if (override_viewport != NULL)
+        local_viewport = *override_viewport;
+    else
+        _viewport_uniform_from_render(render, viewport_rect, &local_viewport);
 
     if (!dvz_drp2_stream_write_buffer_bytes(
             stream, mvp_buf_id, 0, sizeof(DvzMVP), &local_mvp))
@@ -352,16 +358,20 @@ bool _scene_common_bindings_resolve_panel_sets(
  * @param emitter the persistent emitter
  * @param stream the DRP2 command stream
  * @param render the render node
+ * @param provider typed work provider owning the draw
  * @param visual_index index in render->visuals
  * @param common_bgl_id the shared common bind group layout id
  * @param viewport_rect viewport rectangle selection
+ * @param cfg emission configuration carrying target extent
+ * @param raster_target actual attachment dimensions and coordinate convention
  * @param out_bg_id resolved bind group id
  * @return whether the common bind group was resolved
  */
 bool _scene_common_bindings_resolve_visual_set(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const DvzFramePlanNode* render,
     DvzSceneWorkProviderKey provider, uint32_t visual_index, uint64_t common_bgl_id,
-    DvzFramePlanViewportRect viewport_rect, uint64_t* out_bg_id)
+    DvzFramePlanViewportRect viewport_rect, const DvzFramePlanEmitConfig* cfg,
+    DvzSceneRasterTarget raster_target, uint64_t* out_bg_id)
 {
     ANN(emitter);
     ANN(stream);
@@ -383,16 +393,20 @@ bool _scene_common_bindings_resolve_visual_set(
         visual_id = "visual";
     char tag[256];
     dvz_snprintf(
-        tag, sizeof(tag), "%s_provider_%u_%s", mode_tag, (uint32_t)provider, visual_id);
+        tag, sizeof(tag), "%s_provider_%u_%s_local_%u", mode_tag, (uint32_t)provider, visual_id,
+        (uint32_t)raster_target.panel_local);
     uint32_t flags =
         mode == DVZ_CONTROLLER_APPLY_ISOTROPIC_LOCAL ? DVZ_MVP_FLAGS_ISOTROPIC_LOCAL : 0;
     bool fixed = mode == DVZ_CONTROLLER_FIXED;
     const DvzMVP* override_mvp =
         render->u.render.visual_has_mvp[visual_index] ? &render->u.render.visual_mvp[visual_index]
                                                       : NULL;
+    DvzPanelDesc raster =
+        _render_viewport_rect(render, viewport_rect, cfg, raster_target);
+    DvzSceneViewportUniform viewport = {raster.x, raster.y, raster.width, raster.height};
     return _resolve_common_set(
         emitter, stream, render, common_bgl_id, tag, viewport_rect, fixed, flags, override_mvp,
-        out_bg_id);
+        &viewport, out_bg_id);
 }
 
 
@@ -403,6 +417,7 @@ bool _scene_common_bindings_resolve_visual_set(
  * @param stream the DRP2 command stream
  * @param render the render node
  * @param out_bgl_id the shared common bind group layout id
+ * @param override_viewport optional attachment-space raster viewport
  * @param out_bg_id the resolved common bind group id
  * @return whether the common binding was resolved
  */
@@ -453,7 +468,7 @@ bool _scene_common_bindings_resolve_single_set(
     uint64_t common_bg_id = 0;
     ok = ok && _resolve_common_set(
                    emitter, stream, render, common_bgl_id, tag, viewport_rect, fixed, mvp_flags,
-                   override_mvp, &common_bg_id);
+                   override_mvp, NULL, &common_bg_id);
 
     if (!ok)
         return false;

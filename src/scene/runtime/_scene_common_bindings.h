@@ -19,6 +19,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "core/raster_rect.h"
+
 #include "frame_plan/frame_plan.h"
 #include "frame_plan/emit.h"
 #include "datoviz/drp2/stream.h"
@@ -37,7 +39,8 @@ bool _scene_common_bindings_resolve_panel_sets(
 bool _scene_common_bindings_resolve_visual_set(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const DvzFramePlanNode* render,
     DvzSceneWorkProviderKey provider, uint32_t visual_index, uint64_t common_bgl_id,
-    DvzFramePlanViewportRect viewport_rect, uint64_t* out_bg_id);
+    DvzFramePlanViewportRect viewport_rect, const DvzFramePlanEmitConfig* cfg,
+    DvzSceneRasterTarget raster_target, uint64_t* out_bg_id);
 
 bool _scene_common_bindings_resolve_single_set(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const DvzFramePlanNode* render,
