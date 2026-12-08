@@ -1145,7 +1145,7 @@ int dvz_scenario_run_native(const DvzScenarioSpec* spec, const DvzRunnerConfig* 
     ctx.preview_presentation_amplitude_deg = resolved.preview_presentation_amplitude_deg;
     ctx.preview_presentation_period = resolved.preview_presentation_period;
     if (scenario_presentation_configure(
-            &ctx, spec->id, resolved.presentation_override ? resolved.preview_presentation : -1,
+            &ctx, spec->id, resolved.presentation_override ? (int)resolved.preview_presentation : -1,
             resolved.preview_presentation_amplitude_deg, resolved.preview_presentation_period) != 0)
         goto cleanup;
     _update_preview_timeline(&ctx, &resolved);

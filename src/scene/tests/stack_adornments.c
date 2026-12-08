@@ -19,6 +19,7 @@
 #include "_scene.h"
 #include "annotation/prepare_internal.h"
 #include "datoviz/scene.h"
+#include "test_scene.h"
 #include "testing.h"
 
 

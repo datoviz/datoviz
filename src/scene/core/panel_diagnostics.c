@@ -182,7 +182,7 @@ static uint64_t _panel_diag_mvp_signature(const DvzPanel* panel)
     DvzMVP mvp = {0};
     _scene_panel_apply_mvp(panel, &mvp);
     uint64_t hash = UINT64_C(1469598103934665603);
-    const mat4* matrices[] = {&mvp.model, &mvp.view, &mvp.proj};
+    mat4* const matrices[] = {&mvp.model, &mvp.view, &mvp.proj};
     for (uint32_t matrix = 0; matrix < 3; matrix++)
     {
         for (uint32_t column = 0; column < 4; column++)
