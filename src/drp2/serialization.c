@@ -55,6 +55,8 @@ static const char* _vertex_format_name(uint32_t format)
         return "uint8";
     case DVZ_FORMAT_R32_UINT:
         return "uint32";
+    case DVZ_FORMAT_R32G32_UINT:
+        return "uint32x2";
     default:
         return NULL;
     }

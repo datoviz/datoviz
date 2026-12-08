@@ -683,30 +683,33 @@ int test_drp2_render_pipeline_step_modes_json(TstContext* suite, const TstCase* 
     DvzDrp2CommandStream* stream = dvz_drp2_stream();
     ANN(stream);
 
-    uint32_t strides[3] = {3 * sizeof(float), 4 * sizeof(uint8_t), sizeof(uint32_t)};
-    uint32_t step_modes[3] = {
+    uint32_t strides[4] = {
+        3 * sizeof(float), 4 * sizeof(uint8_t), sizeof(uint32_t), 2 * sizeof(uint32_t)};
+    uint32_t step_modes[4] = {
         DVZ_DRP2_VERTEX_STEP_MODE_VERTEX,
         DVZ_DRP2_VERTEX_STEP_MODE_INSTANCE,
         DVZ_DRP2_VERTEX_STEP_MODE_INSTANCE,
+        DVZ_DRP2_VERTEX_STEP_MODE_INSTANCE,
     };
-    uint32_t bindings[3] = {0, 1, 2};
-    uint32_t locations[3] = {0, 1, 2};
-    DvzFormat formats[3] = {
+    uint32_t bindings[4] = {0, 1, 2, 3};
+    uint32_t locations[4] = {0, 1, 2, 3};
+    DvzFormat formats[4] = {
         DVZ_FORMAT_R32G32B32_SFLOAT,
         DVZ_FORMAT_R8G8B8A8_UNORM,
         DVZ_FORMAT_R32_UINT,
+        DVZ_FORMAT_R32G32_UINT,
     };
-    uint32_t offsets[3] = {0, 0, 0};
+    uint32_t offsets[4] = {0, 0, 0, 0};
 
     DvzDrp2RenderPipelineDesc pipeline = dvz_drp2_render_pipeline_desc();
     pipeline.id = 10;
     pipeline.vertex_shader_module_id = 9000;
     pipeline.fragment_shader_module_id = 9001;
-    pipeline.vertex_buffer_slots = 3;
-    pipeline.binding_count = 3;
+    pipeline.vertex_buffer_slots = 4;
+    pipeline.binding_count = 4;
     pipeline.binding_strides = strides;
     pipeline.binding_step_modes = step_modes;
-    pipeline.attr_count = 3;
+    pipeline.attr_count = 4;
     pipeline.attr_bindings = bindings;
     pipeline.attr_locations = locations;
     pipeline.attr_formats = formats;
@@ -718,6 +721,9 @@ int test_drp2_render_pipeline_step_modes_json(TstContext* suite, const TstCase* 
     AT(strstr(json, "\"step_mode\": \"vertex\"") != NULL);
     AT(strstr(json, "\"step_mode\": \"instance\"") != NULL);
     AT(strstr(json, "\"format\": \"uint32\"") != NULL);
+
+    // Packed query identity and alpha must remain a declared two-component integer input.
+    AT(strstr(json, "\"shader_location\": 3, \"offset\": 0, \"format\": \"uint32x2\"") != NULL);
 
     dvz_drp2_stream_json_destroy(json);
     dvz_drp2_stream_destroy(stream);
