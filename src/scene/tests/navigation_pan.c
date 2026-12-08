@@ -248,6 +248,16 @@ static int test_scene_navigation_pan_reclaims_dead_source(TstContext* suite, con
         _scene_arcball_pan_anchor_begin(panel, controller, &start);
         AT(arcball->pan_depth_pending);
         AT(scene->pending_query_count == 1);
+        DvzPointerEvent drag = start;
+        drag.type = DVZ_POINTER_EVENT_DRAG;
+        drag.content.d.shift[0] = 40;
+        drag.content.d.shift[1] = -30;
+        drag.content.d.is_press_valid = true;
+        AT(dvz_arcball_pointer(arcball, &drag));
+        AC(arcball->pan_pending_shift[0], 40, 1e-6f);
+        AC(arcball->pan_pending_shift[1], -30, 1e-6f);
+        AC(arcball->pan[0], 0, 1e-6f);
+        AC(arcball->pan[1], 0, 1e-6f);
         if (scenario == 0)
             dvz_panel_destroy(panel);
         else if (scenario == 1)
@@ -257,8 +267,23 @@ static int test_scene_navigation_pan_reclaims_dead_source(TstContext* suite, con
         }
         else
             dvz_figure_destroy(source_figure);
-        // Processing another figure must free the dead queue slot and cancel its live payload.
-        AT(dvz_figure_process_queries(surviving_figure, NULL, NULL) == 1);
+        if (scenario == 1)
+        {
+            // A rebind leaves the old request queued until another figure reclaims it.
+            AT(scene->pending_query_count == 1);
+            AT(arcball->pan_depth_pending);
+            AT(dvz_figure_process_queries(surviving_figure, NULL, NULL) == 1);
+        }
+        else
+        {
+            // Destruction cancels immediately, before the panel slot can be reused.
+            AT(scene->pending_query_count == 0);
+            AT(!arcball->pan_depth_pending);
+            AT(!arcball->pan_plane_active);
+            AC(arcball->pan[0], 0, 1e-6f);
+            AC(arcball->pan[1], 0, 1e-6f);
+            AT(dvz_figure_process_queries(surviving_figure, NULL, NULL) == 0);
+        }
         AT(scene->pending_query_count == 0);
         AT(scene->query_result_count == 0);
         AT(!arcball->pan_depth_pending);

@@ -418,7 +418,12 @@ void _scene_query_cancel_panel(DvzPanel* panel)
         }
         _query_remove_pending_at(scene, i);
         if (pending.navigation_depth)
+        {
+            // End the captured binding before finishing so cancellation cannot resolve its
+            // still-valid fallback plane or apply a retained drag during panel destruction.
+            pending.panel = NULL;
             _scene_arcball_pan_anchor_finish(&pending, NULL);
+        }
     }
     for (uint32_t i = 0; i < scene->query_scope_count; i++)
     {
