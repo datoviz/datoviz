@@ -1339,7 +1339,7 @@ int test_scene_stroke_pull_alloc_failure(TstContext* suite, const TstCase* item)
        256u * 32u + 256u * DVZ_SCENE_STORAGE_QUAD_INDICES * sizeof(uint32_t));
 
     // A failed growth keeps the small arrays; the retry grows them.
-    const void* small = cache->position_start;
+    const void* compact_positions = cache->position_start;
     rows.count = 4096;
     AT(_test_pull_set_rows(visual, &rows));
     uint32_t growth_fails[2] = {3, 5};
@@ -1347,7 +1347,7 @@ int test_scene_stroke_pull_alloc_failure(TstContext* suite, const TstCase* item)
     {
         uint32_t calls = 0;
         AT(!_test_pull_update_failing(suite, visual, growth_fails[f], &calls));
-        AT(cache->position_start == small && cache->item_capacity == 256);
+        AT(cache->position_start == compact_positions && cache->item_capacity == 256);
         AT(_scene_figure_has_pending_render_work(figure));
     }
     AT(_test_pull_settle(figure, visual, &rows, 4096, &shadow) == 0);

@@ -934,10 +934,10 @@ int test_scene_path_envelope_emit_caps(TstContext* suite, const TstCase* item)
 
     // 512 columns need more than 256 slots; a 32 KiB buffer holds 256 slots of instances. The
     // scene default stays large: only the supplied snapshot may bound this emission.
-    DvzCapabilitySnapshot small = dvz_capability_snapshot();
-    small.max_buffer_size = 32768;
-    AT(scene->caps.max_buffer_size == 0 || scene->caps.max_buffer_size > small.max_buffer_size);
-    DvzDrp2CommandStream* stream = _life_emit_logged(suite, figure, &small);
+    DvzCapabilitySnapshot limited_caps = dvz_capability_snapshot();
+    limited_caps.max_buffer_size = 32768;
+    AT(scene->caps.max_buffer_size == 0 || scene->caps.max_buffer_size > limited_caps.max_buffer_size);
+    DvzDrp2CommandStream* stream = _life_emit_logged(suite, figure, &limited_caps);
     AT(stream != NULL);
     LifeFacts facts = {0};
     _life_facts(stream, &facts);
