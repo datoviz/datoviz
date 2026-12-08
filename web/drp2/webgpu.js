@@ -1607,7 +1607,7 @@ function makeDepthStencilAttachment(device, state, textures, command) {
 
 
 
-// JSON uses the protocol field; decoded binary packets retain their nested resolve descriptor.
+// JSON uses the protocol field; binary packets retain their Vulkan resolve mode (AVERAGE=2).
 function colorAttachmentResolveTextureId(attachment) {
   const flat = attachment.resolve_target_texture_id;
   const nested = attachment.resolve_target;
@@ -1618,7 +1618,7 @@ function colorAttachmentResolveTextureId(attachment) {
   if (flat !== undefined && nested !== undefined && flat !== nested.texture_id) {
     throw new Error("conflicting color resolve targets");
   }
-  if (nested !== undefined && nested.mode !== undefined && nested.mode !== 1) {
+  if (nested !== undefined && nested.mode !== undefined && nested.mode !== 2) {
     throw new Error("WebGPU color resolves require average mode");
   }
   const id = flat !== undefined ? flat : nested?.texture_id;

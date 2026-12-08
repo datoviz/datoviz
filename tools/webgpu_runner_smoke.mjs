@@ -1220,7 +1220,7 @@ async function smokeBrowserPresentMsaaResolve(Drp2WebGpuRuntime, flatResolve = f
   pipeline.multisample = { sample_count: 4, alpha_to_coverage_enabled: false };
   const attachment = colorAttachment(30);
   if (flatResolve) attachment.resolve_target_texture_id = 0;
-  else attachment.resolve_target = { texture_id: 0, mode: 1 };
+  else attachment.resolve_target = { texture_id: 0, mode: 2 };
   await runtime.load({
     capabilities: {
       supported_texture_formats: ['rgba16float'],
@@ -1264,9 +1264,9 @@ async function smokeColorResolveInputs(executeDrp2Stream) {
     [{ resolve_target: {} }, 'resolve target needs texture_id'],
     [{ resolve_target: null }, 'resolve target needs texture_id'],
     [{ resolve_target_texture_id: -1 }, 'invalid color resolve texture id'],
-    [{ resolve_target_texture_id: 0, resolve_target: { texture_id: 30, mode: 1 } },
+    [{ resolve_target_texture_id: 0, resolve_target: { texture_id: 30, mode: 2 } },
       'conflicting color resolve targets'],
-    [{ resolve_target: { texture_id: 0, mode: 2 } },
+    [{ resolve_target: { texture_id: 0, mode: 1 } },
       'WebGPU color resolves require average mode'],
   ];
   for (const [resolve, message] of invalid) {
@@ -1278,6 +1278,36 @@ async function smokeColorResolveInputs(executeDrp2Stream) {
         renderPass([{ ...colorAttachment(30), ...resolve }]),
       ],
     }, message);
+  }
+}
+
+
+
+async function smokeFlatResolveLifetimes(executeDrp2Stream) {
+  const commands = (phase) => {
+    const msaa = texture(30, 'rgba8unorm');
+    msaa.sample_count = 4;
+    const result = [
+      ...header, msaa, texture(31, 'rgba8unorm'),
+      { cmd: 'BeginCommandEncoder', id: 20 },
+      renderPass([{ ...colorAttachment(30), resolve_target_texture_id: 31 }]),
+    ];
+    if (phase !== 'open') result.push(
+      { cmd: 'EndRenderPass', pass_id: 21 },
+      { cmd: 'FinishCommandEncoder', encoder_id: 20, command_buffer_id: 22 },
+    );
+    if (phase === 'submitted') result.push({ cmd: 'QueueSubmit', command_buffer_id: 22 });
+    result.push({ cmd: 'DestroyTexture', texture_id: 31 });
+    return result;
+  };
+  for (const phase of ['open', 'recorded', 'submitted']) {
+    await expectFailure(executeDrp2Stream, { commands: commands(phase) }, `${phase} work`);
+  }
+  const retired = await executeDrp2Stream(device, context, 'bgra8unorm', {
+    commands: [...commands('submitted'), { cmd: 'DestroyTexture', texture_id: 30 }],
+  }, { canvas: fakeCanvas, retireSubmittedRefs: true });
+  if (retired.state.textures.has(30) || retired.state.textures.has(31)) {
+    throw new Error('completed MSAA resolve textures did not retire');
   }
 }
 
@@ -1855,6 +1885,7 @@ async function main() {
   await smokeBrowserPresentMsaaResolve(Drp2WebGpuRuntime);
   await smokeBrowserPresentMsaaResolve(Drp2WebGpuRuntime, true);
   await smokeColorResolveInputs(executeDrp2Stream);
+  await smokeFlatResolveLifetimes(executeDrp2Stream);
   await smokeDemoPath(WebGpuDemoSession);
 
   console.log(

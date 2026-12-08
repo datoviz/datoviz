@@ -201,7 +201,7 @@ function colorAttachment(view, offset) {
   if (resolveTextureId !== 0 || resolveMode !== 0) {
     attachment.resolve_target = {
       texture_id: resolveTextureId,
-      mode: resolveMode || 1,
+      mode: resolveMode || 2,
     };
   }
   const access = attachmentAccess(view.getUint32(offset + 32, true));
