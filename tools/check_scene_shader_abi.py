@@ -174,10 +174,11 @@ def _failures() -> list[str]:
             failures.append(f"WGSL screen-space shader redeclares pixel conversion: {name}")
 
     for name in ["sphere.frag.wgsl", "sphere_query_u32.frag.wgsl"]:
-        text = (WGSL_DIR / name).read_text(encoding="utf8")
+        # Shared helpers and local variable names do not change the depth-conversion contract.
+        text = _shader_source(WGSL_DIR / name)
         if '#include "common.wgsl"' not in text:
             failures.append(f"WGSL sphere depth helper has no common declarations: {name}")
-        if "scene_clip_to_device_clip(mvp.proj * view_position)" not in text:
+        if not re.search(r"scene_clip_to_device_clip\s*\(\s*mvp\.proj\s*\*", text):
             failures.append(f"WGSL sphere depth bypasses backend clip conversion: {name}")
         if "clip.y = -clip.y" in text or "-input.coord.y" in text:
             failures.append(f"WGSL sphere shader contains a stale Vulkan Y flip: {name}")

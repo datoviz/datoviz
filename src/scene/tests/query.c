@@ -2349,6 +2349,129 @@ int test_scene_sphere_query_resolves_item(TstContext* suite, const TstCase* item
 }
 
 
+/**
+ * Check sphere surface hits against camera clipping and constant clip-XY offsets.
+ *
+ * @param suite active test suite
+ * @param item active test item
+ * @return zero on success
+ */
+int test_scene_sphere_query_camera_clip_surface(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_QUERY_REQUIRE_VKLITE(suite);
+
+    DvzGpuCtxConfig gpu_cfg = dvz_testing_gpu_ctx_config(suite);
+    VkPhysicalDeviceVulkan13Features features13 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+        .dynamicRendering = true,
+        .synchronization2 = true,
+    };
+    dvz_gpu_ctx_config_features13(&gpu_cfg, &features13);
+    DvzGpuCtx* ctx = dvz_gpu_ctx(&gpu_cfg);
+    if (ctx == NULL)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+    const struct
+    {
+        float near_plane;
+        float far_plane;
+        bool shifted_pole;
+        uint32_t expected;
+    } cases[] = {
+        {.near_plane = .1f, .far_plane = 10, .expected = 1},
+        // The center is outside the far plane, but the front surface remains visible.
+        {.near_plane = .1f, .far_plane = 1.5f, .expected = 1},
+        {.near_plane = .1f, .far_plane = .5f, .expected = 0},
+        // Front-surface policy: clipping the near intersection does not expose the back.
+        {.near_plane = 1.5f, .far_plane = 10, .expected = 0},
+        {.near_plane = .1f, .far_plane = 10, .shifted_pole = true, .expected = 1},
+    };
+    for (uint32_t c = 0; c < DVZ_ARRAY_COUNT(cases); c++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 256, 256, 0);
+        DvzPanel* panel = dvz_panel_full(figure);
+        DvzCameraDesc camera = dvz_camera_desc();
+        camera.view.eye[0] = camera.view.eye[1] = 0;
+        camera.view.eye[2] = 3;
+        camera.view.target[0] = camera.view.target[1] = camera.view.target[2] = 0;
+        AT(dvz_panel_set_camera_desc(panel, &camera) == DVZ_OK);
+        AT(dvz_camera_set_perspective_bounds(
+               dvz_panel_camera(panel), -.07f, .07f, -.07f, .07f,
+               cases[c].near_plane, cases[c].far_plane) == DVZ_OK);
+        DvzVisual* sphere = dvz_sphere(scene, 0);
+        vec3 position = {cases[c].shifted_pole ? -.4f : 0, 0,
+                         cases[c].shifted_pole ? -2 : 1};
+        const float radius = cases[c].shifted_pole ? .2f : 1;
+        DvzColor color = {255, 0, 0, 255};
+        AT(dvz_visual_set_data(sphere, "position", &position, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(sphere, "radius", &radius, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(sphere, "color", &color, 1) == DVZ_OK);
+        dvz_visual_set_query_capabilities(sphere, DVZ_QUERY_CAPABILITY_ITEM);
+        AT(dvz_panel_add_visual(panel, sphere, NULL) == DVZ_OK);
+        AT(_scene_figure_resolve_layouts(figure));
+        DvzQueryRequest request = {
+            DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 1,
+            .target = DVZ_SCENE_TARGET_ITEM};
+        AT(dvz_panel_query_px(panel, 128, 128, &request) == DVZ_OK);
+        DvzDrp2RuntimeConfig config =
+            dvz_drp2_runtime_vklite_config(dvz_gpu_ctx_device(ctx), dvz_gpu_ctx_alloc(ctx));
+        DvzSceneRequestExecutor executor = {0};
+        executor.runtime = dvz_drp2_runtime_vklite(&config);
+        executor.emitter = dvz_frame_plan_emitter();
+        ANN(executor.runtime);
+        ANN(executor.emitter);
+        DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+        caps.shader_format_glsl = true;
+        DvzSceneQueryBuildContext context = {
+            .figure = figure, .panel = panel, .visual = sphere, .executor = &executor,
+            .pending = &scene->pending_queries[0], .caps = &caps,
+            .profile = DVZ_QUERY_PROFILE_U32_R32, .request_ndc = {0, 0}};
+        DvzSceneQueryPlan query = {0};
+        AT(_dvz_scene_query_sphere_ops()->build(&context, &query));
+        if (cases[c].shifted_pole)
+        {
+            // Valid canonical projection with its pole at view x=-0.4. The sphere is
+            // centered on that pole's forward ray. A ray from the view origin misses it.
+            uint32_t changed = 0;
+            DvzFramePlan* plan = query.scratch.plan;
+            for (uint32_t n = 0; n < plan->count; n++)
+            {
+                DvzFramePlanNode* node = &plan->nodes[n];
+                if (node->type != DVZ_FRAME_PLAN_NODE_RENDER)
+                    continue;
+                for (uint32_t v = 0; v < node->u.render.visual_count; v++)
+                {
+                    DvzMVP* mvp = node->u.render.visual_has_mvp[v]
+                        ? &node->u.render.visual_mvp[v] : &node->u.render.apply_mvp;
+                    mvp->proj[3][0] += .4f * mvp->proj[0][0];
+                    changed++;
+                }
+            }
+            AT(changed == 1);
+        }
+        uint32_t token = UINT32_MAX;
+        bool executed = false;
+        AT(_dvz_scene_query_execute_readback(
+            scene, &executor, &caps, query.scratch.plan,
+            query.target_width, query.target_height, query.format,
+            (uint8_t*)&token, sizeof(token), &executed));
+        AT(executed);
+        AT(token == cases[c].expected);
+        _scene_query_scratch_destroy(&query.scratch);
+        _scene_request_executor_destroy(&executor);
+        dvz_scene_destroy(scene);
+    }
+    AT(dvz_gpu_ctx_error_count(ctx) == 0);
+    dvz_gpu_ctx_destroy(ctx);
+    return 0;
+}
+
+
 int test_scene_sphere_query_resolves_camera_arcball_item(TstContext* suite, const TstCase* item)
 {
     ANN(suite);
@@ -7199,6 +7322,7 @@ int test_scene_query(TstSuite* suite)
     TST_SCENE_QUERY_GPU_CASE(test_scene_marker_query_accepts_bbox_corner);
     TST_SCENE_QUERY_GPU_CASE(test_scene_marker_query_preserves_vertical_item_orientation);
     TST_SCENE_QUERY_GPU_CASE(test_scene_sphere_query_resolves_item);
+    TST_SCENE_QUERY_GPU_CASE(test_scene_sphere_query_camera_clip_surface);
     TST_SCENE_QUERY_GPU_CASE(test_scene_sphere_query_resolves_camera_arcball_item);
     TST_SCENE_QUERY_GPU_CASE(test_scene_sphere_query_preserves_camera_arcball_y_orientation);
     TST_SCENE_QUERY_GPU_CASE(test_scene_segment_query_resolves_item);

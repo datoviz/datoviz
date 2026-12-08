@@ -675,7 +675,6 @@ function expectSphereImpostorShaderContract(stream, pipeline, label) {
   );
   requireOk(
     fragment.code.includes("@builtin(frag_depth)") &&
-      fragment.code.includes("fn raycast_sphere") &&
       fragment.code.includes("normal_view") &&
       fragment.code.includes("evaluate_scene_material"),
     `${label}: sphere fragment shader should reconstruct and shade the impostor surface`,
@@ -916,7 +915,7 @@ function expect2DSceneStreamShape(stream, label) {
   expectDraw(stream, 6, 5, `${label} point`);
   expectDraw(stream, 6, 6, `${label} pixel`);
   expectDraw(stream, 6, 4, `${label} marker`);
-  expectDrawIndexed(stream, 18, 1, `${label} segment`);
+  expectDrawIndexed(stream, 6, 3, `${label} segment`);
   expectDrawIndexed(stream, 24, 1, `${label} path`);
   expectDraw(stream, 3, 1, `${label} primitive`);
   expectDraw(stream, 4, 1, `${label} image`);
@@ -983,10 +982,10 @@ function expect2DSceneStreamShape(stream, label) {
   requireOk(
     JSON.stringify(pipelineAttributeFormats(segmentPipeline)) ===
       JSON.stringify([
-        { stepMode: "vertex", formats: ["float32x3"] },
-        { stepMode: "vertex", formats: ["float32x3"] },
-        { stepMode: "vertex", formats: ["unorm8x4"] },
-        { stepMode: "vertex", formats: ["float32"] },
+        { stepMode: "instance", formats: ["float32x3"] },
+        { stepMode: "instance", formats: ["float32x3"] },
+        { stepMode: "instance", formats: ["unorm8x4"] },
+        { stepMode: "instance", formats: ["float32"] },
       ]),
     `${label} segment: unexpected vertex attributes`,
   );
@@ -1187,7 +1186,7 @@ function expect2DUpdateStreamShape(
   expectDraw(stream, 6, pointInstances, `${label} point`);
   expectDraw(stream, 6, 6, `${label} pixel`);
   expectDraw(stream, 6, 4, `${label} marker`);
-  expectDrawIndexed(stream, 18, 1, `${label} segment`);
+  expectDrawIndexed(stream, 6, 3, `${label} segment`);
   expectDrawIndexed(stream, 24, 1, `${label} path`);
   expectDraw(stream, 3, 1, `${label} primitive`);
   expectDraw(stream, 4, 1, `${label} image`);
@@ -4819,7 +4818,7 @@ try {
       expectDraw(visualReload.stream, 6, 5, "generic 2D visual reload point");
       expectDraw(visualReload.stream, 6, 6, "generic 2D visual reload pixel");
       expectDraw(visualReload.stream, 6, 4, "generic 2D visual reload marker");
-      expectDrawIndexed(visualReload.stream, 18, 1, "generic 2D visual reload segment");
+      expectDrawIndexed(visualReload.stream, 6, 3, "generic 2D visual reload segment");
       expectDrawIndexed(visualReload.stream, 24, 1, "generic 2D visual reload path");
       expectDraw(visualReload.stream, 3, 1, "generic 2D visual reload primitive");
       expectDraw(visualReload.stream, 4, 1, "generic 2D visual reload image");

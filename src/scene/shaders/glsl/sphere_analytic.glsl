@@ -27,8 +27,11 @@ void sphereFragmentRay(vec2 ndc, out vec3 rayOrigin, out vec3 rayDirection)
     vec3 farView = farHomogeneous.xyz / max(abs(farHomogeneous.w), 1e-6);
 
     bool ortho = abs(mvp.proj[3][3]) > 0.5;
-    rayOrigin = ortho ? nearView : vec3(0.0);
-    rayDirection = normalize(ortho ? farView - nearView : nearView);
+    // Constant clip-XY offsets move the perspective pole in the view plane.
+    vec3 perspectivePole = vec3(
+        -mvp.proj[3][0] / mvp.proj[0][0], -mvp.proj[3][1] / mvp.proj[1][1], 0.0);
+    rayOrigin = ortho ? nearView : perspectivePole;
+    rayDirection = normalize(ortho ? farView - nearView : nearView - rayOrigin);
 }
 
 bool sphereIntersect(vec4 centerView, float radius, vec2 ndc, out DvzSphereHit hit)
