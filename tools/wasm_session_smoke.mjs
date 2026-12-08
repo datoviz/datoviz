@@ -7,6 +7,13 @@ import { DatovizWasmScene } from "../web/wasm/scene.js";
 import { WasmSceneSession } from "../web/wasm/session.js";
 import { Drp2WebGpuRuntime } from "../web/drp2/webgpu.js";
 
+// Entry modules must parse before any host lifecycle check can reach their callbacks.
+for (const name of ["examples", "live"]) {
+  const source = await readFile(new URL(`../examples/webgpu/${name}.js`, import.meta.url), "utf8");
+  const withoutImports = source.replace(/^import[\s\S]*?from\s+["'][^"']+["'];\s*/gm, "");
+  new vm.Script(withoutImports, { filename: `${name}.js` });
+}
+
 function deferred() {
   let resolve;
   let reject;

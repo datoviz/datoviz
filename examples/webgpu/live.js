@@ -93,7 +93,7 @@ async function loadLiveExample(id) {
 
 window.addEventListener("pagehide", () => {
   stageResizeObserver.disconnect();
-  await destroySession();
+  void destroySession();
 }, { once: true });
 
 const params = new URLSearchParams(window.location.search);

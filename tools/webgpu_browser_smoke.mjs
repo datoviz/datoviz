@@ -645,6 +645,30 @@ async function assertWasmAssetLoading(page, path) {
   requireOk(proof.overlayHidden, `${path}: loading overlay remained visible after first render`);
 }
 
+async function assertWasmPageDisposed(page, path) {
+  const destroyed = await page.evaluate(`(async () => {
+    const scene = window.__datovizWasmScene;
+    const session = window.__datovizWasmSession;
+    if (scene === undefined || scene === null || scene.scene === 0 || !session) return false;
+    window.dispatchEvent(new Event("pagehide"));
+    // Observe the event's disposal; invoking destroy() here would hide a missing handler.
+    let timeout;
+    try {
+      await Promise.race([
+        session.renderQueue,
+        new Promise((_, reject) => {
+          timeout = setTimeout(() => reject(new Error("pagehide disposal timed out")), 15000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timeout);
+    }
+    return window.__datovizWasmScene === null && window.__datovizWasmSession === null &&
+      scene.scene === 0 && session.scene === null;
+  })()`);
+  requireOk(destroyed, `${path}: WASM scene did not finish disposal after pagehide`);
+}
+
 async function smokeWasmPage(
   page,
   baseUrl,
@@ -845,13 +869,7 @@ async function smokeWasmPage(
   })()`, 15000);
   requireOk(!String(interactiveStatus).startsWith('ERROR:'), interactiveStatus);
   await page.screenshotCanvas(screenshotPath.replace('.png', '-interactive.png'));
-  const destroyed = await page.evaluate(`(() => {
-    const scene = window.__datovizWasmScene;
-    if (scene === undefined || scene === null || scene.scene === 0) return false;
-    window.dispatchEvent(new Event("pagehide"));
-    return window.__datovizWasmScene === null && scene.scene === 0;
-  })()`);
-  requireOk(destroyed, `${path}: WASM scene did not destroy cleanly on pagehide`);
+  await assertWasmPageDisposed(page, path);
   assertNoBrowserErrors(page, path);
   return { initialStatus, interactiveStatus };
 }
@@ -993,13 +1011,7 @@ async function smokeAnimatedWasmPage(
   await page.evaluate(`(() => {
     window.__datovizWasmSession?.stopAnimationLoop();
   })()`);
-  const destroyed = await page.evaluate(`(() => {
-    const scene = window.__datovizWasmScene;
-    if (scene === undefined || scene === null || scene.scene === 0) return false;
-    window.dispatchEvent(new Event("pagehide"));
-    return window.__datovizWasmScene === null && scene.scene === 0;
-  })()`);
-  requireOk(destroyed, `${path}: WASM scenario did not destroy cleanly on pagehide`);
+  await assertWasmPageDisposed(page, path);
   assertNoBrowserErrors(page, path);
   return { initialStatus, initialFrame };
 }
@@ -1214,13 +1226,7 @@ async function smokeQueryWasmPage(page, baseUrl, scenario, screenshotPath) {
       `${path}: arcball drag emitted a scenario click (${pointerTypes.join(',')})`,
     );
   }
-  const destroyed = await page.evaluate(`(() => {
-    const scene = window.__datovizWasmScene;
-    if (scene === undefined || scene === null || scene.scene === 0) return false;
-    window.dispatchEvent(new Event("pagehide"));
-    return window.__datovizWasmScene === null && scene.scene === 0;
-  })()`);
-  requireOk(destroyed, `${path}: WASM query scenario did not destroy cleanly on pagehide`);
+  await assertWasmPageDisposed(page, path);
   assertNoBrowserErrors(page, path);
   return { initialStatus, queryDelivery };
 }
