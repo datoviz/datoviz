@@ -199,6 +199,24 @@ static bool _binding_type_is_buffer(DvzDrp2BindingType type)
 }
 
 
+/**
+ * Check whether a group shares buffers' submitted-capture retirement rule.
+ *
+ * @param object the object to inspect
+ * @return whether the object is a nonempty uniform/storage buffer group
+ */
+static bool _bind_group_is_buffer_backed(const Drp2Object* object)
+{
+    if (object->kind != DRP2_OBJECT_BIND_GROUP || object->bind_group_entry_count == 0)
+        return false;
+    for (uint32_t i = 0; i < object->bind_group_entry_count; i++)
+        if (!_binding_type_is_buffer(object->bind_group_entries[i].binding_type))
+            return false;
+    return true;
+}
+
+
+
 
 static bool _binding_type_is_texture(DvzDrp2BindingType type)
 {
@@ -856,7 +874,7 @@ static DvzDrp2ValidationResult _validate_destroy_object(
     if (object == NULL || object->destroyed || object->kind != kind)
         return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
     bool referenced_by_live_work =
-        kind == DRP2_OBJECT_BUFFER
+        kind == DRP2_OBJECT_BUFFER || _bind_group_is_buffer_backed(object)
             ? _reference_pending(state, id, kind) || object->pending_readback_count > 0
             : object->referenced_by_work;
     if (referenced_by_live_work || object->open || object->submitted)
@@ -1943,7 +1961,14 @@ static DvzDrp2ValidationResult _validate_set_bind_group(
     }
 
     pass->bound_bind_group_mask |= (1u << slot);
-    _mark_referenced(state, command->u.set_bind_group.bind_group_id);
+    if (_bind_group_is_buffer_backed(bind_group))
+    {
+        if (!_capture_reference(
+                state, pass->encoder_id, bind_group->id, DRP2_OBJECT_BIND_GROUP))
+            return _drp2_fail(DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
+    }
+    else
+        _mark_referenced(state, command->u.set_bind_group.bind_group_id);
     _mark_referenced(state, bind_group->bind_group_layout_id);
     for (uint32_t i = 0; i < bind_group->bind_group_entry_count; i++)
     {

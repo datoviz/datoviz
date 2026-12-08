@@ -1806,6 +1806,12 @@ function objectLabel(kind) {
 function registerObject(state, map, id, object, kind, metadata = {}) {
   const existing = state.objects.get(id);
   if (existing !== undefined && existing.destroyed) {
+    if (stagedIdentityLocked(existing)) {
+      // Keep rollback exact: an uncommitted retirement or journaled destroy cannot be displaced.
+      throw new Error(
+        `duplicate or reused object id ${id}: ${objectLabel(existing.kind)} destruction is not committed yet`,
+      );
+    }
     state.objects.delete(id);
   } else if (existing !== undefined) {
     throw new Error(`duplicate or reused object id ${id}`);
@@ -1863,7 +1869,7 @@ function releaseDependencies(owner) {
 
 
 
-function destroyObject(map, record) {
+function destroyObject(map, record, txn = null) {
   if (record.destroyed) {
     throw new Error(`${objectLabel(record.kind)} ${record.id} is already destroyed`);
   }
@@ -1881,6 +1887,11 @@ function destroyObject(map, record) {
   }
   if (record.kind !== "buffer" && record.submittedRefs > 0) {
     throw new Error(`${objectLabel(record.kind)} ${record.id} is still referenced by submitted work`);
+  }
+  if (journalsDependency(txn, record)) {
+    // A possible bind-group retirement dependency: physical destroy waits for commit.
+    journalDependencyDestroy(txn, map, record);
+    return;
   }
   if (typeof record.object.destroy === "function") {
     record.object.destroy();
@@ -1923,7 +1934,7 @@ function destroyObjectTree(state, record) {
       destroyObjectTree(state, dependent);
     }
   }
-  destroyObject(objectMapForKind(state, record.kind), record);
+  destroyObject(objectMapForKind(state, record.kind), record, state.activeTransaction);
 }
 
 
@@ -2003,7 +2014,9 @@ function addEncoderRef(state, encoderRefs, encoderId, id, kind) {
 
 
 
-function finishEncoderRefs(encoderRefs, commandBuffers, encoderId, commandBufferId, commandBuffer) {
+function finishEncoderRefs(
+  encoderRefs, encoderVariants, commandBuffers, encoderId, commandBufferId, commandBuffer,
+) {
   const refs = required(encoderRefs.get(encoderId), `unknown command encoder ${encoderId}`);
   for (const record of refs) {
     record.openRefs = Math.max(0, record.openRefs - 1);
@@ -2012,9 +2025,11 @@ function finishEncoderRefs(encoderRefs, commandBuffers, encoderId, commandBuffer
   commandBuffers.set(commandBufferId, {
     commandBuffer,
     refs,
+    variants: encoderVariants.get(encoderId) ?? [],
     submitted: false,
   });
   encoderRefs.delete(encoderId);
+  encoderVariants.delete(encoderId);
 }
 
 
@@ -2043,6 +2058,636 @@ function retireSubmittedRefs(record) {
     objectRecord.submittedRefs = Math.max(0, objectRecord.submittedRefs - 1);
   }
   record.submitted = false;
+}
+
+
+
+// Buffer-backed bind-group retirement.
+//
+// DestroyBindGroup on a nonempty group whose entries are all buffers ends its logical lifetime
+// once every DRP2 capture of the group has been submitted. Open or finished-but-unsubmitted
+// captures still reject.
+//
+// Physical ownership is tracked per submission: every SetBindGroup of an eligible group records
+// the GPUBindGroup actually bound plus the exact GPUBuffer objects it was built from. A submission
+// keeps those variants until its own queue completion proof (the canonical per-submit await, or a
+// nonblocking onSubmittedWorkDone registration), a proof failure (retained until device loss), or
+// device loss. A retired group keeps its creation-time object and dependencies until every
+// submission that used it is proved.
+//
+// Each execution is one transaction. Retirements and the destruction or replacement of buffers and
+// layouts they depend on are journaled; physical destroy() calls are deferred until commit. A
+// failed execution restores the retired groups and their dependency closure exactly. Callbacks
+// hold their own submission/entry objects and never look up ids or session maps.
+
+const bindGroupRetirementTrackers = new WeakMap();
+
+
+
+function bindGroupRetirementTracker(device) {
+  let tracker = bindGroupRetirementTrackers.get(device);
+  if (tracker !== undefined) {
+    return tracker;
+  }
+  tracker = {
+    device,
+    lost: false,
+    submissions: new Set(),
+    failedSubmissions: new Set(),
+    unprovableSubmissions: new Set(),
+    retirements: new Set(),
+    quarantined: new Set(),
+    proofRegistrations: 0,
+    released: 0,
+    proofFailures: 0,
+    lastProofFailure: null,
+  };
+  bindGroupRetirementTrackers.set(device, tracker);
+  const lost = device?.lost;
+  if (lost !== undefined && lost !== null && typeof lost.then === "function") {
+    lost.then(() => releaseLostBindGroupOwnership(tracker), () => {});
+  }
+  return tracker;
+}
+
+
+
+function isBufferBackedBindGroup(record) {
+  const entries = record.object?.entries;
+  return Array.isArray(entries) && entries.length > 0 &&
+    entries.every((entry) => entry.resource_kind === "buffer");
+}
+
+
+
+// --- Execution transactions -------------------------------------------------------------------
+
+function createRetirementTransaction() {
+  return {
+    open: true,
+    states: new Set(),
+    currentState: null,
+    journal: [],
+    protectedRecords: new Set(),
+  };
+}
+
+
+
+// Same-state overlap is unsupported: a second open execution would take over the shared
+// transaction link and escape the first execution's journal. Reject it before any effect; the
+// same transaction may re-enter across packet setup/update/frame phases.
+function enterRetirementTransaction(state, txn) {
+  const active = state.activeTransaction;
+  if (transactionIsOpen(active) && active !== txn) {
+    throw new Error(
+      "DRP2 execution overlaps another open execution on the same runtime state; " +
+        "await the previous execution first",
+    );
+  }
+  if (txn === null || txn === undefined) {
+    return;
+  }
+  txn.states.add(state);
+  txn.currentState = state;
+  state.activeTransaction = txn;
+}
+
+
+
+function transactionIsOpen(txn) {
+  return txn !== null && txn !== undefined && txn.open === true;
+}
+
+
+
+function journalsDependency(txn, record) {
+  return transactionIsOpen(txn) &&
+    (record.kind === "buffer" || record.kind === "bind_group_layout") &&
+    (record.dependents > 0 || txn.protectedRecords.has(record));
+}
+
+
+
+function journalDependencyDestroy(txn, map, record) {
+  const entry = {
+    type: "destroy",
+    state: txn.currentState,
+    record,
+    map,
+    dependencies: record.dependencies.slice(),
+    object: record.object,
+  };
+  txn.journal.push(entry);
+  record.journalTxn = txn;
+  releaseDependencies(record);
+  record.destroyed = true;
+  map.delete(record.id);
+}
+
+
+
+function journalBufferReplacement(txn, map, record, buffer, size, usage) {
+  txn.journal.push({
+    type: "replace",
+    state: txn.currentState,
+    record,
+    map,
+    oldObject: record.object,
+    oldSize: record.size,
+    oldUsage: record.usage,
+    oldDefinitionCommitted: record.bufferDefinitionCommitted,
+    newObject: buffer,
+  });
+  record.journalTxn = txn;
+  record.object = buffer;
+  record.size = size;
+  record.usage = usage;
+  map.set(record.id, buffer);
+}
+
+
+
+function stagedIdentityLocked(existing) {
+  return existing.retirement?.status === "staged" || transactionIsOpen(existing.journalTxn);
+}
+
+
+
+function finishTransactionLinks(txn) {
+  txn.open = false;
+  for (const state of txn.states) {
+    if (state.activeTransaction === txn) {
+      state.activeTransaction = null;
+    }
+  }
+  for (const item of txn.journal) {
+    if (item.type !== "retire" && item.record.journalTxn === txn) {
+      item.record.journalTxn = null;
+    }
+  }
+  txn.states.clear();
+  txn.currentState = null;
+  txn.protectedRecords.clear();
+}
+
+
+
+function destroyDeferredObject(object) {
+  if (object !== null && object !== undefined && typeof object.destroy === "function") {
+    object.destroy();
+  }
+}
+
+
+
+function commitRetirementTransaction(device, txn) {
+  const journal = txn.journal;
+  finishTransactionLinks(txn);
+  txn.journal = [];
+  const retirements = [];
+  for (const item of journal) {
+    if (item.type === "destroy") {
+      destroyDeferredObject(item.object);
+    } else if (item.type === "replace") {
+      destroyDeferredObject(item.oldObject);
+    } else if (item.type === "retire") {
+      retirements.push(item.entry);
+    }
+  }
+  commitBindGroupRetirements(device, retirements);
+}
+
+
+
+function rollbackRetirementTransaction(device, txn) {
+  const journal = txn.journal;
+  const closure = new Set();
+  for (const item of journal) {
+    if (item.type === "retire") {
+      for (const dependency of item.entry.dependencies) {
+        closure.add(dependency);
+      }
+    }
+  }
+  finishTransactionLinks(txn);
+  txn.journal = [];
+  const survivors = [];
+  for (let i = journal.length - 1; i >= 0; i--) {
+    const item = journal[i];
+    if (item.type === "retire") {
+      const entry = item.entry;
+      const { record, state } = entry;
+      if (state.closed !== true && state.objects.get(record.id) === record) {
+        record.destroyed = false;
+        record.retirement = null;
+        state.bindGroups.set(record.id, entry.object);
+        for (const dependency of entry.dependencies) {
+          retainDependency(record, dependency);
+        }
+        clearRetirementEntry(entry, "rolled_back");
+      } else {
+        // The session was reset while this execution was in flight: keep ownership until proof.
+        survivors.push(entry);
+      }
+      continue;
+    }
+    const record = item.record;
+    const restorable = closure.has(record) && item.state?.closed !== true &&
+      item.state?.objects.get(record.id) === record;
+    if (item.type === "destroy") {
+      if (restorable) {
+        record.destroyed = false;
+        item.map.set(record.id, record.object);
+        for (const dependency of item.dependencies) {
+          retainDependency(record, dependency);
+        }
+      } else {
+        // Outside the retirement closure: keep the pre-existing non-transactional outcome.
+        destroyDeferredObject(item.object);
+      }
+    } else if (item.type === "replace") {
+      if (restorable) {
+        record.object = item.oldObject;
+        record.size = item.oldSize;
+        record.usage = item.oldUsage;
+        record.bufferDefinitionCommitted = item.oldDefinitionCommitted;
+        item.map.set(record.id, item.oldObject);
+        destroyDeferredObject(item.newObject);
+      } else {
+        destroyDeferredObject(item.oldObject);
+      }
+    }
+  }
+  commitBindGroupRetirements(device, survivors.reverse());
+}
+
+
+
+async function runRetirementTransaction(device, txn, callback) {
+  let result = null;
+  try {
+    result = await callback();
+  } catch (error) {
+    rollbackRetirementTransaction(device, txn);
+    throw error;
+  }
+  commitRetirementTransaction(device, txn);
+  return result;
+}
+
+
+
+// --- Submission ownership -----------------------------------------------------------------------
+
+function captureBindGroupVariant(encoderVariants, encoderId, record, bindGroup, buffers) {
+  if (!isBufferBackedBindGroup(record)) {
+    return;
+  }
+  const variants = required(encoderVariants.get(encoderId), `unknown command encoder ${encoderId}`);
+  variants.push({
+    record,
+    bindGroup,
+    buffers: record.object.entries.map((entry) => buffers.get(entry.resource_id)),
+  });
+}
+
+
+
+function beginSubmissionOwnership(tracker, commandBufferRecords) {
+  if (tracker.lost) {
+    return null;
+  }
+  const variants = [];
+  for (const commandBufferRecord of commandBufferRecords) {
+    variants.push(...(commandBufferRecord.variants ?? []));
+  }
+  if (variants.length === 0) {
+    return null;
+  }
+  const submission = { status: "submitting", variants, groups: new Set() };
+  // Reserve ownership before queue.submit so a throw still leaves the use tracked.
+  for (const variant of variants) {
+    submission.groups.add(variant.record);
+  }
+  for (const record of submission.groups) {
+    if (record.pendingSubmissions === undefined) {
+      record.pendingSubmissions = new Set();
+    }
+    record.pendingSubmissions.add(submission);
+  }
+  tracker.submissions.add(submission);
+  return submission;
+}
+
+
+
+function proveSubmission(tracker, submission) {
+  if (submission === null || (submission.status !== "submitting" && submission.status !== "pending")) {
+    return;
+  }
+  submission.status = "proved";
+  tracker.submissions.delete(submission);
+  const groups = submission.groups;
+  submission.groups = new Set();
+  submission.variants = [];
+  for (const record of groups) {
+    record.pendingSubmissions?.delete(submission);
+    const entry = record.retirement;
+    if (entry !== null && entry !== undefined && entry.status === "pending" &&
+        record.pendingSubmissions.size === 0) {
+      releaseRetiredBindGroup(tracker, entry, "completed");
+    }
+  }
+}
+
+
+
+function failSubmission(tracker, submission, error, status = "failed") {
+  if (submission === null || (submission.status !== "submitting" && submission.status !== "pending")) {
+    return;
+  }
+  tracker.submissions.delete(submission);
+  submission.status = status;
+  if (status === "failed") {
+    tracker.proofFailures++;
+    tracker.lastProofFailure = String(error?.message ?? error);
+    tracker.failedSubmissions.add(submission);
+  } else {
+    tracker.unprovableSubmissions.add(submission);
+  }
+  for (const record of submission.groups) {
+    const entry = record.retirement;
+    if (entry !== null && entry !== undefined && entry.status === "pending") {
+      quarantineRetirement(tracker, entry);
+    }
+  }
+}
+
+
+
+// Only a real thenable counts as queue-completion proof. Missing methods return null; a
+// throwing method, a non-thenable result or a throwing `then` accessor throws.
+function acquireCompletionProof(queue) {
+  if (typeof queue?.onSubmittedWorkDone !== "function") {
+    return null;
+  }
+  const proof = queue.onSubmittedWorkDone();
+  const thenable = proof !== null && (typeof proof === "object" || typeof proof === "function") &&
+    typeof proof.then === "function";
+  if (!thenable) {
+    throw new Error("queue completion proof is not a promise");
+  }
+  return proof;
+}
+
+
+
+// Nonblocking proof for one submission; the caller never awaits it.
+function registerSubmissionProof(tracker, submission) {
+  if (submission === null) {
+    return;
+  }
+  const queue = tracker.device.queue;
+  if (typeof queue?.onSubmittedWorkDone !== "function") {
+    failSubmission(tracker, submission, null, "unprovable");
+    return;
+  }
+  submission.status = "pending";
+  tracker.proofRegistrations++;
+  let proof = null;
+  try {
+    proof = acquireCompletionProof(queue);
+  } catch (error) {
+    failSubmission(tracker, submission, error);
+    return;
+  }
+  Promise.resolve(proof).then(
+    () => proveSubmission(tracker, submission),
+    (error) => failSubmission(tracker, submission, error),
+  );
+}
+
+
+
+function releaseLostBindGroupOwnership(tracker) {
+  tracker.lost = true;
+  for (const submission of [
+    ...tracker.submissions, ...tracker.failedSubmissions, ...tracker.unprovableSubmissions,
+  ]) {
+    submission.status = "lost";
+    for (const record of submission.groups) {
+      record.pendingSubmissions?.delete(submission);
+    }
+    submission.groups = new Set();
+    submission.variants = [];
+  }
+  tracker.submissions.clear();
+  tracker.failedSubmissions.clear();
+  tracker.unprovableSubmissions.clear();
+  for (const entry of [...tracker.retirements, ...tracker.quarantined]) {
+    releaseRetiredBindGroup(tracker, entry, "device_lost");
+  }
+}
+
+
+
+// --- Retirement -----------------------------------------------------------------------------------
+
+function destroyBindGroupCommand(device, state, txn, id) {
+  const record = requireLiveRecord(state, id, "bind_group");
+  if (!isBufferBackedBindGroup(record)) {
+    // Empty and texture/sampler groups keep the conservative submitted-work rule.
+    destroyObject(state.bindGroups, record);
+    return;
+  }
+  if (record.dependents > 0) {
+    throw new Error(`bind group ${id} is still referenced by live objects`);
+  }
+  if (record.openRefs > 0) {
+    throw new Error(`bind group ${id} is still referenced by open work`);
+  }
+  if (record.recordedRefs > 0) {
+    throw new Error(`bind group ${id} is still referenced by recorded work`);
+  }
+  const tracker = bindGroupRetirementTracker(device);
+  if (!tracker.lost) {
+    for (const submission of record.pendingSubmissions ?? []) {
+      if (submission.status === "unprovable") {
+        throw new Error(
+          `bind group ${id} is still referenced by submitted work and queue completion proof is unavailable`,
+        );
+      }
+      if (submission.status === "failed") {
+        throw new Error(
+          `bind group ${id} is still referenced by submitted work whose completion proof failed`,
+        );
+      }
+    }
+  }
+  if (!transactionIsOpen(txn)) {
+    throw new Error(`bind group ${id} retirement needs an execution transaction`);
+  }
+
+  // Reserve the journal entry before any logical effect.
+  const dependencies = record.dependencies.slice();
+  const entry = {
+    record,
+    state,
+    object: record.object,
+    dependencies,
+    dependencyObjects: dependencies.map((dependency) => dependency.object),
+    status: "staged",
+    releaseReason: null,
+  };
+  txn.journal.push({ type: "retire", entry });
+  for (const dependency of dependencies) {
+    txn.protectedRecords.add(dependency);
+  }
+
+  record.retirement = entry;
+  record.destroyed = true;
+  state.bindGroups.delete(record.id);
+  releaseDependencies(record);
+}
+
+
+
+function clearRetirementEntry(entry, status) {
+  entry.status = status;
+  entry.object = null;
+  entry.dependencies = [];
+  entry.dependencyObjects = [];
+  entry.state = null;
+}
+
+
+
+function releaseRetiredBindGroup(tracker, entry, reason) {
+  if (entry.status !== "pending" && entry.status !== "quarantined" && entry.status !== "committing") {
+    return false;
+  }
+  if (entry.status === "quarantined" && reason !== "device_lost") {
+    return false;
+  }
+  tracker.retirements.delete(entry);
+  tracker.quarantined.delete(entry);
+  const record = entry.record;
+  if (record.retirement === entry) {
+    // The tombstone keeps only its id/kind/destroyed state after physical release.
+    record.object = null;
+    record.submittedRefs = 0;
+    record.retirement = null;
+  }
+  clearRetirementEntry(entry, "released");
+  entry.releaseReason = reason;
+  tracker.released++;
+  return true;
+}
+
+
+
+function quarantineRetirement(tracker, entry) {
+  if (entry.status !== "pending" && entry.status !== "committing") {
+    return;
+  }
+  entry.status = "quarantined";
+  tracker.retirements.delete(entry);
+  tracker.quarantined.add(entry);
+}
+
+
+
+function commitBindGroupRetirements(device, entries) {
+  if (entries.length === 0) {
+    return;
+  }
+  const tracker = bindGroupRetirementTracker(device);
+  for (const entry of entries) {
+    // The rollback window is closed: drop the session link before ownership becomes long-lived.
+    entry.state = null;
+    entry.status = "committing";
+    const pending = entry.record.pendingSubmissions ?? new Set();
+    if (tracker.lost) {
+      releaseRetiredBindGroup(tracker, entry, "device_lost");
+    } else if (pending.size === 0) {
+      releaseRetiredBindGroup(tracker, entry, "proved");
+    } else if ([...pending].some((submission) => submission.status !== "pending" &&
+                                               submission.status !== "submitting")) {
+      quarantineRetirement(tracker, entry);
+    } else {
+      entry.status = "pending";
+      tracker.retirements.add(entry);
+    }
+  }
+}
+
+
+
+function bindGroupRetirementStats(tracker) {
+  let retainedGroups = 0;
+  let retainedCreationBindGroups = 0;
+  let retainedDependencyRefs = 0;
+  let retainedDependencyObjects = 0;
+  let retainedBoundVariants = 0;
+  let retiredBoundVariants = 0;
+  if (tracker !== null && tracker !== undefined) {
+    for (const entry of [...tracker.retirements, ...tracker.quarantined]) {
+      if (entry.object !== null) {
+        retainedGroups++;
+        if (entry.object.bindGroup !== undefined && entry.object.bindGroup !== null) {
+          retainedCreationBindGroups++;
+        }
+      }
+      retainedDependencyRefs += entry.dependencies.length;
+      retainedDependencyObjects += entry.dependencyObjects.length;
+    }
+    for (const submission of [
+      ...tracker.submissions, ...tracker.failedSubmissions, ...tracker.unprovableSubmissions,
+    ]) {
+      retainedBoundVariants += submission.variants.length;
+      for (const variant of submission.variants) {
+        if (variant.record.retirement !== null && variant.record.retirement !== undefined &&
+            variant.record.retirement.status !== "staged") {
+          retiredBoundVariants++;
+        }
+      }
+    }
+  }
+  return {
+    pending: tracker?.retirements.size ?? 0,
+    quarantined: tracker?.quarantined.size ?? 0,
+    retainedGroups,
+    retainedCreationBindGroups,
+    retainedDependencyRefs,
+    retainedDependencyObjects,
+    retainedBoundVariants,
+    retiredBoundVariants,
+    submissionsAwaitingProof: tracker?.submissions.size ?? 0,
+    submissionsProofFailed: tracker?.failedSubmissions.size ?? 0,
+    submissionsUnprovable: tracker?.unprovableSubmissions.size ?? 0,
+    proofRegistrations: tracker?.proofRegistrations ?? 0,
+    released: tracker?.released ?? 0,
+    proofFailures: tracker?.proofFailures ?? 0,
+    deviceLost: tracker?.lost ?? false,
+  };
+}
+
+
+
+// Private test hook: the live ownership collections for one device. Not a public completion API.
+export function _drp2BindGroupOwnership(device) {
+  const tracker = bindGroupRetirementTrackers.get(device);
+  if (tracker === undefined) {
+    return { retirements: [], quarantined: [], submissions: [] };
+  }
+  return {
+    retirements: [...tracker.retirements],
+    quarantined: [...tracker.quarantined],
+    submissions: [
+      ...tracker.submissions, ...tracker.failedSubmissions, ...tracker.unprovableSubmissions,
+    ],
+  };
 }
 
 
@@ -2141,11 +2786,13 @@ function releaseRefSet(refs, field) {
 
 
 
-function discardLocalExecutionRefs(encoderRefs, commandBuffers) {
+function discardLocalExecutionRefs(encoderRefs, encoderVariants, commandBuffers) {
   for (const refs of encoderRefs.values()) {
     releaseRefSet(refs, "openRefs");
   }
   encoderRefs.clear();
+  // Unsubmitted variants never reached the GPU queue.
+  encoderVariants.clear();
 
   for (const record of commandBuffers.values()) {
     if (!record.submitted) {
@@ -2489,6 +3136,8 @@ function destroyExecutionState(state) {
   }
   destroyBrowserCanvasDepth(state);
   destroyBrowserPresentState(state);
+  // Retired bind groups awaiting proof stay owned by their tracker entries, not this session.
+  state.closed = true;
   for (const record of state.objects.values()) {
     if (!record.destroyed && typeof record.object.destroy === "function") {
       record.object.destroy();
@@ -2527,7 +3176,7 @@ function createExecutionState(canvas = null, browserPresentFormat = null, transp
 
 
 
-function resourceStats(state) {
+function resourceStats(state, device = null) {
   const byKind = {};
   let destroyedObjects = 0;
   let openRefs = 0;
@@ -2563,6 +3212,9 @@ function resourceStats(state) {
       recorded: recordedRefs,
       submitted: submittedRefs,
     },
+    // Device-wide: retired entries can outlive the session that retired them.
+    retiredBindGroups: bindGroupRetirementStats(
+      device !== null ? bindGroupRetirementTrackers.get(device) : state.retirementTracker),
   };
 }
 
@@ -2767,6 +3419,9 @@ export class Drp2WebGpuRuntime {
 
   async executePacketSet(packetSet, options = {}) {
     this._validateOutputOptions(options);
+    if (this.stream !== null && options.reset !== true) {
+      enterRetirementTransaction(this.state, null);
+    }
     const decoded = decodeDrp2PacketSet(packetSet);
     this.options = { ...this.options, ...options };
 
@@ -2828,17 +3483,19 @@ export class Drp2WebGpuRuntime {
       replaceExistingResources: options.replaceExistingResources ?? true,
     };
     const definedBuffers = new Set();
+    // The whole packet set is one retirement transaction.
+    const txn = createRetirementTransaction();
     const runPackets = async () => {
       if (setupCommands.length > 0) {
         await executeDrp2StreamInternal(
           this.device, this.context, this.canvasFormat, this.stream,
-          { ...baseOptions, commands: setupCommands }, definedBuffers,
+          { ...baseOptions, commands: setupCommands }, definedBuffers, txn,
         );
       }
       if (updateCommands.length > 0) {
         await executeDrp2StreamInternal(
           this.device, this.context, this.canvasFormat, this.stream,
-          { ...baseOptions, commands: updateCommands }, definedBuffers,
+          { ...baseOptions, commands: updateCommands }, definedBuffers, txn,
         );
       }
       if (frameCommands.length === 0) {
@@ -2852,14 +3509,17 @@ export class Drp2WebGpuRuntime {
           ...baseOptions,
           retireSubmittedRefs: options.retireSubmittedRefs ?? true,
           commands: frameCommands,
-        }, definedBuffers,
+        }, definedBuffers, txn,
       );
       this.packetResourceVersion = resourceVersion;
       this.packetFrameIndex = frameIndex;
       return result;
     };
-    const result = options.errorScopes === false ? await runPackets()
-                                                : await executeWithErrorScopes(this.device, runPackets);
+    const result = await runRetirementTransaction(this.device, txn, async () => {
+      enterRetirementTransaction(baseOptions.state, txn);
+      return options.errorScopes === false ? await runPackets()
+                                          : await executeWithErrorScopes(this.device, runPackets);
+    });
     commitBufferDefinitions(this.state, definedBuffers);
     return result;
   }
@@ -2982,7 +3642,7 @@ export class Drp2WebGpuRuntime {
   }
 
   resourceStats() {
-    return resourceStats(this.state);
+    return resourceStats(this.state, this.device);
   }
 }
 
@@ -3089,7 +3749,7 @@ export class WebGpuDemoSession {
 
 
 async function executeDrp2StreamInternal(
-  device, context, canvasFormat, stream, options, definedBuffers,
+  device, context, canvasFormat, stream, options, definedBuffers, txn,
 ) {
   const capabilities = effectiveCapabilities(
     options.capabilities ?? runtimeCapabilities(device, canvasFormat),
@@ -3098,9 +3758,12 @@ async function executeDrp2StreamInternal(
   const state = options.state ?? createExecutionState(
     options.canvas ?? null, options.browserPresentFormat ?? canvasFormat,
     options.transparentOutput === true);
+  // Overlap check first: a rejected overlapping execution must not change shared state.
+  enterRetirementTransaction(state, txn);
   if (state.canvas === null && options.canvas !== undefined) {
     state.canvas = options.canvas;
   }
+  state.retirementTracker = bindGroupRetirementTracker(device);
   const buffers = state.buffers;
   // Freeze prior successful definitions independently of this call's partial mutations.
   const committedBuffers = new Set(
@@ -3116,6 +3779,8 @@ async function executeDrp2StreamInternal(
   const pipelines = state.pipelines;
   const encoders = new Map();
   const encoderRefs = new Map();
+  // Actual GPUBindGroup variants bound per encoder, for eligible groups.
+  const encoderVariants = new Map();
   const passes = new Map();
   const commandBuffers = new Map();
   const pendingTightTextureCopies = [];
@@ -3173,6 +3838,9 @@ async function executeDrp2StreamInternal(
         let record = existing;
         if (existing === null) {
           record = registerObject(state, buffers, command.id, buffer, "buffer", { size, usage });
+        } else if (journalsDependency(state.activeTransaction, existing)) {
+          // The old buffer may belong to a retirement closure: destroy it only at commit.
+          journalBufferReplacement(state.activeTransaction, buffers, existing, buffer, size, usage);
         } else {
           if (typeof existing.object.destroy === "function") {
             existing.object.destroy();
@@ -3505,6 +4173,7 @@ async function executeDrp2StreamInternal(
       case "BeginCommandEncoder":
         encoders.set(command.id, device.createCommandEncoder({ label: command.label }));
         encoderRefs.set(command.id, new Set());
+        encoderVariants.set(command.id, []);
         break;
 
       case "BeginRenderPass": {
@@ -3644,7 +4313,9 @@ async function executeDrp2StreamInternal(
           textureViews,
           samplers,
         );
-        addEncoderRef(state, encoderRefs, passRecord.encoderId, command.bind_group_id, "bind_group");
+        const groupRecord = addEncoderRef(
+          state, encoderRefs, passRecord.encoderId, command.bind_group_id, "bind_group");
+        captureBindGroupVariant(encoderVariants, passRecord.encoderId, groupRecord, bindGroup, buffers);
         for (const entry of bindGroupRecord.entries) {
           if (entry.resource_kind === "buffer") {
             addEncoderRef(state, encoderRefs, passRecord.encoderId, entry.resource_id, "buffer");
@@ -4071,6 +4742,7 @@ async function executeDrp2StreamInternal(
         );
         finishEncoderRefs(
           encoderRefs,
+          encoderVariants,
           commandBuffers,
           command.encoder_id,
           command.command_buffer_id,
@@ -4090,13 +4762,34 @@ async function executeDrp2StreamInternal(
         );
         const readbacks = validateQueueReadbacks(state, command);
         const submitBuffers = submittedRecords.map((record) => submitCommandBuffer(record));
-        device.queue.submit(submitBuffers);
+        const retirementTracker = bindGroupRetirementTracker(device);
+        const submission = beginSubmissionOwnership(retirementTracker, submittedRecords);
+        try {
+          device.queue.submit(submitBuffers);
+        } catch (error) {
+          // Unknown outcome: keep the captured variants until a later proof.
+          registerSubmissionProof(retirementTracker, submission);
+          throw error;
+        }
         retainQueueReadbacks(state, command.submission_id, readbacks);
         const retireSubmitted = options.retireSubmittedRefs === true;
+        let completionProved = false;
         if ((readbacks.length > 0 || retireSubmitted) && typeof device.queue.onSubmittedWorkDone === "function") {
-          await device.queue.onSubmittedWorkDone();
+          try {
+            await acquireCompletionProof(device.queue);
+          } catch (error) {
+            failSubmission(retirementTracker, submission, error);
+            throw error;
+          }
+          completionProved = true;
         }
-        if (retireSubmitted) {
+        if (completionProved) {
+          proveSubmission(retirementTracker, submission);
+        } else {
+          registerSubmissionProof(retirementTracker, submission);
+        }
+        // Without an actual completion proof, submitted references stay retained.
+        if (retireSubmitted && completionProved) {
           for (const record of submittedRecords) {
             retireSubmittedRefs(record);
           }
@@ -4132,7 +4825,8 @@ async function executeDrp2StreamInternal(
         break;
 
       case "DestroyBuffer":
-        destroyObject(buffers, requireLiveRecord(state, command.buffer_id, "buffer"));
+        destroyObject(
+          buffers, requireLiveRecord(state, command.buffer_id, "buffer"), state.activeTransaction);
         break;
 
       case "DestroyTexture":
@@ -4151,11 +4845,12 @@ async function executeDrp2StreamInternal(
         destroyObject(
           bindGroupLayouts,
           requireLiveRecord(state, command.bind_group_layout_id, "bind_group_layout"),
+          state.activeTransaction,
         );
         break;
 
       case "DestroyBindGroup":
-        destroyObject(bindGroups, requireLiveRecord(state, command.bind_group_id, "bind_group"));
+        destroyBindGroupCommand(device, state, txn, command.bind_group_id);
         break;
 
       case "DestroyShaderModule":
@@ -4187,10 +4882,10 @@ async function executeDrp2StreamInternal(
     }
   }
   } catch (error) {
-    discardLocalExecutionRefs(encoderRefs, commandBuffers);
+    discardLocalExecutionRefs(encoderRefs, encoderVariants, commandBuffers);
     throw error;
   }
-  discardLocalExecutionRefs(encoderRefs, commandBuffers);
+  discardLocalExecutionRefs(encoderRefs, encoderVariants, commandBuffers);
 
   return { readbacks: readbackReplies, state };
 }
@@ -4210,8 +4905,10 @@ function commitBufferDefinitions(state, definedBuffers) {
 
 export async function executeDrp2Stream(device, context, canvasFormat, stream, options = {}) {
   const definedBuffers = new Set();
-  const result = await executeDrp2StreamInternal(
-    device, context, canvasFormat, stream, options, definedBuffers);
+  const txn = createRetirementTransaction();
+  const result = await runRetirementTransaction(device, txn, async () =>
+    await executeDrp2StreamInternal(
+      device, context, canvasFormat, stream, options, definedBuffers, txn));
   commitBufferDefinitions(result.state, definedBuffers);
   return result;
 }
@@ -4226,11 +4923,18 @@ export async function executeDrp2StreamChecked(
   options = {},
 ) {
   const definedBuffers = new Set();
-  const result = await executeWithErrorScopes(
-    device,
-    async () => await executeDrp2StreamInternal(
-      device, context, canvasFormat, stream, options, definedBuffers),
-  );
+  const txn = createRetirementTransaction();
+  const result = await runRetirementTransaction(device, txn, async () => {
+    // Error scopes are device state too: reject overlapping calls before pushing them.
+    if (options.state !== undefined && options.state !== null) {
+      enterRetirementTransaction(options.state, txn);
+    }
+    return await executeWithErrorScopes(
+      device,
+      async () => await executeDrp2StreamInternal(
+        device, context, canvasFormat, stream, options, definedBuffers, txn),
+    );
+  });
   commitBufferDefinitions(result.state, definedBuffers);
   return result;
 }

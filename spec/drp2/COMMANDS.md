@@ -513,7 +513,10 @@ Required fields:
 Semantics:
 
 1. no later command may bind the bind group after destruction,
-2. destroying a bind group still referenced by recorded work is invalid.
+2. destroying a bind group captured by an open or finished-but-unsubmitted recording is invalid,
+3. a nonempty group containing only uniform/storage buffer entries may be logically destroyed after every recording capture submits; its physical group and dependencies remain retained until backend completion proof,
+4. all other bind groups retain the conservative submitted-work rule,
+5. retirement follows [submission and destruction safety](LIFETIMES.md#submission-and-destruction-safety), including rollback and nonblocking browser ownership.
 
 
 ### `CreateBindGroupLayout`

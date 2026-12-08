@@ -1839,37 +1839,43 @@ int test_drp2_runtime_rejects_destroy_bind_group_referenced_by_work(
     ANN(suite);
     (void)item;
 
-    DvzDrp2CommandStream* stream = dvz_drp2_stream();
-    ANN(stream);
+    for (uint32_t submitted = 0; submitted < 2; submitted++)
+    {
+        DvzDrp2CommandStream* stream = dvz_drp2_stream();
+        ANN(stream);
 
-    AT(dvz_drp2_stream_hello_renderer(stream, "test-client"));
-    AT(dvz_drp2_stream_renderer_hello_reply(stream, "test-renderer"));
-    AT(dvz_drp2_stream_create_sampler(stream, 200));
-    AT(dvz_drp2_stream_create_texture_sampler_bind_group_layout(stream, 100));
-    AT(dvz_drp2_stream_create_shader_module(stream, 9000, "VERTEX", "@vertex fn main() {}"));
-    AT(dvz_drp2_stream_create_shader_module(stream, 9001, "FRAGMENT", "@fragment fn main() {}"));
-    AT(drp2_test_create_render_pipeline_with_bind_group_layout(
-        stream, 10, 9000, 9001, 0, 100));
-    AT(dvz_drp2_stream_create_texture_2d_usage(
-        stream, 2, 2, 2, DVZ_DRP2_TEXTURE_USAGE_TEXTURE_BINDING));
-    AT(dvz_drp2_stream_create_texture_sampler_bind_group(stream, 13, 100, 2, 200));
-    AT(dvz_drp2_stream_create_texture_2d_usage(
-        stream, 1, 4, 4, DVZ_DRP2_TEXTURE_USAGE_RENDER_ATTACHMENT));
-    AT(dvz_drp2_stream_begin_command_encoder(stream, 20));
-    AT(dvz_drp2_stream_begin_render_pass(stream, 21, 20, 1));
-    AT(dvz_drp2_stream_set_pipeline(stream, 21, 10));
-    AT(dvz_drp2_stream_set_bind_group(stream, 21, 0, 13));
-    AT(dvz_drp2_stream_draw(stream, 21, 3, 1, 0, 0));
-    AT(dvz_drp2_stream_end_render_pass(stream, 21));
-    AT(dvz_drp2_stream_finish_command_encoder(stream, 20, 22));
-    AT(dvz_drp2_stream_destroy_bind_group(stream, 13));
+        AT(dvz_drp2_stream_hello_renderer(stream, "test-client"));
+        AT(dvz_drp2_stream_renderer_hello_reply(stream, "test-renderer"));
+        AT(dvz_drp2_stream_create_sampler(stream, 200));
+        AT(dvz_drp2_stream_create_texture_sampler_bind_group_layout(stream, 100));
+        AT(dvz_drp2_stream_create_shader_module(stream, 9000, "VERTEX", "@vertex fn main() {}"));
+        AT(dvz_drp2_stream_create_shader_module(stream, 9001, "FRAGMENT", "@fragment fn main() {}"));
+        AT(drp2_test_create_render_pipeline_with_bind_group_layout(
+            stream, 10, 9000, 9001, 0, 100));
+        AT(dvz_drp2_stream_create_texture_2d_usage(
+            stream, 2, 2, 2, DVZ_DRP2_TEXTURE_USAGE_TEXTURE_BINDING));
+        AT(dvz_drp2_stream_create_texture_sampler_bind_group(stream, 13, 100, 2, 200));
+        AT(dvz_drp2_stream_create_texture_2d_usage(
+            stream, 1, 4, 4, DVZ_DRP2_TEXTURE_USAGE_RENDER_ATTACHMENT));
+        AT(dvz_drp2_stream_begin_command_encoder(stream, 20));
+        AT(dvz_drp2_stream_begin_render_pass(stream, 21, 20, 1));
+        AT(dvz_drp2_stream_set_pipeline(stream, 21, 10));
+        AT(dvz_drp2_stream_set_bind_group(stream, 21, 0, 13));
+        AT(dvz_drp2_stream_draw(stream, 21, 3, 1, 0, 0));
+        AT(dvz_drp2_stream_end_render_pass(stream, 21));
+        AT(dvz_drp2_stream_finish_command_encoder(stream, 20, 22));
+        if (submitted)
+            AT(dvz_drp2_stream_queue_submit(stream, 22, 23));
+        const uint32_t destroy_index = dvz_drp2_stream_count(stream);
+        AT(dvz_drp2_stream_destroy_bind_group(stream, 13));
 
-    DvzDrp2ValidationResult result = dvz_drp2_validate_stream(stream);
-    AT(!result.ok);
-    AT(result.code == DVZ_DRP2_VALIDATION_USAGE);
-    AT(result.command_index == 17);
+        DvzDrp2ValidationResult result = dvz_drp2_validate_stream(stream);
+        AT(!result.ok);
+        AT(result.code == DVZ_DRP2_VALIDATION_USAGE);
+        AT(result.command_index == destroy_index);
 
-    dvz_drp2_stream_destroy(stream);
+        dvz_drp2_stream_destroy(stream);
+    }
     return 0;
 }
 
@@ -2345,5 +2351,118 @@ int test_drp2_runtime_rejects_destroy_live_shader_module(TstContext* suite, cons
     AT(result.command_index == 5);
 
     dvz_drp2_stream_destroy(stream);
+    return 0;
+}
+
+
+/* Recording A and B independently retain the same group until both QueueSubmits. */
+int test_drp2_runtime_buffer_bind_group_retirement(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzDrp2RuntimeConfig cfg = dvz_drp2_runtime_vklite_config(NULL, NULL);
+    cfg.semantic_only = true;
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&cfg);
+    ANN(runtime);
+    DvzDrp2CommandStream* setup = dvz_drp2_stream();
+    ANN(setup);
+    AT(dvz_drp2_stream_hello_renderer(setup, "test-client"));
+    AT(dvz_drp2_stream_renderer_hello_reply(setup, "test-renderer"));
+    AT(dvz_drp2_stream_create_storage_bind_group_layout(setup, 100));
+    AT(dvz_drp2_stream_create_shader_module(setup, 9000, "COMPUTE", "@compute fn main() {}"));
+    AT(dvz_drp2_stream_create_compute_pipeline_with_bind_group_layout(setup, 10, 9000, 100));
+    AT(dvz_drp2_stream_create_buffer(setup, 2, 64, DVZ_DRP2_BUFFER_USAGE_STORAGE));
+    AT(dvz_drp2_stream_create_buffer(setup, 3, 64, DVZ_DRP2_BUFFER_USAGE_STORAGE));
+    AT(dvz_drp2_stream_create_storage_bind_group(setup, 101, 100, 2, 3, 64));
+    for (uint64_t encoder = 20; encoder <= 30; encoder += 10)
+    {
+        AT(dvz_drp2_stream_begin_command_encoder(setup, encoder));
+        AT(dvz_drp2_stream_begin_compute_pass(setup, encoder + 1, encoder));
+        AT(dvz_drp2_stream_set_pipeline(setup, encoder + 1, 10));
+        AT(dvz_drp2_stream_set_bind_group(setup, encoder + 1, 0, 101));
+        AT(dvz_drp2_stream_dispatch_workgroups(setup, encoder + 1, 1, 1, 1));
+        AT(dvz_drp2_stream_end_compute_pass(setup, encoder + 1));
+        AT(dvz_drp2_stream_finish_command_encoder(setup, encoder, encoder + 2));
+    }
+    DvzDrp2ValidationResult result = dvz_drp2_runtime_execute(runtime, setup);
+    AT(result.ok);
+    dvz_drp2_stream_destroy(setup);
+    DvzDrp2CommandStream* retire = dvz_drp2_stream();
+    AT(retire != NULL && dvz_drp2_stream_destroy_bind_group(retire, 101));
+    for (uint32_t submitted = 0; submitted <= 2; submitted++)
+    {
+        result = dvz_drp2_runtime_execute(runtime, retire);
+        if (submitted < 2)
+        {
+            AT(!result.ok && result.code == DVZ_DRP2_VALIDATION_USAGE);
+            DvzDrp2CommandStream* submit = dvz_drp2_stream();
+            AT(submit != NULL);
+            AT(dvz_drp2_stream_queue_submit(submit, submitted == 0 ? 22 : 32, 40 + submitted));
+            result = dvz_drp2_runtime_execute(runtime, submit);
+            AT(result.ok); // a rejected retirement left the prior recordings usable
+            dvz_drp2_stream_destroy(submit);
+        }
+        else
+            AT(result.ok);
+    }
+    result = dvz_drp2_runtime_execute(runtime, retire);
+    AT(!result.ok && result.code == DVZ_DRP2_VALIDATION_INVALID_STATE);
+    dvz_drp2_stream_destroy(retire);
+
+    DvzDrp2CommandStream* bind = dvz_drp2_stream();
+    ANN(bind);
+    AT(dvz_drp2_stream_begin_command_encoder(bind, 50));
+    AT(dvz_drp2_stream_begin_compute_pass(bind, 51, 50));
+    AT(dvz_drp2_stream_set_pipeline(bind, 51, 10));
+    AT(dvz_drp2_stream_set_bind_group(bind, 51, 0, 101));
+    result = dvz_drp2_runtime_execute(runtime, bind);
+    AT(!result.ok && result.code == DVZ_DRP2_VALIDATION_INVALID_STATE);
+    AT(result.command_index == 3);
+    dvz_drp2_stream_destroy(bind);
+
+    // An open capture and a finished-but-unsubmitted capture both retain a fresh group.
+    DvzDrp2CommandStream* open = dvz_drp2_stream();
+    AT(open != NULL && dvz_drp2_stream_create_storage_bind_group(open, 102, 100, 2, 3, 64));
+    AT(dvz_drp2_stream_begin_command_encoder(open, 60));
+    AT(dvz_drp2_stream_begin_compute_pass(open, 61, 60));
+    AT(dvz_drp2_stream_set_pipeline(open, 61, 10));
+    AT(dvz_drp2_stream_set_bind_group(open, 61, 0, 102));
+    result = dvz_drp2_runtime_execute(runtime, open);
+    AT(result.ok);
+    dvz_drp2_stream_destroy(open);
+    retire = dvz_drp2_stream();
+    AT(retire != NULL && dvz_drp2_stream_destroy_bind_group(retire, 102));
+    result = dvz_drp2_runtime_execute(runtime, retire);
+    AT(!result.ok && result.code == DVZ_DRP2_VALIDATION_USAGE);
+    DvzDrp2CommandStream* finish = dvz_drp2_stream();
+    AT(finish != NULL && dvz_drp2_stream_end_compute_pass(finish, 61));
+    AT(dvz_drp2_stream_finish_command_encoder(finish, 60, 62));
+    result = dvz_drp2_runtime_execute(runtime, finish);
+    AT(result.ok);
+    dvz_drp2_stream_destroy(finish);
+    result = dvz_drp2_runtime_execute(runtime, retire);
+    AT(!result.ok && result.code == DVZ_DRP2_VALIDATION_USAGE);
+    DvzDrp2CommandStream* submit = dvz_drp2_stream();
+    AT(submit != NULL && dvz_drp2_stream_queue_submit(submit, 62, 63));
+    result = dvz_drp2_runtime_execute(runtime, submit);
+    AT(result.ok);
+    dvz_drp2_stream_destroy(submit);
+    result = dvz_drp2_runtime_execute(runtime, retire);
+    AT(result.ok);
+    dvz_drp2_stream_destroy(retire);
+
+    DvzDrp2CommandStream* wrong = dvz_drp2_stream();
+    AT(wrong != NULL && dvz_drp2_stream_destroy_bind_group(wrong, 2));
+    result = dvz_drp2_runtime_execute(runtime, wrong);
+    AT(!result.ok && result.code == DVZ_DRP2_VALIDATION_INVALID_STATE);
+    dvz_drp2_stream_destroy(wrong);
+
+    // Layouts/pipelines keep their existing conservative submitted-work protection.
+    DvzDrp2CommandStream* layout = dvz_drp2_stream();
+    AT(layout != NULL && dvz_drp2_stream_destroy_bind_group_layout(layout, 100));
+    result = dvz_drp2_runtime_execute(runtime, layout);
+    AT(!result.ok && result.code == DVZ_DRP2_VALIDATION_USAGE);
+    dvz_drp2_stream_destroy(layout);
+    dvz_drp2_runtime_destroy(runtime);
     return 0;
 }

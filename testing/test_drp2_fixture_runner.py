@@ -743,7 +743,7 @@ def test_drp2_fixture_runner_rejects_destroying_bind_group_still_referenced_by_s
     assert result.passed is True
     assert result.actual_phase == 'semantic_validation'
     assert result.actual_code == 'DRP2_ERR_USAGE'
-    assert result.actual_command_index == 19
+    assert result.actual_command_index == 20
 
 
 def test_drp2_fixture_runner_accepts_sampler_create_and_bind() -> None:
@@ -783,3 +783,42 @@ def test_drp2_fixture_runner_rejects_destroying_sampler_still_referenced_by_subm
     assert result.actual_phase == 'semantic_validation'
     assert result.actual_code == 'DRP2_ERR_USAGE'
     assert result.actual_command_index == 18
+
+
+def test_drp2_fixture_runner_accepts_submitted_buffer_group_retirement() -> None:
+    runner = DRP2FixtureRunner(Path(__file__).resolve().parents[1])
+    fixture = runner.root_dir / 'spec/drp2/fixtures/positive/destroy_submitted_buffer_bind_group.json'
+    result = runner.run_fixture(fixture)
+    assert result.passed is True
+    assert result.actual_outcome == 'success'
+
+
+def test_drp2_buffer_group_retirement_waits_for_every_recording() -> None:
+    root = Path(__file__).resolve().parents[1]
+    data = json.loads((root / 'spec/drp2/fixtures/positive/destroy_submitted_buffer_bind_group.json').read_text())
+    commands = data['commands']
+    begin = next(i for i, c in enumerate(commands) if c['cmd'] == 'BeginCommandEncoder')
+    submit = next(i for i, c in enumerate(commands) if c['cmd'] == 'QueueSubmit')
+    recording = json.loads(json.dumps(commands[begin:submit]))
+    for c in recording:
+        for field in ('id', 'encoder_id', 'pass_id', 'command_buffer_id'):
+            if field in c:
+                c[field] = {2: 30, 3: 31, 4: 32}.get(c[field], c[field])
+    validator = DRP2SemanticValidator()
+    validator.validate(commands[:submit] + recording)
+    retirement = commands[-1:]
+    for queue_submit in [commands[submit], {'cmd': 'QueueSubmit', 'command_buffer_ids': [32], 'submission_id': 33}]:
+        try:
+            validator.validate(retirement)
+        except SemanticFailure as failure:
+            assert failure.code == 'DRP2_ERR_USAGE'
+        else:
+            raise AssertionError('unsubmitted capture did not retain the group')
+        validator.validate([queue_submit])
+    validator.validate(retirement)
+    try:
+        validator.validate(retirement)
+    except SemanticFailure as failure:
+        assert failure.code == 'DRP2_ERR_DESTROYED_OBJECT'
+    else:
+        raise AssertionError('double destruction was accepted')

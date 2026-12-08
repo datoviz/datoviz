@@ -431,10 +431,10 @@ class DRP2SemanticValidator:
                 return True
         return False
 
-    def _buffer_has_pending_capture(self, buffer_id: int) -> bool:
-        """Return whether an open or unsubmitted capture retains a buffer."""
+    def _resource_has_pending_capture(self, kind: str, resource_id: int) -> bool:
+        """Return whether open or finished-but-unsubmitted work retains an object."""
 
-        token = ('buffer', buffer_id)
+        token = (kind, resource_id)
         for encoder in self.encoders.values():
             if encoder['state'] == 'open' and token in encoder['resources']:
                 return True
@@ -442,6 +442,9 @@ class DRP2SemanticValidator:
             if not command_buffer['submitted'] and token in command_buffer['resources']:
                 return True
         return False
+
+    def _buffer_has_pending_capture(self, buffer_id: int) -> bool:
+        return self._resource_has_pending_capture('buffer', buffer_id)
 
     def _buffer_has_pending_readback(self, buffer_id: int) -> bool:
         """Return whether a readback reply still retains a buffer."""
@@ -726,7 +729,17 @@ class DRP2SemanticValidator:
     def _handle_DestroyBindGroup(self, index: int, command: Dict[str, Any]) -> None:
         bind_group_id = command['bind_group_id']
         state = self._resolve_live(index, bind_group_id, 'bind_group')
-        if self._resource_in_use('bind_group', bind_group_id):
+        entries = state.data['entries']
+        buffer_backed = bool(entries) and all(
+            entry['resource_kind'] == 'buffer'
+            and entry['binding_type'] in ('uniform_buffer', 'storage_buffer')
+            for entry in entries
+        )
+        retained = (
+            self._resource_has_pending_capture('bind_group', bind_group_id)
+            if buffer_backed else self._resource_in_use('bind_group', bind_group_id)
+        )
+        if retained:
             raise SemanticFailure(
                 'DRP2_ERR_USAGE',
                 index,

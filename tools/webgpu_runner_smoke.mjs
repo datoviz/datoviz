@@ -1513,9 +1513,920 @@ async function smokePacketSessionValidation(Drp2WebGpuRuntime, executeDrp2Stream
   });
 }
 
+// ---------------------------------------------------------------------------------------------
+// Buffer-backed bind-group retirement: controlled-promise fake GPU.
+// ---------------------------------------------------------------------------------------------
+
+function controlledPromise() {
+  let resolve = null;
+  let reject = null;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function flushMicrotasks() {
+  await new Promise((resolve) => setImmediate(resolve));
+}
+
+// Fresh fake device per case. GPU objects have distinct identities; bound groups are recorded.
+// completion: 'controlled' | 'auto' | 'missing' | 'reject' | 'throw' (mutable via fake.completion).
+function makeOwnershipDevice(completion = 'controlled') {
+  const fake = {
+    completion,
+    proofs: [],
+    bound: [],
+    buffers: [],
+    lost: controlledPromise(),
+    throwNextSubmit: false,
+    scopeErrors: 0,
+    submits: 0,
+    proofCalls: 0,
+  };
+  let sequence = 0;
+  const computePass = () => ({
+    setPipeline() {},
+    setBindGroup(slot, group) {
+      fake.bound.push({ slot, group });
+    },
+    dispatchWorkgroups() {},
+    end() {},
+  });
+  const queue = {
+    writeBuffer() {},
+    writeTexture() {},
+    submit() {
+      if (fake.throwNextSubmit) {
+        fake.throwNextSubmit = false;
+        throw new Error('fake queue submit failure');
+      }
+      fake.submits++;
+    },
+  };
+  Object.defineProperty(queue, 'onSubmittedWorkDone', {
+    enumerable: true,
+    get() {
+      if (fake.completion === 'missing') {
+        return undefined;
+      }
+      return () => {
+        fake.proofCalls++;
+        switch (fake.completion) {
+          case 'auto':
+            return Promise.resolve();
+          case 'reject':
+            return Promise.reject(new Error('fake completion rejection'));
+          case 'throw':
+            throw new Error('fake completion throw');
+          // Malformed methods: returns that are not queue-completion promises.
+          case 'undefined':
+            return undefined;
+          case 'value':
+            return 42;
+          case 'object':
+            return {};
+          case 'then-throws':
+            return Object.defineProperty({}, 'then', {
+              get() {
+                throw new Error('fake then accessor throw');
+              },
+            });
+          default: {
+            const proof = controlledPromise();
+            fake.proofs.push(proof);
+            return proof.promise;
+          }
+        }
+      };
+    },
+  });
+  fake.device = {
+    ...device,
+    queue,
+    lost: fake.lost.promise,
+    createBuffer(desc = {}) {
+      const buffer = {
+        gpuBuffer: ++sequence,
+        size: desc.size ?? 0,
+        destroyCount: 0,
+        destroy() {
+          this.destroyCount++;
+        },
+        async mapAsync() {},
+        getMappedRange(_offset = 0, size = desc.size ?? 0) {
+          return new ArrayBuffer(size);
+        },
+        unmap() {},
+      };
+      fake.buffers.push(buffer);
+      return buffer;
+    },
+    createBindGroupLayout() {
+      return { gpuLayout: ++sequence };
+    },
+    createBindGroup(desc) {
+      return { gpuBindGroup: ++sequence, desc };
+    },
+    createCommandEncoder() {
+      return {
+        beginComputePass: computePass,
+        beginRenderPass: () => pass(),
+        copyBufferToBuffer() {},
+        copyBufferToTexture() {},
+        copyTextureToBuffer() {},
+        copyTextureToTexture() {},
+        finish() {
+          return {};
+        },
+      };
+    },
+    async popErrorScope() {
+      if (fake.scopeErrors > 0) {
+        fake.scopeErrors--;
+        return { message: 'fake validation error' };
+      }
+      return null;
+    },
+  };
+  return fake;
+}
+
+const OWN = {
+  layoutDyn: 200, layoutOne: 201, layoutSampler: 202, layoutSolo: 203, layoutSolo2: 204, layoutEmpty: 205,
+  shader: 210, pipelineDyn: 220, pipelineOne: 221, pipelineSolo: 222, pipelineEmpty: 223,
+  groupEmpty: 256,
+  bufferB: 230, bufferC: 231, bufferD: 232, bufferE: 233, bufferF: 234, sampler: 240,
+  groupMulti: 250, groupShared: 251, groupSampler: 252, groupSolo: 253, groupOne: 254, groupSolo2: 255,
+};
+
+function uniformEntry(binding, bufferId, extra = {}) {
+  return {
+    binding, binding_type: 'uniform_buffer', resource_kind: 'buffer',
+    resource_id: bufferId, offset: 0, size: 16, ...extra,
+  };
+}
+
+function oneBufferGroup(id, layoutId, bufferId) {
+  return { cmd: 'CreateBindGroup', id, bind_group_layout_id: layoutId, entries: [uniformEntry(0, bufferId)] };
+}
+
+function ownershipSetup() {
+  const uniformLayout = (id) => ({
+    cmd: 'CreateBindGroupLayout', id, entries: [{ binding: 0, binding_type: 'uniform_buffer' }],
+  });
+  return [
+    {
+      cmd: 'CreateBindGroupLayout', id: OWN.layoutDyn, entries: [
+        { binding: 0, binding_type: 'uniform_buffer', has_dynamic_offset: true },
+        { binding: 1, binding_type: 'uniform_buffer' },
+      ],
+    },
+    uniformLayout(OWN.layoutOne),
+    { cmd: 'CreateBindGroupLayout', id: OWN.layoutSampler, entries: [{ binding: 0, binding_type: 'sampler' }] },
+    uniformLayout(OWN.layoutSolo),
+    uniformLayout(OWN.layoutSolo2),
+    { cmd: 'CreateBindGroupLayout', id: OWN.layoutEmpty, entries: [] },
+    {
+      cmd: 'CreateShaderModule', id: OWN.shader, stage: 'COMPUTE', format: 'wgsl',
+      entry_point: 'main', code: '@compute @workgroup_size(1) fn main() {}',
+    },
+    {
+      cmd: 'CreateComputePipeline', id: OWN.pipelineDyn, compute_shader_module_id: OWN.shader,
+      bind_group_layout_ids: [OWN.layoutDyn, OWN.layoutSampler],
+    },
+    {
+      cmd: 'CreateComputePipeline', id: OWN.pipelineOne, compute_shader_module_id: OWN.shader,
+      bind_group_layout_ids: [OWN.layoutOne, OWN.layoutSampler],
+    },
+    {
+      cmd: 'CreateComputePipeline', id: OWN.pipelineEmpty, compute_shader_module_id: OWN.shader,
+      bind_group_layout_ids: [OWN.layoutEmpty, OWN.layoutSampler],
+    },
+    { cmd: 'CreateBuffer', id: OWN.bufferB, size: 1024, usage: ['UNIFORM'] },
+    { cmd: 'CreateBuffer', id: OWN.bufferC, size: 256, usage: ['UNIFORM'] },
+    { cmd: 'CreateBuffer', id: OWN.bufferD, size: 256, usage: ['UNIFORM'] },
+    { cmd: 'CreateBuffer', id: OWN.bufferE, size: 256, usage: ['UNIFORM'] },
+    { cmd: 'CreateBuffer', id: OWN.bufferF, size: 256, usage: ['UNIFORM'] },
+    { cmd: 'CreateSampler', id: OWN.sampler },
+    {
+      cmd: 'CreateBindGroup', id: OWN.groupMulti, bind_group_layout_id: OWN.layoutDyn,
+      entries: [uniformEntry(0, OWN.bufferB), uniformEntry(1, OWN.bufferC)],
+    },
+    // Shares buffer B with the multi-buffer group.
+    oneBufferGroup(OWN.groupShared, OWN.layoutOne, OWN.bufferB),
+    {
+      cmd: 'CreateBindGroup', id: OWN.groupSampler, bind_group_layout_id: OWN.layoutSampler,
+      entries: [{ binding: 0, binding_type: 'sampler', resource_kind: 'sampler', resource_id: OWN.sampler }],
+    },
+    oneBufferGroup(OWN.groupSolo, OWN.layoutSolo, OWN.bufferD),
+    oneBufferGroup(OWN.groupOne, OWN.layoutOne, OWN.bufferC),
+    oneBufferGroup(OWN.groupSolo2, OWN.layoutSolo2, OWN.bufferF),
+    { cmd: 'CreateBindGroup', id: OWN.groupEmpty, bind_group_layout_id: OWN.layoutEmpty, entries: [] },
+  ];
+}
+
+// One compute capture binding `groupId` at slot 0 and the sampler group at slot 1.
+function ownershipRecord(encoderId, commandBufferId, groupId, pipelineId, offsets = undefined, finish = true) {
+  const passId = encoderId + 1;
+  const commands = [
+    { cmd: 'BeginCommandEncoder', id: encoderId },
+    { cmd: 'BeginComputePass', id: passId, encoder_id: encoderId },
+    { cmd: 'SetPipeline', pass_id: passId, pipeline_id: pipelineId },
+    {
+      cmd: 'SetBindGroup', pass_id: passId, slot: 0, bind_group_id: groupId,
+      ...(offsets === undefined ? {} : { dynamic_offsets: offsets }),
+    },
+    { cmd: 'SetBindGroup', pass_id: passId, slot: 1, bind_group_id: OWN.groupSampler },
+    { cmd: 'DispatchWorkgroups', pass_id: passId, x: 1, y: 1, z: 1 },
+  ];
+  if (finish) {
+    commands.push(
+      { cmd: 'EndComputePass', pass_id: passId },
+      { cmd: 'FinishCommandEncoder', encoder_id: encoderId, command_buffer_id: commandBufferId },
+    );
+  }
+  return commands;
+}
+
+function ownershipFrame(encoderId, commandBufferId, groupId, pipelineId, offsets = undefined) {
+  return [
+    ...ownershipRecord(encoderId, commandBufferId, groupId, pipelineId, offsets),
+    { cmd: 'QueueSubmit', command_buffer_ids: [commandBufferId] },
+  ];
+}
+
+function destroyGroup(id) {
+  return { cmd: 'DestroyBindGroup', bind_group_id: id };
+}
+
+const INVALID_TAIL = { cmd: 'DestroyBuffer', buffer_id: 999 };
+
+let OwnershipRuntime = null;
+
+async function ownershipRuntime(fake) {
+  const runtime = new OwnershipRuntime(fake.device, context, 'bgra8unorm', { canvas: fakeCanvas });
+  await runtime.load({ commands: [...header, ...ownershipSetup()] });
+  return runtime;
+}
+
+// Frame-phase execution under the chosen submitted-reference policy.
+async function runFrame(runtime, commands, retireSubmittedRefs = false) {
+  await runtime.update({ commands: [], setup_command_count: 0 });
+  runtime.frameCommands = commands;
+  return await runtime.render({ retireSubmittedRefs });
+}
+
+// Setup/update-phase execution (checked, replaceExistingResources).
+async function runUpdate(runtime, commands) {
+  return await runtime.update({ commands, setup_command_count: commands.length });
+}
+
+function boundGroupsFor(fake, groupId) {
+  return fake.bound.filter((item) => item.slot === 0 && item.group.desc.label === `${groupId}:set`)
+    .map((item) => item.group);
+}
+
+function heldVariantsFor(ownership, record) {
+  const held = [];
+  for (const submission of ownership.submissions) {
+    for (const variant of submission.variants) {
+      if (variant.record === record) {
+        held.push(variant);
+      }
+    }
+  }
+  return held;
+}
+
+// Deterministic structural reachability; no GC is forced or assumed.
+function reachableFrom(roots, target) {
+  const seen = new Set();
+  const stack = [...roots];
+  while (stack.length > 0) {
+    const value = stack.pop();
+    if (value === null || typeof value !== 'object') {
+      continue;
+    }
+    if (value === target) {
+      return true;
+    }
+    if (seen.has(value)) {
+      continue;
+    }
+    seen.add(value);
+    if (value instanceof Map) {
+      for (const [key, item] of value) {
+        stack.push(key, item);
+      }
+    } else if (value instanceof Set) {
+      for (const item of value) {
+        stack.push(item);
+      }
+    } else {
+      stack.push(...Object.values(value));
+    }
+  }
+  return false;
+}
+
+function ownershipRoots(ownership) {
+  return [ownership.retirements, ownership.quarantined, ownership.submissions];
+}
+
+function expectEqual(actual, expected, label) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a !== e) {
+    throw new Error(`${label}: expected ${e}, got ${a}`);
+  }
+}
+
+function expectSame(actual, expected, label) {
+  if (actual !== expected) {
+    throw new Error(`${label}: object identity changed`);
+  }
+}
+
+async function expectStreamFailure(promiseFactory, expectedText, expectedCode = undefined) {
+  try {
+    await promiseFactory();
+  } catch (error) {
+    if (!String(error.message).includes(expectedText)) {
+      throw new Error(`expected "${expectedText}" failure, got "${error.message}"`);
+    }
+    if (expectedCode !== undefined && error.code !== expectedCode) {
+      throw new Error(`expected code ${expectedCode}, got ${error.code} (${error.message})`);
+    }
+    return;
+  }
+  throw new Error(`expected "${expectedText}" failure`);
+}
+
+function retired(runtime) {
+  return runtime.resourceStats().retiredBindGroups;
+}
+
+let ownershipSnapshot = null;
+
+async function smokeRetirementActualVariants() {
+  const fake = makeOwnershipDevice();
+  const runtime = await ownershipRuntime(fake);
+  const state = runtime.state;
+  const multi = state.objects.get(OWN.groupMulti);
+  const oldB = state.buffers.get(OWN.bufferB);
+  const bufferC = state.buffers.get(OWN.bufferC);
+
+  await runFrame(runtime, ownershipFrame(10, 12, OWN.groupMulti, OWN.pipelineDyn, [0]));
+  await runFrame(runtime, ownershipFrame(20, 22, OWN.groupMulti, OWN.pipelineDyn, [256]));
+  // New buffer generation between captures.
+  await runUpdate(runtime, [{ cmd: 'CreateBuffer', id: OWN.bufferB, size: 1024, usage: ['UNIFORM'] }]);
+  const newB = state.buffers.get(OWN.bufferB);
+  await runFrame(runtime, ownershipFrame(30, 32, OWN.groupMulti, OWN.pipelineDyn, [0]));
+  await runFrame(runtime, ownershipFrame(40, 42, OWN.groupShared, OWN.pipelineOne));
+  expectEqual([fake.proofCalls, fake.proofs.length], [4, 4], 'one nonblocking proof per submission');
+
+  const bound = boundGroupsFor(fake, OWN.groupMulti);
+  expectEqual(new Set(bound).size, 3, 'three distinct actual GPU variants were bound');
+  if (bound.includes(multi.object.bindGroup)) {
+    throw new Error('creation-time group was unexpectedly bound');
+  }
+
+  // Nonblocking retirement returns before any proof resolves.
+  await runFrame(runtime, [destroyGroup(OWN.groupMulti)]);
+  expectEqual(fake.proofs.length, 4, 'retirement adds no extra wait or proof');
+  let ownership = ownershipSnapshot(fake.device);
+  const held = heldVariantsFor(ownership, multi);
+  expectEqual(held.length, 3, 'held variants for the retired group');
+  for (let i = 0; i < 3; i++) {
+    expectSame(held[i].bindGroup, bound[i], `held variant ${i}`);
+    const descBuffers = bound[i].desc.entries.map((entry) => entry.resource.buffer);
+    expectEqual(held[i].buffers.length, 2, `variant ${i} buffer count`);
+    expectSame(held[i].buffers[0], descBuffers[0], `variant ${i} buffer B generation`);
+    expectSame(held[i].buffers[1], bufferC, `variant ${i} buffer C`);
+  }
+  expectSame(held[0].buffers[0], oldB, 'first capture keeps the old B generation');
+  expectSame(held[1].buffers[0], oldB, 'second capture keeps the old B generation');
+  expectSame(held[2].buffers[0], newB, 'third capture keeps the new B generation');
+  let stats = retired(runtime);
+  expectEqual(
+    [stats.pending, stats.retainedGroups, stats.retainedDependencyRefs, stats.retainedDependencyObjects,
+      stats.retiredBoundVariants, stats.retainedBoundVariants],
+    [1, 1, 3, 3, 3, 4],
+    'retired group, layout/B/C dependencies and actual variants stay owned',
+  );
+
+  // Logical rejection.
+  await expectStreamFailure(
+    () => runFrame(runtime, ownershipFrame(50, 52, OWN.groupMulti, OWN.pipelineDyn, [0])),
+    `unknown bind group ${OWN.groupMulti}`, 'DRP2_ERR_INVALID_ID');
+  await expectStreamFailure(
+    () => runFrame(runtime, [destroyGroup(OWN.groupMulti)]), 'is destroyed', 'DRP2_ERR_DESTROYED_OBJECT');
+  // The live sibling sharing buffer B stays bindable; other classes keep their rule.
+  await runFrame(runtime, ownershipFrame(60, 62, OWN.groupShared, OWN.pipelineOne));
+  await expectStreamFailure(
+    () => runFrame(runtime, [destroyGroup(OWN.groupSampler)]), 'still referenced by submitted work');
+  await expectStreamFailure(
+    () => runFrame(runtime, [{ cmd: 'DestroyComputePipeline', compute_pipeline_id: OWN.pipelineDyn }]),
+    'still referenced by submitted work');
+
+  const capturedEntry = ownership.retirements[0];
+  const capturedSubmissions = ownership.submissions.filter((submission) =>
+    submission.variants.some((variant) => variant.record === multi));
+  expectEqual(capturedSubmissions.length, 3, 'three submissions own the retired variants');
+  if (capturedEntry.state !== null) {
+    throw new Error('committed retirement keeps a rollback-only session link');
+  }
+
+  // A later submission's proof releases nothing that an earlier pending submission still uses.
+  fake.proofs[2].resolve();
+  await flushMicrotasks();
+  stats = retired(runtime);
+  expectEqual([stats.pending, stats.retiredBoundVariants], [1, 2], 'partial proof keeps the retirement');
+  fake.proofs[0].resolve();
+  fake.proofs[1].resolve();
+  await flushMicrotasks();
+  stats = retired(runtime);
+  expectEqual(
+    [stats.pending, stats.retainedGroups, stats.retainedDependencyRefs, stats.retiredBoundVariants,
+      stats.released],
+    [0, 0, 0, 0, 1],
+    'last covering proof releases group, dependencies and variants once',
+  );
+  ownership = ownershipSnapshot(fake.device);
+  expectEqual(heldVariantsFor(ownership, multi).length, 0, 'no retired variant held');
+  expectEqual(multi.object, null, 'tombstone keeps no heavyweight object');
+  // Exact reference clearing, independent of aggregate counters.
+  expectEqual(
+    [capturedEntry.object, capturedEntry.dependencies.length, capturedEntry.dependencyObjects.length,
+      capturedEntry.state, multi.retirement],
+    [null, 0, 0, null, null],
+    'released entry holds no group, dependency or session references',
+  );
+  for (const submission of capturedSubmissions) {
+    expectEqual([submission.variants.length, submission.groups.size], [0, 0], 'proved submission cleared');
+  }
+  for (const variant of bound) {
+    if (reachableFrom(ownershipRoots(ownership), variant)) {
+      throw new Error('released retired variant is still owned');
+    }
+  }
+  // Only the live sibling's own creation-time group may still reference the old B generation.
+  if (reachableFrom([ownership.retirements, ownership.quarantined], oldB)) {
+    throw new Error('old buffer generation is still owned by a retirement');
+  }
+  for (const proof of fake.proofs.slice(3)) {
+    proof.resolve();
+  }
+  await flushMicrotasks();
+  expectEqual(retired(runtime).retainedBoundVariants, 0, 'all submissions proved');
+}
+
+async function smokeRetirementCanonicalPolicy() {
+  // Canonical with proof: existing per-submit await only, immediate release at commit.
+  const auto = makeOwnershipDevice('auto');
+  const runtime = await ownershipRuntime(auto);
+  await runFrame(runtime, [
+    ...ownershipFrame(10, 12, OWN.groupOne, OWN.pipelineOne),
+    ...ownershipFrame(20, 22, OWN.groupOne, OWN.pipelineOne),
+    destroyGroup(OWN.groupOne),
+  ], true);
+  expectEqual(auto.proofCalls, auto.submits, 'canonical adds no wait beyond its per-submit await');
+  let stats = runtime.resourceStats();
+  expectEqual(
+    [stats.bindGroups, stats.refs.submitted, stats.retiredBindGroups.released,
+      stats.retiredBindGroups.retainedBoundVariants, stats.retiredBindGroups.proofRegistrations],
+    [6, 0, 1, 0, 0],
+    'canonical proof releases at commit',
+  );
+
+  for (const [mode, text, statKey] of [
+    ['missing', 'completion proof is unavailable', 'submissionsUnprovable'],
+    ['reject', 'completion proof failed', 'submissionsProofFailed'],
+    ['throw', 'completion proof failed', 'submissionsProofFailed'],
+    ['undefined', 'completion proof failed', 'submissionsProofFailed'],
+    ['value', 'completion proof failed', 'submissionsProofFailed'],
+    ['object', 'completion proof failed', 'submissionsProofFailed'],
+    ['then-throws', 'completion proof failed', 'submissionsProofFailed'],
+  ]) {
+    for (const retireSubmittedRefs of [true, false]) {
+      const fake = makeOwnershipDevice(mode);
+      const session = await ownershipRuntime(fake);
+      const frame = () => runFrame(
+        session, ownershipFrame(10, 12, OWN.groupOne, OWN.pipelineOne), retireSubmittedRefs);
+      const canonicalFailure = {
+        reject: 'fake completion rejection',
+        throw: 'fake completion throw',
+        'then-throws': 'fake then accessor throw',
+      }[mode] ?? 'queue completion proof is not a promise';
+      if (retireSubmittedRefs && mode !== 'missing') {
+        await expectStreamFailure(frame, canonicalFailure);
+      } else {
+        await frame();
+        await flushMicrotasks();
+      }
+      const label = `${mode} retireSubmittedRefs=${retireSubmittedRefs}`;
+      stats = session.resourceStats();
+      if (stats.refs.submitted === 0) {
+        throw new Error(`${label}: submitted references were cleared without proof`);
+      }
+      expectEqual(stats.retiredBindGroups[statKey], 1, `${label}: submission kept without proof`);
+      expectEqual(stats.retiredBindGroups.retainedBoundVariants, 1, `${label}: variant retained`);
+      await expectStreamFailure(
+        () => runFrame(session, [destroyGroup(OWN.groupOne)], retireSubmittedRefs), text, 'DRP2_ERR_USAGE');
+      expectEqual(session.state.bindGroups.has(OWN.groupOne), true, `${label}: group stays live`);
+      // A truly unused group still retires.
+      await runFrame(session, [destroyGroup(OWN.groupSolo)], retireSubmittedRefs);
+      expectEqual(session.resourceStats().retiredBindGroups.released, 1, `${label}: unused group released`);
+    }
+  }
+}
+
+async function smokeRetirementCaptureStates() {
+  const fake = makeOwnershipDevice();
+  const runtime = await ownershipRuntime(fake);
+  await expectStreamFailure(
+    () => runFrame(runtime, [
+      ...ownershipRecord(10, 12, OWN.groupOne, OWN.pipelineOne, undefined, false), destroyGroup(OWN.groupOne),
+    ]),
+    'still referenced by open work', 'DRP2_ERR_USAGE');
+  await expectStreamFailure(
+    () => runFrame(runtime, [
+      ...ownershipFrame(20, 22, OWN.groupOne, OWN.pipelineOne),
+      ...ownershipRecord(30, 32, OWN.groupOne, OWN.pipelineOne),
+      destroyGroup(OWN.groupOne),
+    ]),
+    'still referenced by recorded work', 'DRP2_ERR_USAGE');
+  expectEqual(runtime.state.bindGroups.has(OWN.groupOne), true, 'rejected destroy keeps the group live');
+  await runFrame(runtime, [
+    ...ownershipRecord(40, 42, OWN.groupOne, OWN.pipelineOne),
+    ...ownershipRecord(50, 52, OWN.groupOne, OWN.pipelineOne),
+    { cmd: 'QueueSubmit', command_buffer_ids: [42] },
+    { cmd: 'QueueSubmit', command_buffer_ids: [52] },
+    destroyGroup(OWN.groupOne),
+  ]);
+  expectEqual(runtime.state.bindGroups.has(OWN.groupOne), false, 'all captures submitted: logical retirement');
+  expectEqual(retired(runtime).pending, 1, 'retained until proof');
+
+  // Empty groups are not buffer-backed: the conservative submitted-work rule remains.
+  await runFrame(runtime, ownershipFrame(60, 62, OWN.groupEmpty, OWN.pipelineEmpty));
+  await expectStreamFailure(
+    () => runFrame(runtime, [destroyGroup(OWN.groupEmpty)]), 'still referenced by submitted work', 'DRP2_ERR_USAGE');
+  expectEqual(runtime.state.bindGroups.has(OWN.groupEmpty), true, 'empty group stays live');
+}
+
+function soloSnapshot(state, groupId, layoutId, bufferId) {
+  const group = state.objects.get(groupId);
+  const layout = state.objects.get(layoutId);
+  const buffer = state.objects.get(bufferId);
+  return {
+    group, layout, buffer,
+    groupObject: group.object,
+    layoutObject: layout.object,
+    bufferObject: buffer.object,
+    groupDependencies: group.dependencies.slice(),
+    layoutDependents: layout.dependents,
+    bufferDependents: buffer.dependents,
+  };
+}
+
+function expectSoloRestored(state, before, groupId, layoutId, bufferId, label) {
+  expectSame(state.objects.get(groupId), before.group, `${label}: group record`);
+  expectSame(state.objects.get(layoutId), before.layout, `${label}: layout record`);
+  expectSame(state.objects.get(bufferId), before.buffer, `${label}: buffer record`);
+  expectSame(state.bindGroups.get(groupId), before.groupObject, `${label}: group lookup`);
+  expectSame(state.bindGroupLayouts.get(layoutId), before.layoutObject, `${label}: layout lookup`);
+  expectSame(state.buffers.get(bufferId), before.bufferObject, `${label}: buffer lookup`);
+  expectSame(before.buffer.object, before.bufferObject, `${label}: buffer GPU object`);
+  expectEqual(
+    [before.group.destroyed, before.layout.destroyed, before.buffer.destroyed,
+      before.layout.dependents, before.buffer.dependents, before.bufferObject.destroyCount],
+    [false, false, false, before.layoutDependents, before.bufferDependents, 0],
+    `${label}: flags, counts and no irreversible destroy`,
+  );
+  expectEqual(before.group.dependencies.length, before.groupDependencies.length, `${label}: dependency count`);
+  before.group.dependencies.forEach((dependency, i) =>
+    expectSame(dependency, before.groupDependencies[i], `${label}: dependency ${i}`));
+}
+
+async function smokeRetirementRollbackClosure() {
+  const fake = makeOwnershipDevice();
+  const runtime = await ownershipRuntime(fake);
+  const state = runtime.state;
+  const before = soloSnapshot(state, OWN.groupSolo, OWN.layoutSolo, OWN.bufferD);
+  const registrations = retired(runtime).proofRegistrations;
+
+  // Retirement, then destruction of each real dependency, then a later failure.
+  await expectStreamFailure(() => runFrame(runtime, [
+    destroyGroup(OWN.groupSolo),
+    { cmd: 'DestroyBuffer', buffer_id: OWN.bufferD },
+    { cmd: 'DestroyBindGroupLayout', bind_group_layout_id: OWN.layoutSolo },
+    INVALID_TAIL,
+  ]), 'unknown buffer 999');
+  expectSoloRestored(state, before, OWN.groupSolo, OWN.layoutSolo, OWN.bufferD, 'retire-then-dependencies');
+
+  // Dependency destroyed before the retirement in the same failed transaction.
+  await expectStreamFailure(() => runFrame(runtime, [
+    { cmd: 'DestroyBuffer', buffer_id: OWN.bufferD },
+    destroyGroup(OWN.groupSolo),
+    INVALID_TAIL,
+  ]), 'unknown buffer 999');
+  expectSoloRestored(state, before, OWN.groupSolo, OWN.layoutSolo, OWN.bufferD, 'dependency-then-retire');
+
+  // Replacement of a dependency in the failed transaction.
+  const replacementCount = fake.buffers.length;
+  await expectStreamFailure(() => runUpdate(runtime, [
+    { cmd: 'CreateBuffer', id: OWN.bufferD, size: 256, usage: ['UNIFORM'] },
+    destroyGroup(OWN.groupSolo),
+    INVALID_TAIL,
+  ]), 'unknown buffer 999');
+  expectSoloRestored(state, before, OWN.groupSolo, OWN.layoutSolo, OWN.bufferD, 'replace-then-retire');
+  expectEqual(fake.buffers[replacementCount].destroyCount, 1, 'failed replacement buffer destroyed');
+
+  // Error-scope failure after the callback succeeded, through the setup/update path.
+  fake.scopeErrors = 1;
+  await expectStreamFailure(() => runUpdate(runtime, [
+    destroyGroup(OWN.groupSolo),
+    { cmd: 'DestroyBuffer', buffer_id: OWN.bufferD },
+    { cmd: 'DestroyBindGroupLayout', bind_group_layout_id: OWN.layoutSolo },
+  ]), 'fake validation error');
+  expectSoloRestored(state, before, OWN.groupSolo, OWN.layoutSolo, OWN.bufferD, 'error-scope');
+
+  // Journaled ids cannot be displaced inside the uncommitted transaction.
+  await expectStreamFailure(() => runFrame(runtime, [
+    destroyGroup(OWN.groupSolo),
+    oneBufferGroup(OWN.groupSolo, OWN.layoutSolo, OWN.bufferD),
+  ]), 'destruction is not committed yet', 'DRP2_ERR_DUPLICATE_ID');
+  expectSoloRestored(state, before, OWN.groupSolo, OWN.layoutSolo, OWN.bufferD, 'unused group displacement');
+  await expectStreamFailure(() => runFrame(runtime, [
+    destroyGroup(OWN.groupSolo),
+    { cmd: 'DestroyBindGroupLayout', bind_group_layout_id: OWN.layoutSolo },
+    { cmd: 'CreateBindGroupLayout', id: OWN.layoutSolo, entries: [{ binding: 0, binding_type: 'uniform_buffer' }] },
+  ]), 'destruction is not committed yet', 'DRP2_ERR_DUPLICATE_ID');
+  expectSoloRestored(state, before, OWN.groupSolo, OWN.layoutSolo, OWN.bufferD, 'layout displacement');
+  expectEqual(retired(runtime).proofRegistrations, registrations, 'failed transactions register no proof');
+  expectEqual(retired(runtime).released, 0, 'failed transactions release nothing');
+
+  // Outside the retirement closure the pre-existing non-transactional outcome is unchanged.
+  const unrelated = state.buffers.get(OWN.bufferE);
+  await expectStreamFailure(() => runFrame(runtime, [
+    { cmd: 'DestroyBuffer', buffer_id: OWN.bufferE }, INVALID_TAIL,
+  ]), 'unknown buffer 999');
+  expectEqual([state.buffers.has(OWN.bufferE), unrelated.destroyCount], [false, 1], 'unrelated destroy kept');
+
+  // Subsequent successful real use of the restored group, layout and buffer.
+  await runUpdate(runtime, [{
+    cmd: 'CreateComputePipeline', id: OWN.pipelineSolo, compute_shader_module_id: OWN.shader,
+    bind_group_layout_ids: [OWN.layoutSolo, OWN.layoutSampler],
+  }]);
+  await runFrame(runtime, ownershipFrame(10, 12, OWN.groupSolo, OWN.pipelineSolo));
+  const used = boundGroupsFor(fake, OWN.groupSolo).at(-1);
+  expectSame(used.desc.entries[0].resource.buffer, before.bufferObject, 'restored buffer is the one bound');
+
+  // A committed transaction destroys dependencies physically exactly once.
+  const solo2 = soloSnapshot(state, OWN.groupSolo2, OWN.layoutSolo2, OWN.bufferF);
+  await runFrame(runtime, [
+    destroyGroup(OWN.groupSolo2),
+    { cmd: 'DestroyBuffer', buffer_id: OWN.bufferF },
+    { cmd: 'DestroyBindGroupLayout', bind_group_layout_id: OWN.layoutSolo2 },
+  ]);
+  expectEqual(
+    [solo2.group.destroyed, solo2.buffer.destroyed, solo2.layout.destroyed, solo2.bufferObject.destroyCount,
+      solo2.group.object],
+    [true, true, true, 1, null],
+    'commit applies retirement and deferred dependency destruction once',
+  );
+  // A later execution may redefine a committed id under the existing tombstone rule.
+  await runUpdate(runtime, [{
+    cmd: 'CreateBindGroupLayout', id: OWN.layoutSolo2, entries: [{ binding: 0, binding_type: 'uniform_buffer' }],
+  }]);
+}
+
+async function smokeRetirementSessionOwnership() {
+  const fake = makeOwnershipDevice();
+  const runtime = await ownershipRuntime(fake);
+  const oldState = runtime.state;
+  const oldMulti = oldState.objects.get(OWN.groupMulti);
+  const unrelated = [
+    oldState.objects.get(OWN.groupSampler), oldState.objects.get(OWN.pipelineOne),
+    oldState.objects.get(OWN.bufferE), oldState.objects.get(OWN.groupSolo), oldState.buffers,
+  ];
+  await runFrame(runtime, ownershipFrame(10, 12, OWN.groupMulti, OWN.pipelineDyn, [0]));
+  await runFrame(runtime, [destroyGroup(OWN.groupMulti)]);
+  const assertDetached = (label) => {
+    const roots = ownershipRoots(ownershipSnapshot(fake.device));
+    if (!reachableFrom(roots, oldMulti)) {
+      throw new Error(`${label}: retired group is not owned`);
+    }
+    if (reachableFrom(roots, oldState)) {
+      throw new Error(`${label}: retirement owns the old execution state`);
+    }
+    unrelated.forEach((object, i) => {
+      if (reachableFrom(roots, object)) {
+        throw new Error(`${label}: unrelated old-session object ${i} is retained`);
+      }
+    });
+  };
+  assertDetached('committed pending retirement');
+
+  // Session replacement before the callback.
+  await runtime.load({ commands: [...header, ...ownershipSetup()] });
+  assertDetached('after reset');
+  expectEqual(retired(runtime).pending, 1, 'reset is not completion proof');
+  await runFrame(runtime, ownershipFrame(20, 22, OWN.groupMulti, OWN.pipelineDyn, [256]));
+  const newMulti = runtime.state.objects.get(OWN.groupMulti);
+
+  // A rejected proof quarantines without retaining the old session.
+  fake.proofs[0].reject(new Error('fake completion rejection'));
+  await flushMicrotasks();
+  expectEqual(
+    [retired(runtime).quarantined, retired(runtime).proofFailures, fake.proofCalls], [1, 1, 2],
+    'rejected proof quarantines without retry',
+  );
+  assertDetached('quarantined');
+  expectSame(runtime.state.objects.get(OWN.groupMulti), newMulti, 'new session untouched by stale callback');
+  expectEqual(newMulti.destroyed, false, 'new session group stays live');
+
+  // Device loss releases quarantined ownership; the new session's group is unaffected.
+  fake.lost.resolve({ reason: 'unknown' });
+  await flushMicrotasks();
+  expectEqual(
+    [retired(runtime).quarantined, retired(runtime).retainedBoundVariants, retired(runtime).released],
+    [0, 0, 1],
+    'device loss releases retained ownership',
+  );
+  expectEqual(runtime.state.bindGroups.has(OWN.groupMulti), true, 'new session lookup kept');
+  // Retirement after loss needs no proof.
+  await runFrame(runtime, [destroyGroup(OWN.groupMulti)]);
+  expectEqual(retired(runtime).released, 2, 'post-loss retirement releases at commit');
+  fake.proofs[1].resolve();
+  await flushMicrotasks();
+  expectEqual(retired(runtime).released, 2, 'late proof after loss does not release again');
+}
+
+async function smokeRetirementInFlightReset() {
+  const fake = makeOwnershipDevice();
+  const runtime = await ownershipRuntime(fake);
+  await runFrame(runtime, ownershipFrame(10, 12, OWN.groupOne, OWN.pipelineOne));
+  const oldState = runtime.state;
+  const oldOne = oldState.objects.get(OWN.groupOne);
+  await runtime.update({ commands: [], setup_command_count: 0 });
+  runtime.frameCommands = [
+    destroyGroup(OWN.groupOne),
+    ...ownershipFrame(20, 22, OWN.groupShared, OWN.pipelineOne),
+    INVALID_TAIL,
+  ];
+  const proofCount = fake.proofs.length;
+  const inFlight = runtime.render({ retireSubmittedRefs: true });
+  await flushMicrotasks();
+  expectEqual(fake.proofs.length, proofCount + 1, 'canonical submit awaits its existing proof');
+  await runtime.load({ commands: [...header, ...ownershipSetup()] });
+  fake.proofs[proofCount].resolve();
+  await expectStreamFailure(() => inFlight, 'unknown buffer 999');
+  expectEqual(oldOne.destroyed, true, 'closed session is not revived');
+  const roots = ownershipRoots(ownershipSnapshot(fake.device));
+  if (!reachableFrom(roots, oldOne) || reachableFrom(roots, oldState)) {
+    throw new Error('closed-session retirement ownership is wrong');
+  }
+  expectEqual(retired(runtime).pending, 1, 'closed-session retirement awaits the original capture proof');
+  fake.proofs[0].resolve();
+  await flushMicrotasks();
+  expectEqual([retired(runtime).pending, retired(runtime).released], [0, 1], 'released by its own proof');
+}
+
+async function smokeRetirementSubmitThrowAndBatches() {
+  const fake = makeOwnershipDevice();
+  const runtime = await ownershipRuntime(fake);
+  const one = runtime.state.objects.get(OWN.groupOne);
+  fake.throwNextSubmit = true;
+  await expectStreamFailure(
+    () => runFrame(runtime, ownershipFrame(10, 12, OWN.groupOne, OWN.pipelineOne)), 'fake queue submit failure');
+  const thrownVariant = boundGroupsFor(fake, OWN.groupOne)[0];
+  let held = heldVariantsFor(ownershipSnapshot(fake.device), one);
+  expectEqual(held.length, 1, 'possibly-submitted variant retained');
+  expectSame(held[0].bindGroup, thrownVariant, 'exact possibly-submitted variant');
+  await runFrame(runtime, [destroyGroup(OWN.groupOne)]);
+  expectEqual(retired(runtime).pending, 1, 'retirement waits for the unknown submission proof');
+  fake.proofs[0].resolve();
+  await flushMicrotasks();
+  expectEqual([retired(runtime).pending, retired(runtime).released], [0, 1], 'released once by its proof');
+  held = heldVariantsFor(ownershipSnapshot(fake.device), one);
+  expectEqual(held.length, 0, 'no variant held after proof');
+
+  // Submit throw combined with a staged retirement rolls the retirement back.
+  await runFrame(runtime, ownershipFrame(20, 22, OWN.groupShared, OWN.pipelineOne));
+  fake.throwNextSubmit = true;
+  await expectStreamFailure(() => runFrame(runtime, [
+    destroyGroup(OWN.groupShared),
+    ...ownershipFrame(30, 32, OWN.groupMulti, OWN.pipelineDyn, [0]),
+  ]), 'fake queue submit failure');
+  expectEqual(runtime.state.bindGroups.has(OWN.groupShared), true, 'staged retirement rolled back');
+
+  // Separate pending batches: each proof changes only its own entries.
+  await runFrame(runtime, [destroyGroup(OWN.groupShared)]);
+  await runFrame(runtime, ownershipFrame(40, 42, OWN.groupMulti, OWN.pipelineDyn, [0]));
+  await runFrame(runtime, [destroyGroup(OWN.groupMulti)]);
+  expectEqual(retired(runtime).pending, 2, 'two pending retirements');
+  // proofs: [0]=thrown submit, [1]=shared, [2]=multi after throw, [3]=multi
+  fake.proofs[1].resolve();
+  await flushMicrotasks();
+  expectEqual([retired(runtime).pending, retired(runtime).released], [1, 2], 'shared released alone');
+  fake.proofs[2].resolve();
+  await flushMicrotasks();
+  expectEqual(retired(runtime).pending, 1, 'multi still awaits its own latest capture');
+  fake.proofs[3].resolve();
+  await flushMicrotasks();
+  expectEqual([retired(runtime).pending, retired(runtime).released], [0, 3], 'multi released by its proof');
+}
+
+async function smokeRetirementSameStateOverlap(executeDrp2Stream, executeDrp2StreamChecked) {
+  const fake = makeOwnershipDevice();
+  const runtime = await ownershipRuntime(fake);
+  const state = runtime.state;
+  await runUpdate(runtime, [{
+    cmd: 'CreateComputePipeline', id: OWN.pipelineSolo, compute_shader_module_id: OWN.shader,
+    bind_group_layout_ids: [OWN.layoutSolo, OWN.layoutSampler],
+  }]);
+  const before = soloSnapshot(state, OWN.groupSolo, OWN.layoutSolo, OWN.bufferD);
+  const unrelated = state.objects.get(OWN.bufferE);
+  const unrelatedObject = unrelated.object;
+
+  // T1: retire unused G, then await an unrelated canonical submission H, then destroy G's buffer
+  // and fail.
+  await runtime.update({ commands: [], setup_command_count: 0 });
+  runtime.frameCommands = [
+    destroyGroup(OWN.groupSolo),
+    ...ownershipFrame(10, 12, OWN.groupOne, OWN.pipelineOne),
+    { cmd: 'DestroyBuffer', buffer_id: OWN.bufferD },
+    INVALID_TAIL,
+  ];
+  const proofCount = fake.proofs.length;
+  const t1 = runtime.render({ retireSubmittedRefs: true });
+  await flushMicrotasks();
+  expectEqual(fake.proofs.length, proofCount + 1, 'T1 is paused awaiting the canonical proof of H');
+
+  // T2 on the same state is rejected before any effect, whether empty or effectful.
+  const overlap = 'overlaps another open execution on the same runtime state';
+  const sameState = { canvas: fakeCanvas, state };
+  let overlapScopePushes = 0;
+  let overlapScopePops = 0;
+  const pushScope = fake.device.pushErrorScope.bind(fake.device);
+  const popScope = fake.device.popErrorScope.bind(fake.device);
+  fake.device.pushErrorScope = (...args) => {
+    overlapScopePushes++;
+    return pushScope(...args);
+  };
+  fake.device.popErrorScope = (...args) => {
+    overlapScopePops++;
+    return popScope(...args);
+  };
+  await expectStreamFailure(() => executeDrp2Stream(
+    fake.device, context, 'bgra8unorm', { commands: [] }, { ...sameState, commands: [] }), overlap);
+  const effectful = [{ cmd: 'DestroyBuffer', buffer_id: OWN.bufferE }];
+  await expectStreamFailure(() => executeDrp2StreamChecked(
+    fake.device, context, 'bgra8unorm', { commands: effectful }, { ...sameState, commands: effectful }),
+  overlap);
+  expectEqual([overlapScopePushes, overlapScopePops], [0, 0],
+    'rejected checked overlap must not touch the first execution error scopes');
+  expectEqual(
+    [state.buffers.get(OWN.bufferE) === unrelatedObject, unrelated.destroyed, unrelatedObject.destroyCount],
+    [true, false, 0],
+    'rejected overlap made no effect',
+  );
+
+  // T1 resumes under its own journal and fails: G and its dependencies are restored.
+  fake.proofs[proofCount].resolve();
+  await expectStreamFailure(() => t1, 'unknown buffer 999');
+  expectSoloRestored(state, before, OWN.groupSolo, OWN.layoutSolo, OWN.bufferD, 'overlap rollback');
+  await runFrame(runtime, ownershipFrame(20, 22, OWN.groupSolo, OWN.pipelineSolo));
+  const used = boundGroupsFor(fake, OWN.groupSolo).at(-1);
+  expectSame(used.desc.entries[0].resource.buffer, before.bufferObject, 'restored group binds its original buffer');
+  // Once T1 has finished, the same state accepts new executions.
+  await executeDrp2Stream(
+    fake.device, context, 'bgra8unorm', { commands: effectful }, { ...sameState, commands: effectful });
+  expectEqual([unrelated.destroyed, unrelatedObject.destroyCount], [true, 1], 'sequential execution accepted');
+}
+
+async function smokeBindGroupRetirement(
+  Drp2WebGpuRuntime, executeDrp2Stream, executeDrp2StreamChecked, ownership,
+) {
+  OwnershipRuntime = Drp2WebGpuRuntime;
+  ownershipSnapshot = ownership;
+  await smokeRetirementActualVariants();
+  await smokeRetirementCanonicalPolicy();
+  await smokeRetirementCaptureStates();
+  await smokeRetirementRollbackClosure();
+  await smokeRetirementSessionOwnership();
+  await smokeRetirementInFlightReset();
+  await smokeRetirementSubmitThrowAndBatches();
+  await smokeRetirementSameStateOverlap(executeDrp2Stream, executeDrp2StreamChecked);
+  console.log(passLine('WebGPU buffer-backed bind-group retirement'));
+}
+
 async function main() {
   const { canvasMetrics, Drp2WebGpuRuntime, WebGpuDemoSession,
-    executeDrp2Stream, executeDrp2StreamChecked } = await import(
+    executeDrp2Stream, executeDrp2StreamChecked, _drp2BindGroupOwnership } = await import(
     '../web/drp2/webgpu.js'
   );
 
@@ -1529,6 +2440,11 @@ async function main() {
     console.log(passLine('WebGPU buffer replacement execution boundaries'));
     return;
   }
+  if (args[0] === '--bind-group-retirement-only') {
+    await smokeBindGroupRetirement(
+      Drp2WebGpuRuntime, executeDrp2Stream, executeDrp2StreamChecked, _drp2BindGroupOwnership);
+    return;
+  }
   if (args[0] === '--streams-only') {
     await smokeStreamPathsOnly(Drp2WebGpuRuntime, executeDrp2Stream, args.slice(1));
     return;
@@ -1536,6 +2452,8 @@ async function main() {
 
   await smokePacketSessionValidation(Drp2WebGpuRuntime, executeDrp2Stream);
   await smokeRasterState(executeDrp2Stream);
+  await smokeBindGroupRetirement(
+    Drp2WebGpuRuntime, executeDrp2Stream, executeDrp2StreamChecked, _drp2BindGroupOwnership);
 
   const manifest = await loadJson('examples/webgpu/fixture_manifest.json');
   for (const entry of manifest.positive) {

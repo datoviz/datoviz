@@ -14,6 +14,7 @@
     "/spec/drp2/fixtures/positive/destroy_buffer_after_readback_reply.json",
     "/spec/drp2/fixtures/positive/destroy_buffer_after_submit.json",
     "/spec/drp2/fixtures/positive/destroy_buffer_with_unrelated_open_encoder.json",
+    "/spec/drp2/fixtures/positive/destroy_submitted_buffer_bind_group.json",
     "/spec/drp2/fixtures/positive/error_after_failed_handshake.json",
     "/spec/drp2/fixtures/positive/error_does_not_poison_ready_session.json",
     "/spec/drp2/fixtures/positive/pressure_compute_assisted.json",

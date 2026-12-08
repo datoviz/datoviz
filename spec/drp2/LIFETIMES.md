@@ -397,11 +397,17 @@ Rules:
 2. a command buffer referenced by a `QueueSubmit` is consumed as immutable recorded work,
 3. a command buffer that has already been submitted cannot be submitted again in active DRP2 `2.0`,
 4. destroying a resource that is referenced by a finished but not yet submitted command buffer is invalid,
-5. submitted buffer captures are released logically by ordinary `QueueSubmit`, but every capture of that buffer must submit before destruction or replacement is valid,
+5. submitted captures of buffers and nonempty buffer-backed bind groups are released logically by ordinary `QueueSubmit`, but every capture of the object must submit before destruction is valid; buffer replacement retains its existing rules,
 6. a buffer with a pending readback remains retained until its matching `QueueSubmitReply` fully validates and consumes the request,
-7. all other object classes remain conservatively retained by submitted work for the remainder of the stream because active `2.0` has no completion primitive for them,
+7. bind groups are buffer-backed only when every entry references a uniform or storage buffer; empty groups, texture/sampler groups, layouts, pipelines and shaders retain the conservative submitted-work rule,
 8. destroying an already-destroyed object is invalid,
 9. destroying an object of the wrong kind is invalid.
+
+Destroying an eligible group ends its logical lifetime immediately: later binds and double destruction are invalid. It does not prove GPU completion or release its captured dependencies. The backend must retain the real group and dependencies through the existing native recording-token completion/discard frontier or WebGPU queue-completion proof. A native host recording can still be open after a DRP2 `QueueSubmit`; the runtime must preserve its ownership until the host submits or permanently abandons that recording.
+
+An explicitly nonblocking browser execution must remain nonblocking. If safe deferred ownership cannot be reserved or completion proof is unavailable, retirement fails before logical destruction. Failed setup/update validation must preserve the previous committed group and its dependencies. Completion callbacks may release only the execution generation they belong to, including across runtime reset. These rules add no public completion API, global wait or destruction exception for other object classes.
+
+This eligible-group exception changes accepted command sequences without changing packet layout. Producers using it require the matching runtime; older active-2.0 runtimes may reject the sequence. It does not imply semantic compatibility with those runtimes.
 
 Validation consequences:
 

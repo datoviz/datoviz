@@ -1,8 +1,8 @@
 {
   "name": "invalid_destroy_bind_group_still_referenced_by_submitted_work",
-  "description": "A bind group is destroyed after the command buffer referencing it has already been submitted.",
-  "reason": "Active DRP2 2.0 has no completion primitive, so submitted work must conservatively retain every captured bind group until a future completion signal is defined.",
-  "fix": "Keep the bind group alive for the full lifetime of the submitted work, or define a later protocol slice with explicit completion tracking.",
+  "description": "A texture/sampler bind group is destroyed after the command buffer referencing it has submitted.",
+  "reason": "Submitted texture/sampler groups retain the conservative lifetime rule; the buffer-only retirement exception does not apply.",
+  "fix": "Retain the texture/sampler group for its existing submitted-work lifetime.",
   "version": {
     "major": 2,
     "minor": 0
@@ -37,7 +37,11 @@
       "entries": [
         {
           "binding": 0,
-          "binding_type": "uniform_buffer"
+          "binding_type": "sampled_texture"
+        },
+        {
+          "binding": 1,
+          "binding_type": "sampler"
         }
       ]
     },
@@ -76,12 +80,22 @@
       ]
     },
     {
-      "cmd": "CreateBuffer",
+      "cmd": "CreateTexture",
       "id": 12,
-      "size": 64,
+      "dimension": "2d",
+      "width": 2,
+      "height": 2,
+      "depth": 1,
+      "format": "rgba8unorm",
       "usage": [
-        "UNIFORM"
-      ]
+        "TEXTURE_BINDING"
+      ],
+      "mip_level_count": 1,
+      "sample_count": 1
+    },
+    {
+      "cmd": "CreateSampler",
+      "id": 15
     },
     {
       "cmd": "CreateBindGroup",
@@ -90,11 +104,15 @@
       "entries": [
         {
           "binding": 0,
-          "binding_type": "uniform_buffer",
-          "resource_kind": "buffer",
-          "resource_id": 12,
-          "offset": 0,
-          "size": 16
+          "binding_type": "sampled_texture",
+          "resource_kind": "texture",
+          "resource_id": 12
+        },
+        {
+          "binding": 1,
+          "binding_type": "sampler",
+          "resource_kind": "sampler",
+          "resource_id": 15
         }
       ]
     },
@@ -185,6 +203,6 @@
     "outcome": "error",
     "phase": "semantic_validation",
     "code": "DRP2_ERR_USAGE",
-    "command_index": 19
+    "command_index": 20
   }
 }

@@ -29,6 +29,10 @@
 
 #if DVZ_DRP2_HAS_VKLITE
 #include "_log.h"
+#include "datoviz/vk/device.h"
+#include "datoviz/vk/gpu_ctx.h"
+#include "datoviz/vk/queues.h"
+#include "datoviz/vklite/sync.h"
 #endif
 
 
@@ -915,6 +919,349 @@ int test_drp2_runtime_frame_preflight(TstContext* suite, const TstCase* item)
     dvz_drp2_stream_destroy(update);
     dvz_drp2_stream_destroy(setup);
     dvz_drp2_runtime_destroy(runtime);
+    return 0;
+}
+#endif
+
+#if DVZ_DRP2_HAS_VKLITE
+/* Owned submissions complete before return; retiring each group must release its real state. */
+int test_drp2_runtime_vklite_buffer_group_retirement_cycles(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzGpuCtx* ctx = NULL;
+    DvzDrp2Runtime* runtime = drp2_test_vklite_fixture_runtime(suite, &ctx);
+    if (runtime == NULL)
+        return 0;
+    DvzDrp2CommandStream* setup = dvz_drp2_stream();
+    AT(setup != NULL && dvz_drp2_stream_hello_renderer(setup, "client"));
+    AT(dvz_drp2_stream_renderer_hello_reply(setup, "renderer"));
+    AT(dvz_drp2_stream_create_storage_bind_group_layout(setup, 100));
+    AT(dvz_drp2_stream_create_shader_module_format(
+        setup, 9000, "COMPUTE", "glsl",
+        "#version 450\nlayout(local_size_x=1)in;"
+        "layout(set=0,binding=0,std430)readonly buffer A{uint x[];}a;"
+        "layout(set=0,binding=1,std430)writeonly buffer B{uint x[];}b;"
+        "void main(){b.x[0]=a.x[0]+1u;}"));
+    AT(dvz_drp2_stream_create_compute_pipeline_with_bind_group_layout(setup, 10, 9000, 100));
+    AT(dvz_drp2_runtime_execute(runtime, setup).ok);
+    dvz_drp2_stream_destroy(setup);
+    const uint32_t base_objects = runtime->vklite_state->count;
+    for (uint32_t cycle = 0; cycle < 20; cycle++)
+    {
+        const uint32_t input = 100 + cycle;
+        const uint64_t source_id = 1000 + 2 * cycle;
+        const uint64_t output_id = source_id + 1;
+        DvzDrp2CommandStream* draw = dvz_drp2_stream();
+        AT(draw != NULL);
+        AT(dvz_drp2_stream_create_buffer(
+            draw, source_id, 16, DVZ_DRP2_BUFFER_USAGE_STORAGE | DVZ_DRP2_BUFFER_USAGE_COPY_DST));
+        AT(dvz_drp2_stream_create_buffer(
+            draw, output_id, 16, DVZ_DRP2_BUFFER_USAGE_STORAGE | DVZ_DRP2_BUFFER_USAGE_COPY_SRC |
+                             DVZ_DRP2_BUFFER_USAGE_MAP_READ));
+        AT(dvz_drp2_stream_write_buffer_bytes(draw, source_id, 0, sizeof(input), &input));
+        AT(dvz_drp2_stream_create_storage_bind_group(draw, 200 + cycle, 100, source_id, output_id, 16));
+        AT(dvz_drp2_stream_begin_command_encoder(draw, 20));
+        AT(dvz_drp2_stream_begin_compute_pass(draw, 21, 20));
+        AT(dvz_drp2_stream_set_pipeline(draw, 21, 10));
+        AT(dvz_drp2_stream_set_bind_group(draw, 21, 0, 200 + cycle));
+        AT(dvz_drp2_stream_dispatch_workgroups(draw, 21, 1, 1, 1));
+        AT(dvz_drp2_stream_end_compute_pass(draw, 21));
+        AT(dvz_drp2_stream_finish_command_encoder(draw, 20, 22));
+        AT(dvz_drp2_stream_queue_submit(draw, 22, 23));
+        DvzDrp2ValidationResult drawn = dvz_drp2_runtime_execute(runtime, draw);
+        if (!drawn.ok)
+            log_error("group retirement cycle %u failed at command %u with code %u", cycle,
+                      drawn.command_index, (uint32_t)drawn.code);
+        AT(drawn.ok);
+        dvz_drp2_stream_destroy(draw);
+        uint32_t actual = 0;
+        AT(dvz_drp2_runtime_download_buffer(runtime, output_id, 0, sizeof(actual), &actual));
+        AT(actual == input + 1);
+        DvzDrp2CommandStream* retire = dvz_drp2_stream();
+        AT(retire != NULL && dvz_drp2_stream_destroy_bind_group(retire, 200 + cycle));
+        AT(dvz_drp2_stream_destroy_buffer(retire, source_id));
+        AT(dvz_drp2_stream_destroy_buffer(retire, output_id));
+        AT(dvz_drp2_runtime_execute(runtime, retire).ok);
+        dvz_drp2_stream_destroy(retire);
+        AT(_vklite_find(runtime->vklite_state, 200 + cycle) == NULL);
+        AT(runtime->vklite_state->deferred_count == 0);
+        // Bound actual backend table growth across cycles, without requiring an exact layout.
+        AT(runtime->vklite_state->count <= base_objects + 4);
+        AT(drp2_test_vklite_validation_clean(suite, ctx));
+    }
+    return 0;
+}
+#endif
+
+#if DVZ_DRP2_HAS_VKLITE
+static PFN_vkFreeDescriptorSets _group_retirement_real_free;
+static VkDescriptorSet _group_retirement_sets[2];
+static uint32_t _group_retirement_frees[2];
+static PFN_vkDeviceWaitIdle _group_retirement_device_wait;
+static PFN_vkQueueWaitIdle _group_retirement_queue_wait;
+static PFN_vkWaitForFences _group_retirement_fence_wait;
+static PFN_vkWaitSemaphores _group_retirement_semaphore_wait;
+static uint32_t _group_retirement_waits;
+
+static VkResult VKAPI_PTR _group_retirement_wait_device(VkDevice device)
+{
+    _group_retirement_waits++;
+    return _group_retirement_device_wait(device);
+}
+static VkResult VKAPI_PTR _group_retirement_wait_queue(VkQueue queue)
+{
+    _group_retirement_waits++;
+    return _group_retirement_queue_wait(queue);
+}
+static VkResult VKAPI_PTR _group_retirement_wait_fences(
+    VkDevice device, uint32_t count, const VkFence* fences, VkBool32 all, uint64_t timeout)
+{
+    _group_retirement_waits++;
+    return _group_retirement_fence_wait(device, count, fences, all, timeout);
+}
+static VkResult VKAPI_PTR _group_retirement_wait_semaphores(
+    VkDevice device, const VkSemaphoreWaitInfo* info, uint64_t timeout)
+{
+    _group_retirement_waits++;
+    return _group_retirement_semaphore_wait(device, info, timeout);
+}
+
+
+/* Observe the actual driver frees of the two owned descriptor sets, without changing behavior. */
+static VkResult VKAPI_PTR _group_retirement_free_sets(
+    VkDevice device, VkDescriptorPool pool, uint32_t count, const VkDescriptorSet* sets)
+{
+    VkResult result = _group_retirement_real_free(device, pool, count, sets);
+    if (result == VK_SUCCESS)
+        for (uint32_t i = 0; i < count; i++)
+            for (uint32_t j = 0; j < 2; j++)
+                if (_group_retirement_sets[j] != VK_NULL_HANDLE &&
+                    sets[i] == _group_retirement_sets[j])
+                    _group_retirement_frees[j]++;
+    return result;
+}
+
+static int _group_retirement_borrowed(
+    TstContext* suite, DvzGpuCtx* ctx, bool reverse, bool discard_second, bool fail_retire)
+{
+    DvzDevice* device = dvz_gpu_ctx_device(ctx);
+    DvzQueue* queue = dvz_device_queue(device, DVZ_QUEUE_MAIN);
+    DvzDrp2RuntimeConfig cfg = dvz_drp2_runtime_vklite_config(device, dvz_gpu_ctx_alloc(ctx));
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&cfg);
+    ANN(runtime);
+    DvzDrp2CommandStream* setup = dvz_drp2_stream();
+    AT(setup != NULL && dvz_drp2_stream_hello_renderer(setup, "client"));
+    AT(dvz_drp2_stream_renderer_hello_reply(setup, "renderer"));
+    AT(dvz_drp2_stream_create_storage_bind_group_layout(setup, 100));
+    AT(dvz_drp2_stream_create_shader_module_format(
+        setup, 9000, "COMPUTE", "glsl",
+        "#version 450\nlayout(local_size_x=1)in;"
+        "layout(set=0,binding=0,std430)readonly buffer A{uint x[];}a;"
+        "layout(set=0,binding=1,std430)writeonly buffer B{uint x[];}b;"
+        "void main(){b.x[0]=a.x[0]+1u;}"));
+    AT(dvz_drp2_stream_create_compute_pipeline_with_bind_group_layout(setup, 10, 9000, 100));
+    for (uint64_t id = 1; id <= 4; id++)
+    {
+        bool source = id == 1 || id == 4;
+        uint32_t usage = DVZ_DRP2_BUFFER_USAGE_STORAGE |
+                         (source ? DVZ_DRP2_BUFFER_USAGE_COPY_DST :
+                                   DVZ_DRP2_BUFFER_USAGE_COPY_SRC | DVZ_DRP2_BUFFER_USAGE_MAP_READ);
+        AT(dvz_drp2_stream_create_buffer(setup, id, 16, usage));
+    }
+    const uint32_t a = 3, b = 7;
+    AT(dvz_drp2_stream_write_buffer_bytes(setup, 1, 0, sizeof(a), &a));
+    AT(dvz_drp2_stream_write_buffer_bytes(setup, 4, 0, sizeof(b), &b));
+    AT(dvz_drp2_stream_create_storage_bind_group(setup, 201, 100, 1, 2, 16));
+    AT(dvz_drp2_stream_create_storage_bind_group(setup, 202, 100, 4, 3, 16));
+    AT(dvz_drp2_runtime_execute(runtime, setup).ok);
+    dvz_drp2_stream_destroy(setup);
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        Drp2VkliteObject* group = _vklite_find(runtime->vklite_state, 201 + i);
+        AT(group != NULL && group->descriptors != NULL);
+        AT(dvz_descriptors_set_count(group->descriptors) == 1);
+        _group_retirement_sets[i] = dvz_descriptors_handle(group->descriptors, 0);
+    }
+    DvzCommands* commands[2] = {0};
+    DvzFence* fences[2] = {0};
+    DvzDrp2FrameToken tokens[2] = {0};
+    DvzSubmit* submit = dvz_submit_create_wrapper();
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        commands[i] = _vklite_owned_commands_create(device);
+        ANN(commands[i]);
+        AT(dvz_cmd_begin_result(commands[i]) == 0);
+        DvzStreamFrame frame = {
+            .command_buffer = dvz_commands_handle(commands[i]), .command_buffer_recording = true};
+        AT(dvz_drp2_runtime_begin_frame_recording(runtime, &frame, &tokens[i]));
+        uint64_t encoder = 20 + 10 * i;
+        DvzDrp2CommandStream* work = dvz_drp2_stream();
+        AT(work != NULL && dvz_drp2_stream_begin_command_encoder(work, encoder));
+        AT(dvz_drp2_stream_begin_compute_pass(work, encoder + 1, encoder));
+        AT(dvz_drp2_stream_set_pipeline(work, encoder + 1, 10));
+        // Both recordings use A; B also uses its own distinct group and output.
+        for (uint32_t gi = 0; gi <= i; gi++)
+        {
+            AT(dvz_drp2_stream_set_bind_group(work, encoder + 1, 0, 201 + gi));
+            AT(dvz_drp2_stream_dispatch_workgroups(work, encoder + 1, 1, 1, 1));
+        }
+        AT(dvz_drp2_stream_end_compute_pass(work, encoder + 1));
+        AT(dvz_drp2_stream_finish_command_encoder(work, encoder, encoder + 2));
+        AT(dvz_drp2_stream_queue_submit(work, encoder + 2, encoder + 3));
+        AT(dvz_drp2_runtime_execute(runtime, work).ok);
+        dvz_drp2_stream_destroy(work);
+        if (i == 1)
+        {
+            AT(dvz_drp2_runtime_begin_frame_recording(runtime, &frame, &tokens[i]));
+            DvzDrp2CommandStream* retire = dvz_drp2_stream();
+            AT(retire != NULL && dvz_drp2_stream_destroy_bind_group(retire, 201));
+            AT(dvz_drp2_stream_destroy_bind_group(retire, 202));
+            AT(dvz_drp2_stream_destroy_buffer(retire, 1));
+            AT(dvz_drp2_stream_destroy_buffer(retire, 4));
+            const uint32_t waits_before_retire = _group_retirement_waits;
+            if (fail_retire)
+            {
+                // Force the existing reserve fault at this real destruction boundary.
+                const uint32_t capacity = runtime->vklite_state->deferred_capacity;
+                const uint32_t count = runtime->vklite_state->deferred_count;
+                runtime->vklite_state->deferred_capacity = count;
+                runtime->test_alloc_site = DRP2_TEST_ALLOC_DEFERRED_RESERVE;
+                runtime->test_alloc_fail_at = 1;
+                DvzDrp2ValidationResult failed = dvz_drp2_runtime_execute(runtime, retire);
+                runtime->vklite_state->deferred_capacity = capacity;
+                AT(!failed.ok && failed.command_index == 0);
+                AT(runtime->test_alloc_fail_at == 0);
+                AT(runtime->vklite_state->deferred_count == count);
+                for (uint32_t gi = 0; gi < 2; gi++)
+                {
+                    Drp2VkliteObject* retained = _vklite_find(runtime->vklite_state, 201 + gi);
+                    AT(retained != NULL && retained->descriptors != NULL);
+                    AT(dvz_descriptors_handle(retained->descriptors, 0) == _group_retirement_sets[gi]);
+                    const Drp2Object* semantic = _drp2_find_any_object(runtime->semantic_state, 201 + gi);
+                    AT(semantic != NULL && !semantic->destroyed);
+                }
+            }
+            else
+            {
+                AT(dvz_drp2_runtime_execute(runtime, retire).ok);
+                AT(_vklite_find(runtime->vklite_state, 201) == NULL);
+                AT(_vklite_find(runtime->vklite_state, 202) == NULL);
+            }
+            AT(_group_retirement_waits == waits_before_retire);
+            dvz_drp2_stream_destroy(retire);
+            AT(_group_retirement_frees[0] == 0 && _group_retirement_frees[1] == 0);
+        }
+        AT(dvz_cmd_end_result(commands[i]) == 0);
+        if (i == 1 && discard_second)
+            continue;
+        fences[i] = dvz_fence_create_wrapper();
+        dvz_fence(device, false, fences[i]);
+        dvz_submit(submit);
+        dvz_submit_command(submit, dvz_commands_handle(commands[i]));
+        AT(dvz_submit_send(submit, dvz_queue_handle(queue), dvz_fence_handle(fences[i])) ==
+           VK_SUCCESS);
+        AT(dvz_drp2_runtime_frame_submitted(runtime, tokens[i]));
+    }
+    const uint32_t first = reverse || discard_second ? 1u : 0u;
+    if (discard_second)
+    {
+        dvz_cmd_reset(commands[1]);
+        AT(dvz_drp2_runtime_frame_discarded(runtime, tokens[1]));
+    }
+    else
+    {
+        VkFence fence = dvz_fence_handle(fences[first]);
+        AT(vkWaitForFences(dvz_device_handle(device), 1, &fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS);
+        AT(dvz_drp2_runtime_frame_completed(runtime, tokens[first]));
+    }
+    // A is used by both recordings: neither newer completion nor discard can release it early.
+    AT(_group_retirement_frees[0] == 0);
+    AT(_group_retirement_frees[1] <= 1);
+    uint32_t second = 1 - first;
+    VkFence fence = dvz_fence_handle(fences[second]);
+    AT(vkWaitForFences(dvz_device_handle(device), 1, &fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS);
+    AT(dvz_drp2_runtime_frame_completed(runtime, tokens[second]));
+    if (fail_retire)
+    {
+        // Failed backend execution keeps the groups physically owned and requires reset.
+        AT(_group_retirement_frees[0] == 0 && _group_retirement_frees[1] == 0);
+        uint32_t ignored = 0;
+        AT(!dvz_drp2_runtime_download_buffer(runtime, 2, 0, sizeof(ignored), &ignored));
+        dvz_drp2_runtime_reset(runtime);
+    }
+    AT(_group_retirement_frees[0] == 1 && _group_retirement_frees[1] == 1);
+    if (fail_retire)
+    {
+        AT(runtime->vklite_state == NULL);
+    }
+    else
+    {
+        AT(runtime->vklite_state->deferred_count == 0);
+    }
+    uint32_t actual = 0;
+    if (discard_second || fail_retire)
+    {
+        // Discard leaves semantic effects unexecuted: the existing contract requires reset.
+        AT(!dvz_drp2_runtime_download_buffer(runtime, 2, 0, sizeof(actual), &actual));
+        if (!fail_retire)
+            dvz_drp2_runtime_reset(runtime);
+    }
+    else
+    {
+        AT(dvz_drp2_runtime_download_buffer(runtime, 2, 0, sizeof(actual), &actual));
+        AT(actual == a + 1);
+        AT(dvz_drp2_runtime_download_buffer(runtime, 3, 0, sizeof(actual), &actual));
+        AT(actual == b + 1);
+    }
+    AT(drp2_test_vklite_validation_clean(suite, ctx));
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        if (fences[i] != NULL)
+        {
+            dvz_fence_destroy(fences[i]);
+            dvz_fence_free(fences[i]);
+        }
+        _vklite_owned_commands_destroy(commands[i]);
+    }
+    dvz_submit_free(submit);
+    dvz_drp2_runtime_destroy(runtime);
+    // Teardown must not free a descriptor set for a second time.
+    AT(_group_retirement_frees[0] == 1 && _group_retirement_frees[1] == 1);
+    return 0;
+}
+
+int test_drp2_runtime_vklite_buffer_group_borrowed_frontier(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzGpuCtx* ctx = NULL;
+    if (drp2_test_vklite_fixture_runtime(suite, &ctx) == NULL)
+        return 0;
+    for (uint32_t variant = 0; variant < 4; variant++)
+    {
+        _group_retirement_sets[0] = _group_retirement_sets[1] = VK_NULL_HANDLE;
+        _group_retirement_frees[0] = _group_retirement_frees[1] = 0;
+        _group_retirement_real_free = vkFreeDescriptorSets;
+        vkFreeDescriptorSets = _group_retirement_free_sets;
+        _group_retirement_device_wait = vkDeviceWaitIdle;
+        _group_retirement_queue_wait = vkQueueWaitIdle;
+        _group_retirement_fence_wait = vkWaitForFences;
+        _group_retirement_semaphore_wait = vkWaitSemaphores;
+        vkDeviceWaitIdle = _group_retirement_wait_device;
+        vkQueueWaitIdle = _group_retirement_wait_queue;
+        vkWaitForFences = _group_retirement_wait_fences;
+        vkWaitSemaphores = _group_retirement_wait_semaphores;
+        int result = _group_retirement_borrowed(suite, ctx, variant == 1, variant == 2, variant == 3);
+        vkFreeDescriptorSets = _group_retirement_real_free;
+        vkDeviceWaitIdle = _group_retirement_device_wait;
+        vkQueueWaitIdle = _group_retirement_queue_wait;
+        vkWaitForFences = _group_retirement_fence_wait;
+        vkWaitSemaphores = _group_retirement_semaphore_wait;
+        if (result != 0)
+            log_error("borrowed group retirement variant %u failed", variant);
+        AT(result == 0);
+    }
     return 0;
 }
 #endif

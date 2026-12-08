@@ -207,6 +207,7 @@ int test_drp2(TstSuite* suite)
     TST_CASE(test_drp2_runtime_rejects_destroy_bind_group_layout_used_by_live_group);
     TST_CASE(test_drp2_runtime_rejects_destroy_bind_group_layout_used_by_pipeline);
     TST_CASE(test_drp2_runtime_rejects_destroy_bind_group_referenced_by_work);
+    TST_CASE(test_drp2_runtime_buffer_bind_group_retirement);
     TST_CASE(test_drp2_runtime_rejects_compute_dispatch_without_bind_group);
     TST_CASE(test_drp2_runtime_rejects_write_texture_out_of_range);
     TST_CASE(test_drp2_runtime_rejects_write_texture_layout_size_overflow);
@@ -258,6 +259,22 @@ int test_drp2(TstSuite* suite)
     TST_GROUP("vklite-runtime");
     TST_DRP2_SHARED_GPU_CASE(test_drp2_write_buffer_bytes_large_payload_executes);
     TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_executes_resource_commands);
+    TST_DRP2_SHARED_GPU_CASE(test_drp2_runtime_vklite_buffer_group_retirement_cycles);
+    {
+        TstCaseDesc desc = tst_case_desc(
+            "test_drp2_runtime_vklite_buffer_group_borrowed_frontier",
+            "test_drp2_runtime_vklite_buffer_group_borrowed_frontier",
+            test_drp2_runtime_vklite_buffer_group_borrowed_frontier);
+        desc.tags = tags;
+        desc.resources = TST_RES_CPU | TST_RES_GPU | TST_RES_VULKAN | TST_RES_GLOBAL_STATE;
+        desc.isolation = TST_ISOLATION_EXCLUSIVE;
+        desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
+        desc.fixture = TST_DRP2_VKLITE_FIXTURE;
+        desc.fixture_scope = TST_FIXTURE_SCOPE_PROCESS;
+        desc.setup = drp2_test_vklite_validation_setup;
+        desc.teardown = drp2_test_vklite_validation_teardown;
+        tst_suite_add_case(suite, desc);
+    }
     {
         TstCaseDesc desc = tst_case_desc(
             "test_drp2_runtime_vklite_bind_group_replacement_allocation_failure",

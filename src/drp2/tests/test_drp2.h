@@ -412,3 +412,9 @@ int test_drp2_stream_json_preserves_clear_color(TstContext* suite, const TstCase
 int test_drp2_write_buffer_bytes_large_json_roundtrip(TstContext* suite, const TstCase* item);
 
 int test_drp2(TstSuite* suite);
+
+int test_drp2_runtime_buffer_bind_group_retirement(TstContext* suite, const TstCase* item);
+
+int test_drp2_runtime_vklite_buffer_group_retirement_cycles(TstContext* suite, const TstCase* item);
+
+int test_drp2_runtime_vklite_buffer_group_borrowed_frontier(TstContext* suite, const TstCase* item);
