@@ -749,6 +749,16 @@ int test_scene_grid_destroy_detached_panel_still_emits(TstContext* suite, const 
 
 int test_scene_panel_destroy_removes_grid_attachment(TstContext* suite, const TstCase* item);
 
+int test_scene_panel_slot_reuse(TstContext* suite, const TstCase* item);
+
+int test_scene_panel_slot_capacity(TstContext* suite, const TstCase* item);
+
+int test_scene_panel_slot_init_failure(TstContext* suite, const TstCase* item);
+
+int test_scene_panel_slot_query_lifetime(TstContext* suite, const TstCase* item);
+
+int test_scene_panel_slot_interaction_lifetime(TstContext* suite, const TstCase* item);
+
 int test_scene_reference_grid_api_and_geometry(TstContext* suite, const TstCase* item);
 
 int test_scene_controller_mode_view_proj_strips_panel_model(

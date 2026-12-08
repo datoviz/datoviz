@@ -2549,6 +2549,37 @@ void dvz_item_interaction_destroy(DvzItemInteraction* interaction)
 
 
 /**
+ * End reverse interaction bindings before the panel's address can acquire a new identity.
+ *
+ * @param panel panel whose lifetime is ending
+ */
+void _scene_interaction_detach_panel(DvzPanel* panel)
+{
+    if (panel == NULL || panel->figure == NULL || panel->figure->scene == NULL)
+        return;
+    DvzScene* scene = panel->figure->scene;
+    for (uint32_t i = 0; i < scene->interaction_count; i++)
+    {
+        DvzInteractionPolicy* policy = &scene->interactions[i];
+        if (policy->panel == panel)
+            policy->panel = NULL;
+    }
+    for (uint32_t i = 0; i < scene->item_interaction_count; i++)
+    {
+        DvzItemInteraction* interaction = &scene->item_interactions[i];
+        if (interaction->panel != panel)
+            continue;
+        // The controller owns only its automatically created hover/selection objects.
+        dvz_item_interaction_destroy(interaction);
+        interaction->panel = NULL;
+    }
+    panel->interaction = NULL;
+    panel->item_interaction = NULL;
+}
+
+
+
+/**
  * Return the hover object used by an item interaction controller.
  *
  * @param interaction the item interaction

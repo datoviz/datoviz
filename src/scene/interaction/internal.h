@@ -33,6 +33,8 @@
 
 void _scene_item_interaction_refresh_queries(DvzFigure* figure);
 
+void _scene_interaction_detach_panel(DvzPanel* panel);
+
 bool _scene_item_interaction_pointer(DvzItemInteraction* interaction, const DvzPointerEvent* ev);
 
 void _scene_item_interaction_pointer_leave(DvzItemInteraction* interaction);

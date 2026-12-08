@@ -46,6 +46,7 @@
 #include "domain/polygon_internal.h"
 #include "domain/graph_internal.h"
 #include "query/internal.h"
+#include "interaction/internal.h"
 #include "text/text_internal.h"
 #include "datoviz/scene.h"
 
@@ -590,6 +591,8 @@ static void _scene_panel_reset(DvzPanel* panel, bool detach_grid)
 {
     if (panel == NULL)
         return;
+    _scene_query_cancel_panel(panel);
+    _scene_interaction_detach_panel(panel);
     if (detach_grid && panel->grid != NULL)
         (void)_scene_grid_detach_panel(panel->grid, panel);
     panel->composition_ns = 0;
@@ -881,9 +884,25 @@ DvzPanel* dvz_panel(DvzFigure* figure, const DvzPanelDesc* desc)
     DvzPanelDesc panel_desc = desc != NULL ? *desc : dvz_panel_desc();
     if (!_panel_desc_valid(panel_desc))
         return NULL;
-    if (figure->panel_count >= DVZ_SCENE_MAX_PANELS)
-        return NULL;
-    DvzPanel* panel       = &figure->panels[figure->panel_count++];
+    DvzPanel* panel = NULL;
+    bool appended = false;
+    for (uint32_t i = 0; i < figure->panel_count; i++)
+    {
+        if (figure->panels[i].figure == NULL)
+        {
+            panel = &figure->panels[i];
+            break;
+        }
+    }
+    if (panel == NULL)
+    {
+        if (figure->panel_count >= DVZ_SCENE_MAX_PANELS)
+            return NULL;
+        panel = &figure->panels[figure->panel_count++];
+        appended = true;
+    }
+    // Panel-slot keys can reuse their bounded runtime cache, while public identities stay fresh.
+    dvz_memset(panel, sizeof(DvzPanel), 0, sizeof(DvzPanel));
     panel->figure         = figure;
     panel->id             = _scene_next_id(figure->scene);
     panel->content_desc   = panel_desc;
@@ -913,7 +932,8 @@ DvzPanel* dvz_panel(DvzFigure* figure, const DvzPanelDesc* desc)
     if (!_scene_panel_lights_init(panel))
     {
         _scene_panel_lights_detach(panel);
-        figure->panel_count--;
+        if (appended)
+            figure->panel_count--;
         dvz_memset(panel, sizeof(DvzPanel), 0, sizeof(DvzPanel));
         return NULL;
     }

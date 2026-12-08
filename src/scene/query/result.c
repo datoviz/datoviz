@@ -103,6 +103,8 @@ static uint64_t _query_stamp_content(const DvzPanel* panel)
     ANN(panel->figure);
     ANN(panel->figure->scene);
     uint64_t hash = QUERY_STAMP_FNV_OFFSET;
+    // Slot addresses can be reused; results belong to the panel's original public identity.
+    hash = _query_stamp_mix_u64(hash, panel->id);
     hash = _query_stamp_mix_u64(hash, panel->figure->scene->query_content_generation);
     uint32_t count = panel->visual_count < DVZ_SCENE_MAX_VISUALS ? panel->visual_count
                                                                  : DVZ_SCENE_MAX_VISUALS;

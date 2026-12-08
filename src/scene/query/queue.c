@@ -398,6 +398,41 @@ void _scene_query_release_taken(DvzScene* scene, const DvzPendingQueryRequest* t
 
 
 
+/**
+ * Cancel pending work and invalidate outstanding request scopes before a panel slot is reused.
+ *
+ * @param panel panel whose lifetime is ending
+ */
+void _scene_query_cancel_panel(DvzPanel* panel)
+{
+    if (panel == NULL || panel->figure == NULL || panel->figure->scene == NULL)
+        return;
+    DvzScene* scene = panel->figure->scene;
+    for (uint32_t i = 0; i < scene->pending_query_count;)
+    {
+        DvzPendingQueryRequest pending = scene->pending_queries[i];
+        if (pending.panel != panel)
+        {
+            i++;
+            continue;
+        }
+        _query_remove_pending_at(scene, i);
+        if (pending.navigation_depth)
+            _scene_arcball_pan_anchor_finish(&pending, NULL);
+    }
+    for (uint32_t i = 0; i < scene->query_scope_count; i++)
+    {
+        DvzRequestFreshnessScope* scope = &scene->query_scopes[i];
+        if (scope->panel != panel)
+            continue;
+        // Keep held scopes until their caller releases them, but no old serial remains current.
+        scope->freshness_serial = _scene_next_request_serial(scene);
+        scope->touched_serial = scope->freshness_serial;
+    }
+}
+
+
+
 /*************************************************************************************************/
 /*  Functions                                                                                    */
 /*************************************************************************************************/

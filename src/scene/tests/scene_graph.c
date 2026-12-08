@@ -145,6 +145,19 @@ int test_scene_graph(TstSuite* suite)
     TST_CASE(test_scene_grid_destroy_detaches_panels_and_reuses_slot);
     TST_CASE(test_scene_grid_destroy_detached_panel_still_emits);
     TST_CASE(test_scene_panel_destroy_removes_grid_attachment);
+    TST_CASE(test_scene_panel_slot_reuse);
+    TST_CASE(test_scene_panel_slot_capacity);
+    TST_CASE(test_scene_panel_slot_query_lifetime);
+    TST_CASE(test_scene_panel_slot_interaction_lifetime);
+    {
+        TstCaseDesc desc = tst_case_desc(
+            "test_scene_panel_slot_init_failure", "test_scene_panel_slot_init_failure",
+            test_scene_panel_slot_init_failure);
+        desc.tags = tags;
+        desc.resources = TST_RES_CPU | TST_RES_GLOBAL_STATE;
+        desc.isolation = TST_ISOLATION_EXCLUSIVE;
+        tst_suite_add_case(suite, desc);
+    }
     TST_CASE(test_scene_reference_grid_api_and_geometry);
     TST_CASE(test_scene_controller_mode_view_proj_strips_panel_model);
     TST_CASE(test_scene_figure_destroy_cascades_and_reuses_slot);

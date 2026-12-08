@@ -301,6 +301,8 @@ bool _dvz_scene_query_timing_get(const DvzScene* scene, DvzSceneQueryTiming* tim
 void _dvz_scene_query_drop_superseded_results(
     DvzScene* scene, const DvzPanel* panel, uint64_t request_id);
 
+void _scene_query_cancel_panel(DvzPanel* panel);
+
 bool _dvz_scene_query_push_result(
     DvzScene* scene, DvzPanel* panel, uint64_t freshness_serial,
     const DvzQueryResult* result);
