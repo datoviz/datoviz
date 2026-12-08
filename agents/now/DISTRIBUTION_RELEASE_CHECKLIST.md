@@ -31,6 +31,7 @@ Use regular case-list files retained with the evidence; process-isolated childre
 | Allocation, ownership, synchronization or frame-lifecycle changes | Expand sanitizers and Vulkan validation to affected success/failure paths and repeated teardown. Add a focused regression for a confirmed defect. |
 | Performance-sensitive changes or a major release | Compare fixed-workload timings with a recorded baseline and hardware identity; investigate regressions. Use longer stress runs when churn, memory or pacing changes warrant them. |
 | Packaging, toolchain or dependency changes | Rebuild affected artifacts and repeat baseline/dependency inspection and clean installed consumers. Never carry old artifact hashes forward after a rebuild. |
+| Resource embedding or conda runtime activation changes | Run `tools/tests/test_embed_resources.py` and `tools/tests/test_conda_macos_runtime.py`. Verify unchanged generated resource bytes, Windows builds with long prefixes, explicit driver overrides and nested activation/deactivation. Confirm the selected loader and driver from installed packages. |
 
 Broader fuzzing, prolonged stress campaigns and architecture changes require separate scope. A release validation failure warrants diagnosis and a contained correction; it does not authorize an open-ended hardening campaign.
 
