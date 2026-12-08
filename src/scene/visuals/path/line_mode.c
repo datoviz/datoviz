@@ -603,15 +603,12 @@ void _path_line_warn_stage(
     ANN(visual);
     ANN(entry);
     DvzPathLineState* line = &_visual_family_state(visual)->path.line;
-    if (line->density_warned)
+    if (line->density_warned ||
+        !_path_auto_warning_enabled(figure->scene, &figure->emit_exec))
         return;
-    const DvzPathAutoProfile* profile = _path_auto_profile_for(figure->scene, &figure->emit_exec);
     uint64_t samples = _path_line_counts_refresh(visual)->point_count;
     // The warning is measured only within this row's submitted-work domain. An uncalibrated
     // larger workload must not consume the lifetime latch before a later supported draw.
-    if (profile == NULL || !(profile->t_warn > 0) ||
-        _path_line_stroked_segments(visual) > profile->max_segments)
-        return;
     DvzPathEnvelopeStyle style = {0};
     float width = 0;
     (void)_path_envelope_style_facts(visual, line->envelope, &style, NULL, &width);
@@ -620,7 +617,11 @@ void _path_line_warn_stage(
     _path_auto_render_style(
         &render, path->cap_start, path->cap_end, path->join, path->miter_limit);
     render.width_px = style.uniform_width ? width * (double)_scene_screen_scale(figure) : NAN;
-    if (!_path_auto_render_in_domain(profile, &render))
+    const DvzPathAutoProfile* profile =
+        _path_auto_profile_for(figure->scene, &figure->emit_exec, &render);
+    if (profile == NULL || !(profile->t_warn > 0) ||
+        _path_line_stroked_segments(visual) > profile->max_segments ||
+        !_path_auto_render_in_domain(profile, &render))
         return;
     if (!_path_auto_density_reached(profile, samples, entry->staged_columns))
         return;

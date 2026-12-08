@@ -1046,28 +1046,62 @@ int test_scene_path_auto_decide(TstContext* suite, const TstCase* item)
     // Exact scope matching: every field, and never for an unknown or inconsistent key.
     DvzPathAutoProfile rows[2] = {_auto_profile(), _auto_profile()};
     rows[1].key.regime = DVZ_SCENE_EXEC_REGIME_NATIVE_OWNED;
-    AT(_path_auto_profile_match(rows, 2, &AUTO_KEY) == &rows[0]);
+    AT(_path_auto_profile_match(rows, 2, &AUTO_KEY, NULL) == &rows[0]);
     DvzSceneExecKey k = AUTO_KEY;
     k.regime = DVZ_SCENE_EXEC_REGIME_NATIVE_OWNED;
-    AT(_path_auto_profile_match(rows, 2, &k) == &rows[1]);
+    AT(_path_auto_profile_match(rows, 2, &k, NULL) == &rows[1]);
     uint32_t* fields[] = {&k.vendor_id, &k.device_id, &k.driver_version, &k.api_version, &k.validation};
     for (uint32_t f = 0; f < 4; f++)
     {
         k = AUTO_KEY;
         (*fields[f])++;
-        AT(_path_auto_profile_match(rows, 2, &k) == NULL);
+        AT(_path_auto_profile_match(rows, 2, &k, NULL) == NULL);
     }
     k = AUTO_KEY;
     k.executor = DVZ_SCENE_EXECUTOR_WEBGPU;
-    AT(_path_auto_profile_match(rows, 2, &k) == NULL);
+    AT(_path_auto_profile_match(rows, 2, &k, NULL) == NULL);
     k.regime = DVZ_SCENE_EXEC_REGIME_UNKNOWN;
     AT(!_path_exec_key_known(&k));
     DvzSceneExecKey none = {0};
     DvzPathAutoProfile zero_row;
     dvz_memset(&zero_row, sizeof(zero_row), 0, sizeof(zero_row));
-    AT(_path_auto_profile_match(&zero_row, 1, &none) == NULL);
-    AT(_path_auto_profile_match(NULL, 0, &AUTO_KEY) == NULL);
-    AT(_path_auto_profile_for(NULL, &AUTO_KEY) == NULL);
+    AT(_path_auto_profile_match(&zero_row, 1, &none, NULL) == NULL);
+    AT(_path_auto_profile_match(NULL, 0, &AUTO_KEY, NULL) == NULL);
+    AT(_path_auto_profile_for(NULL, &AUTO_KEY, NULL) == NULL);
+
+    // Distinct rendering domains of one exact device must coexist, independent of row order.
+    rows[0] = _auto_profile();
+    rows[1] = _auto_profile();
+    rows[0].min_width_px = rows[0].max_width_px = 1.5;
+    rows[1].min_width_px = rows[1].max_width_px = 2.75;
+    DvzPathAutoRenderFacts selected = _auto_render();
+    selected.width_px = 2.75;
+    AT(_path_auto_profile_match(rows, 2, &AUTO_KEY, &selected) == &rows[1]);
+    selected.width_px = 1.5;
+    AT(_path_auto_profile_match(rows, 2, &AUTO_KEY, &selected) == &rows[0]);
+    selected.width_px = 3.0;
+    AT(_path_auto_profile_match(rows, 2, &AUTO_KEY, &selected) == &rows[0]);
+    AT(!_path_auto_render_in_domain(&rows[0], &selected));
+    selected.width_px = 2.75;
+    selected.raster_height_max = rows[1].max_raster_height + 1;
+    AT(_path_auto_profile_match(rows, 2, &AUTO_KEY, &selected) == &rows[0]);
+    AT(!_path_auto_render_in_domain(&rows[0], &selected));
+    selected = _auto_render();
+    selected.width_px = 2.75;
+    k = AUTO_KEY;
+    k.driver_version++;
+    AT(_path_auto_profile_match(rows, 2, &k, &selected) == NULL);
+    DvzPathAutoProfile swapped[2] = {rows[1], rows[0]};
+    AT(_path_auto_profile_match(swapped, 2, &AUTO_KEY, &selected) == &swapped[0]);
+
+    DvzScene* warning_scene = dvz_scene();
+    AT(warning_scene != NULL);
+    _auto_install(warning_scene, rows, 2);
+    AT(!_path_auto_warning_enabled(warning_scene, &AUTO_KEY));
+    rows[1].t_warn = 128;
+    AT(_path_auto_warning_enabled(warning_scene, &AUTO_KEY));
+    AT(!_path_auto_warning_enabled(warning_scene, &k));
+    dvz_scene_destroy(warning_scene);
 
     // Warning density: at the boundary, below it, empty draws and missing boundaries.
     v = _auto_profile();

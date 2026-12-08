@@ -29,6 +29,9 @@
 bool _path_line_uses_envelope(DvzPathLineMode mode);
 
 const DvzPathAutoProfile*
-_path_auto_profile_for(const DvzScene* scene, const DvzSceneExecKey* key);
+_path_auto_profile_for(
+    const DvzScene* scene, const DvzSceneExecKey* key, const DvzPathAutoRenderFacts* render);
+
+bool _path_auto_warning_enabled(const DvzScene* scene, const DvzSceneExecKey* key);
 
 uint32_t _path_auto_production_row_count(void);

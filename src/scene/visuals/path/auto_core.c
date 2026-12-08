@@ -449,22 +449,31 @@ bool _path_auto_render_same(const DvzPathAutoRenderFacts* a, const DvzPathAutoRe
 
 
 /**
- * Find the row of an exact execution scope.
+ * Find a measured rendering domain within an exact execution scope.
  *
  * @param rows the rows, may be NULL when row_count is 0
  * @param row_count the row count
  * @param key the scope of the emission
- * @return the first row whose key equals `key`, or NULL for an unknown scope or no match
+ * @param render actual draw facts, or NULL for scope-only inspection
+ * @return a render-matching row, otherwise the first scope row for detailed refusal reasons
  */
 const DvzPathAutoProfile* _path_auto_profile_match(
-    const DvzPathAutoProfile* rows, uint32_t row_count, const DvzSceneExecKey* key)
+    const DvzPathAutoProfile* rows, uint32_t row_count, const DvzSceneExecKey* key,
+    const DvzPathAutoRenderFacts* render)
 {
     if (rows == NULL || !_path_exec_key_known(key))
         return NULL;
+    const DvzPathAutoProfile* fallback = NULL;
     for (uint32_t i = 0; i < row_count; i++)
-        if (_path_exec_key_equal(&rows[i].key, key))
+    {
+        if (!_path_exec_key_equal(&rows[i].key, key))
+            continue;
+        if (fallback == NULL)
+            fallback = &rows[i];
+        if (render == NULL || _path_auto_render_in_domain(&rows[i], render))
             return &rows[i];
-    return NULL;
+    }
+    return fallback;
 }
 
 

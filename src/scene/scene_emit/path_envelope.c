@@ -1120,7 +1120,7 @@ bool _scene_path_envelope_auto_decide(
     if (!_scene_path_envelope_auto_collect(
             figure, panel, visual, entry, vplan, view, render, screen_scale, false, &input))
         return false;
-    *out = _path_auto_decide(_path_auto_profile_for(figure->scene, exec), &input);
+    *out = _path_auto_decide(_path_auto_profile_for(figure->scene, exec, &input.render), &input);
     return true;
 }
 
@@ -1322,7 +1322,7 @@ bool _scene_path_visual_plan_attach(
     if (line->mode == DVZ_PATH_LINE_AUTO)
     {
         DvzPathAutoDecision decision = {0};
-        decision = _path_auto_decide(_path_auto_profile_for(scene, &figure->emit_exec), &input);
+        decision = _path_auto_decide(_path_auto_profile_for(scene, &figure->emit_exec, &input.render), &input);
         if (decision.effective != DVZ_PATH_LINE_ENVELOPE)
             return _env_fallback_attach(
                 figure, visual, entry, decision.reason, decision.detail[0], decision.detail[1],

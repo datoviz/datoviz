@@ -283,7 +283,8 @@ bool _path_auto_render_add_draw(
 bool _path_auto_render_dimensions_valid(const DvzPathAutoRenderFacts* render);
 
 const DvzPathAutoProfile* _path_auto_profile_match(
-    const DvzPathAutoProfile* rows, uint32_t row_count, const DvzSceneExecKey* key);
+    const DvzPathAutoProfile* rows, uint32_t row_count, const DvzSceneExecKey* key,
+    const DvzPathAutoRenderFacts* render);
 
 DvzPathAutoDecision
 _path_auto_decide(const DvzPathAutoProfile* profile, const DvzPathAutoInput* in);

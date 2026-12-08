@@ -193,6 +193,167 @@ static const DvzPathAutoProfile PATH_AUTO_MEASURED[] = {
         .t_warn = 0,
         .cold_measured = true, .setup_measured = true, .stroke_cold_measured = true,
     },
+    /* Consumer legacy-sRGB/PLOT rows: fresh native measurements and AUTO replay. */
+    {
+        .key = {
+            .executor = 1,
+            .regime = 2,
+            .vendor_id = 4318,
+            .device_id = 11141,
+            .driver_version = 2497446336,
+            .api_version = 4211017,
+            .validation = 1,
+            .memory_layout = UINT64_C(1829020492819898177),
+            .device_settings = UINT64_C(9012266980879451264),
+        },
+        .max_attachments = 1,
+        .min_span_samples = UINT64_C(8192),
+        .max_span_samples = UINT64_C(1000000),
+        .max_slots = UINT64_C(1545),
+        .max_windows = UINT64_C(1),
+        .max_segments = UINT64_C(999999),
+        .max_capacity = UINT64_C(1545),
+        .max_prepare_samples = UINT64_C(1000000),
+        .max_style_samples = UINT64_C(1000000),
+        .max_upload_bytes = UINT64_C(12000568),
+        .max_allocation_bytes = UINT64_C(12260128),
+        .max_stroke_rebuild_samples = UINT64_C(1000000),
+        .max_stroke_upload_bytes = UINT64_C(487999512),
+        .max_stroke_allocation_bytes = UINT64_C(487999512),
+        .render = {
+            .known = true,
+            .styled = true,
+            .draws = 1,
+            .flags = 10,
+            .pass_mask = 1,
+            .sample_mask = 1,
+            .depth_compare_mask = 8,
+            .max_color_attachments = 1,
+            .color_count = 1,
+            .depth_count = 1,
+            .settings_signature = UINT64_C(11326018534223655729),
+            .tuple_signature = UINT64_C(2316027137161832968),
+            .raster_pixels = UINT64_C(1288947),
+            .colors = {37},
+            .depths = {126},
+            .raster_width_min = 569,
+            .raster_width_max = 569,
+            .raster_height_min = 303,
+            .raster_height_max = 303,
+            .width_px = 2.7777776718139648,
+        },
+        .exact_render = true,
+        .min_width_px = 2.7777776718139648,
+        .max_width_px = 2.7777776718139648,
+        .min_raster_width = 379,
+        .max_raster_width = 1529,
+        .min_raster_height = 303,
+        .max_raster_height = 843,
+        .draw_fixed = 2976982,
+        .draw_instance = 0,
+        .view_fixed = 2840772.5000000019,
+        .scan_sample = 5.0675212499999978,
+        .slot = 0,
+        .resolve_check = 0,
+        .pass = 0,
+        .upload_byte = 0,
+        .alloc_fixed = 0,
+        .alloc_byte = 0,
+        .prepare_sample = 11.123440000000002,
+        .style_sample = 0,
+        .setup_fixed = 16792713.999999996,
+        .stroke_fixed = 0,
+        .stroke_segment = 2.7265057265057266,
+        .stroke_rebuild_sample = 301.17608743613744,
+        .stroke_upload_byte = 0,
+        .stroke_alloc_fixed = 0,
+        .stroke_alloc_byte = 0.16857163232359498,
+        .enter = 0.79807817447049112,
+        .stay = 0.8559435565030008,
+        .t_warn = 0,
+        .cold_measured = true, .setup_measured = true, .stroke_cold_measured = true,
+    },
+    /* Held-out timing bound misses E/S: 5/10; adoption gates remain open. */
+    {
+        .key = {
+            .executor = 1,
+            .regime = 2,
+            .vendor_id = 32902,
+            .device_id = 42880,
+            .driver_version = 104865800,
+            .api_version = 4211006,
+            .validation = 1,
+            .memory_layout = UINT64_C(15621570820932414990),
+            .device_settings = UINT64_C(9588914899174247598),
+        },
+        .max_attachments = 1,
+        .min_span_samples = UINT64_C(8192),
+        .max_span_samples = UINT64_C(1000000),
+        .max_slots = UINT64_C(1545),
+        .max_windows = UINT64_C(1),
+        .max_segments = UINT64_C(999999),
+        .max_capacity = UINT64_C(1545),
+        .max_prepare_samples = UINT64_C(1000000),
+        .max_style_samples = UINT64_C(1000000),
+        .max_upload_bytes = UINT64_C(12000568),
+        .max_allocation_bytes = UINT64_C(12260128),
+        .max_stroke_rebuild_samples = UINT64_C(1000000),
+        .max_stroke_upload_bytes = UINT64_C(487999512),
+        .max_stroke_allocation_bytes = UINT64_C(487999512),
+        .render = {
+            .known = true,
+            .styled = true,
+            .draws = 1,
+            .flags = 10,
+            .pass_mask = 1,
+            .sample_mask = 1,
+            .depth_compare_mask = 8,
+            .max_color_attachments = 1,
+            .color_count = 1,
+            .depth_count = 1,
+            .settings_signature = UINT64_C(11326018534223655729),
+            .tuple_signature = UINT64_C(2316027137161832968),
+            .raster_pixels = UINT64_C(1288947),
+            .colors = {37},
+            .depths = {126},
+            .raster_width_min = 569,
+            .raster_width_max = 569,
+            .raster_height_min = 303,
+            .raster_height_max = 303,
+            .width_px = 2.7777776718139648,
+        },
+        .exact_render = true,
+        .min_width_px = 2.7777776718139648,
+        .max_width_px = 2.7777776718139648,
+        .min_raster_width = 379,
+        .max_raster_width = 1529,
+        .min_raster_height = 303,
+        .max_raster_height = 843,
+        .draw_fixed = 8626038,
+        .draw_instance = 0,
+        .view_fixed = 0,
+        .scan_sample = 22.666395000000005,
+        .slot = 0,
+        .resolve_check = 0,
+        .pass = 0,
+        .upload_byte = 0,
+        .alloc_fixed = 0,
+        .alloc_byte = 0,
+        .prepare_sample = 53.896439000000015,
+        .style_sample = 16.417814999999987,
+        .setup_fixed = 20339518.999999996,
+        .stroke_fixed = 3011133.1307324921,
+        .stroke_segment = 44.536682029747688,
+        .stroke_rebuild_sample = 788.29991537620185,
+        .stroke_upload_byte = 0,
+        .stroke_alloc_fixed = 1017343.9084814875,
+        .stroke_alloc_byte = 0.46725488492633266,
+        .enter = 0.38181336245696934,
+        .stay = 0.51477976165785411,
+        .t_warn = 0,
+        .cold_measured = true, .setup_measured = true, .stroke_cold_measured = true,
+    },
+
 };
 
 static const DvzPathAutoProfile* const PATH_AUTO_ROWS = PATH_AUTO_MEASURED;
@@ -229,15 +390,45 @@ bool _path_line_uses_envelope(DvzPathLineMode mode)
  *
  * @param scene the scene, may be NULL
  * @param key the scope; an unknown scope has no row
- * @return the exactly matching row, or NULL
+ * @param render actual draw facts, or NULL for scope-only inspection
+ * @return a matching rendering domain, or a scope row for detailed refusal reasons
  */
 const DvzPathAutoProfile*
-_path_auto_profile_for(const DvzScene* scene, const DvzSceneExecKey* key)
+_path_auto_profile_for(
+    const DvzScene* scene, const DvzSceneExecKey* key, const DvzPathAutoRenderFacts* render)
 {
     if (scene != NULL && scene->test.auto_profiles_override)
         return _path_auto_profile_match(
-            scene->test.auto_profiles, scene->test.auto_profile_count, key);
-    return _path_auto_profile_match(PATH_AUTO_ROWS, PATH_AUTO_ROW_COUNT, key);
+            scene->test.auto_profiles, scene->test.auto_profile_count, key, render);
+    return _path_auto_profile_match(PATH_AUTO_ROWS, PATH_AUTO_ROW_COUNT, key, render);
+}
+
+
+
+/**
+ * Check whether any row of an exact scope has a qualified warning budget.
+ *
+ * Disabled budgets must not cause source/style scans on every STROKED draw.
+ *
+ * @param scene the scene, may be NULL
+ * @param key exact execution scope
+ * @return whether a warning row may apply after collecting its render facts
+ */
+bool _path_auto_warning_enabled(const DvzScene* scene, const DvzSceneExecKey* key)
+{
+    const DvzPathAutoProfile* rows = PATH_AUTO_ROWS;
+    uint32_t count = PATH_AUTO_ROW_COUNT;
+    if (scene != NULL && scene->test.auto_profiles_override)
+    {
+        rows = scene->test.auto_profiles;
+        count = scene->test.auto_profile_count;
+    }
+    if (rows == NULL || !_path_exec_key_known(key))
+        return false;
+    for (uint32_t i = 0; i < count; i++)
+        if (_path_exec_key_equal(&rows[i].key, key) && rows[i].t_warn > 0)
+            return true;
+    return false;
 }
 
 
