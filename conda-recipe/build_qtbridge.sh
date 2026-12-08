@@ -3,6 +3,7 @@ set -euxo pipefail
 
 cmake -S "$SRC_DIR" -B build-conda-qtbridge -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
+    -DPython3_EXECUTABLE="$BUILD_PREFIX/bin/python" \
     -DDVZ_BUILD_CORE=OFF \
     -DDVZ_BUILD_CONTROLLER=OFF \
     -DDVZ_BUILD_VK=OFF \

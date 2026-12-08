@@ -94,6 +94,8 @@ outputs:
         - cmake
         - ninja
         - pkg-config  # [unix]
+        - python
+        - pyyaml
       host:
         - cglm
         - python

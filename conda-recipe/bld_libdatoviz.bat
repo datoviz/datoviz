@@ -1,5 +1,6 @@
 cmake -S "%SRC_DIR%" -B build-conda -G Ninja ^
     -DCMAKE_BUILD_TYPE=Release ^
+    "-DPython3_EXECUTABLE=%BUILD_PREFIX%/python.exe" ^
     -DCMAKE_INSTALL_PREFIX="%PREFIX%\\Library" ^
     -DDVZ_BUILD_TESTING=OFF ^
     -DDVZ_BUILD_EXAMPLES=OFF ^
