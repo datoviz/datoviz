@@ -293,6 +293,25 @@ static int _scheduler_plain_case(TstContext* ctx, const TstCase* item)
     ANN(item);
     AT(_scheduler_has_run_state(ctx));
     AT(item->name != NULL);
+
+    const char* log_skip = getenv("DVZTEST_SCHEDULER_LOG_SKIP");
+    if (strcmp(item->name, "serial-log-capture") == 0 && log_skip != NULL)
+    {
+        ctx->strict_unexpected_errors = strcmp(log_skip, "non-strict") != 0;
+        const bool expected = strcmp(log_skip, "expected") == 0;
+        if (expected)
+            tst_expect_error_begin(ctx);
+        if (strcmp(log_skip, "clean") != 0)
+            (void)tst_context_log(
+                ctx, ctx->suite->log_adapter.error_level, __FILE__, __LINE__,
+                "synthetic initialization error");
+        if (expected)
+        {
+            int res = tst_expect_error_end(ctx);
+            AT(res == 0);
+        }
+        tst_skip(ctx, "synthetic initialization skip");
+    }
     return 0;
 }
 

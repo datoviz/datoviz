@@ -9,6 +9,8 @@ from pathlib import Path
 import platform
 import subprocess
 
+import pytest
+
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 
@@ -250,6 +252,31 @@ def test_dvztest_scheduler_process_child_preserves_successful_skip(tmp_path: Pat
     assert data["summary"]["skipped"] == 1
     assert data["cases"][0]["status"] == "SKIP"
     assert data["cases"][0]["skip_reason"] == "synthetic child skip"
+
+
+@pytest.mark.parametrize("mode", ["unexpected", "clean", "expected", "non-strict"])
+def test_dvztest_scheduler_strict_unexpected_error_overrides_skip(
+    tmp_path: Path, mode: str
+) -> None:
+    json_path = tmp_path / f"scheduler-log-skip-{mode}.json"
+    env = os.environ.copy()
+    env["DVZTEST_SCHEDULER_LOG_SKIP"] = mode
+
+    completed = _run_scheduler_failure(
+        ["--case", "serial-log-capture", "--json", str(json_path)], env=env
+    )
+    data = _load_json(json_path)
+    failed = mode == "unexpected"
+
+    assert (completed.returncode != 0) == failed
+    assert ("unexpected error log emitted during test" in completed.stderr) == failed
+    assert data["summary"]["selected"] == 1
+    assert data["summary"]["failed"] == int(failed)
+    assert data["summary"]["skipped"] == int(not failed)
+    assert data["cases"][0]["status"] == ("FAIL" if failed else "SKIP")
+    assert data["cases"][0]["skip_reason"] == (
+        None if failed else "synthetic initialization skip"
+    )
 
 
 def test_dvztest_scheduler_case_list_filters_by_case_id(tmp_path: Path) -> None:

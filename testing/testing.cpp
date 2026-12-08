@@ -3152,6 +3152,11 @@ int tst_suite_run(TstSuite* suite, int argc, char** argv)
                 }
             }
             res = _tst_item_finalize(&ctx, res);
+            // A runtime error remains a failure even when the case also requests a skip.
+            if (ctx.strict_unexpected_errors && ctx.unexpected_error_seen)
+            {
+                result.skip_reason = NULL;
+            }
             result.end_ns = _tst_now_ns();
             result.elapsed_ns = result.end_ns - result.start_ns;
             result.fixture_setup_ns = ctx.fixture_setup_ns;
