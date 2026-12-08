@@ -45,9 +45,9 @@ function setStats(message) {
   statsEl.textContent = message;
 }
 
-function destroySession() {
+async function destroySession() {
   if (session !== null) {
-    session.destroy();
+    await session.destroy();
     session = null;
   }
   window.__datovizWasmSession = null;
@@ -57,7 +57,7 @@ function destroySession() {
 async function loadDemo(id) {
   const entry = DEMOS.find((item) => item.id === id) ?? DEMOS[0];
   select.value = entry.id;
-  destroySession();
+  await destroySession();
   setStats("");
   loading.start();
   const { demo } = await entry.load();
@@ -93,7 +93,7 @@ select.addEventListener("change", () => {
 });
 
 window.addEventListener("pagehide", () => {
-  destroySession();
+  void destroySession();
 }, { once: true });
 
 const params = new URLSearchParams(window.location.search);

@@ -35,29 +35,47 @@ export class WasmSceneSession {
     this.pending = false;
     this.recovering = false;
     this.renderQueue = Promise.resolve();
+    this.lifecycleVersion = 0;
+    this.animationVersion = 0;
     this.animationFrame = 0;
     this.animationStartTime = null;
     this.lastAnimationTime = null;
   }
 
-  async load(demo) {
-    await this.destroy();
-    if (demo === null) {
-      return null;
-    }
-    if (typeof demo.build !== "function" && typeof demo.scenarioId !== "string") {
-      throw new Error("WASM demo needs a build(scene) function or scenarioId");
-    }
+  _enqueue(callback) {
+    const execute = this.renderQueue.then(callback);
+    this.renderQueue = execute.catch(() => {});
+    return execute;
+  }
 
-    this.demo = demo;
-    this.status(`Loading ${demo.label ?? demo.id ?? "WASM scene"}`);
-    await this._createScene();
-    await this.render();
-    this._attachSceneEvents();
-    if (demo.animate === true) {
-      this.startAnimationLoop();
-    }
-    return this.scene;
+  async load(demo) {
+    this.stopAnimationLoop();
+    const version = ++this.lifecycleVersion;
+    return await this._enqueue(async () => {
+      if (version !== this.lifecycleVersion) {
+        return null;
+      }
+      await this._destroyNow();
+      if (demo === null) {
+        return null;
+      }
+      if (typeof demo.build !== "function" && typeof demo.scenarioId !== "string") {
+        throw new Error("WASM demo needs a build(scene) function or scenarioId");
+      }
+
+      this.demo = demo;
+      this.status(`Loading ${demo.label ?? demo.id ?? "WASM scene"}`);
+      await this._createScene();
+      // Already on renderQueue: enqueueing render() here would wait on ourselves.
+      await this._renderNow();
+      if (version === this.lifecycleVersion) {
+        this._attachSceneEvents();
+        if (demo.animate === true) {
+          this.startAnimationLoop();
+        }
+      }
+      return this.scene;
+    });
   }
 
   async _createScene() {
@@ -101,9 +119,7 @@ export class WasmSceneSession {
   }
 
   async render() {
-    const execute = this.renderQueue.then(async () => await this._renderNow());
-    this.renderQueue = execute.catch(() => {});
-    return await execute;
+    return await this._enqueue(() => this._renderNow());
   }
 
   async _renderNow() {
@@ -120,25 +136,31 @@ export class WasmSceneSession {
   }
 
   async recoverAfterRenderError(error, options = {}) {
-    if (this.recovering || this.demo === null || this.scene === null) {
-      throw error;
-    }
-    this.recovering = true;
-    const restartAnimation = options.restartAnimation ?? (
-      this.demo.animate === true && this.animationFrame !== 0
-    );
-    try {
-      this.status(`Recovering WebGPU runtime for ${this.demo.label ?? this.demo.id ?? "WASM scene"}`);
-      this.stopAnimationLoop();
-      const stream = await this.scene.recoverRuntime();
-      this.stats(`${stream.commands.length} commands`);
-      this.status(`Rendered ${this.demo?.label ?? "WASM scene"}`);
-      if (restartAnimation) {
-        this.startAnimationLoop();
+    const version = this.lifecycleVersion;
+    return await this._enqueue(async () => {
+      if (version !== this.lifecycleVersion) {
+        return;
       }
-    } finally {
-      this.recovering = false;
-    }
+      if (this.recovering || this.demo === null || this.scene === null) {
+        throw error;
+      }
+      this.recovering = true;
+      const restartAnimation = options.restartAnimation ?? (
+        this.demo.animate === true && this.animationFrame !== 0
+      );
+      try {
+        this.status(`Recovering WebGPU runtime for ${this.demo.label ?? this.demo.id ?? "WASM scene"}`);
+        this.stopAnimationLoop();
+        const stream = await this.scene.recoverRuntime();
+        this.stats(`${stream.commands.length} commands`);
+        this.status(`Rendered ${this.demo?.label ?? "WASM scene"}`);
+        if (restartAnimation && version === this.lifecycleVersion) {
+          this.startAnimationLoop();
+        }
+      } finally {
+        this.recovering = false;
+      }
+    });
   }
 
   requestRender() {
@@ -147,13 +169,17 @@ export class WasmSceneSession {
       return;
     }
     this.rendering = true;
+    const version = this.lifecycleVersion;
     void (async () => {
       try {
         do {
           this.pending = false;
           await this.render();
-        } while (this.pending);
+        } while (this.pending && version === this.lifecycleVersion);
       } catch (error) {
+        if (version !== this.lifecycleVersion) {
+          return;
+        }
         try {
           await this.recoverAfterRenderError(error);
         } catch (recoveryError) {
@@ -171,13 +197,14 @@ export class WasmSceneSession {
       return;
     }
     this.stopAnimationLoop();
+    const version = this.animationVersion;
+    const scene = this.scene;
     const fps = Number.isFinite(this.scene.scenario?.fps) && this.scene.scenario.fps > 0
       ? this.scene.scenario.fps
       : 60;
     const fallbackDt = 1 / fps;
     const tick = (nowMs) => {
-      if (this.scene === null || this.demo?.animate !== true) {
-        this.animationFrame = 0;
+      if (version !== this.animationVersion || this.scene !== scene || this.demo?.animate !== true) {
         return;
       }
       const nowAbsolute = nowMs / 1000;
@@ -189,10 +216,15 @@ export class WasmSceneSession {
       this.lastAnimationTime = now;
       void (async () => {
         try {
-          this.scene.scenarioFrame(now, dt);
+          scene.scenarioFrame(now, dt);
           await this.render();
-          this.animationFrame = requestAnimationFrame(tick);
+          if (version === this.animationVersion && this.scene === scene) {
+            this.animationFrame = requestAnimationFrame(tick);
+          }
         } catch (error) {
+          if (version !== this.animationVersion || this.scene !== scene) {
+            return;
+          }
           this.animationFrame = 0;
           try {
             await this.recoverAfterRenderError(error, { restartAnimation: true });
@@ -207,6 +239,7 @@ export class WasmSceneSession {
   }
 
   stopAnimationLoop() {
+    this.animationVersion++;
     if (this.animationFrame !== 0) {
       cancelAnimationFrame(this.animationFrame);
       this.animationFrame = 0;
@@ -215,13 +248,21 @@ export class WasmSceneSession {
     this.animationStartTime = null;
   }
 
+  // Await disposal before another session reuses this GPU device or canvas.
   destroy() {
+    this.stopAnimationLoop();
+    ++this.lifecycleVersion;
+    return this._enqueue(() => this._destroyNow());
+  }
+
+  async _destroyNow() {
     this.stopAnimationLoop();
     this.rendering = false;
     this.pending = false;
     this.recovering = false;
     if (this.scene !== null) {
-      this.scene.destroy();
+      const scene = this.scene;
+      await scene._queueRuntimeExecution(() => scene.destroy());
       this.scene = null;
     }
     this.onScene(null);

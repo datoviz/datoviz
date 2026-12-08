@@ -47,9 +47,9 @@ function showEffectLimitations(limitations) {
   limitationsEl.hidden = isEmbedded || limitations.length === 0;
 }
 
-function destroySession() {
+async function destroySession() {
   if (session !== null) {
-    session.destroy();
+    await session.destroy();
     session = null;
   }
   window.__datovizWasmSession = null;
@@ -72,7 +72,7 @@ async function loadLiveExample(id) {
   };
   document.title = `${example.label} - Datoviz WebGPU`;
   showEffectLimitations(example.effectLimitations ?? []);
-  destroySession();
+  await destroySession();
   setStats("");
   loading.start();
   session = new WasmSceneSession({
@@ -93,7 +93,7 @@ async function loadLiveExample(id) {
 
 window.addEventListener("pagehide", () => {
   stageResizeObserver.disconnect();
-  destroySession();
+  await destroySession();
 }, { once: true });
 
 const params = new URLSearchParams(window.location.search);

@@ -1228,18 +1228,24 @@ export class DatovizWasmScene {
     );
   }
 
-  async _executePacketSet(label, packetSet, options = {}) {
-    requireOk(this.runtime !== null, "WASM scene runtime has not been created");
-    const execute = this._runtimeExecution.then(async () => {
-      try {
-        return await this.runtime.executePacketSet(packetSet, options);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(`${message}: ${this._packetExecutionContext(label, packetSet)}`);
-      }
-    });
+  _queueRuntimeExecution(callback) {
+    const execute = this._runtimeExecution.then(callback);
     this._runtimeExecution = execute.catch(() => {});
-    return await execute;
+    return execute;
+  }
+
+  async _executePacketSetNow(label, packetSet, options = {}) {
+    requireOk(this.runtime !== null, "WASM scene runtime has not been created");
+    try {
+      return await this.runtime.executePacketSet(packetSet, options);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`${message}: ${this._packetExecutionContext(label, packetSet)}`);
+    }
+  }
+
+  async _executePacketSet(label, packetSet, options = {}) {
+    return await this._queueRuntimeExecution(() => this._executePacketSetNow(label, packetSet, options));
   }
 
   async flushScenarioQueries() {
@@ -1320,20 +1326,21 @@ export class DatovizWasmScene {
   }
 
   async renderInitial() {
-    this._requireAlive();
-    const packetSet = this.emitPackets();
-    if (this.runtime !== null) {
-      this.runtime.destroy();
-    }
-    this.runtime = new Drp2WebGpuRuntime(this.gpu.device, this.gpu.context, this.gpu.format, {
-      canvas: this.canvas,
-      capabilities: this.gpu.capabilities,
-      browserPresentFormat: "rgba16float",
-      transparentOutput: this.transparentOutput,
+    const stream = await this._queueRuntimeExecution(async () => {
+      this._requireAlive();
+      const packetSet = this.emitPackets();
+      if (this.runtime !== null) {
+        this.runtime.destroy();
+      }
+      this.runtime = new Drp2WebGpuRuntime(this.gpu.device, this.gpu.context, this.gpu.format, {
+        canvas: this.canvas,
+        capabilities: this.gpu.capabilities,
+        browserPresentFormat: "rgba16float",
+        transparentOutput: this.transparentOutput,
+      });
+      await this._executePacketSetNow("initial", packetSet, { reset: true, replaceExistingResources: false });
+      return this.runtime.stream;
     });
-    this._runtimeExecution = Promise.resolve();
-    await this._executePacketSet("initial", packetSet, { reset: true, replaceExistingResources: false });
-    const stream = this.runtime.stream;
     await this.flushScenarioQueries();
     if (this.scenario !== null) {
       this.scenarioPostFrame();
@@ -1342,20 +1349,21 @@ export class DatovizWasmScene {
   }
 
   async recoverRuntime() {
-    this._requireAlive();
-    requireOk(
-      typeof this.Module._dvz_wasm_api_runtime_reset === "function",
-      "WASM module is stale or missing runtime reset export; rebuild and redeploy the WebGPU assets",
-    );
-    if (this.runtime !== null) {
-      this.runtime.destroy();
-      this.runtime = null;
-    }
-    this._runtimeExecution = Promise.resolve();
-    this._requireStatus(
-      this.Module._dvz_wasm_api_runtime_reset(this.scene),
-      "dvz_wasm_api_runtime_reset failed",
-    );
+    await this._queueRuntimeExecution(() => {
+      this._requireAlive();
+      requireOk(
+        typeof this.Module._dvz_wasm_api_runtime_reset === "function",
+        "WASM module is stale or missing runtime reset export; rebuild and redeploy the WebGPU assets",
+      );
+      if (this.runtime !== null) {
+        this.runtime.destroy();
+        this.runtime = null;
+      }
+      this._requireStatus(
+        this.Module._dvz_wasm_api_runtime_reset(this.scene),
+        "dvz_wasm_api_runtime_reset failed",
+      );
+    });
     return await this.renderInitial();
   }
 

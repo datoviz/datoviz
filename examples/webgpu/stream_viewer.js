@@ -55,6 +55,13 @@ async function main() {
     let playing = false;
     let playbackRequest = 0;
     let playbackStartMs = 0;
+    let playbackVersion = 0;
+    let operationQueue = Promise.resolve();
+    const enqueue = (callback) => {
+      const execute = operationQueue.then(callback);
+      operationQueue = execute.catch(() => {});
+      return execute;
+    };
 
     for (const item of STREAMS) {
       const option = document.createElement("option");
@@ -96,6 +103,7 @@ async function main() {
     };
 
     const stopPlayback = () => {
+      ++playbackVersion;
       playing = false;
       if (playbackRequest !== 0) {
         cancelAnimationFrame(playbackRequest);
@@ -104,7 +112,7 @@ async function main() {
       updatePlaybackUi();
     };
 
-    const loadStream = async (name) => {
+    const loadStreamNow = async (name) => {
       if (session === null) {
         session = new WebGpuDemoSession(device, context, format, capabilities, {
           canvas,
@@ -126,21 +134,24 @@ async function main() {
       window.history.replaceState(null, "", url);
     };
 
-    let rendering = false;
+    const loadStream = (name) => {
+      stopPlayback();
+      return enqueue(() => loadStreamNow(name));
+    };
+
+    let renderPromise = null;
     let rerenderRequested = false;
 
-    const render = async () => {
-      if (rendering) {
+    const render = () => {
+      if (renderPromise !== null) {
         rerenderRequested = true;
-        return;
+        return renderPromise;
       }
-
-      rendering = true;
-      try {
+      renderPromise = enqueue(async () => {
         do {
           rerenderRequested = false;
           if (stream === null) {
-            await loadStream(streamName);
+            await loadStreamNow(streamName);
           }
           const count = frameCount();
           const result = await session.render({
@@ -157,15 +168,17 @@ async function main() {
           }
           updatePlaybackUi();
         } while (rerenderRequested);
-      } finally {
-        rendering = false;
-      }
+      }).finally(() => {
+        renderPromise = null;
+      });
+      return renderPromise;
     };
 
     const schedulePlayback = () => {
+      const version = playbackVersion;
       playbackRequest = requestAnimationFrame(async () => {
         playbackRequest = 0;
-        if (!playing) {
+        if (!playing || version !== playbackVersion) {
           return;
         }
         const count = frameCount();
@@ -177,11 +190,14 @@ async function main() {
         try {
           await render();
         } catch (error) {
+          if (version !== playbackVersion) {
+            return;
+          }
           stopPlayback();
           setStatus(error.message, true);
           return;
         }
-        if (playing) {
+        if (playing && version === playbackVersion) {
           schedulePlayback();
         }
       });

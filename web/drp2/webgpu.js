@@ -3267,10 +3267,135 @@ function splitStreamCommands(stream) {
 
 
 
+// Device execution admission.
+//
+// WebGPU error scopes form one stack per GPUDevice. A checked executor body (and captureRgba)
+// keeps its three scopes open across awaits, so it must be the only executor body running on its
+// device from before its first push until its last pop and its transaction commit/rollback.
+// Unchecked bodies push no scopes and may overlap each other on different states, but never a
+// checked body, whose scopes would otherwise capture their GPU errors (or lose its own to them).
+//
+// Concurrency limitation: an overlapping call on the same device fails before any effect. There is
+// no queue or wait; callers sharing a device must await the earlier unfinished call. Submitted GPU
+// work whose call already returned holds no admission, so nonblocking proofs, completion callbacks
+// and runtime.destroy() metadata disposal stay available while only GPU completion is pending.
+const deviceExecutionAdmissions = new WeakMap();
+const DEVICE_EXECUTION_TOKEN = Symbol("drp2DeviceExecutionToken");
+
+
+
+function deviceExecutionAdmission(device) {
+  if (device === null || (typeof device !== "object" && typeof device !== "function")) {
+    return null;
+  }
+  let admission = deviceExecutionAdmissions.get(device);
+  if (admission === undefined) {
+    admission = { checked: null, unchecked: 0 };
+    deviceExecutionAdmissions.set(device, admission);
+  }
+  return admission;
+}
+
+
+
+function acquireDeviceExecution(device, mode) {
+  const admission = deviceExecutionAdmission(device);
+  if (admission !== null && admission.checked !== null) {
+    throw new Error(
+      "DRP2 execution overlaps an unfinished checked execution on the same GPUDevice; " +
+        "await the earlier call first",
+    );
+  }
+  if (admission !== null && mode === "checked" && admission.unchecked > 0) {
+    throw new Error(
+      "DRP2 checked execution overlaps an unfinished execution on the same GPUDevice; " +
+        "await the earlier call first",
+    );
+  }
+  const token = { admission, mode, released: false };
+  if (admission !== null) {
+    if (mode === "checked") {
+      admission.checked = token;
+    } else {
+      admission.unchecked++;
+    }
+  }
+  return token;
+}
+
+
+
+function releaseDeviceExecution(token) {
+  if (token.released) {
+    return;
+  }
+  token.released = true;
+  const admission = token.admission;
+  if (admission === null) {
+    return;
+  }
+  if (token.mode === "checked") {
+    if (admission.checked === token) {
+      admission.checked = null;
+    }
+  } else {
+    admission.unchecked = Math.max(0, admission.unchecked - 1);
+  }
+}
+
+
+
+// A runtime entry method acquires admission before touching metadata or state and lends it to
+// the checked executor it calls; that executor must not acquire or release it again.
+function inheritedDeviceExecution(device, options) {
+  const token = options?.[DEVICE_EXECUTION_TOKEN];
+  if (token === undefined) {
+    return null;
+  }
+  if (token.released || token.mode !== "checked" ||
+      token.admission !== deviceExecutionAdmission(device) ||
+      (token.admission !== null && token.admission.checked !== token)) {
+    throw new Error("DRP2 checked execution has no valid device admission");
+  }
+  return token;
+}
+
+
+
+function popErrorScopesNow(device, scopes) {
+  return scopes.map((scope) => {
+    let promise = null;
+    try {
+      promise = Promise.resolve(device.popErrorScope());
+    } catch (error) {
+      promise = Promise.reject(error);
+    }
+    return { scope, promise };
+  });
+}
+
+
+
+function isDroppedScopeError(error) {
+  return String(error?.message ?? error).includes("Instance dropped in popErrorScope");
+}
+
+
+
 async function executeWithErrorScopes(device, callback) {
   const scopes = ["validation", "out-of-memory", "internal"];
-  for (const scope of scopes) {
-    device.pushErrorScope(scope);
+  const pushed = [];
+  try {
+    for (const scope of scopes) {
+      device.pushErrorScope(scope);
+      pushed.push(scope);
+    }
+  } catch (error) {
+    // Leave no partial scope region behind.
+    await Promise.allSettled(
+      popErrorScopesNow(device, pushed.reverse()).map(({ promise }) => promise),
+    );
+    throw error;
   }
 
   let result = null;
@@ -3281,25 +3406,33 @@ async function executeWithErrorScopes(device, callback) {
     thrown = error;
   }
 
+  // Remove all three scopes synchronously before awaiting any result, so no other code can run
+  // between the pops of this region.
+  const pops = popErrorScopesNow(device, scopes.slice().reverse());
+  // Handle every rejection immediately, even when an earlier pop remains pending. Preserve
+  // scope order when selecting the error after all results have settled.
+  const outcomes = await Promise.allSettled(pops.map(({ promise }) => promise));
   const errors = [];
-  for (const scope of scopes.slice().reverse()) {
-    let error = null;
-    try {
-      error = await device.popErrorScope();
-    } catch (popError) {
-      if (String(popError?.message ?? popError).includes("Instance dropped in popErrorScope")) {
-        continue;
+  let popFailure = null;
+  for (const [index, { scope }] of pops.entries()) {
+    const outcome = outcomes[index];
+    if (outcome.status === "rejected") {
+      const popError = outcome.reason;
+      if (!isDroppedScopeError(popError) && popFailure === null) {
+        popFailure = popError;
       }
-      throw popError;
+      continue;
     }
-    if (error !== null) {
+    const error = outcome.value;
+    if (error !== null && error !== undefined) {
       errors.push(`${scope}: ${error.message}`);
     }
   }
-  const reportableErrors = errors.filter(
-    (error) => !error.includes("Instance dropped in popErrorScope"),
-  );
+  const reportableErrors = errors.filter((error) => !isDroppedScopeError(error));
 
+  if (popFailure !== null) {
+    throw popFailure;
+  }
   if (thrown !== null) {
     throw thrown;
   }
@@ -3361,32 +3494,39 @@ export class Drp2WebGpuRuntime {
 
   async load(stream, options = {}) {
     this._validateOutputOptions(options);
-    this.stream = stream;
-    this.options = { ...this.options, ...options };
-    destroyExecutionState(this.state);
-    this.canvas = this.options.canvas ?? this.canvas;
-    this.state = createExecutionState(
-      this.canvas, this.options.browserPresentFormat ?? this.canvasFormat,
-      this.transparentOutput);
+    // Admission precedes reset and metadata changes.
+    const admission = acquireDeviceExecution(this.device, "checked");
+    try {
+      this.stream = stream;
+      this.options = { ...this.options, ...options };
+      destroyExecutionState(this.state);
+      this.canvas = this.options.canvas ?? this.canvas;
+      this.state = createExecutionState(
+        this.canvas, this.options.browserPresentFormat ?? this.canvasFormat,
+        this.transparentOutput);
 
-    const split = splitStreamCommands(stream);
-    this.setupCommands = split.setupCommands;
-    this.frameCommands = split.frameCommands;
-    this.frames = Array.isArray(stream.frames) ? stream.frames : [];
-    this.packetResourceVersion = null;
-    this.packetFrameIndex = null;
+      const split = splitStreamCommands(stream);
+      this.setupCommands = split.setupCommands;
+      this.frameCommands = split.frameCommands;
+      this.frames = Array.isArray(stream.frames) ? stream.frames : [];
+      this.packetResourceVersion = null;
+      this.packetFrameIndex = null;
 
-    return await executeDrp2StreamChecked(
-      this.device,
-      this.context,
-      this.canvasFormat,
-      stream,
-      {
-        ...this.options,
-        commands: this.setupCommands,
-        state: this.state,
-      },
-    );
+      return await executeDrp2StreamChecked(
+        this.device,
+        this.context,
+        this.canvasFormat,
+        stream,
+        {
+          ...this.options,
+          commands: this.setupCommands,
+          state: this.state,
+          [DEVICE_EXECUTION_TOKEN]: admission,
+        },
+      );
+    } finally {
+      releaseDeviceExecution(admission);
+    }
   }
 
   async update(stream, options = {}) {
@@ -3394,31 +3534,49 @@ export class Drp2WebGpuRuntime {
     if (this.stream === null) {
       return await this.load(stream, options);
     }
+    // Admission precedes metadata changes.
+    const admission = acquireDeviceExecution(this.device, "checked");
+    try {
+      this.stream = stream;
+      this.options = { ...this.options, ...options };
 
-    this.stream = stream;
-    this.options = { ...this.options, ...options };
+      const split = splitStreamCommands(stream);
+      this.setupCommands = split.setupCommands;
+      this.frameCommands = split.frameCommands;
+      this.frames = Array.isArray(stream.frames) ? stream.frames : [];
 
-    const split = splitStreamCommands(stream);
-    this.setupCommands = split.setupCommands;
-    this.frameCommands = split.frameCommands;
-    this.frames = Array.isArray(stream.frames) ? stream.frames : [];
-
-    return await executeDrp2StreamChecked(
-      this.device,
-      this.context,
-      this.canvasFormat,
-      stream,
-      {
-        ...this.options,
-        commands: this.setupCommands,
-        replaceExistingResources: true,
-        state: this.state,
-      },
-    );
+      return await executeDrp2StreamChecked(
+        this.device,
+        this.context,
+        this.canvasFormat,
+        stream,
+        {
+          ...this.options,
+          commands: this.setupCommands,
+          replaceExistingResources: true,
+          state: this.state,
+          [DEVICE_EXECUTION_TOKEN]: admission,
+        },
+      );
+    } finally {
+      releaseDeviceExecution(admission);
+    }
   }
 
   async executePacketSet(packetSet, options = {}) {
     this._validateOutputOptions(options);
+    // Admission precedes decoding effects, reset and metadata; the whole packet set (all phases,
+    // commit/rollback and scope cleanup) runs under this single admission.
+    const admission = acquireDeviceExecution(
+      this.device, options.errorScopes === false ? "unchecked" : "checked");
+    try {
+      return await this._executePacketSetAdmitted(packetSet, options);
+    } finally {
+      releaseDeviceExecution(admission);
+    }
+  }
+
+  async _executePacketSetAdmitted(packetSet, options) {
     if (this.stream !== null && options.reset !== true) {
       enterRetirementTransaction(this.state, null);
     }
@@ -3540,6 +3698,7 @@ export class Drp2WebGpuRuntime {
       const count = required(frame.command_count, "frame needs command_count");
       commands = this.stream.commands.slice(first, first + count);
     }
+    // executeDrp2StreamChecked acquires checked device admission before any effect.
     return await executeDrp2StreamChecked(
       this.device,
       this.context,
@@ -3571,6 +3730,8 @@ export class Drp2WebGpuRuntime {
     const { width, height } = record;
     const rowBytes = width * 4;
     const bytesPerRow = Math.ceil(rowBytes / 256) * 256;
+    // Capture pushes device error scopes: it needs exclusive checked admission.
+    const admission = acquireDeviceExecution(device, "checked");
     this._captureInFlight = true;
     try {
       return await executeWithErrorScopes(device, async () => {
@@ -3638,6 +3799,7 @@ export class Drp2WebGpuRuntime {
       });
     } finally {
       this._captureInFlight = false;
+      releaseDeviceExecution(admission);
     }
   }
 
@@ -4904,13 +5066,19 @@ function commitBufferDefinitions(state, definedBuffers) {
 
 
 export async function executeDrp2Stream(device, context, canvasFormat, stream, options = {}) {
-  const definedBuffers = new Set();
-  const txn = createRetirementTransaction();
-  const result = await runRetirementTransaction(device, txn, async () =>
-    await executeDrp2StreamInternal(
-      device, context, canvasFormat, stream, options, definedBuffers, txn));
-  commitBufferDefinitions(result.state, definedBuffers);
-  return result;
+  // Unchecked bodies may overlap each other, never a checked body on the same device.
+  const admission = acquireDeviceExecution(device, "unchecked");
+  try {
+    const definedBuffers = new Set();
+    const txn = createRetirementTransaction();
+    const result = await runRetirementTransaction(device, txn, async () =>
+      await executeDrp2StreamInternal(
+        device, context, canvasFormat, stream, options, definedBuffers, txn));
+    commitBufferDefinitions(result.state, definedBuffers);
+    return result;
+  } finally {
+    releaseDeviceExecution(admission);
+  }
 }
 
 
@@ -4922,19 +5090,28 @@ export async function executeDrp2StreamChecked(
   stream,
   options = {},
 ) {
-  const definedBuffers = new Set();
-  const txn = createRetirementTransaction();
-  const result = await runRetirementTransaction(device, txn, async () => {
-    // Error scopes are device state too: reject overlapping calls before pushing them.
-    if (options.state !== undefined && options.state !== null) {
-      enterRetirementTransaction(options.state, txn);
+  // Device admission is held from before the scope pushes until after commit/rollback.
+  const inherited = inheritedDeviceExecution(device, options);
+  const admission = inherited ?? acquireDeviceExecution(device, "checked");
+  try {
+    const definedBuffers = new Set();
+    const txn = createRetirementTransaction();
+    const result = await runRetirementTransaction(device, txn, async () => {
+      // Error scopes are device state too: reject overlapping calls before pushing them.
+      if (options.state !== undefined && options.state !== null) {
+        enterRetirementTransaction(options.state, txn);
+      }
+      return await executeWithErrorScopes(
+        device,
+        async () => await executeDrp2StreamInternal(
+          device, context, canvasFormat, stream, options, definedBuffers, txn),
+      );
+    });
+    commitBufferDefinitions(result.state, definedBuffers);
+    return result;
+  } finally {
+    if (inherited === null) {
+      releaseDeviceExecution(admission);
     }
-    return await executeWithErrorScopes(
-      device,
-      async () => await executeDrp2StreamInternal(
-        device, context, canvasFormat, stream, options, definedBuffers, txn),
-    );
-  });
-  commitBufferDefinitions(result.state, definedBuffers);
-  return result;
+  }
 }
