@@ -1930,6 +1930,30 @@ int test_scene_builtin_shader_precompiled_variants(TstContext* suite, const TstC
         }
     }
     AT(count == 4 * (DVZ_SCENE_BUILTIN_SHADER_COUNT - 1));
+    // These runtime-selected axes share a registry family, so the family loop cannot cover them.
+    const char* axes[] = {"gtao_denoise_x_frag", "gtao_denoise_y_frag"};
+    for (uint32_t axis = 0; axis < DVZ_ARRAY_COUNT(axes); axis++)
+    for (uint32_t legacy = 0; legacy < 2; legacy++)
+    {
+        const char* define = axis == 0 ? "#define DVZ_GTAO_DENOISE_AXIS 1\n"
+                                       : "#define DVZ_GTAO_DENOISE_AXIS 2\n";
+        char* glsl = _shader_glsl_variant(
+            _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_GTAO_DENOISE, true), define);
+        ANN(glsl);
+        DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+        cfg.color_pipeline = legacy ? DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND :
+                                      DVZ_COLOR_PIPELINE_LINEAR_SRGB;
+        DvzDrp2CommandStream* stream = dvz_drp2_stream();
+        ANN(stream);
+        bool emitted = _emit_shader_spirv(stream, 1, "FRAGMENT", axes[axis], glsl, &cfg);
+        _shader_glsl_variant_destroy(glsl);
+        AT(emitted);
+        const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, 0);
+        AT(cmd != NULL && cmd->type == DVZ_DRP2_COMMAND_CREATE_SHADER_MODULE);
+        AT(strcmp(cmd->u.create_shader_module.format, "spirv") == 0);
+        AT(cmd->u.create_shader_module.spirv_size >= sizeof(uint32_t));
+        dvz_drp2_stream_destroy(stream);
+    }
 #endif
     return 0;
 }

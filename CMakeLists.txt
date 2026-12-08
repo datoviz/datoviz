@@ -502,6 +502,37 @@ if(DVZ_GLSLC_EXECUTABLE)
             DEPENDS ${GLSL_INCLUDES}
         )
         list(APPEND SPIRV_OUTPUTS "${legacy_spv_out}")
+        # GTAO selects separable denoise axes at runtime, with distinct embedded resource keys.
+        if(shader_name STREQUAL "gtao_denoise.frag")
+            foreach(_dvz_gtao_axis IN ITEMS x y)
+                if(_dvz_gtao_axis STREQUAL "x")
+                    set(_dvz_gtao_axis_value 1)
+                else()
+                    set(_dvz_gtao_axis_value 2)
+                endif()
+                foreach(_dvz_gtao_legacy IN ITEMS OFF ON)
+                    set(_dvz_gtao_defines DVZ_GTAO_DENOISE_AXIS=${_dvz_gtao_axis_value})
+                    if(_dvz_gtao_legacy)
+                        set(_dvz_gtao_output
+                            "${SPIRV_DIR}/gtao_denoise_${_dvz_gtao_axis}.frag.legacy.spv")
+                        list(APPEND _dvz_gtao_defines DVZ_LEGACY_SRGB_BLEND=1)
+                    else()
+                        set(_dvz_gtao_output
+                            "${SPIRV_DIR}/gtao_denoise_${_dvz_gtao_axis}.frag.spv")
+                    endif()
+                    dvz_compile_glsl(
+                        SOURCE "${glsl_src}"
+                        OUTPUT "${_dvz_gtao_output}"
+                        STAGE "${shader_stage}"
+                        PROFILE "${shader_profile}"
+                        INCLUDE_DIRS "${GLSL_SOURCE_DIR}"
+                        DEFINES ${_dvz_gtao_defines}
+                        DEPENDS ${GLSL_INCLUDES}
+                    )
+                    list(APPEND SPIRV_OUTPUTS "${_dvz_gtao_output}")
+                endforeach()
+            endforeach()
+        endif()
         # Transparent output compiles OPAQUE/MASK fragments with DVZ_OPAQUE_ALPHA_ONE. Only
         # fragment shaders listed in DVZ_OPAQUE_ALPHA_FRAGMENTS carry the hook.
         list(FIND DVZ_OPAQUE_ALPHA_FRAGMENTS "${shader_name}" _dvz_alpha_index)
