@@ -128,6 +128,11 @@ def prepare(config, output, name):
         copy_to(machine, ROOT / 'tools/release_wheels' / filename, filename)
     for filename in ['evidence.json', 'manual-observations.json']:
         copy_to(machine, Path(machine['evidence_dir']) / filename, 'inputs/evidence/' + filename)
+    if machine.get('gpu_selection'):
+        interactive.validate_gpu_selection(machine['gpu_selection'])
+        selection = output / (name + '-gpu-selection.json')
+        interactive.write(selection, machine['gpu_selection'])
+        copy_to(machine, selection, 'inputs/gpu-selection.json')
     copy_to(machine, source_manifest, 'inputs/source.json')
     copy_to(machine, source_manifest.parent / source['archive'], 'inputs/' + source['archive'])
     copy_to(machine, Path(machine['wheel']), 'inputs/' + Path(machine['wheel']).name)
@@ -165,6 +170,8 @@ def collect(config, output, name):
         'runner_sha256'
     ] != interactive.digest(ROOT / 'tools/release_wheels/interactive.py'):
         raise ValueError('operator candidate or validator does not match the coordinator')
+    if manifest.get('gpu_selection') != machine.get('gpu_selection'):
+        raise ValueError('operator GPU selection does not match the coordinator')
     (batch / 'source').symlink_to(output / 'source', target_is_directory=True)
     (batch / 'wheel').mkdir()
     (batch / 'wheel' / manifest['wheel']['name']).symlink_to(Path(machine['wheel']).resolve())
@@ -190,6 +197,7 @@ def main(argv=None):
     )
     parser.add_argument('--scene', choices=interactive.SCENES, action='append')
     parser.add_argument('--approved-by')
+    parser.add_argument('--preflight', action='store_true', help='automated desktop capture only')
     args = parser.parse_args(argv)
     config, output = configuration(args.config)
     if not args.machine and args.command not in {'prepare', 'status'}:
@@ -213,11 +221,13 @@ def main(argv=None):
                 'runner_sha256': manifest['runner_sha256'],
                 'machine_id': manifest['evidence']['machine_id'],
             }
+            if manifest.get('gpu_selection'):
+                expected['gpu_selection'] = manifest['gpu_selection']
             if any(current.get(key) != value for key, value in expected.items()):
                 raise ValueError('remote operator identity differs from the coordinator')
             print(f'Starting {name}: {expected}', flush=True)
             request = output / name / 'run-request.json'
-            interactive.write(request, {'scene': args.scene or []})
+            interactive.write(request, {'scene': args.scene or [], 'preflight': args.preflight})
             copy_to(machine, request, 'run-request.json')
             worker(machine, 'start')
         elif args.command == 'status':

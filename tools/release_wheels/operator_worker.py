@@ -27,6 +27,8 @@ def state(value):
             runner_sha256=manifest['runner_sha256'],
             machine_id=manifest['evidence']['machine_id'],
         )
+        if manifest.get('gpu_selection'):
+            value['gpu_selection'] = manifest['gpu_selection']
     p = ROOT / 'operator-state.json'
     q = p.with_suffix('.tmp')
     q.write_text(json.dumps(value, indent=2) + '\n')
@@ -84,6 +86,8 @@ def execute():
         if scene not in SCENES:
             raise ValueError('unknown scene')
         cmd += ['--scene', scene]
+    if request.get('preflight'):
+        cmd.append('--preflight')
     started = time.time()
     state({'status': 'running', 'started': started, 'pid': os.getpid()})
     with (ROOT / 'operator-run.log').open('w', encoding='utf8') as log:
@@ -136,7 +140,10 @@ def stop():
         if not pid:
             raise ValueError('operator has not started yet')
         process = subprocess.run(  # noqa: S603 - configured operator argv
-            ['ps', '-p', str(pid), '-o', 'command='], text=True, capture_output=True, check=False  # noqa: S607 - configured operator argv
+            ['ps', '-p', str(pid), '-o', 'command='],  # noqa: S607 - standard process inspection
+            text=True,
+            capture_output=True,
+            check=False,  # noqa: S607 - configured operator argv
         )
         if process.returncode == 0:
             if str(ROOT / 'operator_worker.py') not in process.stdout or os.getpgid(pid) != pid:
@@ -181,6 +188,7 @@ def main():
     a = p.parse_args()
     if a.command == 'prepare':
         (wheel,) = list((ROOT / 'inputs').glob('*.whl'))
+        selection = ROOT / 'inputs/gpu-selection.json'
         subprocess.run(  # noqa: S603 - configured operator argv
             [
                 sys.executable,
@@ -194,25 +202,27 @@ def main():
                 str(ROOT / 'inputs/evidence'),
                 '--output-dir',
                 str(ROOT / 'batch'),
-            ],
+            ]
+            + (['--gpu-selection', str(selection)] if selection.exists() else []),
             check=True,
         )
-        subprocess.run(  # noqa: S603 - configured operator argv
-            [
-                str(
-                    ROOT
-                    / 'batch/venv'
-                    / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
-                ),  # noqa: S603, S607 - controlled operator argv
-                '-I',
-                str(ROOT / 'batch/interactive.py'),
-                'run',
-                '--batch',
-                str(ROOT / 'batch'),
-                '--preflight',
-            ],
-            check=True,
-        )
+        if not selection.exists():
+            subprocess.run(  # noqa: S603 - configured operator argv
+                [
+                    str(
+                        ROOT
+                        / 'batch/venv'
+                        / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+                    ),  # noqa: S603, S607 - controlled operator argv
+                    '-I',
+                    str(ROOT / 'batch/interactive.py'),
+                    'run',
+                    '--batch',
+                    str(ROOT / 'batch'),
+                    '--preflight',
+                ],
+                check=True,
+            )
         if os.name == 'nt':
             install_task()
         state({'status': 'ready', 'prepared': time.time(), 'human_observations': 'pending'})

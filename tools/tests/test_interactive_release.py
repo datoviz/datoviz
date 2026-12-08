@@ -1,7 +1,10 @@
 """Interactive release batches must preserve artifact identity and explicit human approval."""
 
 import argparse
+import ctypes
+import json
 import shutil
+import struct
 import venv
 import zipfile
 from pathlib import Path
@@ -12,6 +15,147 @@ from tools.release_wheels import conformance, operators
 from tools.release_wheels import interactive as batch
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def gpu_selection():
+    """Return a non-identifying adapter selection for contract checks."""
+    return {
+        'icd_manifest': 'driver.json',
+        'icd_sha256': 'a' * 64,
+        'vendor_id': 0x10DE,
+        'device_id': 0x1234,
+        'name': 'Test adapter',
+    }
+
+
+def test_app_adapter_query_reads_real_vulkan_abi_prefix():
+    """Read loader callbacks with the Vulkan calling convention and stable ABI prefix."""
+    call = getattr(ctypes, 'WINFUNCTYPE', ctypes.CFUNCTYPE)
+
+    @call(
+        ctypes.c_int32,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_uint32),
+        ctypes.POINTER(ctypes.c_void_p),
+    )
+    def enumerate_devices(instance, count, devices):
+        assert instance == 12
+        count[0] = 1
+        if devices:
+            devices[0] = 34
+        return 0
+
+    @call(None, ctypes.c_void_p, ctypes.c_void_p)
+    def properties(device, output):
+        assert device == 34
+        value = struct.pack('=5I', 1, 2, 0x10DE, 0x1234, 2) + b'Test adapter\0'
+        ctypes.memmove(output, value, len(value))
+
+    @call(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p)
+    def get_proc(instance, name):
+        func = {
+            b'vkEnumeratePhysicalDevices': enumerate_devices,
+            b'vkGetPhysicalDeviceProperties': properties,
+        }[name]
+        return ctypes.cast(func, ctypes.c_void_p).value
+
+    actual = batch.adapter_info(12, argparse.Namespace(vkGetInstanceProcAddr=get_proc))
+    batch.check_adapter(gpu_selection(), actual)
+    assert actual['driver_version'] == 2
+    with pytest.raises(ValueError, match='no Vulkan instance'):
+        batch.adapter_info(None)
+
+
+@pytest.mark.parametrize('count,result', [(0, 0), (2, 0), (1, -3)])
+def test_app_adapter_query_rejects_missing_ambiguous_or_failed_enumeration(count, result):
+    """Fail closed when the app cannot prove one physical adapter."""
+    call = getattr(ctypes, 'WINFUNCTYPE', ctypes.CFUNCTYPE)
+
+    @call(
+        ctypes.c_int32,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_uint32),
+        ctypes.POINTER(ctypes.c_void_p),
+    )
+    def enumerate_devices(instance, output, devices):
+        output[0] = count
+        return result
+
+    @call(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p)
+    def get_proc(instance, name):
+        return ctypes.cast(enumerate_devices, ctypes.c_void_p).value
+
+    with pytest.raises(ValueError, match='exactly one'):
+        batch.adapter_info(12, argparse.Namespace(vkGetInstanceProcAddr=get_proc))
+
+
+def test_gpu_receipts_reject_missing_wrong_and_multiple_adapters():
+    """Require observed identity rather than accepting a requested selector."""
+    selection = gpu_selection()
+    actual = {k: selection[k] for k in ['name', 'vendor_id', 'device_id']}
+    actual['physical_device_count'] = 1
+    log = json.dumps({'selected_app_gpu': actual})
+    assert batch.gpu_receipts(log, selection) == [actual]
+    for changed in [{}, dict(actual, device_id=0), dict(actual, physical_device_count=2)]:
+        with pytest.raises(ValueError):
+            batch.gpu_receipts(json.dumps({'selected_app_gpu': changed}), selection)
+    with pytest.raises(ValueError, match='did not record'):
+        batch.gpu_receipts('worker completed without adapter evidence', selection)
+
+
+def test_gpu_environment_rejects_driver_drift_before_loading(monkeypatch, tmp_path):
+    """Detect driver-manifest changes before creating a Vulkan instance."""
+    driver = tmp_path / 'driver.json'
+    driver.write_text('{}')
+    selection = dict(gpu_selection(), icd_manifest=str(driver), icd_sha256=batch.digest(driver))
+    monkeypatch.setattr(batch.sys, 'platform', 'win32')
+    monkeypatch.setenv('VK_DRIVER_FILES', '')
+    monkeypatch.setenv('VK_ICD_FILENAMES', '')
+    batch.selected_gpu_environment(selection)
+    assert batch.os.environ['VK_DRIVER_FILES'] == str(driver)
+    assert batch.os.environ['VK_ICD_FILENAMES'] == str(driver)
+    driver.write_text('changed')
+    with pytest.raises(ValueError, match='manifest changed'):
+        batch.selected_gpu_environment(selection)
+
+
+@pytest.mark.parametrize('fault', [None, 'feedback', 'session', 'receipt', 'claimed-adapter'])
+def test_gpu_approval_requires_matching_feedback_and_every_scene_receipt(prepared, fault):
+    """Bind human feedback to a matching observed adapter for all seven scenes."""
+    root, evidence_dir = prepared
+    assert run(root) == 0
+    observations(root)
+    selection = gpu_selection()
+    manifest = batch.read(root / 'batch.json')
+    manifest['gpu_selection'] = selection
+    batch.write(root / 'batch.json', manifest)
+    feedback = batch.read(root / 'observations.json')
+    feedback['batch_identity']['gpu_selection'] = selection
+    if fault == 'feedback':
+        feedback['batch_identity']['gpu_selection'] = dict(selection, device_id=0)
+    batch.write(root / 'observations.json', feedback)
+    session = batch.read(root / 'session.json')
+    session['gpu_selection'] = dict(selection, device_id=0) if fault == 'session' else selection
+    actual = {k: selection[k] for k in ['name', 'vendor_id', 'device_id']}
+    actual['physical_device_count'] = 1
+    for row in session['attempts']:
+        log = root / row['log']
+        log.write_text(json.dumps({'selected_app_gpu': actual}) + '\n')
+        row['actual_app_gpus'] = [actual]
+        row['log_sha256'] = batch.digest(log)
+    last = session['attempts'][-1]
+    if fault == 'receipt':
+        (root / last['log']).write_text('completed without a GPU receipt\n')
+        last['log_sha256'] = batch.digest(root / last['log'])
+    if fault == 'claimed-adapter':
+        last['actual_app_gpus'] = [dict(actual, device_id=0)]
+    batch.write(root / 'session.json', session)
+    if fault is None:
+        assert approve(root, evidence_dir) == 0
+    else:
+        with pytest.raises(ValueError):
+            approve(root, evidence_dir)
+        assert batch.read(evidence_dir / 'evidence.json')['manual']['state'] == 'pending'
 
 
 @pytest.fixture

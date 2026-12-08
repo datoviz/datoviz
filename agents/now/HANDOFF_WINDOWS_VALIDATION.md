@@ -2,6 +2,14 @@
 
 Status: RC3 exact-wheel and attended Windows acceptance are complete; see [STATUS.md](STATUS.md). The dated source matrices and video finding below are historical development evidence. RC4 video fallback redesign and official provider-package acceptance remain separate work.
 
+## RC4 installed-wheel adapter review, 2026-12-08
+
+The maintainer passed the seven-window installed-wheel batch on Linux, macOS and Windows using source baseline `1a2f81c0a`. The Windows batch did not record its selected adapter; that feedback covers the default path only. Separate preflights now pass all seven scenes on NVIDIA GeForce RTX 5060 Laptop GPU and AMD Radeon 780M Graphics using the same Windows wheel, SHA256 `42c9bc1e421f01898386c988d494b9d40bce4edb9ed968b860501af250295265`. Each scene records the app's observed hardware IDs and driver version. Separate attended GPU passes remain pending.
+
+The first pinned NVIDIA attempt failed to load the relative DLL named by the driver manifest because the supplied manifest path used forward slashes. Normalizing the path to native Windows separators restored initialization; both adapter preflights then passed. The failed attempt and loader diagnostics are retained locally. No wheel or system driver was changed. This path correction does not explain the earlier source-suite AMD device-loss incident, which remains unresolved despite clean repeats.
+
+The [release checklist](DISTRIBUTION_RELEASE_CHECKLIST.md#interactive-pass-from-the-linux-coordinator) now describes adapter-specific operators. Their feedback gate rejects missing or mismatched observed adapters, changed logs and feedback for another selection. All 28 focused operator tests pass, including failure controls. Humanizer review covered this section, the two new adapter-procedure paragraphs in the release checklist and the updated current-package paragraph in `HANDOFF_MATPLOTLIB_COMPAT_RC4.md`; historical prose below was not reviewed.
+
 ## Current Availability
 
 The Windows machine was available for the source checks below on 2026-11-25. Availability for future remote or attended sessions must be confirmed when needed. The earlier conda provider run was blocked before Python import; see [the published-runtime intake](QT_MACOS_VULKAN_HANDOFF.md#published-runtime-intake-2026-10-10). Historical source and provider results do not establish exact provider-package acceptance or validate future RC4 artifacts.

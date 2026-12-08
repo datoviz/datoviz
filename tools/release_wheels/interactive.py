@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import ctypes
 import hashlib
 import html
 import importlib.util
@@ -183,6 +184,10 @@ def prepare(args):
         'runner_sha256': digest(batch / 'interactive.py'),
         'demo_sha256': {p.relative_to(batch / 'source').as_posix(): digest(p) for p in demo_files},
     }
+    gpu = read(args.gpu_selection) if getattr(args, 'gpu_selection', None) else None
+    if gpu is not None:
+        validate_gpu_selection(gpu)
+        manifest['gpu_selection'] = gpu
     write(batch / 'batch.json', manifest)
     manual = copy.deepcopy(evidence['manual'])
     manual.update(state='pending', approved_by='', approved_at_utc='')
@@ -193,6 +198,8 @@ def prepare(args):
         'wheel_sha256': wheel['sha256'],
         'machine_id': evidence['machine_id'],
     }
+    if gpu is not None:
+        manual['batch_identity']['gpu_selection'] = gpu
     write(batch / 'observations.json', manual)
     venv.EnvBuilder(with_pip=True).create(batch / 'venv')
     with (batch / 'install.log').open('w', encoding='utf8') as log:
@@ -274,6 +281,102 @@ def verify_installed(batch, manifest):
     return package, verified
 
 
+def validate_gpu_selection(gpu):
+    """Require an explicit, checksummed Windows driver and stable hardware IDs."""
+    if set(gpu) != {'icd_manifest', 'icd_sha256', 'vendor_id', 'device_id', 'name'}:
+        raise ValueError('invalid GPU selection fields')
+    if not gpu['icd_manifest'] or not gpu['name']:
+        raise ValueError('GPU selection requires a driver and adapter name')
+    if len(gpu['icd_sha256']) != 64 or any(c not in '0123456789abcdef' for c in gpu['icd_sha256']):
+        raise ValueError('invalid ICD checksum')
+    for key in ['vendor_id', 'device_id']:
+        if type(gpu[key]) is not int or not 0 <= gpu[key] <= 0xFFFFFFFF:
+            raise ValueError('invalid GPU hardware ID')
+
+
+def selected_gpu_environment(gpu):
+    """Apply a private per-process driver restriction before loading Vulkan."""
+    validate_gpu_selection(gpu)
+    if sys.platform != 'win32':
+        raise ValueError('explicit ICD selection is currently Windows-only')
+    driver = Path(gpu['icd_manifest']).resolve()
+    if digest(driver) != gpu['icd_sha256']:
+        raise ValueError('selected Vulkan driver manifest changed')
+    # Windows loader resolves relative DLL entries using native path separators.
+    os.environ['VK_DRIVER_FILES'] = str(driver)
+    os.environ['VK_ICD_FILENAMES'] = str(driver)
+
+
+def adapter_info(instance, loader=None):
+    """Query the app's own Vulkan instance, rejecting ambiguous adapter selection."""
+    if not instance:
+        raise ValueError('app has no Vulkan instance')
+    loader = loader or ctypes.WinDLL('vulkan-1.dll')
+    get_proc = loader.vkGetInstanceProcAddr
+    get_proc.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    get_proc.restype = ctypes.c_void_p
+    call = getattr(ctypes, 'WINFUNCTYPE', ctypes.CFUNCTYPE)
+
+    def proc(name, *args):
+        address = get_proc(instance, name)
+        if not address:
+            raise ValueError('Vulkan adapter query unavailable')
+        return call(*args)(address)
+
+    enumerate_devices = proc(
+        b'vkEnumeratePhysicalDevices',
+        ctypes.c_int32,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_uint32),
+        ctypes.POINTER(ctypes.c_void_p),
+    )
+    count = ctypes.c_uint32()
+    if enumerate_devices(instance, ctypes.byref(count), None) != 0 or count.value != 1:
+        raise ValueError('GPU-pinned app must enumerate exactly one physical device')
+    devices = (ctypes.c_void_p * 1)()
+    if enumerate_devices(instance, ctypes.byref(count), devices) != 0 or count.value != 1:
+        raise ValueError('GPU enumeration changed')
+    properties = proc(b'vkGetPhysicalDeviceProperties', None, ctypes.c_void_p, ctypes.c_void_p)
+    # VkPhysicalDeviceProperties is a frozen Vulkan 1.0 ABI (824 bytes on Windows x64).
+    # Keep ample aligned storage; only read its five uint32 fields and deviceName prefix.
+    storage = (ctypes.c_uint64 * 512)()
+    properties(devices[0], ctypes.byref(storage))
+    prefix = ctypes.string_at(ctypes.addressof(storage), 276)
+    import struct
+
+    api, driver, vendor, device, device_type = struct.unpack_from('=5I', prefix)
+    return {
+        'name': prefix[20:276].split(b'\0', 1)[0].decode('utf8'),
+        'vendor_id': vendor,
+        'device_id': device,
+        'api_version': api,
+        'driver_version': driver,
+        'device_type': device_type,
+        'physical_device_count': 1,
+    }
+
+
+def check_adapter(gpu, actual):
+    """Reject requested-versus-observed mismatches before opening a view."""
+    if actual.get('physical_device_count') != 1 or any(
+        actual.get(key) != gpu[key] for key in ['vendor_id', 'device_id', 'name']
+    ):
+        raise ValueError('app GPU does not match the selected adapter')
+
+
+def gpu_receipts(log, gpu):
+    """Recover actual app identities from the retained worker log."""
+    receipts = []
+    for line in log.splitlines():
+        if line.startswith('{"selected_app_gpu":'):
+            actual = json.loads(line)['selected_app_gpu']
+            check_adapter(gpu, actual)
+            receipts.append(actual)
+    if not receipts:
+        raise ValueError('worker did not record its actual app GPU')
+    return receipts
+
+
 def worker(args):
     """Run one pinned demo with imports isolated to the installed wheel."""
     if not sys.flags.isolated:
@@ -294,6 +397,9 @@ def worker(args):
     )
     if args.check_only:
         return 0
+    gpu = manifest.get('gpu_selection')
+    if gpu:
+        selected_gpu_environment(gpu)
     handles = []
     if os.name == 'nt':
         for directory in [package, package / 'lib', package.parent / 'datoviz.libs']:
@@ -310,8 +416,27 @@ def worker(args):
         os.environ['DVZ_PYTHON_GALLERY_SMOKE'] = '1'
         os.environ['DVZ_PYTHON_GALLERY_SMOKE_FRAMES'] = '3'
         os.environ['DVZ_PYTHON_GALLERY_CAPTURE'] = str(
-            batch / 'preflight-captures' / (args.scene + '.png'))
+            batch / 'preflight-captures' / (args.scene + '.png')
+        )
     from examples.python.gallery import common
+
+    if gpu:
+        original_app = datoviz.dvz_app
+
+        def pinned_app(scene):
+            app = original_app(scene)
+            if not app:
+                raise ValueError('selected GPU app creation failed')
+            try:
+                actual = adapter_info(datoviz.dvz_app_vk_instance(app))
+                check_adapter(gpu, actual)
+                print(json.dumps({'selected_app_gpu': actual}), flush=True)
+            except BaseException:
+                datoviz.dvz_app_destroy(app)
+                raise
+            return app
+
+        datoviz.dvz_app = pinned_app
 
     original_view = common._view
 
@@ -389,6 +514,10 @@ def run_batch(args):
         or result['runner_sha256'] != manifest['runner_sha256']
     ):
         raise ValueError('session belongs to a different batch')
+    if manifest.get('gpu_selection') != result.get('gpu_selection') and path.exists():
+        raise ValueError('session belongs to a different GPU selection')
+    if manifest.get('gpu_selection'):
+        result['gpu_selection'] = manifest['gpu_selection']
     (batch / 'logs').mkdir(exist_ok=True)
     scenes = args.scene or list(SCENES)
     for index, scene in enumerate(scenes, 1):
@@ -434,6 +563,14 @@ def run_batch(args):
                 if not args.preflight:
                     report(batch, result)
                 return 130
+        if code == 0 and manifest.get('gpu_selection'):
+            try:
+                row['actual_app_gpus'] = gpu_receipts(
+                    (batch / rel).read_text(encoding='utf8'), manifest['gpu_selection']
+                )
+            except ValueError as exc:
+                row['gpu_error'] = str(exc)
+                code = 1
         row.update(
             status='completed' if code == 0 else 'failed',
             returncode=code,
@@ -462,6 +599,8 @@ def record(args):
         'wheel_sha256': manifest['wheel']['sha256'],
         'machine_id': manifest['evidence']['machine_id'],
     }
+    if manifest.get('gpu_selection'):
+        identity['gpu_selection'] = manifest['gpu_selection']
     if observations.get('batch_identity') != identity:
         raise ValueError('feedback belongs to a different candidate or machine')
     expected = {i for _, ids, _ in SCENES.values() for i in ids}
@@ -479,6 +618,8 @@ def record(args):
         or session['runner_sha256'] != manifest['runner_sha256']
     ):
         raise ValueError('interactive session identity mismatch')
+    if session.get('gpu_selection') != manifest.get('gpu_selection'):
+        raise ValueError('interactive GPU selection mismatch')
     passed = {r['id'] for r in observations['scenarios'] if r['status'] == 'pass'}
     for scene, (_, covered, _) in SCENES.items():
         if passed.intersection(covered):
@@ -487,6 +628,13 @@ def record(args):
                 raise ValueError(f'no successful interactive execution for {scene}')
             if digest(batch / attempts[-1]['log']) != attempts[-1]['log_sha256']:
                 raise ValueError(f'interactive log changed: {scene}')
+            if manifest.get('gpu_selection'):
+                actual = gpu_receipts(
+                    (batch / attempts[-1]['log']).read_text(encoding='utf8'),
+                    manifest['gpu_selection'],
+                )
+                if actual != attempts[-1].get('actual_app_gpus'):
+                    raise ValueError('interactive adapter receipt mismatch')
     # Delegate approval and rejection to the existing release conformance gate.
     cmd = [
         sys.executable,
@@ -511,6 +659,7 @@ def main(argv=None):
     )
     for name in ['wheel', 'source-manifest', 'evidence-dir', 'output-dir']:
         p.add_argument('--' + name, type=Path, required=True)
+    p.add_argument('--gpu-selection', type=Path, help='private driver and adapter identity JSON')
     for command in ['run', 'worker', 'record']:
         p = subs.add_parser(command)
         p.add_argument('--batch', type=Path, required=True)
