@@ -1205,7 +1205,7 @@ function smokeCanvasMetrics(canvasMetrics) {
 
 
 
-async function smokeBrowserPresentMsaaResolve(Drp2WebGpuRuntime) {
+async function smokeBrowserPresentMsaaResolve(Drp2WebGpuRuntime, flatResolve = false) {
   observedRenderPassDescriptors = [];
   observedRenderPipelineDescriptors = [];
   const runtime = new Drp2WebGpuRuntime(device, context, 'rgba8unorm', {
@@ -1219,7 +1219,8 @@ async function smokeBrowserPresentMsaaResolve(Drp2WebGpuRuntime) {
   const pipeline = renderPipeline([{ format: 'rgba16float', write_mask: ['all'] }]);
   pipeline.multisample = { sample_count: 4, alpha_to_coverage_enabled: false };
   const attachment = colorAttachment(30);
-  attachment.resolve_target = { texture_id: 0, mode: 1 };
+  if (flatResolve) attachment.resolve_target_texture_id = 0;
+  else attachment.resolve_target = { texture_id: 0, mode: 1 };
   await runtime.load({
     capabilities: {
       supported_texture_formats: ['rgba16float'],
@@ -1253,6 +1254,30 @@ async function smokeBrowserPresentMsaaResolve(Drp2WebGpuRuntime) {
     throw new Error(
       `browser MSAA pipeline expected sample count 4, got ${scenePipeline?.multisample?.count}`,
     );
+  }
+}
+
+
+
+async function smokeColorResolveInputs(executeDrp2Stream) {
+  const invalid = [
+    [{ resolve_target: {} }, 'resolve target needs texture_id'],
+    [{ resolve_target: null }, 'resolve target needs texture_id'],
+    [{ resolve_target_texture_id: -1 }, 'invalid color resolve texture id'],
+    [{ resolve_target_texture_id: 0, resolve_target: { texture_id: 30, mode: 1 } },
+      'conflicting color resolve targets'],
+    [{ resolve_target: { texture_id: 0, mode: 2 } },
+      'WebGPU color resolves require average mode'],
+  ];
+  for (const [resolve, message] of invalid) {
+    const msaa = texture(30, 'rgba16float');
+    msaa.sample_count = 4;
+    await expectFailure(executeDrp2Stream, {
+      commands: [
+        ...header, msaa, { cmd: 'BeginCommandEncoder', id: 20 },
+        renderPass([{ ...colorAttachment(30), ...resolve }]),
+      ],
+    }, message);
   }
 }
 
@@ -1828,6 +1853,8 @@ async function main() {
   await smokeBrowserCanvasDepthCache(Drp2WebGpuRuntime);
   await smokeBrowserPresentResizeRetention(Drp2WebGpuRuntime);
   await smokeBrowserPresentMsaaResolve(Drp2WebGpuRuntime);
+  await smokeBrowserPresentMsaaResolve(Drp2WebGpuRuntime, true);
+  await smokeColorResolveInputs(executeDrp2Stream);
   await smokeDemoPath(WebGpuDemoSession);
 
   console.log(

@@ -1607,6 +1607,29 @@ function makeDepthStencilAttachment(device, state, textures, command) {
 
 
 
+// JSON uses the protocol field; decoded binary packets retain their nested resolve descriptor.
+function colorAttachmentResolveTextureId(attachment) {
+  const flat = attachment.resolve_target_texture_id;
+  const nested = attachment.resolve_target;
+  if (nested !== undefined &&
+      (nested === null || typeof nested !== "object" || nested.texture_id === undefined)) {
+    throw new Error("resolve target needs texture_id");
+  }
+  if (flat !== undefined && nested !== undefined && flat !== nested.texture_id) {
+    throw new Error("conflicting color resolve targets");
+  }
+  if (nested !== undefined && nested.mode !== undefined && nested.mode !== 1) {
+    throw new Error("WebGPU color resolves require average mode");
+  }
+  const id = flat !== undefined ? flat : nested?.texture_id;
+  if (id !== undefined && (!Number.isSafeInteger(id) || id < 0)) {
+    throw new Error("invalid color resolve texture id");
+  }
+  return id;
+}
+
+
+
 function makeColorAttachment(device, state, canvasFormat, textures, attachment, label = undefined) {
   const extent = attachmentExtent(state, attachment);
   const textureView = isBrowserCanvasTextureId(attachment.texture_id)
@@ -1624,11 +1647,8 @@ function makeColorAttachment(device, state, canvasFormat, textures, attachment, 
     storeOp: mapStoreOp(attachment.store_op),
     clearValue: clearValue(attachment.clear_value),
   };
-  if (attachment.resolve_target !== undefined) {
-    const resolveTextureId = required(
-      attachment.resolve_target.texture_id,
-      "resolve target needs texture_id",
-    );
+  const resolveTextureId = colorAttachmentResolveTextureId(attachment);
+  if (resolveTextureId !== undefined) {
     result.resolveTarget = isBrowserCanvasTextureId(resolveTextureId)
       ? browserPresentTexture(device, state, extent, state.browserPresentFormat, label).createView()
       : required(textures.get(resolveTextureId), `unknown resolve texture ${resolveTextureId}`)
@@ -3497,7 +3517,7 @@ async function executeDrp2StreamInternal(
           if (attachment.texture_id !== 0) {
             addEncoderRef(state, encoderRefs, command.encoder_id, attachment.texture_id, "texture");
           }
-          const resolveTextureId = attachment.resolve_target?.texture_id;
+          const resolveTextureId = colorAttachmentResolveTextureId(attachment);
           if (resolveTextureId !== undefined && resolveTextureId !== 0) {
             addEncoderRef(state, encoderRefs, command.encoder_id, resolveTextureId, "texture");
           }
