@@ -21,6 +21,7 @@
 #include <stdint.h>
 
 #include "_scene.h"
+#include "core/raster_rect.h"
 #include "_shader_registry.h"
 #include "_visual_family.h"
 #include "_visual_pipeline.h"
@@ -78,16 +79,29 @@ typedef void (*DvzVisualFamilyCommitAttachFn)(
 typedef struct DvzVisualAttachDrawFacts
 {
     uint64_t columns; /* physical pixel columns inside the draw's viewport and scissor */
+    uint64_t max_buffer_size; /* effective render capability, zero means portable default */
+    uint32_t target_width;  /* physical emission target */
+    uint32_t target_height;
+    DvzSceneRasterTarget raster; /* actual attachment the draw rasterizes into */
 } DvzVisualAttachDrawFacts;
 
 typedef bool (*DvzVisualFamilyStageAttachFn)(
     const DvzFigure* figure, const DvzPanel* panel, const DvzPanelAttach* attach,
     const DvzVisualAttachDrawFacts* facts);
+/* Plan the representation of one attachment once per emission attempt, after its draws are
+ * in the FramePlan. The hook may append upload and compute nodes and rewrite the attachment's
+ * draw metadata in every render node; it must not keep pointers into the plan. */
+typedef bool (*DvzVisualFamilyPlanAttachFn)(
+    DvzFigure* figure, DvzFramePlan* plan, const DvzPanel* panel, const DvzPanelAttach* attach,
+    const DvzFramePlanEmitConfig* cfg);
 typedef bool (*DvzVisualFamilyPendingFn)(const DvzVisual* visual);
 typedef bool (*DvzVisualFamilyValidateAttrFn)(
     const DvzVisual* visual, const char* attr_name, const void* data, uint32_t item_count);
 typedef bool (*DvzVisualFamilyAfterAttrFn)(
     DvzVisual* visual, const char* attr_name, uint32_t item_count);
+/* Called by a dense range update after validation, right before the rows are overwritten. */
+typedef void (*DvzVisualFamilyBeforeRangeFn)(
+    DvzVisual* visual, const char* attr_name, uint32_t first_item, uint32_t item_count);
 typedef const char* (*DvzVisualFamilyAttrStorageNameFn)(const char* attr_name);
 typedef bool (*DvzVisualFamilyQueryTargetCountFn)(
     const DvzVisual* visual, DvzSceneTargetKind target, uint32_t* out_count);
@@ -126,12 +140,15 @@ struct DvzVisualFamilyOps
     DvzVisualFamilyCommitAttachFn commit_attach;
     // Called for each planned draw of an attachment; commit_attach commits it on success.
     DvzVisualFamilyStageAttachFn stage_attach;
+    // Called once per attachment and attempt, after stage_attach; see the typedef.
+    DvzVisualFamilyPlanAttachFn plan_attach;
     // Whether family-derived GPU data still needs an emission. Replaces the generic check of
     // the family caches, so a family can ignore the cache of an inactive representation.
     DvzVisualFamilyPendingFn derived_upload_pending;
     DvzVisualFamilyValidateAttrFn validate_attr;
     const char* (*eligibility_error)(const DvzVisual* visual);
     DvzVisualFamilyAfterAttrFn after_attr_set;
+    DvzVisualFamilyBeforeRangeFn before_attr_range_set;
     DvzVisualFamilyAttrStorageNameFn attr_storage_name;
     DvzVisualFamilyQueryTargetCountFn query_target_count;
     bool upload_position_topology;
@@ -219,6 +236,13 @@ bool _scene_path_visual_stage_attach(
     const DvzFigure* figure, const DvzPanel* panel, const DvzPanelAttach* attach,
     const DvzVisualAttachDrawFacts* facts);
 bool _scene_path_visual_derived_upload_pending(const DvzVisual* visual);
+bool _scene_path_visual_plan_attach(
+    DvzFigure* figure, DvzFramePlan* plan, const DvzPanel* panel, const DvzPanelAttach* attach,
+    const DvzFramePlanEmitConfig* cfg);
+bool _scene_path_visual_after_attr_set(
+    DvzVisual* visual, const char* attr_name, uint32_t item_count);
+void _scene_path_visual_before_attr_range_set(
+    DvzVisual* visual, const char* attr_name, uint32_t first_item, uint32_t item_count);
 bool _scene_splat_visual_validate_attr(
     const DvzVisual* visual, const char* attr_name, const void* data, uint32_t item_count);
 bool _scene_mesh_visual_after_attr_set(DvzVisual* visual, const char* attr_name, uint32_t item_count);

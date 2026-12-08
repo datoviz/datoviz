@@ -20,6 +20,7 @@
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_visual_pipeline_internal.h"
+#include "datoviz/drp2/enums.h"
 #include "stroke/internal.h"
 
 
@@ -68,6 +69,48 @@ static void _path_stroke_pipeline_desc(
     out->offsets[8] = sizeof(float);
     out->offsets[9] = 5 * sizeof(float);
     out->offsets[10] = 4 * sizeof(float);
+    out->needs_common_layout = caps->uses_common_set;
+    out->needs_material_layout = caps->needs_material_layout;
+    _scene_visual_pipeline_apply_standard_depth_state(
+        caps, pass_needs_depth, wboit_accumulation, alpha_mode, visual->depth_compare_op, out);
+}
+
+
+
+/**
+ * Resolve the path envelope pipeline: instance-rate segment endpoints, per-vertex style.
+ *
+ * Binding 0 is the 32-byte instance row (p0 at 0, a at 12, p1 at 16, b at 28); binding 1 holds
+ * six identical (RGBA8, physical width) rows, one per quad corner.
+ *
+ * @param visual the visual descriptor
+ * @param caps resolved pass capabilities for the visual
+ * @param pass_needs_depth whether the containing render pass has a depth attachment
+ * @param wboit_accumulation whether the pass is an order-independent transparency pass
+ * @param alpha_mode visual alpha mode
+ * @param out the output pipeline descriptor
+ */
+static void _path_envelope_pipeline_desc(
+    const DvzSceneVisualDesc* visual, const DvzSceneVisualPassCaps* caps, bool pass_needs_depth,
+    bool wboit_accumulation, DvzAlphaMode alpha_mode, DvzSceneVisualPipelineDesc* out)
+{
+    ANN(visual);
+    ANN(caps);
+    ANN(out);
+    out->vertex_buffer_count = 2;
+    out->binding_count = 2;
+    out->attr_count = 6;
+    _scene_visual_pipeline_attr(out, 0, 0, 0, DVZ_FORMAT_R32G32B32_SFLOAT, 32);
+    _scene_visual_pipeline_attr(out, 1, 0, 1, DVZ_FORMAT_R32_UINT, 32);
+    _scene_visual_pipeline_attr(out, 2, 0, 2, DVZ_FORMAT_R32G32B32_SFLOAT, 32);
+    _scene_visual_pipeline_attr(out, 3, 0, 3, DVZ_FORMAT_R32_UINT, 32);
+    _scene_visual_pipeline_attr(out, 4, 1, 4, DVZ_FORMAT_R8G8B8A8_UNORM, 8);
+    _scene_visual_pipeline_attr(out, 5, 1, 5, DVZ_FORMAT_R32_SFLOAT, 8);
+    out->offsets[1] = 12;
+    out->offsets[2] = 16;
+    out->offsets[3] = 28;
+    out->offsets[5] = 4;
+    out->step_modes[0] = DVZ_DRP2_VERTEX_STEP_MODE_INSTANCE;
     out->needs_common_layout = caps->uses_common_set;
     out->needs_material_layout = caps->needs_material_layout;
     _scene_visual_pipeline_apply_standard_depth_state(
@@ -159,6 +202,12 @@ bool _scene_path_visual_pipeline_desc(
         out->depth_compare_op = DVZ_COMPARE_OP_ALWAYS;
     }
 
+    if (_scene_visual_desc_is_path(visual->kind) && visual->path_envelope)
+    {
+        _path_envelope_pipeline_desc(
+            visual, &caps, pass_needs_depth, wboit_accumulation, alpha_mode, out);
+        return true;
+    }
     if (_scene_visual_desc_is_path(visual->kind))
     {
         _path_stroke_pipeline_desc(

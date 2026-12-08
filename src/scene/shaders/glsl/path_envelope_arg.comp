@@ -1,0 +1,72 @@
+#version 450
+
+// P2: record the smallest source index reaching each slot's y extrema.
+//
+// P2 may round sx differently from P1 (another pipeline, fused or not). The precision gate keeps
+// its group within one of P1's, so the slot P1 chose is found among s2 - 1, s2 and s2 + 1 by
+// containment: the slot's [first, last] holds i and its run range is exactly this run. A failed
+// search sets the sticky ARG_MISS bit instead of guessing.
+
+#include "path_envelope_common.glsl"
+
+layout(local_size_x = 128) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer EnvelopeParams { uint params[16]; };
+layout(std430, set = 0, binding = 1) readonly buffer EnvelopePositions { float pos[]; };
+layout(std430, set = 0, binding = 2) readonly buffer EnvelopeRuns { uint runs[]; };
+layout(std430, set = 0, binding = 3) buffer EnvelopeSlots { uint slots[]; };
+
+#include "path_envelope_runs.glsl"
+
+bool envSlotHolds(int t, uint i, uint rank)
+{
+    uint base = uint(t) * ENV_SLOT_WORDS;
+    return slots[base + ENV_W_FIRST] <= i && i <= slots[base + ENV_W_LAST] &&
+           slots[base + ENV_W_RUN_MIN] == rank && slots[base + ENV_W_RUN_MAX] == rank;
+}
+
+void main()
+{
+    uint ownLo = params[ENV_OWN_LO];
+    uint ownHi = params[ENV_OWN_HI];
+    uint tileFirst = ownLo + envLinearGroup() * ENV_WORKGROUP;
+    uint tileLast = min(tileFirst + ENV_WORKGROUP - 1u, ownHi - 1u);
+    envTileBegin(tileFirst, tileLast);
+
+    uint i = tileFirst + gl_LocalInvocationID.x;
+    if (tileFirst >= ownHi || i >= ownHi)
+        return;
+    int rank = envRunRank(i);
+    if (rank < 0)
+        return;
+
+    uint local = i - params[ENV_WINDOW_BASE];
+    float x = pos[3u * local + 0u];
+    float y = pos[3u * local + 1u];
+    float sx = x * uintBitsToFloat(params[ENV_A_BITS]) + uintBitsToFloat(params[ENV_C_BITS]);
+    int k = envGroup(
+        sx, int(params[ENV_LEFT]), int(params[ENV_RIGHT]), int(params[ENV_BINS]),
+        int(params[ENV_SIGMA]));
+    int s2 = k + rank;
+    int last = int(params[ENV_SLOTS]) - 1;
+
+    int found = -1;
+    if (envSlotHolds(clamp(s2, 0, last), i, uint(rank)))
+        found = clamp(s2, 0, last);
+    else if (envSlotHolds(clamp(s2 - 1, 0, last), i, uint(rank)))
+        found = clamp(s2 - 1, 0, last);
+    else if (envSlotHolds(clamp(s2 + 1, 0, last), i, uint(rank)))
+        found = clamp(s2 + 1, 0, last);
+    if (found < 0)
+    {
+        atomicOr(slots[ENV_W_PAD], ENV_STATUS_ARG_MISS);
+        return;
+    }
+
+    uint base = uint(found) * ENV_SLOT_WORDS;
+    uint key = envYKey(y);
+    if (key == slots[base + ENV_W_YMIN])
+        atomicMin(slots[base + ENV_W_ARGMIN], i);
+    if (key == slots[base + ENV_W_YMAX])
+        atomicMin(slots[base + ENV_W_ARGMAX], i);
+}

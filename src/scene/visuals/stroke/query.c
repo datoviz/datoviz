@@ -240,7 +240,7 @@ bool _stroke_query_build(
     ANN(desc);
     ANN(desc->label);
     ANN(desc->plan_id);
-    ANN(desc->geometry);
+    ASSERT(desc->geometry != NULL || desc->geometry_ctx != NULL);
     ANN(out_plan);
 
     uint32_t target_width = 0;
@@ -250,7 +250,10 @@ bool _stroke_query_build(
 
     uint64_t vertex_count = 0;
     uint64_t index_count = 0;
-    if (!desc->geometry(ctx->visual, &out_plan->scratch, &vertex_count, &index_count))
+    bool built = desc->geometry_ctx != NULL
+                     ? desc->geometry_ctx(ctx, &out_plan->scratch, &vertex_count, &index_count)
+                     : desc->geometry(ctx->visual, &out_plan->scratch, &vertex_count, &index_count);
+    if (!built)
     {
         _scene_query_scratch_destroy(&out_plan->scratch);
         return false;
@@ -373,9 +376,25 @@ bool _stroke_query_build(
                    plan, index_id, 0, index_bytes, "index", out_plan->scratch.query_indices);
     if (ok)
         _stroke_query_mark_last_upload_index(plan, sizeof(uint32_t));
+    // An override is copied into the plan, which may outlive the caller's descriptor.
+    DvzSceneMaterialParams* material_copy = NULL;
+    if (ok && desc->material_params != NULL)
+    {
+        material_copy = (DvzSceneMaterialParams*)dvz_malloc(sizeof(DvzSceneMaterialParams));
+        ok = material_copy != NULL;
+        if (ok)
+            *material_copy = *desc->material_params;
+    }
     ok = ok && dvz_frame_plan_upload_bytes(
                    plan, material_id, 0, sizeof(DvzSceneMaterialParams), "material_params",
-                   &_visual_family_state(ctx->visual)->material_params);
+                   material_copy != NULL ? (const void*)material_copy
+                                         : &_visual_family_state(ctx->visual)->material_params);
+    if (ok && material_copy != NULL)
+    {
+        plan->nodes[plan->count - 1].u.upload.owned_data = material_copy;
+        material_copy = NULL;
+    }
+    dvz_free(material_copy);
     if (ok)
         _stroke_query_mark_last_upload_uniform(plan);
 

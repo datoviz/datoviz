@@ -455,7 +455,8 @@ set(SHADERS_C "${CMAKE_BINARY_DIR}/_shaders.c")
 # with _scene_builtin_shader_alpha_coverage_contract() in src/scene/shaders/registry.c.
 set(DVZ_OPAQUE_ALPHA_FRAGMENTS
     glyph.frag image.frag labels_sint.frag labels_uint.frag marker.frag marker_bitmap.frag
-    marker_distance.frag marker_item_state.frag mesh_textured.frag path.frag pixel.frag
+    marker_distance.frag marker_item_state.frag mesh_textured.frag path.frag path_envelope.frag
+    pixel.frag
     pixel_cue.frag pixel_item_state.frag point.frag point_cue.frag point_cue_style.frag
     point_item_state.frag point_style.frag primitive.frag primitive_clip.frag primitive_lit.frag
     primitive_lit_clip.frag segment.frag sphere.frag splat.frag

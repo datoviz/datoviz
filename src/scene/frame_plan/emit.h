@@ -112,9 +112,14 @@ struct ResourceId
     uint32_t texture_format;             /* texture format, when this is a texture            */
     uint32_t texture_sample_count;       /* texture sample count, defaulting to one           */
     uint64_t texture_generation;         /* bumped whenever the texture is created again      */
+    uint64_t producer_stamp;             /* content stamp of the last producer, 0 when unknown */
     DvzFramePlanResourceKind kind;        /* typed resource kind, when supplied by FramePlan   */
     DvzFramePlanResourceRole role;        /* typed resource role, when supplied by FramePlan   */
     DvzColorRole color_role;              /* texture color role, when supplied by FramePlan    */
+    // Compute bind groups retain concrete buffer generations. Retire these objects before a
+    // dependency leaves the emitter; native/browser runtimes defer submitted destruction.
+    uint32_t compute_buffer_count;
+    uint64_t compute_buffer_ids[DVZ_SCENE_MAX_NODE_RESOURCES];
 };
 
 
@@ -291,3 +296,26 @@ DvzSceneRasterTarget _scene_frame_plan_raster_target(
 bool _scene_frame_plan_draw_columns(
     const DvzFramePlan* plan, const DvzFramePlanNode* render, uint32_t visual_index,
     const DvzFramePlanEmitConfig* cfg, uint64_t* out_columns);
+
+bool _scene_frame_plan_draw_rects(
+    const DvzFramePlan* plan, const DvzFramePlanNode* render, uint32_t visual_index,
+    const DvzFramePlanEmitConfig* cfg, DvzPanelDesc* out_viewport, DvzPanelDesc* out_scissor);
+
+bool _scene_frame_plan_draw_target(
+    const DvzFramePlan* plan, const DvzFramePlanNode* render, const DvzFramePlanEmitConfig* cfg,
+    DvzSceneRasterTarget* out_target);
+
+/* Viewport and scissor of normalized panel rectangles; draws and queries share them. */
+DvzPanelDesc _scene_raster_viewport_rect(
+    const DvzPanelDesc* panel_desc, const DvzPanelDesc* plot_desc,
+    DvzFramePlanViewportRect selection, const DvzFramePlanEmitConfig* cfg,
+    DvzSceneRasterTarget raster_target);
+DvzPanelDesc _scene_raster_scissor_rect(
+    const DvzPanelDesc* panel_desc, const DvzPanelDesc* plot_desc, DvzFramePlanClipRect selection,
+    const DvzFramePlanEmitConfig* cfg, DvzSceneRasterTarget raster_target);
+
+/* Viewport and clip selections of one attachment's draw, as panel planning assigns them. */
+DvzFramePlanClipRect _scene_visual_clip_rect(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach);
+DvzFramePlanViewportRect _scene_visual_viewport_rect(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach);

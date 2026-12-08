@@ -1,0 +1,152 @@
+#version 450
+
+// P3: emit at most four segments per slot into its four fixed instances.
+//
+// Group 0 keeps its last member, group bins + 1 its first, an interior group the sorted unique
+// set {first, argmin, argmax, last}. A backward connector (first - 1, first) joins every group
+// except group 0 to the run's previous member; consecutive representatives follow, then the
+// edge rule for a member exactly on the right domain edge. Unused instances stay dead: both
+// indices are the sentinel and the positions are zero, so they are finite and draw nothing.
+// P4 fills the positions of active endpoints.
+
+#include "path_envelope_common.glsl"
+
+layout(local_size_x = 128) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer EnvelopeParams { uint params[16]; };
+layout(std430, set = 0, binding = 2) readonly buffer EnvelopeRuns { uint runs[]; };
+layout(std430, set = 0, binding = 3) buffer EnvelopeSlots { uint slots[]; };
+layout(std430, set = 0, binding = 4) buffer EnvelopeInstances { uint inst[]; };
+
+void envWriteInstance(uint j, uint a, uint b)
+{
+    uint base = 8u * j;
+    inst[base + 0u] = 0u;
+    inst[base + 1u] = 0u;
+    inst[base + 2u] = 0u;
+    inst[base + 3u] = a;
+    inst[base + 4u] = 0u;
+    inst[base + 5u] = 0u;
+    inst[base + 6u] = 0u;
+    inst[base + 7u] = b;
+}
+
+void main()
+{
+    uint si = envLinearGroup() * ENV_WORKGROUP + gl_LocalInvocationID.x;
+    uint slotCount = params[ENV_SLOTS];
+    if (si >= slotCount)
+        return;
+    uint base = si * ENV_SLOT_WORDS;
+    uint first = slots[base + ENV_W_FIRST];
+    uint segA[4] = uint[4](ENV_EMPTY, ENV_EMPTY, ENV_EMPTY, ENV_EMPTY);
+    uint segB[4] = uint[4](ENV_EMPTY, ENV_EMPTY, ENV_EMPTY, ENV_EMPTY);
+    uint count = 0u;
+
+    if (first != ENV_EMPTY)
+    {
+        uint rank = slots[base + ENV_W_RUN_MIN];
+        if (rank != slots[base + ENV_W_RUN_MAX])
+        {
+            // Two runs reached one slot: withhold it rather than join them.
+            atomicOr(slots[ENV_W_PAD], ENV_STATUS_COLLISION);
+        }
+        else
+        {
+            int bins = int(params[ENV_BINS]);
+            int k = int(si) - int(rank);
+            uint r = params[ENV_R_LO] + rank;
+            uint rs = runs[2u * r];
+            uint re = runs[2u * r + 1u];
+            uint last = slots[base + ENV_W_LAST];
+            uint amin = slots[base + ENV_W_ARGMIN];
+            uint amax = slots[base + ENV_W_ARGMAX];
+
+            uint reps[4] = uint[4](first, ENV_EMPTY, ENV_EMPTY, ENV_EMPTY);
+            uint repCount = 1u;
+            if (k == 0)
+            {
+                reps[0] = last;
+            }
+            else if (k != bins + 1)
+            {
+                if (amin == ENV_EMPTY || amax == ENV_EMPTY)
+                    atomicOr(slots[ENV_W_PAD], ENV_STATUS_ARG_MISS);
+                // Insert amin, amax and last into the sorted unique list.
+                uint cand[3] = uint[3](amin, amax, last);
+                for (uint c = 0u; c < 3u; c++)
+                {
+                    uint v = cand[c];
+                    if (v == ENV_EMPTY)
+                        continue;
+                    bool seen = false;
+                    for (uint q = 0u; q < repCount; q++)
+                        seen = seen || reps[q] == v;
+                    if (seen)
+                        continue;
+                    uint at = repCount;
+                    while (at > 0u && reps[at - 1u] > v)
+                    {
+                        reps[at] = reps[at - 1u];
+                        at--;
+                    }
+                    reps[at] = v;
+                    repCount++;
+                }
+            }
+
+            if (k != 0 && reps[0] == first && first > rs)
+            {
+                segA[count] = first - 1u;
+                segB[count] = first;
+                count++;
+            }
+            for (uint q = 0u; q + 1u < repCount; q++)
+            {
+                segA[count] = reps[q];
+                segB[count] = reps[q + 1u];
+                count++;
+            }
+            if (slots[base + ENV_W_EDGE] != 0u && count < 4u)
+            {
+                int sigma = int(params[ENV_SIGMA]);
+                if (sigma > 0 && k == bins + 1 && first == rs)
+                {
+                    segA[count] = first;
+                    segB[count] = first + 1u;
+                    count++;
+                }
+                if (sigma < 0 && k == 0 && last == re - 1u)
+                {
+                    segA[count] = last - 1u;
+                    segB[count] = last;
+                    count++;
+                }
+            }
+
+            // Every endpoint must lie in the run and in the planned span, which P4 resolves.
+            uint pLo = params[ENV_P_LO];
+            uint pHi = params[ENV_P_HI];
+            for (uint q = 0u; q < count; q++)
+            {
+                bool ok = rs <= segA[q] && segA[q] < segB[q] && segB[q] < re && pLo <= segA[q] &&
+                          segB[q] <= pHi;
+                if (!ok)
+                {
+                    atomicOr(slots[ENV_W_PAD], ENV_STATUS_SPAN_MISS);
+                    segA[q] = ENV_EMPTY;
+                    segB[q] = ENV_EMPTY;
+                    continue;
+                }
+                // Run ends carry the path caps; interior ends are round.
+                if (segA[q] == rs)
+                    segA[q] |= ENV_CAP_FLAG;
+                if (segB[q] == re - 1u)
+                    segB[q] |= ENV_CAP_FLAG;
+            }
+        }
+    }
+
+    for (uint q = 0u; q < 4u; q++)
+        envWriteInstance(4u * si + q, segA[q], segB[q]);
+}

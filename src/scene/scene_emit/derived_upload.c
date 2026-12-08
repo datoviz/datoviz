@@ -20,6 +20,7 @@
 #include "_assertions.h"
 #include "_scene.h"
 #include "scene_emit/internal.h"
+#include "scene_emit/path_envelope.h"
 #include "scene_emit/visual_lowering.h"
 #include "image/upload_payload.h"
 #include "stroke/derived_upload.h"
@@ -114,6 +115,21 @@ DvzSceneDerivedUploadResult _scene_emit_visual_family_derived_uploads(
 
     if (lowering.renderable_kind == DVZ_RENDERABLE_PATH_STROKE)
     {
+        // Representation first: an eligible ENVELOPE path allocates no expanded stroke
+        // payload here. Its attachments resolve their views, and the figure builds the bundle
+        // after planning only if one falls back to STROKED. The shared material still uploads.
+        DvzPathStrokeNeed need = _scene_path_envelope_stroke_need(figure, visual);
+        if (need == DVZ_PATH_STROKE_NEED_FAILED)
+            return _scene_derived_upload_decision_failed(visual);
+        if (need == DVZ_PATH_STROKE_NEED_DEFER)
+        {
+            if (!_scene_visual_source_usable(visual))
+                return DVZ_SCENE_DERIVED_UPLOAD_SKIP_VISUAL;
+            *out_finished_visual = true;
+            return _scene_emit_visual_material_upload(figure, plan, visual, visual_index)
+                       ? DVZ_SCENE_DERIVED_UPLOAD_OK
+                       : DVZ_SCENE_DERIVED_UPLOAD_FAILED;
+        }
         DvzVisualUploadPayload payloads[DVZ_VISUAL_UPLOAD_PAYLOAD_MAX] = {0};
         uint32_t payload_count = 0;
         if (!_path_stroke_derived_upload_payloads(

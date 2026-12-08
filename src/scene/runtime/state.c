@@ -503,13 +503,16 @@ bool _resource_ensure_byte_size(
     if (*needs_create || resource->byte_size == 0)
     {
         resource->byte_size = required_size;
+        resource->producer_stamp = 0;
         *needs_create = true;
         return true;
     }
     if (required_size <= resource->byte_size)
         return true;
 
+    // A recreated buffer has no content: its producer stamp no longer holds.
     resource->byte_size = required_size;
+    resource->producer_stamp = 0;
     *needs_create = true;
     return true;
 }

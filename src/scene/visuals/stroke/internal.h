@@ -40,6 +40,10 @@ typedef bool (*DvzStrokeQueryGeometryFn)(
     const DvzVisual* visual, DvzSceneQueryScratch* scratch, uint64_t* out_vertex_count,
     uint64_t* out_index_count);
 
+typedef bool (*DvzStrokeQueryGeometryCtxFn)(
+    const DvzSceneQueryBuildContext* ctx, DvzSceneQueryScratch* scratch,
+    uint64_t* out_vertex_count, uint64_t* out_index_count);
+
 typedef struct
 {
     const char* label;
@@ -49,6 +53,10 @@ typedef struct
     DvzSceneVisualDescKind desc_kind;
     bool path_stroke;
     DvzStrokeQueryGeometryFn geometry;
+    // Optional: geometry that needs the request (panel, request position); replaces `geometry`.
+    DvzStrokeQueryGeometryCtxFn geometry_ctx;
+    // Optional: material parameters uploaded instead of the visual's (for example blocker caps).
+    const DvzSceneMaterialParams* material_params;
 } DvzStrokeQueryDesc;
 
 bool _stroke_cap_valid(DvzSegmentCap cap);

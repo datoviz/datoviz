@@ -44,6 +44,10 @@
 #include "visuals/registry/registry.h"
 #include "stroke/derived_upload.h"
 #include "scene_emit/visual_lowering.h"
+#include "scene_emit/path_envelope.h"
+#include "path/envelope.h"
+#include "path/auto.h"
+#include "path/line_mode.h"
 #include "datoviz/scene.h"
 
 
@@ -409,7 +413,8 @@ static void _scene_report_capability_fallbacks(
  * @param visual the visual to inspect
  * @return whether rendering work is pending for this visual
  */
-static bool _scene_visual_has_pending_render_work(const DvzVisual* visual)
+static bool _scene_visual_has_pending_render_work(
+    const DvzVisual* visual, const DvzPanel* panel, const DvzPanelAttach* attach)
 {
     if (visual == NULL || !visual->visible)
         return false;
@@ -446,7 +451,21 @@ static bool _scene_visual_has_pending_render_work(const DvzVisual* visual)
         _visual_family_state(visual)->image_gpu.dirty)
         return true;
     // A family with several representations reports only the one it draws.
-    if (visual->ops != NULL && visual->ops->derived_upload_pending != NULL)
+    if (visual->type == DVZ_VISUAL_TYPE_PATH &&
+        _path_line_uses_envelope(_visual_family_state(visual)->path.line.mode))
+    {
+        if (_path_envelope_attachment_pending(panel, attach))
+            return true;
+        const DvzPathState* path = &_visual_family_state(visual)->path;
+        const DvzPathLineAttachStatus* entry =
+            _path_line_status_find(&path->line, attach->attach_serial);
+        if (entry != NULL && entry->has_committed &&
+            entry->committed.effective == DVZ_PATH_LINE_STROKED &&
+            (path->gpu.dirty ||
+             (_path_stroke_upload_uncommitted(visual) && _scene_visual_source_usable(visual))))
+            return true;
+    }
+    else if (visual->ops != NULL && visual->ops->derived_upload_pending != NULL)
     {
         if (visual->ops->derived_upload_pending(visual))
             return true;
@@ -632,7 +651,7 @@ static bool _scene_panel_has_pending_visual_work(const DvzPanel* panel)
                     return true;
             }
         }
-        if (_scene_visual_has_pending_render_work(visual))
+        if (_scene_visual_has_pending_render_work(visual, panel, &panel->visuals[i]))
             return true;
         if (visual != NULL && visual->type == DVZ_VISUAL_TYPE_TEXT)
         {
@@ -676,24 +695,27 @@ static bool _scene_panel_needs_lights(const DvzPanel* panel)
 
 
 /**
- * Stage attachment diagnostics after graph resources establish the actual draw domains.
+ * Stage attachment diagnostics after graph resources establish the actual draw domains, then
+ * let each family plan its attachments' representation (the path envelope appends its uploads
+ * and compute passes and rewrites its draws here).
  *
  * @param figure retained figure
- * @param plan finalized plan
+ * @param plan finalized plan, extended by the families
  * @param cfg physical emission configuration
  * @return whether every retained attachment's draw facts could be staged
  */
 static bool _scene_stage_attach_draw_facts(
-    const DvzFigure* figure, const DvzFramePlan* plan, const DvzFramePlanEmitConfig* cfg)
+    DvzFigure* figure, DvzFramePlan* plan, const DvzFramePlanEmitConfig* cfg)
 {
+    // Families may append upload and compute nodes while planning an attachment: nodes are
+    // re-fetched by index and the appended ones are not render nodes.
     for (uint32_t ni = 0; ni < plan->count; ni++)
     {
-        const DvzFramePlanNode* render = &plan->nodes[ni];
-        if (render->type != DVZ_FRAME_PLAN_NODE_RENDER)
+        if (plan->nodes[ni].type != DVZ_FRAME_PLAN_NODE_RENDER)
             continue;
-        for (uint32_t vi = 0; vi < render->u.render.visual_count; vi++)
+        for (uint32_t vi = 0; vi < plan->nodes[ni].u.render.visual_count; vi++)
         {
-            const DvzFramePlanVisualMeta* meta = &render->u.render.visual_metadata[vi];
+            const DvzFramePlanVisualMeta* meta = &plan->nodes[ni].u.render.visual_metadata[vi];
             if (meta->source_attach_serial == 0)
                 continue;
             if (meta->visual_index >= figure->scene->visual_count)
@@ -701,6 +723,7 @@ static bool _scene_stage_attach_draw_facts(
             const DvzVisual* visual = &figure->scene->visuals[meta->visual_index];
             if (visual->ops == NULL || visual->ops->stage_attach == NULL)
                 continue;
+            uint64_t attach_serial = meta->source_attach_serial;
             bool found = false;
             for (uint32_t pi = 0; !found && pi < figure->panel_count; pi++)
             {
@@ -708,12 +731,19 @@ static bool _scene_stage_attach_draw_facts(
                 for (uint32_t ai = 0; ai < panel->visual_count; ai++)
                 {
                     const DvzPanelAttach* attach = &panel->visuals[ai];
-                    if (attach->attach_serial != meta->source_attach_serial)
+                    if (attach->attach_serial != attach_serial)
                         continue;
                     if (attach->visual != visual)
                         return false;
                     DvzVisualAttachDrawFacts facts = {0};
-                    if (!_scene_frame_plan_draw_columns(plan, render, vi, cfg, &facts.columns) ||
+                    facts.max_buffer_size = figure->emit_max_buffer_size;
+                    // The physical target and actual attachment are what a later query cannot
+                    // recompute from scene state; the family keeps them with its status.
+                    _scene_raster_emit_extent(cfg, &facts.target_width, &facts.target_height);
+                    if (!_scene_frame_plan_draw_columns(
+                            plan, &plan->nodes[ni], vi, cfg, &facts.columns) ||
+                        !_scene_frame_plan_draw_target(
+                            plan, &plan->nodes[ni], cfg, &facts.raster) ||
                         !visual->ops->stage_attach(figure, panel, attach, &facts))
                         return false;
                     found = true;
@@ -724,7 +754,35 @@ static bool _scene_stage_attach_draw_facts(
                 return false;
         }
     }
-    return true;
+
+    // Every draw is staged: plan each attachment's representation once.
+    for (uint32_t pi = 0; pi < figure->panel_count; pi++)
+    {
+        const DvzPanel* panel = &figure->panels[pi];
+        for (uint32_t ai = 0; ai < panel->visual_count; ai++)
+        {
+            const DvzPanelAttach* attach = &panel->visuals[ai];
+            const DvzVisual* visual = attach->visual;
+            if (visual == NULL || visual->ops == NULL || visual->ops->plan_attach == NULL)
+                continue;
+            bool drawn = false;
+            for (uint32_t ni = 0; !drawn && ni < plan->count; ni++)
+            {
+                const DvzFramePlanNode* node = &plan->nodes[ni];
+                if (node->type != DVZ_FRAME_PLAN_NODE_RENDER)
+                    continue;
+                for (uint32_t vi = 0; !drawn && vi < node->u.render.visual_count; vi++)
+                    drawn = node->u.render.visual_metadata[vi].source_attach_serial ==
+                            attach->attach_serial;
+            }
+            if (drawn && !visual->ops->plan_attach(figure, plan, panel, attach, cfg))
+                return false;
+        }
+    }
+
+    // Every attachment is planned: build the stroke bundles that fallbacks need, release the
+    // unused ones, and retire the envelope resources that no longer back a draw.
+    return _scene_path_envelope_finish_plan(figure, plan);
 }
 
 
@@ -739,6 +797,7 @@ static void _scene_commit_emit_success(DvzFigure* figure)
     ANN(figure);
     ANN(figure->scene);
     figure->emit_serial++;
+    figure->envelope_sweep_pending = figure->envelope_sweep_staged;
     for (uint32_t pi = 0; pi < figure->panel_count; pi++)
     {
         DvzPanel* panel = &figure->panels[pi];
@@ -871,6 +930,9 @@ bool _scene_figure_has_pending_render_work(const DvzFigure* figure)
 {
     if (figure == NULL)
         return false;
+    // Envelope buffers that the last sweep could not retire yet.
+    if (figure->envelope_sweep_pending)
+        return true;
 
     for (uint32_t i = 0; i < figure->panel_count; i++)
     {
@@ -920,6 +982,9 @@ static DvzDrp2CommandStream* _scene_figure_emit_stream_attempt(
     _scene_emit_defaults(&caps, &default_caps, &report, &local_report, &cfg, &default_cfg);
     if (!dvz_capability_snapshot_valid(caps))
         return NULL;
+    // Representation planning is bounded by this attempt's snapshot, never the scene default.
+    figure->emit_max_buffer_size = caps->max_buffer_size;
+    figure->envelope_sweep_staged = false;
     DvzSceneEmitTiming* timing = &figure->last_emit_timing;
     dvz_memset(timing, sizeof(*timing), 0, sizeof(*timing));
     uint64_t phase_start = figure->emit_timing_enabled ? dvz_time_monotonic_ns() : 0;
@@ -1069,6 +1134,10 @@ static DvzDrp2CommandStream* _scene_figure_emit_stream_attempt(
     if (stream != NULL)
     {
         figure->scene->buffer_retirement_count = 0;
+        figure->committed_render_caps = *caps;
+        figure->committed_render_cfg = *cfg;
+        figure->committed_render_exec = figure->emit_exec;
+        figure->has_committed_render_context = true;
         _scene_commit_emit_success(figure);
     }
     _scene_panel_diagnostics_finish(figure, stream != NULL);
@@ -1092,6 +1161,12 @@ DvzDrp2CommandStream* _scene_figure_emit_stream_ex(
 {
     ANN(figure);
 
+    // The execution scope handed over by the owner that will execute this emission, consumed by
+    // this entry only: a nested or later emission without an owner hand-over plans as UNKNOWN.
+    const DvzSceneExecKey exec = figure->emit_exec_next;
+    dvz_memset(
+        &figure->emit_exec_next, sizeof(figure->emit_exec_next), 0, sizeof(DvzSceneExecKey));
+
     // One effective configuration: planning, raster commands and column status share its target.
     DvzFramePlanEmitConfig effective = cfg != NULL ? *cfg : dvz_frame_plan_emit_config();
     _scene_raster_emit_extent(&effective, &effective.target_width, &effective.target_height);
@@ -1105,17 +1180,25 @@ DvzDrp2CommandStream* _scene_figure_emit_stream_ex(
 
     // The attempt context is scoped to this call and restored on every return, including
     // failures and nested emission, so private planning never sees a stale target.
+    // The capability snapshot of this attempt bounds representation planning too; the
+    // scene-level default snapshot does not.
     const bool previous_active = figure->emit_target_active;
     const uint32_t previous_width = figure->emit_target_width;
     const uint32_t previous_height = figure->emit_target_height;
+    const uint64_t previous_max_buffer = figure->emit_max_buffer_size;
+    const DvzSceneExecKey previous_exec = figure->emit_exec;
     figure->emit_target_active = true;
     figure->emit_target_width = effective.target_width;
     figure->emit_target_height = effective.target_height;
+    figure->emit_max_buffer_size = 0; /* set by the attempt from its resolved snapshot */
+    figure->emit_exec = exec;
     DvzDrp2CommandStream* stream =
         _scene_figure_emit_stream_attempt(figure, caps, report, &effective);
     figure->emit_target_active = previous_active;
     figure->emit_target_width = previous_width;
     figure->emit_target_height = previous_height;
+    figure->emit_max_buffer_size = previous_max_buffer;
+    figure->emit_exec = previous_exec;
 
     // A target-only change moves every raster domain without touching authored screen-space
     // sizes: advance query freshness, but do not mark screen-space attributes dirty.
@@ -1165,6 +1248,39 @@ bool _scene_figure_emit_timing_get(const DvzFigure* figure, DvzSceneEmitTiming* 
         return false;
     *timing = figure->last_emit_timing;
     return true;
+}
+
+
+
+/**
+ * Emit one frame artifact that the caller will execute in a known execution scope.
+ *
+ * Only an owner that actually executes the artifact in that scope may call this, with facts it
+ * verified (executor, submission regime, device and driver identity). The scope selects the
+ * AUTO calibration row and the density warning boundary of this one emission; it is not stored
+ * in the artifact and is restored on return. An unknown or inconsistent scope plans as UNKNOWN.
+ *
+ * @param figure the figure
+ * @param caps optional capability snapshot
+ * @param report optional diagnostic report
+ * @param cfg optional emission configuration
+ * @param exec verified execution scope, or NULL for UNKNOWN
+ * @return the artifact, as dvz_figure_emit_frame()
+ */
+DvzSceneFrameArtifact* _scene_figure_emit_frame_exec(
+    DvzFigure* figure, const DvzCapabilitySnapshot* caps, DvzDiagnosticReport* report,
+    const DvzFramePlanEmitConfig* cfg, const DvzSceneExecKey* exec)
+{
+    ANN(figure);
+    const DvzSceneExecKey previous_next = figure->emit_exec_next;
+    if (_path_exec_key_known(exec))
+        figure->emit_exec_next = *exec;
+    else
+        dvz_memset(
+            &figure->emit_exec_next, sizeof(figure->emit_exec_next), 0, sizeof(DvzSceneExecKey));
+    DvzSceneFrameArtifact* artifact = dvz_figure_emit_frame(figure, caps, report, cfg);
+    figure->emit_exec_next = previous_next;
+    return artifact;
 }
 
 

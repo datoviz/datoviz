@@ -1,0 +1,28 @@
+#version 450
+
+// P0: reset every slot of one attachment before the reductions.
+
+#include "path_envelope_common.glsl"
+
+layout(local_size_x = 128) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer EnvelopeParams { uint params[16]; };
+layout(std430, set = 0, binding = 3) buffer EnvelopeSlots { uint slots[]; };
+
+void main()
+{
+    uint si = envLinearGroup() * ENV_WORKGROUP + gl_LocalInvocationID.x;
+    if (si >= params[ENV_SLOTS])
+        return;
+    uint base = si * ENV_SLOT_WORDS;
+    slots[base + ENV_W_FIRST] = ENV_EMPTY;
+    slots[base + ENV_W_LAST] = 0u;
+    slots[base + ENV_W_YMIN] = ENV_EMPTY;
+    slots[base + ENV_W_YMAX] = 0u;
+    slots[base + ENV_W_ARGMIN] = ENV_EMPTY;
+    slots[base + ENV_W_ARGMAX] = ENV_EMPTY;
+    slots[base + ENV_W_RUN_MIN] = ENV_EMPTY;
+    slots[base + ENV_W_RUN_MAX] = 0u;
+    slots[base + ENV_W_EDGE] = 0u;
+    slots[base + ENV_W_PAD] = 0u;
+}

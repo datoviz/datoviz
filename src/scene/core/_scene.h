@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include "frame_plan/frame_plan.h"
+#include "visuals/path/auto_core.h"
 #include "datoviz/drp2/runtime.h"
 #include "datoviz/drp2/types.h"
 #include "datoviz/geom/types.h"
@@ -1817,6 +1818,45 @@ struct DvzPathLineCounts
 
 
 typedef struct DvzPathLineAttachStatus DvzPathLineAttachStatus;
+typedef struct DvzPathEnvelopeQueryFacts DvzPathEnvelopeQueryFacts;
+
+/*
+ * Raster layout of one attachment's draw: the two facts a query cannot recompute from current
+ * scene state, the physical emission target and the actual attachment the draw rasterizes into
+ * (figure grid or owned product, with its floor origin). Everything else a query needs (view,
+ * rectangles, source and style) is resolved from current state.
+ */
+typedef struct DvzPathLineDrawLayout
+{
+    bool valid;
+    bool uniform;           /* every draw of the attachment in that emission had this layout */
+    uint64_t max_buffer_size; /* capability of this successful render, not query resources */
+    uint32_t target_width;  /* physical emission target */
+    uint32_t target_height;
+    uint32_t raster_width;  /* actual attachment extent */
+    uint32_t raster_height;
+    bool panel_local;       /* owned product rather than the figure-sized target */
+    int32_t origin_x;       /* global framebuffer pixel of attachment texel zero */
+    int32_t origin_y;
+    uint32_t global_width;  /* global grid of PANEL and PLOT snapping, zero for the attachment */
+    uint32_t global_height;
+    DvzPathAutoRenderFacts auto_render; /* current graph draw settings, private calibration facts */
+} DvzPathLineDrawLayout;
+
+/*
+ * View of a drawn envelope, kept for the query blocker. Screen coordinates are the draw's
+ * physical framebuffer pixels: s(x) = alpha x + beta, t(y) = gamma y + delta, each within e_x or
+ * e_y of what the GPU produced. `px_per_logical_*` converts query (logical) pixels.
+ */
+struct DvzPathEnvelopeQueryFacts
+{
+    bool valid;
+    double alpha, beta, gamma, delta;
+    double e_x, e_y;
+    double width_px; /* physical stroke width */
+    double flip_y;   /* framebuffer y = flip_y - t(y): the device flips the clip y */
+    double px_per_logical_x, px_per_logical_y;
+};
 
 /*
  * Status of one (panel, path visual) attachment.
@@ -1832,6 +1872,19 @@ struct DvzPathLineAttachStatus
     DvzPathLineStatus committed;
     uint64_t staged_attempt; /* scene emission attempt that planned the draw, 0 when none */
     uint64_t staged_columns; /* physical columns of the planned viewport and scissor */
+    /* Representation decided by the planning of `staged_attempt` (CP3). Decided once per
+     * attachment and attempt, before any draw of the attachment is substituted. */
+    bool decided;
+    DvzPathLineStatus staged; /* effective mode, reason, flags and envelope counts */
+    DvzPathLineReason logged_reason; /* last fallback reason logged, one error per reason */
+    uint64_t envelope_capacity;        /* slot capacity of the committed envelope buffers */
+    uint64_t envelope_staged_capacity; /* slot capacity planned by `staged_attempt` */
+    DvzPathEnvelopeQueryFacts query;        /* committed with an effective ENVELOPE status */
+    DvzPathEnvelopeQueryFacts staged_query;
+    /* Draw layout planned by `staged_attempt`, committed with every planned status. */
+    DvzPathLineDrawLayout staged_layout;
+    DvzPathLineDrawLayout layout;
+    uint64_t envelope_settled_stamp; /* source/reset revision of this committed attachment */
 };
 
 
@@ -1847,6 +1900,16 @@ struct DvzPathLineState
     DvzPathLineAttachStatus* statuses; /* owned */
     uint32_t status_count;
     uint32_t status_capacity;
+    struct DvzPathEnvelopeState* envelope; /* owned, allocated by an ENVELOPE or AUTO request */
+    /* Once-per-visual-lifetime STROKED density warning (CP4). `warn_attempt` stages a warning
+     * from a planned STROKED draw at or above the measured density; only that attempt's success
+     * latches and logs it. Neither a failed emission, an emitter reset nor a detach clears it. */
+    bool density_warned;
+    uint64_t warn_attempt;
+    uint64_t warn_samples;
+    uint64_t warn_columns;
+    uint64_t warn_span_samples; /* 0 when the span is unknown */
+    double warn_t;
 };
 
 
@@ -2469,9 +2532,25 @@ struct DvzFigure
     bool emit_target_active;
     uint32_t emit_target_width;
     uint32_t emit_target_height;
+    /* Buffer limit of that attempt's capability snapshot, 0 outside an attempt. */
+    uint64_t emit_max_buffer_size;
+    /* Execution scope of the attempt in progress, UNKNOWN unless the owner that executes the
+     * frame supplied it through _scene_figure_emit_frame_exec(); `emit_exec_next` hands it to
+     * exactly one emission entry. Both are values: no runtime handle is retained (CP4). */
+    DvzSceneExecKey emit_exec;
+    DvzSceneExecKey emit_exec_next;
+    /* Envelope resource sweep left retirements for a later emission: staged by the attempt,
+     * committed on success, and pending render work while set. */
+    bool envelope_sweep_staged;
+    bool envelope_sweep_pending;
     /* Physical target of the last successful emission, committed only on success. */
     uint32_t committed_target_width;
     uint32_t committed_target_height;
+    // Scalar render context for current-layout queries; copied only after successful emission.
+    bool has_committed_render_context;
+    DvzCapabilitySnapshot committed_render_caps;
+    DvzFramePlanEmitConfig committed_render_cfg;
+    DvzSceneExecKey committed_render_exec;
 };
 
 
@@ -2640,6 +2719,19 @@ struct DvzScene
         uint32_t fail_payload_skip;
         /* Items per storage window of pulled stroke quads; 0 keeps the portable default. */
         uint32_t storage_window_items;
+        /* Synthetic AUTO calibration rows replacing the production table (tests only). */
+        bool auto_profiles_override;
+        const DvzPathAutoProfile* auto_profiles;
+        uint32_t auto_profile_count;
+        /* Synchronous observer of real planning; the callback must copy and never mutate. */
+        void (*auto_observe)(
+            DvzId visual_id, uint64_t attach_serial, DvzPathLineMode requested,
+            const DvzPathAutoInput* input, void* user_data);
+        void* auto_observe_data;
+        /* Panel render plans built to resolve current path query layouts (counted, not reset). */
+        uint64_t path_query_layout_plans;
+        /* Fail the next query layout plan after the panel planner ran, once. */
+        bool fail_path_query_layout;
     } test;
 };
 

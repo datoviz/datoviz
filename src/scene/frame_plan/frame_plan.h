@@ -1036,6 +1036,13 @@ typedef struct DvzFramePlanVisualMeta
     char fragment_clip_id[DVZ_SCENE_LABEL_SIZE];
     char path_flags_id[DVZ_SCENE_LABEL_SIZE];
     char path_distance_id[DVZ_SCENE_LABEL_SIZE];
+    /* Path envelope substitution of one attachment's draw. A non-zero stamp makes the draw an
+     * instanced envelope draw that requires the instance buffer to carry this producer stamp in
+     * the emitting emitter; a missing or other stamp fails the emission. */
+    uint64_t path_envelope_stamp;
+    uint32_t path_envelope_instance_count;
+    char path_envelope_instance_id[DVZ_SCENE_LABEL_SIZE];
+    char path_envelope_style_id[DVZ_SCENE_LABEL_SIZE];
 } DvzFramePlanVisualMeta;
 
 
@@ -1056,6 +1063,9 @@ typedef struct DvzFramePlanComputeBinding
     DvzSceneComputeAccess access;
     uint64_t byte_offset;
     uint64_t byte_size;
+    /* Optional DRP2 usage the buffer needs besides STORAGE (for example VERTEX when a later
+     * draw reads the compute output). A resource created without it is recreated. 0 = none. */
+    uint32_t buffer_usage;
 } DvzFramePlanComputeBinding;
 
 
@@ -1097,6 +1107,11 @@ struct DvzFramePlanNode
             uint32_t texture_origin_y;
             uint32_t texture_origin_z;
             DvzFramePlanUploadMeta metadata;
+            /* Optional producer stamps of a buffer upload. A non-zero `require_stamp` fails the
+             * emission unless the emitter's resource already holds that stamp (a range write
+             * onto known content); `producer_stamp` is recorded after the write. Internal. */
+            uint64_t require_stamp;
+            uint64_t producer_stamp;
         } upload;
         struct
         {
@@ -1110,6 +1125,12 @@ struct DvzFramePlanNode
             char reads[DVZ_SCENE_MAX_NODE_RESOURCES][DVZ_SCENE_LABEL_SIZE];
             uint32_t write_count;
             char writes[DVZ_SCENE_MAX_NODE_RESOURCES][DVZ_SCENE_LABEL_SIZE];
+            /* Optional precompiled SPIR-V resource key used for GLSL emission, static. */
+            const char* spirv_key;
+            /* Optional producer stamp recorded on `stamp_resource_id` in the emitter's resource
+             * table after this node is emitted. Internal, not wire state. 0 = none. */
+            uint64_t producer_stamp;
+            char stamp_resource_id[DVZ_SCENE_LABEL_SIZE];
         } compute;
         struct
         {

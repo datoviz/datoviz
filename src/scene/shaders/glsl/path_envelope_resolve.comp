@@ -1,0 +1,38 @@
+#version 450
+
+// P4: copy the positions of active instance endpoints owned by one window. Every endpoint lies
+// in exactly one window, so each is written once across the window dispatches.
+
+#include "path_envelope_common.glsl"
+
+layout(local_size_x = 128) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer EnvelopeParams { uint params[16]; };
+layout(std430, set = 0, binding = 1) readonly buffer EnvelopePositions { float pos[]; };
+layout(std430, set = 0, binding = 4) buffer EnvelopeInstances { uint inst[]; };
+
+void envResolveEnd(uint word, uint end)
+{
+    if (end == ENV_EMPTY)
+        return;
+    uint i = end & ENV_INDEX_MASK;
+    if (i < params[ENV_OWN_LO] || i >= params[ENV_OWN_HI])
+        return;
+    uint local = i - params[ENV_WINDOW_BASE];
+    inst[word + 0u] = floatBitsToUint(pos[3u * local + 0u]);
+    inst[word + 1u] = floatBitsToUint(pos[3u * local + 1u]);
+    inst[word + 2u] = floatBitsToUint(pos[3u * local + 2u]);
+}
+
+void main()
+{
+    uint j = envLinearGroup() * ENV_WORKGROUP + gl_LocalInvocationID.x;
+    if (j >= 4u * params[ENV_SLOTS])
+        return;
+    uint base = 8u * j;
+    uint a = inst[base + 3u];
+    if (a == ENV_EMPTY)
+        return;
+    envResolveEnd(base + 0u, a);
+    envResolveEnd(base + 4u, inst[base + 7u]);
+}

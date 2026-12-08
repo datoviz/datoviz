@@ -13803,6 +13803,28 @@ DvzApp* _test_scientific_app(TstContext* suite, DvzScene* scene)
 
 
 /**
+ * Borrow the active shared fixture's GPU resources for lifecycle assertions.
+ *
+ * @param suite the active test context
+ * @return borrowed resources, or empty resources when no fixture is available
+ */
+DvzAppResources _test_scientific_resources(TstContext* suite)
+{
+    DvzAppResources resources = dvz_app_resources();
+    DvzTestGpuFixture* fixture =
+        (DvzTestGpuFixture*)tst_context_fixture(suite, TST_SCENE_APP_GPU_FIXTURE);
+    if (fixture != NULL && fixture->available)
+    {
+        resources.gpu_ctx = fixture->gpu_ctx;
+        resources.runtime = fixture->runtime;
+        resources.window_host = fixture->window_host;
+    }
+    return resources;
+}
+
+
+
+/**
  * Capture sampled and ordinary WBOIT layers behind a narrow opaque occluder.
  *
  * @param suite the active test context
@@ -16093,6 +16115,8 @@ int test_scene_app(TstSuite* suite)
     _test_scientific_planes_register(suite, tags);
     _test_scientific_queries_register(suite, tags);
     _test_scientific_freshness_register(suite, tags);
+    _test_path_envelope_query_gpu_register(suite, tags);
+    _test_path_envelope_lifecycle_gpu_register(suite, tags);
 #endif
 
     return 0;

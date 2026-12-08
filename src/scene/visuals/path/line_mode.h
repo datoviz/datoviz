@@ -21,6 +21,7 @@
 #include <stdint.h>
 
 #include "_scene.h"
+#include "path/auto.h"
 #include "upload.h"
 
 
@@ -72,6 +73,17 @@ void _path_thin_upload_commit(DvzVisual* visual);
 void _path_line_state_free(DvzPathLineState* state);
 
 bool _path_line_query_is_thin(const DvzVisual* visual);
+
+const char* _path_line_reason_name(DvzPathLineReason reason);
+
+DvzPathLineAttachStatus*
+_path_line_status_find(const DvzPathLineState* line, uint64_t attach_serial);
+
+uint64_t _path_line_stroked_segments(DvzVisual* visual);
+
+void _path_line_warn_stage(
+    const DvzFigure* figure, DvzVisual* visual, const DvzPathLineAttachStatus* entry,
+    uint64_t span_samples);
 
 typedef struct DvzSceneQueryBuildContext DvzSceneQueryBuildContext;
 typedef struct DvzSceneQueryPlan DvzSceneQueryPlan;

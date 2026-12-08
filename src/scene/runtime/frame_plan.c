@@ -311,8 +311,29 @@ static bool _emitter_emit_retirements(
         ResourceId* resource = _resource_find(&emitter->resources, retirement->resource_id);
         if (resource == NULL)
             continue;
-        if (retirement->kind != DVZ_FRAME_PLAN_RESOURCE_KIND_BUFFER ||
-            !dvz_drp2_stream_destroy_buffer(stream, resource->id))
+        if (retirement->kind != DVZ_FRAME_PLAN_RESOURCE_KIND_BUFFER)
+            return false;
+        // Retiring a buffer must also retire cached compute descriptors that reference it.
+        // The candidate table and destruction commands commit together; failed emission keeps
+        // both old tables. Runtime destruction preserves outstanding submission generations.
+        for (uint32_t oi = 0; oi < emitter->objects.count;)
+        {
+            ResourceId* object = &emitter->objects.resources[oi];
+            bool depends = false;
+            for (uint32_t bi = 0; bi < object->compute_buffer_count; bi++)
+                depends |= object->compute_buffer_ids[bi] == resource->id;
+            if (!depends)
+            {
+                oi++;
+                continue;
+            }
+            char key[DVZ_SCENE_LABEL_SIZE];
+            dvz_memcpy(key, sizeof(key), object->key, sizeof(object->key));
+            if (!dvz_drp2_stream_destroy_bind_group(stream, object->id) ||
+                !_resource_remove(&emitter->objects, key))
+                return false;
+        }
+        if (!dvz_drp2_stream_destroy_buffer(stream, resource->id))
             return false;
         if (!_resource_remove(&emitter->resources, retirement->resource_id))
             return false;

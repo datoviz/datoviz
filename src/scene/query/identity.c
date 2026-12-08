@@ -50,6 +50,7 @@ struct DvzQueryIdentitySlot
     DvzVisual* visual;
     const DvzSceneQueryFamilyOps* ops;
     bool blocker;
+    DvzQueryStatus blocker_status; /* reported when the blocker wins; UNSUPPORTED_TARGET if 0 */
     DvzSceneTargetKind target;
     bool contributed;
     uint32_t node_slot;
@@ -207,6 +208,7 @@ static bool _identity_supports_profile(
  * @param pending pending query request
  * @param capability capability bit required by the request target
  * @param profile selected query profile
+ * @param layouts request-scoped panel layouts
  * @param slots output slots, sized for the panel visual count
  * @param out_count output participant count
  * @param out_selectable_count output selectable participant count
@@ -216,8 +218,9 @@ static bool _identity_supports_profile(
  */
 static bool _identity_collect(
     DvzFigure* figure, const DvzPendingQueryRequest* pending, uint32_t capability,
-    DvzQueryProfile profile, DvzQueryIdentitySlot* slots, uint32_t* out_count,
-    uint32_t* out_selectable_count, DvzQueryStatus* out_status, DvzVisual** out_visual)
+    DvzQueryProfile profile, DvzPathEnvelopeLayoutScope* layouts, DvzQueryIdentitySlot* slots,
+    uint32_t* out_count, uint32_t* out_selectable_count, DvzQueryStatus* out_status,
+    DvzVisual** out_visual)
 {
     ANN(pending);
     ANN(slots);
@@ -231,6 +234,7 @@ static bool _identity_collect(
         .panel = pending->panel,
         .pending = pending,
         .profile = profile,
+        .layouts = layouts,
     };
     uint32_t order[DVZ_SCENE_MAX_VISUALS] = {0};
     _scene_panel_visual_order(panel, order);
@@ -270,6 +274,24 @@ static bool _identity_collect(
                     *out_visual = visual;
                 }
                 return false;
+            }
+            /* An attachment drawn without item identity (a path envelope) takes part as a
+             * blocker that reports its representation. */
+            DvzQueryStatus representation = DVZ_QUERY_STATUS_UNKNOWN;
+            if (ops->representation_status != NULL &&
+                ops->representation_status(&sample_ctx, &representation))
+            {
+                if (!_identity_supports_profile(ops, &sample_ctx, DVZ_SCENE_TARGET_ITEM, profile))
+                {
+                    *out_status = DVZ_QUERY_STATUS_UNSUPPORTED_QUERY_PROFILE;
+                    *out_visual = visual;
+                    return false;
+                }
+                slots[count] = (DvzQueryIdentitySlot){
+                    .visual = visual, .ops = ops, .blocker = true,
+                    .blocker_status = representation, .target = DVZ_SCENE_TARGET_ITEM};
+                count++;
+                continue;
             }
             /* A participant without the selected payload cannot be arbitrated on depth. */
             if (!_identity_supports_profile(ops, &sample_ctx, pending->request.target, profile))
@@ -359,7 +381,9 @@ static void _identity_decode(
     {
         /* Foreground content that cannot answer this target hides everything behind it. */
         out_result->hit = false;
-        out_result->status = DVZ_QUERY_STATUS_UNSUPPORTED_TARGET;
+        out_result->status = slot->blocker_status != DVZ_QUERY_STATUS_UNKNOWN
+                                 ? slot->blocker_status
+                                 : DVZ_QUERY_STATUS_UNSUPPORTED_TARGET;
         return;
     }
 
@@ -437,13 +461,15 @@ bool _dvz_scene_query_material_contributes(const DvzVisual* visual)
  * @param figure parent figure
  * @param pending pending request, copied into the pass
  * @param profile selected query profile
+ * @param layouts request-scoped panel layouts, borrowed for this call
  * @param out_result terminal result when the selection fails closed
  * @param out_pass pass receiving the selected participants and blockers
  * @return DECLINED for the per-family route, ANSWERED for a terminal result, READY to build
  */
 DvzSceneQueryIdentityStep _dvz_scene_query_identity_select(
     DvzFigure* figure, const DvzPendingQueryRequest* pending, DvzQueryProfile profile,
-    DvzQueryResult* out_result, DvzSceneQueryIdentityPass* out_pass)
+    DvzPathEnvelopeLayoutScope* layouts, DvzQueryResult* out_result,
+    DvzSceneQueryIdentityPass* out_pass)
 {
     ANN(figure);
     ANN(pending);
@@ -474,8 +500,8 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_select(
     DvzQueryStatus collect_status = DVZ_QUERY_STATUS_UNKNOWN;
     DvzVisual* collect_visual = NULL;
     bool collected = _identity_collect(
-        figure, pending, capability, profile, slots, &count, &selectable_count, &collect_status,
-        &collect_visual);
+        figure, pending, capability, profile, layouts, slots, &count, &selectable_count,
+        &collect_status, &collect_visual);
     if (!collected && collect_status != DVZ_QUERY_STATUS_UNKNOWN)
     {
         dvz_free(slots);
@@ -521,12 +547,14 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_select(
  * @param executor request executor providing timing counters
  * @param caps capability snapshot used by family builds
  * @param request_ndc request position in panel NDC
+ * @param layouts request-scoped panel layouts, borrowed for this call and not kept in the pass
  * @param out_result terminal result when the build ends the request
  * @return DECLINED, ANSWERED or READY
  */
 DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
     DvzSceneQueryIdentityPass* pass, DvzSceneRequestExecutor* executor,
-    const DvzCapabilitySnapshot* caps, const vec2 request_ndc, DvzQueryResult* out_result)
+    const DvzCapabilitySnapshot* caps, const vec2 request_ndc,
+    DvzPathEnvelopeLayoutScope* layouts, DvzQueryResult* out_result)
 {
     ANN(pass);
     ANN(pass->figure);
@@ -560,6 +588,8 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
     uint64_t next_base = 1;
     uint32_t contributed = 0;
     bool overflow = false;
+    DvzQueryStatus failure_status = DVZ_QUERY_STATUS_UNKNOWN;
+    DvzQueryIdentitySlot* failed_slot = NULL;
     for (uint32_t i = 0; i < count && !overflow; i++)
     {
         DvzQueryIdentitySlot* slot = &slots[i];
@@ -588,6 +618,7 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
             .caps = caps,
             .profile = pass->profile,
             .identity = &slot->identity,
+            .layouts = layouts,
         };
         slot->build.request_ndc[0] = request_ndc[0];
         slot->build.request_ndc[1] = request_ndc[1];
@@ -596,6 +627,13 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
         bool built = slot->ops->build(&slot->build, &slot->plan);
         if (slot->identity.overflow)
             overflow = true;
+        if (!built && slot->plan.failure_status != DVZ_QUERY_STATUS_UNKNOWN)
+        {
+            // A missing blocker after a real build failure must not reveal content behind it.
+            failure_status = slot->plan.failure_status;
+            failed_slot = slot;
+            break;
+        }
         if (!built || !slot->identity.contributed)
         {
             /* Empty or invalid content contributes neither identity nor depth. */
@@ -611,9 +649,21 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
         executor->last_timing.retained_resource_bytes += slot->plan.retained_resource_bytes;
         executor->last_timing.static_upload_count++;
     }
+    /* The pass outlives this call (browser decode is asynchronous): drop the borrowed scope. */
+    for (uint32_t i = 0; i < count; i++)
+        slots[i].build.layouts = NULL;
     if (executor->timing_enabled)
         executor->last_timing.build_ns += dvz_time_monotonic_ns() - phase_start;
 
+    if (failure_status != DVZ_QUERY_STATUS_UNKNOWN)
+    {
+        out_result->hit = false;
+        out_result->status = failure_status;
+        out_result->visual_id = _scene_visual_public_id(figure->scene, failed_slot->visual);
+        out_result->visual_family = failed_slot->ops->family;
+        _dvz_scene_query_identity_pass_destroy(pass);
+        return DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
+    }
     if (overflow)
     {
         log_error(
@@ -721,13 +771,15 @@ void _dvz_scene_query_identity_pass_destroy(DvzSceneQueryIdentityPass* pass)
  * @param pending pending request
  * @param request_ndc request position in panel NDC
  * @param profile selected query profile
+ * @param layouts request-scoped panel layouts
  * @param out_result output result
  * @return false when the per-family route must answer
  */
 bool _dvz_scene_query_identity_process(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
     const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
-    const vec2 request_ndc, DvzQueryProfile profile, DvzQueryResult* out_result)
+    const vec2 request_ndc, DvzQueryProfile profile, DvzPathEnvelopeLayoutScope* layouts,
+    DvzQueryResult* out_result)
 {
     ANN(figure);
     ANN(executor);
@@ -738,7 +790,7 @@ bool _dvz_scene_query_identity_process(
 
     DvzSceneQueryIdentityPass pass = {0};
     DvzSceneQueryIdentityStep step =
-        _dvz_scene_query_identity_select(figure, pending, profile, out_result, &pass);
+        _dvz_scene_query_identity_select(figure, pending, profile, layouts, out_result, &pass);
     if (step != DVZ_SCENE_QUERY_IDENTITY_READY)
         return step == DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
     if (runtime == NULL)
@@ -762,7 +814,8 @@ bool _dvz_scene_query_identity_process(
     executor->active_query_target = pending->request.target;
     executor->active_query_profile = profile;
 
-    step = _dvz_scene_query_identity_build(&pass, executor, caps, request_ndc, out_result);
+    step = _dvz_scene_query_identity_build(
+        &pass, executor, caps, request_ndc, layouts, out_result);
     if (step != DVZ_SCENE_QUERY_IDENTITY_READY)
         return step == DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
 

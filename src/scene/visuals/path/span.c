@@ -74,6 +74,8 @@
 #define ENV_MAX_ROWS  2147483646ull                /* 2^31 - 2: sentinel and cap flag stay free */
 #define ENV_PORTABLE_BUFFER  (256ull << 20)
 #define ENV_PORTABLE_BINDING (128ull << 20)
+#define ENV_DOMAIN_LIMIT     INT64_C(2147483646)   /* domain edges are stored as int32 */
+#define ENV_MAX_SLOTS        ((1ull << 30) - 1)    /* 4 S instances fit a uint32 count */
 
 
 
@@ -709,27 +711,18 @@ DvzPathEnvelopePlan _path_envelope_plan_view(
     if (plan.verdict.reason != DVZ_PATH_LINE_REASON_NONE)
         return plan;
 
-    const uint64_t n = index->point_count;
     const uint64_t binding = limits->max_storage_binding < limits->max_buffer_size
                                  ? limits->max_storage_binding
                                  : limits->max_buffer_size;
-    if (n > ENV_MAX_ROWS)
-    {
-        plan.verdict = _env_verdict(DVZ_PATH_LINE_REASON_RESOURCE_LIMIT, n, ENV_MAX_ROWS);
+    plan.verdict = _path_envelope_check_series_limits(index, limits);
+    if (plan.verdict.reason != DVZ_PATH_LINE_REASON_NONE)
         return plan;
-    }
-    if (DVZ_PATH_ENVELOPE_POSITION_BYTES * n > limits->max_buffer_size)
+    if (view->left > view->right || view->left < -ENV_DOMAIN_LIMIT ||
+        view->right > ENV_DOMAIN_LIMIT)
     {
+        // Views come from _path_envelope_domain(); anything else is refused, never narrowed.
         plan.verdict = _env_verdict(
-            DVZ_PATH_LINE_REASON_RESOURCE_LIMIT, DVZ_PATH_ENVELOPE_POSITION_BYTES * n,
-            limits->max_buffer_size);
-        return plan;
-    }
-    // P1, P2 and P3 bind the complete run table, not only the visible runs.
-    uint64_t table = DVZ_PATH_ENVELOPE_RUN_BYTES * index->run_count;
-    if (table > binding)
-    {
-        plan.verdict = _env_verdict(DVZ_PATH_LINE_REASON_RESOURCE_LIMIT, table, binding);
+            DVZ_PATH_LINE_REASON_RESOURCE_LIMIT, UINT64_MAX, (uint64_t)ENV_DOMAIN_LIMIT);
         return plan;
     }
 
@@ -748,10 +741,12 @@ DvzPathEnvelopePlan _path_envelope_plan_view(
     uint64_t instance_slot_bytes =
         DVZ_PATH_ENVELOPE_INSTANCE_BYTES * DVZ_PATH_ENVELOPE_SEGMENTS_PER_SLOT;
     uint64_t cap_max = binding / instance_slot_bytes;
-    if (plan.slots > cap_max)
+    if (plan.slots > cap_max || plan.slots > ENV_MAX_SLOTS)
     {
         plan.verdict =
-            _env_verdict(DVZ_PATH_LINE_REASON_RESOURCE_LIMIT, plan.slots, cap_max);
+            _env_verdict(
+                DVZ_PATH_LINE_REASON_RESOURCE_LIMIT, plan.slots,
+                cap_max < ENV_MAX_SLOTS ? cap_max : ENV_MAX_SLOTS);
         return plan;
     }
     if (plan.slots <= old_capacity)
@@ -793,6 +788,99 @@ DvzPathEnvelopePlan _path_envelope_plan_view(
     plan.gpu_bytes = (DVZ_PATH_ENVELOPE_SLOT_BYTES + instance_slot_bytes) * plan.capacity +
                      DVZ_PATH_ENVELOPE_PARAM_STRIDE * (plan.window_count + 1);
     return plan;
+}
+
+
+
+/**
+ * Check the view-independent resource limits of one envelope series.
+ *
+ * Row count, packed positions and the complete run table, which P1, P2 and P3 bind whole.
+ * Every check happens before any allocation or GPU effect.
+ *
+ * @param index the series index
+ * @param limits device limits of the emission
+ * @return the verdict; RESOURCE_LIMIT states the size and the limit
+ */
+DvzPathEnvelopeVerdict _path_envelope_check_series_limits(
+    const DvzPathSeriesIndex* index, const DvzPathEnvelopeLimits* limits)
+{
+    ANN(index);
+    ANN(limits);
+    const uint64_t n = index->point_count;
+    const uint64_t binding = limits->max_storage_binding < limits->max_buffer_size
+                                 ? limits->max_storage_binding
+                                 : limits->max_buffer_size;
+    if (n > ENV_MAX_ROWS)
+        return _env_verdict(DVZ_PATH_LINE_REASON_RESOURCE_LIMIT, n, ENV_MAX_ROWS);
+    // n <= ENV_MAX_ROWS < 2^31, so these products cannot overflow.
+    if (DVZ_PATH_ENVELOPE_POSITION_BYTES * n > limits->max_buffer_size)
+        return _env_verdict(
+            DVZ_PATH_LINE_REASON_RESOURCE_LIMIT, DVZ_PATH_ENVELOPE_POSITION_BYTES * n,
+            limits->max_buffer_size);
+    uint64_t table = DVZ_PATH_ENVELOPE_RUN_BYTES * index->run_count;
+    if (table > binding)
+        return _env_verdict(DVZ_PATH_LINE_REASON_RESOURCE_LIMIT, table, binding);
+    return _env_verdict(DVZ_PATH_LINE_REASON_NONE, 0, 0);
+}
+
+
+
+/**
+ * Return a reach or extent in whole pixels for a structured detail, saturating.
+ *
+ * @param px a nonnegative value, possibly infinite or NaN
+ * @return ceil(px), or UINT64_MAX when it does not fit
+ */
+static uint64_t _env_detail_px(double px)
+{
+    if (!(px >= 0.0))
+        return UINT64_MAX;
+    double up = ceil(px);
+    return up < 1.8e19 ? (uint64_t)up : UINT64_MAX;
+}
+
+
+
+/**
+ * Widen one draw's visible column range by the stroke reach, with checked conversions.
+ *
+ * The domain is [floor(x0 - reach) - 1, ceil(x1 + reach) + 1). The shaders store its edges as
+ * 32-bit signed integers, so both edges must lie within +/-ENV_DOMAIN_LIMIT. Every bound is
+ * checked in double before any cast, subtraction or narrowing; a reach that does not fit is a
+ * RESOURCE_LIMIT with the reach and the limit, never clamped.
+ *
+ * @param x0 first visible physical x, finite
+ * @param x1 end of the visible physical x range, finite, greater than x0
+ * @param reach_px stroke reach in physical pixels
+ * @param out_left output first domain column
+ * @param out_right output end domain column
+ * @return the verdict
+ */
+DvzPathEnvelopeVerdict _path_envelope_domain(
+    double x0, double x1, double reach_px, int64_t* out_left, int64_t* out_right)
+{
+    ANN(out_left);
+    ANN(out_right);
+    *out_left = 0;
+    *out_right = 0;
+    if (!isfinite(x0) || !isfinite(x1) || !(x1 > x0))
+        return _env_verdict(DVZ_PATH_LINE_REASON_UNSUPPORTED_VIEW, 0, 0);
+    const double limit = (double)ENV_DOMAIN_LIMIT;
+    if (!isfinite(reach_px) || !(reach_px >= 0.0) || reach_px > limit)
+        return _env_verdict(
+            DVZ_PATH_LINE_REASON_RESOURCE_LIMIT, _env_detail_px(reach_px),
+            (uint64_t)ENV_DOMAIN_LIMIT);
+    // Exact in double: every operand is below 2^33 in magnitude.
+    double left = floor(x0 - reach_px) - 1.0;
+    double right = ceil(x1 + reach_px) + 1.0;
+    if (!(left >= -limit) || !(right <= limit))
+        return _env_verdict(
+            DVZ_PATH_LINE_REASON_RESOURCE_LIMIT, _env_detail_px(reach_px),
+            (uint64_t)ENV_DOMAIN_LIMIT);
+    *out_left = (int64_t)left;
+    *out_right = (int64_t)right;
+    return _env_verdict(DVZ_PATH_LINE_REASON_NONE, 0, 0);
 }
 
 
@@ -901,4 +989,105 @@ double _path_envelope_blocker_reach(DvzSegmentCap start_cap, DvzSegmentCap end_c
     if (isnan(start) || isnan(end))
         return NAN;
     return fmax(fmax(start, end), inner) + 0.5 + 1.0;
+}
+
+
+
+/**
+ * Return the envelope limits of a device whose largest buffer is `max_buffer_size`.
+ *
+ * The portable floor applies unless the device is smaller; zero means unknown, which keeps the
+ * floor. The storage binding never exceeds the buffer size.
+ *
+ * @param max_buffer_size device largest buffer in bytes, or zero when unknown
+ * @return the limits
+ */
+DvzPathEnvelopeLimits _path_envelope_limits_for(uint64_t max_buffer_size)
+{
+    DvzPathEnvelopeLimits limits = _path_envelope_portable_limits();
+    if (max_buffer_size != 0 && max_buffer_size < limits.max_buffer_size)
+        limits.max_buffer_size = max_buffer_size;
+    if (limits.max_storage_binding > limits.max_buffer_size)
+        limits.max_storage_binding = limits.max_buffer_size;
+    return limits;
+}
+
+
+
+/**
+ * Convert a finite double to the nearest integer below, when it fits the domain range.
+ *
+ * @param value the value
+ * @param out output integer, zero on failure
+ * @return whether the value is finite and its floor lies within the domain range
+ */
+bool _path_envelope_floor_i64(double value, int64_t* out)
+{
+    *out = 0;
+    if (!isfinite(value))
+        return false;
+    double f = floor(value);
+    if (!(f >= -DVZ_PATH_ENVELOPE_DOMAIN_MAX) || !(f <= DVZ_PATH_ENVELOPE_DOMAIN_MAX))
+        return false;
+    *out = (int64_t)f;
+    return true;
+}
+
+
+
+/**
+ * Resolve the binned column domain of one draw from its viewport, scissor and stroke reach.
+ *
+ * The domain is the columns whose pixel centre the draw can touch, widened by the reach and one
+ * column on each side, so that every row whose stroke can reach a visible pixel bins inside it.
+ * Every bound is checked before it is converted: a reach beyond the raster extent, which a
+ * finite but huge width gives, is refused as RESOURCE_LIMIT before any cast or effect, never
+ * capped. Planning and queries share this function.
+ *
+ * @param vx viewport x, attachment pixels
+ * @param vy viewport y
+ * @param vw viewport width
+ * @param vh viewport height
+ * @param sx scissor x
+ * @param sy scissor y
+ * @param sw scissor width
+ * @param sh scissor height
+ * @param reach_px stroke reach widening the domain, physical pixels
+ * @param view output view: its viewport and domain fields are set, its matrices are untouched
+ * @param out_empty set when the draw covers no pixel
+ * @return NONE, UNSUPPORTED_VIEW (no viewport, nonfinite rectangle or reach) or RESOURCE_LIMIT
+ *         (reach in whole pixels, raster limit)
+ */
+DvzPathEnvelopeVerdict _path_envelope_view_domain(
+    double vx, double vy, double vw, double vh, double sx, double sy, double sw, double sh,
+    double reach_px, DvzPathEnvelopeView* view, bool* out_empty)
+{
+    ANN(view);
+    ANN(out_empty);
+    *out_empty = false;
+    view->viewport_x = view->viewport_y = view->viewport_width = view->viewport_height = 0.0;
+    view->left = view->right = 0;
+    const double limit = DVZ_PATH_ENVELOPE_DOMAIN_MAX;
+    const double rect[8] = {vx, vy, vw, vh, sx, sy, sw, sh};
+    for (uint32_t i = 0; i < 8; i++)
+        if (!isfinite(rect[i]) || !(fabs(rect[i]) <= limit))
+            return _env_verdict(DVZ_PATH_LINE_REASON_UNSUPPORTED_VIEW, 2, 0);
+    if (!(vw > 0.0) || !(vh > 0.0))
+        return _env_verdict(DVZ_PATH_LINE_REASON_UNSUPPORTED_VIEW, 0, 0);
+    view->viewport_x = vx;
+    view->viewport_y = vy;
+    view->viewport_width = vw;
+    view->viewport_height = vh;
+    double x0 = fmax(vx, sx);
+    double x1 = fmin(vx + vw, sx + sw);
+    double y0 = fmax(vy, sy);
+    double y1 = fmin(vy + vh, sy + sh);
+    if (!(x1 > x0) || !(y1 > y0))
+    {
+        *out_empty = true;
+        return _env_verdict(DVZ_PATH_LINE_REASON_NONE, 0, 0);
+    }
+    if (isnan(reach_px) || !(reach_px >= 0.0))
+        return _env_verdict(DVZ_PATH_LINE_REASON_UNSUPPORTED_VIEW, 1, 0);
+    return _path_envelope_domain(x0, x1, reach_px, &view->left, &view->right);
 }

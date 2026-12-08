@@ -20,6 +20,10 @@ DvzDrp2CommandStream* _scene_figure_emit_stream_ex(
     DvzFigure* figure, const DvzCapabilitySnapshot* caps, DvzDiagnosticReport* report,
     const DvzFramePlanEmitConfig* cfg);
 
+DvzSceneFrameArtifact* _scene_figure_emit_frame_exec(
+    DvzFigure* figure, const DvzCapabilitySnapshot* caps, DvzDiagnosticReport* report,
+    const DvzFramePlanEmitConfig* cfg, const DvzSceneExecKey* exec);
+
 void _scene_figure_emit_timing_enable(DvzFigure* figure, bool enabled);
 
 bool _scene_figure_emit_timing_get(const DvzFigure* figure, DvzSceneEmitTiming* timing);

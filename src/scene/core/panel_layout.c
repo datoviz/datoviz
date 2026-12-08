@@ -24,6 +24,7 @@
 #include "scene_emit/visual_lowering.h"
 #include "_visual_family.h"
 #include "_visual_internal.h"
+#include "path/envelope.h"
 
 
 /*************************************************************************************************/
@@ -191,7 +192,11 @@ void _scene_figure_mark_screen_space_dirty(DvzFigure* figure)
                 _visual_family_state(visual)->image_gpu.dirty = true;
             }
             if (visual->type == DVZ_VISUAL_TYPE_PATH)
+            {
                 _visual_family_state(visual)->path.gpu.dirty = true;
+                // The envelope's physical width and reach follow the screen scale too.
+                _path_envelope_source_changed(visual);
+            }
         }
     }
 }

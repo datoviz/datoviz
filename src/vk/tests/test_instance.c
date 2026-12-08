@@ -15,12 +15,16 @@
 /*************************************************************************************************/
 
 #include <inttypes.h>
+#include <stdlib.h>
+#include <string.h>
 
+#include "../_gpu_ctx.h"
 #include "../macros.h"
 #include "../validation.h"
 #include "_assertions.h"
 #include "_log.h"
 #include "datoviz/vk/instance.h"
+#include "datoviz_testing.h"
 #include "test_vk.h"
 #include "testing.h"
 #include "vulkan_core.h"
@@ -30,6 +34,66 @@
 /*************************************************************************************************/
 /*  Instance tests                                                                               */
 /*************************************************************************************************/
+
+/**
+ * Preserve loader uncertainty even when the process later removes the creation override.
+ *
+ * @param suite test context
+ * @param tstitem test case
+ * @return zero on success
+ */
+int test_gpu_ctx_loader_scope(TstContext* suite, const TstCase* tstitem)
+{
+    (void)tstitem;
+    const char* names[] = {"VK_INSTANCE_LAYERS", "VK_LOADER_LAYERS_ENABLE",
+                           "VK_LOADER_LAYERS_DISABLE"};
+    char* saved[3] = {0};
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        const char* value = getenv(names[i]);
+        if (value != NULL)
+        {
+            saved[i] = (char*)malloc(strlen(value) + 1);
+            if (saved[i] == NULL)
+            {
+                for (uint32_t j = 0; j < i; j++)
+                    free(saved[j]);
+                AT(false);
+            }
+            memcpy(saved[i], value, strlen(value) + 1);
+        }
+    }
+    bool env_ok = true;
+    for (uint32_t i = 0; i < 3; i++)
+        env_ok = tst_unsetenv(names[i]) == 0 && env_ok;
+    DvzGpuCtxConfig cfg = dvz_gpu_ctx_config();
+    cfg.enable_validation = false;
+    cfg.gpu_index = dvz_testing_gpu_index(suite);
+    DvzGpuCtx* clean = dvz_gpu_ctx(&cfg);
+    uint32_t clean_before = _dvz_gpu_ctx_validation_mode(clean);
+    // Disabling all loader layers is a valid override without requiring an installed layer.
+    env_ok = tst_setenv(names[2], "*") == 0 && env_ok;
+    DvzGpuCtx* uncertain = dvz_gpu_ctx(&cfg);
+    uint32_t clean_during = _dvz_gpu_ctx_validation_mode(clean);
+    env_ok = tst_unsetenv(names[2]) == 0 && env_ok;
+    uint32_t clean_after = _dvz_gpu_ctx_validation_mode(clean);
+    uint32_t uncertain_after = _dvz_gpu_ctx_validation_mode(uncertain);
+    bool contexts_ok = clean != NULL && uncertain != NULL;
+    dvz_gpu_ctx_destroy(uncertain);
+    dvz_gpu_ctx_destroy(clean);
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        env_ok = (saved[i] != NULL ? tst_setenv(names[i], saved[i]) : tst_unsetenv(names[i])) == 0 &&
+                 env_ok;
+        free(saved[i]);
+    }
+    AT(env_ok && contexts_ok);
+    AT(clean_before == 1 && clean_during == 0 && clean_after == 1);
+    AT(uncertain_after == 0);
+    return 0;
+}
+
+
 
 int test_instance_layers(TstContext* suite, const TstCase* tstitem)
 {

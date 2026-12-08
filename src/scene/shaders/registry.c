@@ -163,6 +163,8 @@ const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bool frag
         return fragment ? "path_pick_frag" : "path_vert";
     case DVZ_SCENE_BUILTIN_SHADER_PATH_QUERY_U32:
         return fragment ? "path_query_u32_frag" : "path_query_u32_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_PATH_ENVELOPE:
+        return fragment ? "path_envelope_frag" : "path_envelope_vert";
     case DVZ_SCENE_BUILTIN_SHADER_SPHERE:
         return fragment ? "sphere_frag" : "sphere_vert";
     case DVZ_SCENE_BUILTIN_SHADER_SPHERE_ITEM_STATE:
@@ -831,6 +833,7 @@ bool _scene_builtin_shader_alpha_coverage_contract(DvzSceneBuiltinShader shader)
     case DVZ_SCENE_BUILTIN_SHADER_MARKER_ITEM_STATE:
     case DVZ_SCENE_BUILTIN_SHADER_SEGMENT:
     case DVZ_SCENE_BUILTIN_SHADER_PATH:
+    case DVZ_SCENE_BUILTIN_SHADER_PATH_ENVELOPE:
     case DVZ_SCENE_BUILTIN_SHADER_SPHERE:
     case DVZ_SCENE_BUILTIN_SHADER_SPHERE_ITEM_STATE:
     case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE:
@@ -935,3 +938,60 @@ const char* _texture_fragment_wgsl(void) { return _resource_wgsl("texture_frag")
  * @return the WGSL source
  */
 const char* _compute_copy_wgsl(void) { return _resource_wgsl("compute_copy"); }
+
+
+
+/**
+ * Return the embedded resource key of one path envelope compute pass.
+ *
+ * The same key names the GLSL text, the precompiled SPIR-V and the WGSL text.
+ *
+ * @param pass the compute pass
+ * @return the resource key, or NULL for an invalid pass
+ */
+const char* _path_envelope_compute_key(DvzPathEnvelopePass pass)
+{
+    switch (pass)
+    {
+    case DVZ_PATH_ENVELOPE_PASS_CLEAR:
+        return "path_envelope_clear_comp";
+    case DVZ_PATH_ENVELOPE_PASS_REDUCE:
+        return "path_envelope_reduce_comp";
+    case DVZ_PATH_ENVELOPE_PASS_ARG:
+        return "path_envelope_arg_comp";
+    case DVZ_PATH_ENVELOPE_PASS_EMIT:
+        return "path_envelope_emit_comp";
+    case DVZ_PATH_ENVELOPE_PASS_RESOLVE:
+        return "path_envelope_resolve_comp";
+    default:
+        return NULL;
+    }
+}
+
+
+
+/**
+ * Return the GLSL source of one path envelope compute pass.
+ *
+ * @param pass the compute pass
+ * @return the GLSL source, or NULL when unavailable
+ */
+const char* _path_envelope_compute_glsl(DvzPathEnvelopePass pass)
+{
+    const char* key = _path_envelope_compute_key(pass);
+    return key != NULL ? _resource_glsl(key) : NULL;
+}
+
+
+
+/**
+ * Return the WGSL source of one path envelope compute pass.
+ *
+ * @param pass the compute pass
+ * @return the WGSL source, or NULL when unavailable
+ */
+const char* _path_envelope_compute_wgsl(DvzPathEnvelopePass pass)
+{
+    const char* key = _path_envelope_compute_key(pass);
+    return key != NULL ? _resource_wgsl(key) : NULL;
+}

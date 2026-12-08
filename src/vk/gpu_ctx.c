@@ -21,6 +21,11 @@
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_log.h"
+#include "_gpu_ctx.h"
+#include "_instance.h"
+#include "_device.h"
+#include <string.h>
+#include <stdlib.h>
 #include "datoviz/vk/device.h"
 #include "datoviz/vk/gpu.h"
 #include "datoviz/vk/gpu_ctx.h"
@@ -42,7 +47,275 @@ struct DvzGpuCtx
     DvzInstance* instance;
     DvzDevice* device;
     DvzVma* allocator;
+    bool cost_unknown_chain;
+    bool cost_loader_uncertain;
 };
+
+
+
+/**
+ * Detect loader-layer overrides outside the explicit instance creation record.
+ *
+ * @return whether the environment makes the effective layer list uncertain
+ */
+static bool _gpu_ctx_loader_uncertain(void)
+{
+    const char* overrides[] = {"VK_INSTANCE_LAYERS", "VK_LOADER_LAYERS_ENABLE",
+                                "VK_LOADER_LAYERS_DISABLE"};
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        const char* value = getenv(overrides[i]);
+        if (value != NULL && value[0] != '\0')
+            return true;
+    }
+    return false;
+}
+
+
+
+/**
+ * Read validation from actual enabled layers and retained creation-time loader uncertainty.
+ *
+ * @param ctx executing GPU context
+ * @return 0 when unknown, 1 disabled, 2 enabled
+ */
+uint32_t _dvz_gpu_ctx_validation_mode(const DvzGpuCtx* ctx)
+{
+    if (ctx == NULL || ctx->instance == NULL || ctx->instance->vk_instance == VK_NULL_HANDLE)
+        return 0;
+    // Creation-time uncertainty survives later environment changes. Current overrides are an
+    // additional conservative rejection, not a reconstruction of instance creation.
+    if (ctx->cost_loader_uncertain || _gpu_ctx_loader_uncertain())
+        return 0;
+    const VkInstanceCreateInfo* info = &ctx->instance->info_inst;
+    for (uint32_t i = 0; i < info->enabledLayerCount; i++)
+        if (strcmp(info->ppEnabledLayerNames[i], "VK_LAYER_KHRONOS_validation") == 0)
+            return 2;
+    return 1;
+}
+
+
+
+/**
+ * Mix a scalar into a portable private execution-scope fingerprint.
+ *
+ * @param hash current fingerprint
+ * @param value scalar
+ * @return fingerprint
+ */
+static uint64_t _gpu_ctx_scope_mix(uint64_t hash, uint64_t value)
+{
+    for (uint32_t i = 0; i < 8; i++)
+        hash = (hash ^ ((value >> (8u * i)) & 255u)) * UINT64_C(1099511628211);
+    return hash;
+}
+
+
+
+/**
+ * Fingerprint actual memory heaps and types, including host-visible device-local apertures.
+ *
+ * @param ctx executing context
+ * @return nonzero fingerprint, or zero when unknown
+ */
+uint64_t _dvz_gpu_ctx_memory_layout(const DvzGpuCtx* ctx)
+{
+    if (ctx == NULL || ctx->instance == NULL || ctx->cfg.gpu_index >= ctx->instance->gpu_count)
+        return 0;
+    const VkPhysicalDeviceMemoryProperties* memory =
+        &ctx->instance->gpus[ctx->cfg.gpu_index].memprops.memoryProperties;
+    if (memory->memoryHeapCount == 0 || memory->memoryTypeCount == 0)
+        return 0;
+    uint64_t hash = UINT64_C(1469598103934665603);
+    hash = _gpu_ctx_scope_mix(hash, memory->memoryHeapCount);
+    for (uint32_t i = 0; i < memory->memoryHeapCount; i++)
+    {
+        hash = _gpu_ctx_scope_mix(hash, memory->memoryHeaps[i].size);
+        hash = _gpu_ctx_scope_mix(hash, memory->memoryHeaps[i].flags);
+    }
+    hash = _gpu_ctx_scope_mix(hash, memory->memoryTypeCount);
+    for (uint32_t i = 0; i < memory->memoryTypeCount; i++)
+    {
+        hash = _gpu_ctx_scope_mix(hash, memory->memoryTypes[i].heapIndex);
+        hash = _gpu_ctx_scope_mix(hash, memory->memoryTypes[i].propertyFlags);
+    }
+    return hash != 0 ? hash : 1;
+}
+
+
+
+/**
+ * Fingerprint context feature requests without pointer fields or structure padding.
+ *
+ * @param ctx executing context
+ * @return nonzero settings fingerprint, or zero when unknown
+ */
+uint64_t _dvz_gpu_ctx_device_settings(const DvzGpuCtx* ctx)
+{
+    if (ctx == NULL || ctx->device == NULL || ctx->instance == NULL)
+        return 0;
+    // Unknown feature chains may refer to extension features not represented by these owned
+    // scalar copies. Do not follow a borrowed pNext or qualify that context with an incomplete key.
+    if (ctx->cost_unknown_chain)
+        return 0;
+    uint64_t hash = UINT64_C(1469598103934665603);
+    hash = _gpu_ctx_scope_mix(hash, ctx->cfg.has_features10);
+    hash = _gpu_ctx_scope_mix(hash, ctx->cfg.has_features12);
+    hash = _gpu_ctx_scope_mix(hash, ctx->cfg.has_features13);
+    hash = _gpu_ctx_scope_mix(hash, ctx->cfg.export_handle_type);
+    hash = _gpu_ctx_scope_mix(hash, ctx->cfg.enable_canvas_extensions);
+    // Hash only named scalar features: no headers, pointers or padding enter the key.
+#define DVZ_COST_FEATURE(version, field) \
+    hash = _gpu_ctx_scope_mix(hash, ctx->cfg.features##version.field != VK_FALSE)
+    if (ctx->cfg.has_features10)
+    {
+        DVZ_COST_FEATURE(10, robustBufferAccess);
+        DVZ_COST_FEATURE(10, fullDrawIndexUint32);
+        DVZ_COST_FEATURE(10, imageCubeArray);
+        DVZ_COST_FEATURE(10, independentBlend);
+        DVZ_COST_FEATURE(10, geometryShader);
+        DVZ_COST_FEATURE(10, tessellationShader);
+        DVZ_COST_FEATURE(10, sampleRateShading);
+        DVZ_COST_FEATURE(10, dualSrcBlend);
+        DVZ_COST_FEATURE(10, logicOp);
+        DVZ_COST_FEATURE(10, multiDrawIndirect);
+        DVZ_COST_FEATURE(10, drawIndirectFirstInstance);
+        DVZ_COST_FEATURE(10, depthClamp);
+        DVZ_COST_FEATURE(10, depthBiasClamp);
+        DVZ_COST_FEATURE(10, fillModeNonSolid);
+        DVZ_COST_FEATURE(10, depthBounds);
+        DVZ_COST_FEATURE(10, wideLines);
+        DVZ_COST_FEATURE(10, largePoints);
+        DVZ_COST_FEATURE(10, alphaToOne);
+        DVZ_COST_FEATURE(10, multiViewport);
+        DVZ_COST_FEATURE(10, samplerAnisotropy);
+        DVZ_COST_FEATURE(10, textureCompressionETC2);
+        DVZ_COST_FEATURE(10, textureCompressionASTC_LDR);
+        DVZ_COST_FEATURE(10, textureCompressionBC);
+        DVZ_COST_FEATURE(10, occlusionQueryPrecise);
+        DVZ_COST_FEATURE(10, pipelineStatisticsQuery);
+        DVZ_COST_FEATURE(10, vertexPipelineStoresAndAtomics);
+        DVZ_COST_FEATURE(10, fragmentStoresAndAtomics);
+        DVZ_COST_FEATURE(10, shaderTessellationAndGeometryPointSize);
+        DVZ_COST_FEATURE(10, shaderImageGatherExtended);
+        DVZ_COST_FEATURE(10, shaderStorageImageExtendedFormats);
+        DVZ_COST_FEATURE(10, shaderStorageImageMultisample);
+        DVZ_COST_FEATURE(10, shaderStorageImageReadWithoutFormat);
+        DVZ_COST_FEATURE(10, shaderStorageImageWriteWithoutFormat);
+        DVZ_COST_FEATURE(10, shaderUniformBufferArrayDynamicIndexing);
+        DVZ_COST_FEATURE(10, shaderSampledImageArrayDynamicIndexing);
+        DVZ_COST_FEATURE(10, shaderStorageBufferArrayDynamicIndexing);
+        DVZ_COST_FEATURE(10, shaderStorageImageArrayDynamicIndexing);
+        DVZ_COST_FEATURE(10, shaderClipDistance);
+        DVZ_COST_FEATURE(10, shaderCullDistance);
+        DVZ_COST_FEATURE(10, shaderFloat64);
+        DVZ_COST_FEATURE(10, shaderInt64);
+        DVZ_COST_FEATURE(10, shaderInt16);
+        DVZ_COST_FEATURE(10, shaderResourceResidency);
+        DVZ_COST_FEATURE(10, shaderResourceMinLod);
+        DVZ_COST_FEATURE(10, sparseBinding);
+        DVZ_COST_FEATURE(10, sparseResidencyBuffer);
+        DVZ_COST_FEATURE(10, sparseResidencyImage2D);
+        DVZ_COST_FEATURE(10, sparseResidencyImage3D);
+        DVZ_COST_FEATURE(10, sparseResidency2Samples);
+        DVZ_COST_FEATURE(10, sparseResidency4Samples);
+        DVZ_COST_FEATURE(10, sparseResidency8Samples);
+        DVZ_COST_FEATURE(10, sparseResidency16Samples);
+        DVZ_COST_FEATURE(10, sparseResidencyAliased);
+        DVZ_COST_FEATURE(10, variableMultisampleRate);
+        DVZ_COST_FEATURE(10, inheritedQueries);
+    }
+    if (ctx->cfg.has_features12)
+    {
+        DVZ_COST_FEATURE(12, samplerMirrorClampToEdge);
+        DVZ_COST_FEATURE(12, drawIndirectCount);
+        DVZ_COST_FEATURE(12, storageBuffer8BitAccess);
+        DVZ_COST_FEATURE(12, uniformAndStorageBuffer8BitAccess);
+        DVZ_COST_FEATURE(12, storagePushConstant8);
+        DVZ_COST_FEATURE(12, shaderBufferInt64Atomics);
+        DVZ_COST_FEATURE(12, shaderSharedInt64Atomics);
+        DVZ_COST_FEATURE(12, shaderFloat16);
+        DVZ_COST_FEATURE(12, shaderInt8);
+        DVZ_COST_FEATURE(12, descriptorIndexing);
+        DVZ_COST_FEATURE(12, shaderInputAttachmentArrayDynamicIndexing);
+        DVZ_COST_FEATURE(12, shaderUniformTexelBufferArrayDynamicIndexing);
+        DVZ_COST_FEATURE(12, shaderStorageTexelBufferArrayDynamicIndexing);
+        DVZ_COST_FEATURE(12, shaderUniformBufferArrayNonUniformIndexing);
+        DVZ_COST_FEATURE(12, shaderSampledImageArrayNonUniformIndexing);
+        DVZ_COST_FEATURE(12, shaderStorageBufferArrayNonUniformIndexing);
+        DVZ_COST_FEATURE(12, shaderStorageImageArrayNonUniformIndexing);
+        DVZ_COST_FEATURE(12, shaderInputAttachmentArrayNonUniformIndexing);
+        DVZ_COST_FEATURE(12, shaderUniformTexelBufferArrayNonUniformIndexing);
+        DVZ_COST_FEATURE(12, shaderStorageTexelBufferArrayNonUniformIndexing);
+        DVZ_COST_FEATURE(12, descriptorBindingUniformBufferUpdateAfterBind);
+        DVZ_COST_FEATURE(12, descriptorBindingSampledImageUpdateAfterBind);
+        DVZ_COST_FEATURE(12, descriptorBindingStorageImageUpdateAfterBind);
+        DVZ_COST_FEATURE(12, descriptorBindingStorageBufferUpdateAfterBind);
+        DVZ_COST_FEATURE(12, descriptorBindingUniformTexelBufferUpdateAfterBind);
+        DVZ_COST_FEATURE(12, descriptorBindingStorageTexelBufferUpdateAfterBind);
+        DVZ_COST_FEATURE(12, descriptorBindingUpdateUnusedWhilePending);
+        DVZ_COST_FEATURE(12, descriptorBindingPartiallyBound);
+        DVZ_COST_FEATURE(12, descriptorBindingVariableDescriptorCount);
+        DVZ_COST_FEATURE(12, runtimeDescriptorArray);
+        DVZ_COST_FEATURE(12, samplerFilterMinmax);
+        DVZ_COST_FEATURE(12, scalarBlockLayout);
+        DVZ_COST_FEATURE(12, imagelessFramebuffer);
+        DVZ_COST_FEATURE(12, uniformBufferStandardLayout);
+        DVZ_COST_FEATURE(12, shaderSubgroupExtendedTypes);
+        DVZ_COST_FEATURE(12, separateDepthStencilLayouts);
+        DVZ_COST_FEATURE(12, hostQueryReset);
+        DVZ_COST_FEATURE(12, timelineSemaphore);
+        DVZ_COST_FEATURE(12, bufferDeviceAddress);
+        DVZ_COST_FEATURE(12, bufferDeviceAddressCaptureReplay);
+        DVZ_COST_FEATURE(12, bufferDeviceAddressMultiDevice);
+        DVZ_COST_FEATURE(12, vulkanMemoryModel);
+        DVZ_COST_FEATURE(12, vulkanMemoryModelDeviceScope);
+        DVZ_COST_FEATURE(12, vulkanMemoryModelAvailabilityVisibilityChains);
+        DVZ_COST_FEATURE(12, shaderOutputViewportIndex);
+        DVZ_COST_FEATURE(12, shaderOutputLayer);
+        DVZ_COST_FEATURE(12, subgroupBroadcastDynamicId);
+    }
+    if (ctx->cfg.has_features13)
+    {
+        DVZ_COST_FEATURE(13, robustImageAccess);
+        DVZ_COST_FEATURE(13, inlineUniformBlock);
+        DVZ_COST_FEATURE(13, descriptorBindingInlineUniformBlockUpdateAfterBind);
+        DVZ_COST_FEATURE(13, pipelineCreationCacheControl);
+        DVZ_COST_FEATURE(13, privateData);
+        DVZ_COST_FEATURE(13, shaderDemoteToHelperInvocation);
+        DVZ_COST_FEATURE(13, shaderTerminateInvocation);
+        DVZ_COST_FEATURE(13, subgroupSizeControl);
+        DVZ_COST_FEATURE(13, computeFullSubgroups);
+        DVZ_COST_FEATURE(13, synchronization2);
+        DVZ_COST_FEATURE(13, textureCompressionASTC_HDR);
+        DVZ_COST_FEATURE(13, shaderZeroInitializeWorkgroupMemory);
+        DVZ_COST_FEATURE(13, dynamicRendering);
+        DVZ_COST_FEATURE(13, shaderIntegerDotProduct);
+        DVZ_COST_FEATURE(13, maintenance4);
+    }
+#undef DVZ_COST_FEATURE
+    // Both enabled lists own their strings, unlike borrowed cfg extension names. Keep the
+    // instance/device domains distinct and make ordering within each list irrelevant.
+    const uint32_t counts[] = {ctx->instance->info_inst.enabledExtensionCount,
+                               ctx->device->info.enabledExtensionCount};
+    const char* const* names[] = {ctx->instance->info_inst.ppEnabledExtensionNames,
+                                  ctx->device->info.ppEnabledExtensionNames};
+    for (uint32_t kind = 0; kind < 2; kind++)
+    {
+        uint64_t extensions = 0;
+        for (uint32_t i = 0; i < counts[kind]; i++)
+        {
+            uint64_t name = UINT64_C(1469598103934665603);
+            const unsigned char* text = (const unsigned char*)names[kind][i];
+            for (; *text != '\0'; text++)
+                name = (name ^ *text) * UINT64_C(1099511628211);
+            extensions += name;
+        }
+        hash = _gpu_ctx_scope_mix(hash, counts[kind]);
+        hash = _gpu_ctx_scope_mix(hash, extensions);
+    }
+    return hash != 0 ? hash : 1;
+}
 
 
 
@@ -305,6 +578,10 @@ DvzGpuCtx* dvz_gpu_ctx(const DvzGpuCtxConfig* cfg)
     DvzGpuCtx* ctx = (DvzGpuCtx*)dvz_calloc(1, sizeof(DvzGpuCtx));
     ANN(ctx);
     ctx->cfg = *cfg;
+    ctx->cost_unknown_chain =
+        (cfg->has_features12 && cfg->features12.pNext != NULL) ||
+        (cfg->has_features13 && cfg->features13.pNext != NULL);
+    ctx->cost_loader_uncertain = _gpu_ctx_loader_uncertain();
 
     DvzInstanceConfig icfg = dvz_instance_config();
     icfg.flags = cfg->enable_validation ? DVZ_INSTANCE_VALIDATION_FLAGS : 0;
@@ -324,6 +601,8 @@ DvzGpuCtx* dvz_gpu_ctx(const DvzGpuCtxConfig* cfg)
         dvz_gpu_ctx_destroy(ctx);
         return NULL;
     }
+    // Cache immutable topology while the physical device is live, outside frame timing.
+    dvz_gpu_probe_memprops(&ctx->instance->gpus[cfg->gpu_index]);
 
     DvzDeviceConfig dcfg = dvz_device_config(ctx->instance);
     if (!dvz_device_config_set_gpu_index(&dcfg, cfg->gpu_index))

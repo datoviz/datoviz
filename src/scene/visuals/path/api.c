@@ -22,6 +22,7 @@
 #include "_visual_internal.h"
 #include "core/scene_notify_internal.h"
 #include "datoviz/scene.h"
+#include "path/envelope.h"
 #include "stroke/internal.h"
 
 
@@ -155,6 +156,7 @@ DvzResult dvz_path_set_subpaths(DvzVisual* visual, uint32_t subpath_count, const
         // Thin indices and line-mode counts are keyed by this version.
         _visual_family_state(visual)->path.line.subpaths_version++;
         _visual_family_state(visual)->path.line.thin.dirty = true;
+        _path_envelope_subpaths_changed(visual);
     }
     return result;
 }
@@ -185,6 +187,9 @@ DvzResult dvz_path_set_endpoint_gaps(DvzVisual* visual, float start_px, float en
     state->gap_start_px = start_px;
     state->gap_end_px = end_px;
     state->gpu.dirty = true;
+    // An ENVELOPE path that draws no stroke bundle ignores the dirty cache: request the
+    // emission that re-resolves its representation.
+    _path_envelope_source_changed(visual);
     _scene_notify_visual_changed(visual);
     return DVZ_OK;
 }

@@ -455,10 +455,13 @@ int test_scene_path_line_mode_api(TstContext* suite, const TstCase* item)
     AT(_visual_family_state(path)->path.line.thin.dirty);
     AT(_visual_family_state(path)->path.gpu.dirty);
 
-    // Reserved and invalid modes are rejected without changing the request.
+    // AUTO is valid for any path; an ineligible ENVELOPE request and invalid modes are rejected
+    // without changing the request.
+    AT(dvz_path_set_line_mode(path, DVZ_PATH_LINE_AUTO) == DVZ_OK);
+    AT(dvz_path_line_mode(path) == DVZ_PATH_LINE_AUTO);
+    AT(dvz_path_set_line_mode(path, DVZ_PATH_LINE_THIN) == DVZ_OK);
     AT_EXPECTED_ERROR_STRICT(
         suite, dvz_path_set_line_mode(path, DVZ_PATH_LINE_ENVELOPE) == DVZ_ERROR);
-    AT_EXPECTED_ERROR_STRICT(suite, dvz_path_set_line_mode(path, DVZ_PATH_LINE_AUTO) == DVZ_ERROR);
     AT_EXPECTED_ERROR_STRICT(suite, dvz_path_set_line_mode(path, (DvzPathLineMode)42) == DVZ_ERROR);
     AT(dvz_path_line_mode(path) == DVZ_PATH_LINE_THIN);
     AT_EXPECTED_ERROR_STRICT(
@@ -602,6 +605,20 @@ int test_scene_path_thin_emit(TstContext* suite, const TstCase* item)
     _path_line_stream_facts(stream, &facts);
     AT(facts.has_triangle_list_pipeline);
     AT(!facts.has_line_list_pipeline);
+    _test_scene_stream_destroy(stream);
+
+    // Requesting AUTO without a qualified profile keeps the already realized STROKED draw.
+    // A representation request alone must not rebuild or re-upload unchanged source geometry.
+    const uint64_t stroked_serial = _visual_family_state(path)->path.gpu.content_serial;
+    AT(dvz_path_set_line_mode(path, DVZ_PATH_LINE_AUTO) == DVZ_OK);
+    stream = _path_line_emit(figure, &report);
+    AT(stream != NULL);
+    AT(_visual_family_state(path)->path.gpu.content_serial == stroked_serial);
+    AT(dvz_path_set_line_mode(path, DVZ_PATH_LINE_STROKED) == DVZ_OK);
+    _test_scene_stream_destroy(stream);
+    stream = _path_line_emit(figure, &report);
+    AT(stream != NULL);
+    AT(_visual_family_state(path)->path.gpu.content_serial == stroked_serial);
     _test_scene_stream_destroy(stream);
 
     // THIN ignores line_width and draws the three finite segments as a line list.

@@ -53,6 +53,7 @@ typedef struct DvzSceneQueryDecodeContext DvzSceneQueryDecodeContext;
 typedef struct DvzSceneQueryReadoutContext DvzSceneQueryReadoutContext;
 typedef struct DvzSceneQueryPlan DvzSceneQueryPlan;
 typedef struct DvzSceneQuerySchema DvzSceneQuerySchema;
+typedef struct DvzPathEnvelopeLayoutScope DvzPathEnvelopeLayoutScope;
 
 typedef bool (*DvzSceneQueryEligible)(
     const DvzPanel* panel, const DvzVisual* visual, const DvzQueryRequest* request);
@@ -71,6 +72,10 @@ typedef bool (*DvzSceneQueryDecode)(
 typedef bool (*DvzSceneQueryReadout)(
     const DvzSceneQueryReadoutContext* ctx, DvzQueryResult* result);
 typedef bool (*DvzSceneQueryIdentitySupported)(const DvzVisual* visual);
+/* Whether an attachment draws a representation without item identity; `out_status` is the
+ * status a hit on it reports. */
+typedef bool (*DvzSceneQueryRepresentationStatus)(
+    const DvzSceneQueryBuildContext* ctx, DvzQueryStatus* out_status);
 
 
 
@@ -135,6 +140,9 @@ struct DvzSceneQueryBuildContext
     DvzQueryProfile profile;
     vec2 request_ndc;
     DvzSceneQueryIdentity* identity;
+    /* Request-scoped render context and panel layouts, borrowed from the request for the
+     * duration of its selection and build; NULL in any copy kept beyond them. */
+    DvzPathEnvelopeLayoutScope* layouts;
 };
 
 
@@ -173,6 +181,9 @@ struct DvzSceneQueryScratch
 struct DvzSceneQueryPlan
 {
     DvzSceneQueryScratch scratch;
+    /* A real build failure is terminal for the request. UNKNOWN retains the established
+     * empty/declined contribution behavior when a family returns false. */
+    DvzQueryStatus failure_status;
     DvzSampledField* field;
     uint32_t target_width;
     uint32_t target_height;
@@ -188,6 +199,9 @@ struct DvzSceneQueryPlan
     uint64_t derived_vertex_count;
     uint64_t static_upload_bytes;
     uint64_t retained_resource_bytes;
+    /* The plan draws a representation blocker: a hit decodes to the representation status
+     * and skips readout. */
+    bool representation_blocker;
 };
 
 
@@ -223,6 +237,8 @@ struct DvzSceneQueryFamilyOps
     DvzSceneQueryIdentitySupported identity_supported;
     // Optional: whether rendered fragments are scaled by material alpha (default true).
     DvzSceneQueryIdentitySupported material_alpha_applies;
+    // Optional: an attachment whose drawn representation cannot answer item queries blocks.
+    DvzSceneQueryRepresentationStatus representation_status;
 };
 
 
@@ -282,7 +298,8 @@ bool _dvz_scene_query_execute_family(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
     const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
     const vec2 request_ndc, DvzQueryProfile profile, DvzVisual* visual,
-    const DvzSceneQueryFamilyOps* ops, DvzQueryResult* out_result);
+    const DvzSceneQueryFamilyOps* ops, DvzPathEnvelopeLayoutScope* layouts,
+    DvzQueryResult* out_result);
 
 bool _dvz_scene_query_process_pending(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
@@ -396,11 +413,13 @@ typedef struct DvzSceneQueryIdentityPass
 
 DvzSceneQueryIdentityStep _dvz_scene_query_identity_select(
     DvzFigure* figure, const DvzPendingQueryRequest* pending, DvzQueryProfile profile,
-    DvzQueryResult* out_result, DvzSceneQueryIdentityPass* out_pass);
+    DvzPathEnvelopeLayoutScope* layouts, DvzQueryResult* out_result,
+    DvzSceneQueryIdentityPass* out_pass);
 
 DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
     DvzSceneQueryIdentityPass* pass, DvzSceneRequestExecutor* executor,
-    const DvzCapabilitySnapshot* caps, const vec2 request_ndc, DvzQueryResult* out_result);
+    const DvzCapabilitySnapshot* caps, const vec2 request_ndc,
+    DvzPathEnvelopeLayoutScope* layouts, DvzQueryResult* out_result);
 
 void _dvz_scene_query_identity_finish(
     DvzSceneQueryIdentityPass* pass, const uint32_t* payload, uint32_t payload_size,
@@ -411,7 +430,8 @@ void _dvz_scene_query_identity_pass_destroy(DvzSceneQueryIdentityPass* pass);
 bool _dvz_scene_query_identity_process(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
     const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
-    const vec2 request_ndc, DvzQueryProfile profile, DvzQueryResult* out_result);
+    const vec2 request_ndc, DvzQueryProfile profile, DvzPathEnvelopeLayoutScope* layouts,
+    DvzQueryResult* out_result);
 
 bool _dvz_scene_query_material_contributes(const DvzVisual* visual);
 

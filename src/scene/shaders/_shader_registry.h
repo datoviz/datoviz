@@ -126,6 +126,7 @@ typedef enum
     DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_VALID_U32_CLIP,
     DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_DEPTH_RG32,
     DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_DEPTH_RG32_CLIP,
+    DVZ_SCENE_BUILTIN_SHADER_PATH_ENVELOPE,
     DVZ_SCENE_BUILTIN_SHADER_COUNT,
 } DvzSceneBuiltinShader;
 
@@ -183,3 +184,20 @@ const char* _texture_vertex_wgsl(void);
 const char* _texture_fragment_wgsl(void);
 
 const char* _compute_copy_wgsl(void);
+
+/* Path envelope compute passes P0 to P4, in dispatch-role order. */
+typedef enum
+{
+    DVZ_PATH_ENVELOPE_PASS_CLEAR = 0,
+    DVZ_PATH_ENVELOPE_PASS_REDUCE,
+    DVZ_PATH_ENVELOPE_PASS_ARG,
+    DVZ_PATH_ENVELOPE_PASS_EMIT,
+    DVZ_PATH_ENVELOPE_PASS_RESOLVE,
+    DVZ_PATH_ENVELOPE_PASS_COUNT,
+} DvzPathEnvelopePass;
+
+const char* _path_envelope_compute_key(DvzPathEnvelopePass pass);
+
+const char* _path_envelope_compute_glsl(DvzPathEnvelopePass pass);
+
+const char* _path_envelope_compute_wgsl(DvzPathEnvelopePass pass);

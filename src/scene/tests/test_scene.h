@@ -1472,6 +1472,69 @@ int test_scene_path_envelope_abi(TstContext* suite, const TstCase* item);
 
 int test_scene_path_envelope_caps(TstContext* suite, const TstCase* item);
 
+int test_scene_path_envelope_setter(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_emit(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_fallback(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_range_update(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_payload_failures(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_query_caps(TstContext* suite, const TstCase* item);
+int test_scene_path_envelope_query_plot(TstContext* suite, const TstCase* item);
+int test_scene_path_envelope_query_resolution(TstContext* suite, const TstCase* item);
+int test_scene_path_envelope_query_context(TstContext* suite, const TstCase* item);
+int test_scene_path_envelope_query_scope(TstContext* suite, const TstCase* item);
+int test_scene_path_envelope_query_scope_state(TstContext* suite, const TstCase* item);
+int test_scene_path_envelope_query_failure(TstContext* suite, const TstCase* item);
+int test_scene_path_envelope_query_failed_scales(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_query_current(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_query_owned(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_query_reach(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_query_picking(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_query_plan_lifetime(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_stroke_deferred(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_dense_rows(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_domain_limits(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_reclaim(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_lifecycle_gpu(TstContext* suite, const TstCase* item);
+int test_scene_path_envelope_multiple_figures(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_index_retry(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_emit_caps(TstContext* suite, const TstCase* item);
+
+int test_scene_path_auto_decide(TstContext* suite, const TstCase* item);
+
+int test_scene_path_auto_scope(TstContext* suite, const TstCase* item);
+
+int test_scene_path_auto_hysteresis(TstContext* suite, const TstCase* item);
+
+int test_scene_path_auto_attachments(TstContext* suite, const TstCase* item);
+
+int test_scene_path_auto_failure(TstContext* suite, const TstCase* item);
+
+int test_scene_path_auto_cold(TstContext* suite, const TstCase* item);
+int test_scene_path_auto_cold_sharing(TstContext* suite, const TstCase* item);
+
+int test_scene_path_auto_invalidation(TstContext* suite, const TstCase* item);
+
+int test_scene_path_auto_ineligible(TstContext* suite, const TstCase* item);
+
+int test_scene_path_auto_warning(TstContext* suite, const TstCase* item);
+
 int test_scene_image_emit(TstContext* suite, const TstCase* item);
 
 int test_scene_image_multi_item_emit(TstContext* suite, const TstCase* item);

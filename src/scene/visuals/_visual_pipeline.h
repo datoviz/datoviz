@@ -176,6 +176,8 @@ typedef struct DvzSceneVisualDesc
     uint32_t instance_count;
     bool has_instance_transform;
     const char* index_format;
+    /* Path series envelope: instanced segment quads produced by the envelope compute passes. */
+    bool path_envelope;
 } DvzSceneVisualDesc;
 
 

@@ -3838,8 +3838,14 @@ DVZ_EXPORT DvzResult dvz_path_set_subpaths(
  * every finite authored segment as a one-physical-pixel line list, rasterized by the backend
  * without anti-aliasing. It never connects across non-finite rows or subpaths. It ignores
  * `line_width`, caps, joins and endpoint gaps. Queries on a thin path return the same authored
- * segment IDs as the stroked path. `DVZ_PATH_LINE_ENVELOPE` and `DVZ_PATH_LINE_AUTO` are
- * reserved and rejected in this release.
+ * segment IDs as the stroked path.
+ *
+ * `DVZ_PATH_LINE_ENVELOPE` requests a GPU series envelope for eligible uniform opaque planar
+ * paths with monotone x and a supported transform. Unsupported attachment views or limits use
+ * STROKED and report the reason in `dvz_panel_path_line_status()`. Envelope queries block item
+ * selection with UNSUPPORTED_REPRESENTATION and do not invent authored segment identities.
+ * `DVZ_PATH_LINE_AUTO` chooses only STROKED or ENVELOPE using a measured execution profile;
+ * without an applicable profile it draws STROKED and reports UNCALIBRATED.
  *
  * @param visual the path visual
  * @param mode the requested line mode

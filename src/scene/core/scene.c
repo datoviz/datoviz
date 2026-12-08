@@ -40,6 +40,7 @@
 #include "_technique.h"
 #include "_visual_internal.h"
 #include "core/frame_trace_internal.h"
+#include "path/envelope.h"
 #include "domain/buffer_internal.h"
 #include "domain/compute_internal.h"
 #include "domain/field_internal.h"
@@ -247,6 +248,10 @@ static void _scene_mark_visual_runtime_dirty(DvzVisual* visual)
             quads[qi]->committed_serial[pi] = 0;
         quads[qi]->staged_attempt = 0;
     }
+    // Nor envelope buffers: forget their residency, and request the emission that rebuilds
+    // them even when the path draws no stroke bundle.
+    if (visual->type == DVZ_VISUAL_TYPE_PATH)
+        _path_envelope_emitter_reset(&state->path.line);
     // Line-mode statuses survive a reset; the flag clears at the next successful commit.
     for (uint32_t si = 0; si < state->path.line.status_count; si++)
         state->path.line.statuses[si].committed.status_flags |=

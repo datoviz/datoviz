@@ -47,6 +47,23 @@ bool _scene_path_visual_shader_desc(
             visual, picking, wboit_accumulation, format_tag, out);
     if (wboit_accumulation)
         return false;
+    if (visual->path_envelope)
+    {
+        // Envelope draws are never substituted in picking passes.
+        if (picking)
+            return false;
+        dvz_snprintf(
+            out->vertex_key, sizeof(out->vertex_key), "_vs_path_envelope%s", format_tag);
+        dvz_snprintf(
+            out->fragment_key, sizeof(out->fragment_key), "_fs_path_envelope%s", format_tag);
+        dvz_snprintf(
+            out->pipeline_key, sizeof(out->pipeline_key), "_pipe_path_envelope%s", format_tag);
+        _scene_shader_desc_set_builtin(out, DVZ_SCENE_BUILTIN_SHADER_PATH_ENVELOPE);
+        _scene_shader_desc_set_identity(out, "scene.path", "envelope");
+        out->vertex_spirv_key = "path_envelope_vert";
+        out->fragment_spirv_key = "path_envelope_frag";
+        return true;
+    }
 
     const char* suffix = picking ? "_pick" : "";
     dvz_snprintf(out->vertex_key, sizeof(out->vertex_key), "_vs_path%s%s", suffix, format_tag);

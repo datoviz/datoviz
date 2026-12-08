@@ -117,6 +117,7 @@ int test_vk(TstSuite* suite)
 
     // Preserve the public production-default constructor contract.
     TST_CASE(test_gpu_ctx_config_validation_default);
+    TST_VK_SELECTED_CASE(test_gpu_ctx_loader_scope);
 
     // Instance enumeration and validation do not execute selected-device work.
     TST_VK_CASE(test_instance_layers);

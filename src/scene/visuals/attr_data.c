@@ -891,6 +891,9 @@ DvzResult dvz_visual_set_data_range(
             item_count, item_size);
         return -1;
     }
+    // Families that index the retained rows incrementally read the old rows here.
+    if (visual->ops != NULL && visual->ops->before_attr_range_set != NULL)
+        visual->ops->before_attr_range_set(visual, attr_name, first_item, item_count);
     dvz_memcpy((uint8_t*)attr->data + byte_offset, byte_size, data, byte_size);
 
     /* Extend dirty range to cover the new update */

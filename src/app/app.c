@@ -66,6 +66,7 @@
 #include "datoviz/vk/device.h"
 #include "datoviz/vk/gpu.h"
 #include "datoviz/vk/gpu_ctx.h"
+#include "../vk/_gpu_ctx.h"
 #include "datoviz/window.h"
 #include "datoviz/window/backend.h"
 #endif
@@ -3892,6 +3893,39 @@ static void _app_frame_release_canvas(DvzApp* app, DvzCanvas* canvas)
 
 
 /**
+ * Return the verified execution scope of a native app frame.
+ *
+ * Called only after _app_frame_attach() armed the canvas recording: the runtime, a vklite
+ * runtime on the app's device (checked when the app is created), then records compute passes
+ * into that borrowed command buffer with barriers instead of owned submits. Device and driver
+ * identity come from the physical-device properties of the same device. Without them the
+ * scope stays UNKNOWN.
+ *
+ * @param app the app
+ * @return the scope, UNKNOWN when the identity is unavailable
+ */
+static DvzSceneExecKey _app_frame_exec_key(DvzApp* app)
+{
+    DvzSceneExecKey key = {0};
+    DvzGpuInfo info = {0};
+    if (app == NULL || app->gpu_ctx == NULL || app->runtime == NULL ||
+        !dvz_gpu_ctx_gpu_info(app->gpu_ctx, &info))
+        return key;
+    key.executor = DVZ_SCENE_EXECUTOR_VKLITE;
+    key.regime = DVZ_SCENE_EXEC_REGIME_NATIVE_BORROWED;
+    key.vendor_id = info.vendor_id;
+    key.device_id = info.device_id;
+    key.driver_version = info.driver_version;
+    key.api_version = info.api_version;
+    key.validation = _dvz_gpu_ctx_validation_mode(app->gpu_ctx);
+    key.memory_layout = _dvz_gpu_ctx_memory_layout(app->gpu_ctx);
+    key.device_settings = _dvz_gpu_ctx_device_settings(app->gpu_ctx);
+    return key;
+}
+
+
+
+/**
  * Attach a canvas target and retain its recording token until owner completion.
  *
  * @param win view owning the recording
@@ -4690,8 +4724,10 @@ static void _app_draw(DvzCanvas* canvas, const DvzStreamFrame* frame, void* user
     DvzDiagnosticReport report;
     dvz_diagnostic_report_init(&report);
     _scene_figure_emit_timing_enable(win->figure, timing != NULL);
+    // This app executes the artifact itself, in the canvas recording attached above.
+    const DvzSceneExecKey exec = _app_frame_exec_key(app);
     DvzSceneFrameArtifact* artifact =
-        dvz_figure_emit_frame(win->figure, &caps, &report, &cfg);
+        _scene_figure_emit_frame_exec(win->figure, &caps, &report, &cfg, &exec);
     if (timing != NULL)
     {
         timing->scene_total_ns = dvz_time_monotonic_ns() - phase_start;

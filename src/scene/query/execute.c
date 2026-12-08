@@ -23,6 +23,7 @@
 #include "_time_utils.h"
 #include "internal.h"
 #include "scene_emit/panel_render_plan.h"
+#include "scene_emit/path_envelope_layout.h"
 #include "scene_emit/visual_lowering.h"
 #include "registry/registry.h"
 
@@ -144,20 +145,21 @@ static void _query_executor_reset_for_schema(
 /*************************************************************************************************/
 
 /**
- * Resolve one native query request through visual-family query operations.
+ * Resolve one native query request within its request scope.
  *
  * @param figure the figure
  * @param runtime the DRP2 runtime
  * @param executor retained request executor
  * @param caps capability snapshot
  * @param pending pending query request
+ * @param layouts request-scoped panel layouts
  * @param out_result output result
  * @return true when a result was produced
  */
-bool _dvz_scene_query_process_pending(
+static bool _query_process_pending_scoped(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
-    const DvzCapabilitySnapshot* caps,
-    const DvzPendingQueryRequest* pending, DvzQueryResult* out_result)
+    const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
+    DvzPathEnvelopeLayoutScope* layouts, DvzQueryResult* out_result)
 {
     ANN(figure);
     ANN(executor);
@@ -213,7 +215,7 @@ bool _dvz_scene_query_process_pending(
      * are arbitrated on GPU depth by one request-centred identity pass, with foreground
      * nonselectable content as blockers. */
     if (_dvz_scene_query_identity_process(
-            figure, runtime, executor, caps, pending, request_ndc, out_result->profile,
+            figure, runtime, executor, caps, pending, request_ndc, out_result->profile, layouts,
             out_result))
     {
         out_result->freshness_serial = pending->freshness_serial;
@@ -281,7 +283,7 @@ bool _dvz_scene_query_process_pending(
         native_attempted = true;
         if (_dvz_scene_query_execute_family(
                 figure, runtime, executor, caps, pending, request_ndc, out_result->profile,
-                visual, ops, out_result))
+                visual, ops, layouts, out_result))
         {
             out_result->freshness_serial = pending->freshness_serial;
             out_result->profile = _dvz_scene_query_select_profile(&pending->request, caps);
@@ -325,6 +327,35 @@ bool _dvz_scene_query_process_pending(
 
 
 /**
+ * Resolve one native query request through visual-family query operations.
+ *
+ * The request owns one layout scope: each panel is planned at most once across the identity
+ * pass and the per-family route, and the scope is released before this function returns.
+ *
+ * @param figure the figure
+ * @param runtime the DRP2 runtime
+ * @param executor retained request executor
+ * @param caps capability snapshot
+ * @param pending pending query request
+ * @param out_result output result
+ * @return true when a result was produced
+ */
+bool _dvz_scene_query_process_pending(
+    DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
+    const DvzCapabilitySnapshot* caps,
+    const DvzPendingQueryRequest* pending, DvzQueryResult* out_result)
+{
+    DvzPathEnvelopeLayoutScope layouts;
+    _scene_path_envelope_layout_scope_init(&layouts);
+    bool done = _query_process_pending_scoped(
+        figure, runtime, executor, caps, pending, &layouts, out_result);
+    _scene_path_envelope_layout_scope_destroy(&layouts);
+    return done;
+}
+
+
+
+/**
  * Execute one native query with a visual-family operation table.
  *
  * @param figure the figure
@@ -336,6 +367,7 @@ bool _dvz_scene_query_process_pending(
  * @param profile selected query profile
  * @param visual candidate visual
  * @param ops family operation table
+ * @param layouts request-scoped panel layouts, may be NULL
  * @param out_result output result
  * @return true when the family produced a terminal result
  */
@@ -343,7 +375,8 @@ bool _dvz_scene_query_execute_family(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
     const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
     const vec2 request_ndc, DvzQueryProfile profile, DvzVisual* visual,
-    const DvzSceneQueryFamilyOps* ops, DvzQueryResult* out_result)
+    const DvzSceneQueryFamilyOps* ops, DvzPathEnvelopeLayoutScope* layouts,
+    DvzQueryResult* out_result)
 {
     ANN(figure);
     ANN(figure->scene);
@@ -367,6 +400,7 @@ bool _dvz_scene_query_execute_family(
         .pending = pending,
         .caps = caps,
         .profile = profile,
+        .layouts = layouts,
     };
     build.request_ndc[0] = request_ndc[0];
     build.request_ndc[1] = request_ndc[1];
@@ -398,6 +432,12 @@ bool _dvz_scene_query_execute_family(
     if (!ops->build(&build, &plan))
     {
         _scene_query_scratch_destroy(&plan.scratch);
+        if (plan.failure_status != DVZ_QUERY_STATUS_UNKNOWN)
+        {
+            out_result->hit = false;
+            out_result->status = plan.failure_status;
+            return true;
+        }
         return false;
     }
     if (executor->timing_enabled)

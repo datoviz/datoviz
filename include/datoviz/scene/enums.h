@@ -322,9 +322,9 @@ typedef enum
     DVZ_PATH_LINE_STROKED = 0,
     /** Every finite authored segment as a one-physical-pixel line list. */
     DVZ_PATH_LINE_THIN = 1,
-    /** Reserved for the series envelope. The setter rejects it in this release. */
+    /** GPU series envelope for eligible paths; unsupported attachment views use STROKED. */
     DVZ_PATH_LINE_ENVELOPE = 2,
-    /** Reserved for the calibrated automatic choice. The setter rejects it in this release. */
+    /** Calibrated STROKED/ENVELOPE choice; unknown profiles use STROKED/UNCALIBRATED. */
     DVZ_PATH_LINE_AUTO = 3,
 } DvzPathLineMode;
 
@@ -585,6 +585,9 @@ typedef enum
     DVZ_QUERY_STATUS_GPU_EXEC_FAILED,
     DVZ_QUERY_STATUS_READBACK_FAILED,
     DVZ_QUERY_STATUS_DECODE_FAILED,
+    /** The request pixel is covered by a path drawn as a series envelope, which keeps no item
+     * identity. `visual_id` names the path; lower visuals are not reported. */
+    DVZ_QUERY_STATUS_UNSUPPORTED_REPRESENTATION,
 } DvzQueryStatus;
 
 

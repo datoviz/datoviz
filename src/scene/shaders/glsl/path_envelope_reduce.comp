@@ -1,0 +1,56 @@
+#version 450
+
+// P1: assign each owned run member of one window to its slot once, and reduce the slot's index,
+// y key and run rank ranges. Only portable u32 atomicMin/Max/Or are used.
+
+#include "path_envelope_common.glsl"
+
+layout(local_size_x = 128) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer EnvelopeParams { uint params[16]; };
+layout(std430, set = 0, binding = 1) readonly buffer EnvelopePositions { float pos[]; };
+layout(std430, set = 0, binding = 2) readonly buffer EnvelopeRuns { uint runs[]; };
+layout(std430, set = 0, binding = 3) buffer EnvelopeSlots { uint slots[]; };
+
+#include "path_envelope_runs.glsl"
+
+void main()
+{
+    uint ownLo = params[ENV_OWN_LO];
+    uint ownHi = params[ENV_OWN_HI];
+    uint tileFirst = ownLo + envLinearGroup() * ENV_WORKGROUP;
+    uint tileLast = min(tileFirst + ENV_WORKGROUP - 1u, ownHi - 1u);
+    envTileBegin(tileFirst, tileLast);
+
+    uint i = tileFirst + gl_LocalInvocationID.x;
+    if (tileFirst >= ownHi || i >= ownHi)
+        return;
+    int rank = envRunRank(i);
+    if (rank < 0)
+        return;
+
+    uint local = i - params[ENV_WINDOW_BASE];
+    float x = pos[3u * local + 0u];
+    float y = pos[3u * local + 1u];
+    float sx = x * uintBitsToFloat(params[ENV_A_BITS]) + uintBitsToFloat(params[ENV_C_BITS]);
+    int left = int(params[ENV_LEFT]);
+    int right = int(params[ENV_RIGHT]);
+    int k = envGroup(sx, left, right, int(params[ENV_BINS]), int(params[ENV_SIGMA]));
+    uint s = uint(k + rank);
+    if (k < 0 || s >= params[ENV_SLOTS])
+    {
+        atomicOr(slots[ENV_W_PAD], ENV_STATUS_SLOT_RANGE);
+        return;
+    }
+
+    uint base = s * ENV_SLOT_WORDS;
+    uint key = envYKey(y);
+    atomicMin(slots[base + ENV_W_FIRST], i);
+    atomicMax(slots[base + ENV_W_LAST], i);
+    atomicMin(slots[base + ENV_W_YMIN], key);
+    atomicMax(slots[base + ENV_W_YMAX], key);
+    atomicMin(slots[base + ENV_W_RUN_MIN], uint(rank));
+    atomicMax(slots[base + ENV_W_RUN_MAX], uint(rank));
+    if (sx == float(right))
+        atomicOr(slots[base + ENV_W_EDGE], 1u);
+}

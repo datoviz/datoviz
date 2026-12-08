@@ -19,6 +19,7 @@
 
 #include "_assertions.h"
 #include "_visual_pipeline_internal.h"
+#include "frame_plan/emit.h"
 #include "primitive/internal.h"
 
 
@@ -82,6 +83,56 @@ bool _scene_path_stroke_visual_desc_from_metadata(
 
 
 /**
+ * Resolve the envelope draw of a path attachment.
+ *
+ * The instance buffer must carry the producer stamp the plan requires: a skipped or failed
+ * producer, or another emitter, fails the draw instead of reading stale instances.
+ *
+ * @param emitter the candidate emitter
+ * @param meta the typed visual metadata
+ * @param out the output visual descriptor
+ * @param error optional diagnostic output
+ * @return whether descriptor metadata was resolved
+ */
+bool _scene_path_envelope_visual_desc_from_metadata(
+    DvzFramePlanEmitter* emitter, const DvzFramePlanVisualMeta* meta, DvzSceneVisualDesc* out,
+    const char** error)
+{
+    ANN(emitter);
+    ANN(meta);
+    ANN(out);
+    ResourceId* instances = _resource_find(&emitter->resources, meta->path_envelope_instance_id);
+    if (instances == NULL || instances->producer_stamp != meta->path_envelope_stamp)
+    {
+        if (error != NULL)
+            *error = "path envelope instances were not produced in this emitter";
+        return false;
+    }
+    uint64_t style_id = _scene_visual_desc_resource(emitter, meta->path_envelope_style_id);
+    uint64_t material_id = _scene_visual_desc_resource(emitter, meta->material_id);
+    if (style_id == 0 || material_id == 0 || meta->path_envelope_instance_count == 0)
+    {
+        if (error != NULL)
+            *error = "path envelope metadata missing style, material or instances";
+        return false;
+    }
+    out->kind = DVZ_SCENE_VISUAL_DESC_PATH;
+    out->path_envelope = true;
+    out->vbuf_ids[out->vbuf_count++] = instances->id;
+    out->vbuf_ids[out->vbuf_count++] = style_id;
+    out->topology = DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    out->index_buffer_id = 0;
+    out->index_count = 0;
+    out->material_buffer_id = material_id;
+    out->vertex_count = 6;
+    out->instance_count = meta->path_envelope_instance_count;
+    out->has_item_range = false;
+    return true;
+}
+
+
+
+/**
  * Resolve path descriptor metadata.
  *
  * @param emitter the persistent emitter
@@ -94,6 +145,8 @@ bool _scene_path_visual_desc_from_metadata(
     DvzFramePlanEmitter* emitter, const DvzFramePlanVisualMeta* meta, DvzSceneVisualDesc* out,
     const char** error)
 {
+    if (meta->path_envelope_stamp != 0)
+        return _scene_path_envelope_visual_desc_from_metadata(emitter, meta, out, error);
     if (_scene_visual_meta_is_stroked_path(&emitter->resources, meta))
         return _scene_path_stroke_visual_desc_from_metadata(emitter, meta, out, error);
     return _scene_primitive_visual_desc_from_metadata(emitter, meta, out, error);

@@ -15,6 +15,7 @@
 /*************************************************************************************************/
 
 #include "scene_api_internal.h"
+#include "scene_emit/path_envelope_layout.h"
 
 
 
@@ -212,9 +213,9 @@ static void _mark_query_static_upload(DvzWasmApiScene* scene)
 }
 
 
-static bool _query_emit_result(
+static bool _query_emit_result_scoped(
     DvzWasmApiScene* scene, DvzFigure* figure, const DvzPendingQueryRequest* pending,
-    DvzQueryResult* out_result)
+    DvzPathEnvelopeLayoutScope* layouts, DvzQueryResult* out_result)
 {
     ANN(scene);
     ANN(figure);
@@ -248,11 +249,12 @@ static bool _query_emit_result(
     // Several eligible visuals share one depth-tested identity pass, as in the native runtime.
     DvzSceneQueryIdentityPass pass = {0};
     DvzSceneQueryIdentityStep step = _dvz_scene_query_identity_select(
-        figure, pending, out_result->profile, out_result, &pass);
+        figure, pending, out_result->profile, layouts, out_result, &pass);
     if (step == DVZ_SCENE_QUERY_IDENTITY_READY)
     {
         step = _dvz_scene_query_identity_build(
-            &pass, &scene->scene->query_executor, &scene->caps, request_ndc, out_result);
+            &pass, &scene->scene->query_executor, &scene->caps, request_ndc, layouts,
+            out_result);
     }
     if (step == DVZ_SCENE_QUERY_IDENTITY_ANSWERED)
         return false;
@@ -335,6 +337,7 @@ static bool _query_emit_result(
             .pending = pending,
             .caps = &scene->caps,
             .profile = out_result->profile,
+            .layouts = layouts,
         };
         build.request_ndc[0] = request_ndc[0];
         build.request_ndc[1] = request_ndc[1];
@@ -401,6 +404,8 @@ static bool _query_emit_result(
         scene->query_input_revision = figure->query_input_revision;
         scene->query_build = build;
         scene->query_build.pending = &scene->query_pending;
+        // The layout scope ends with this call; asynchronous decode never resolves layouts.
+        scene->query_build.layouts = NULL;
         scene->query_plan = plan;
         scene->query_result = *out_result;
         scene->query_ops = ops;
@@ -438,6 +443,34 @@ static bool _query_emit_result(
     }
     return false;
 }
+
+
+
+/**
+ * Set up one browser query within its own layout scope.
+ *
+ * Each panel is planned at most once across the identity selection, its build and the
+ * per-family route. The scope is released before return; the kept plan and build context hold
+ * no pointer into it.
+ *
+ * @param scene the WASM scene
+ * @param figure the figure
+ * @param pending the pending request
+ * @param out_result output result
+ * @return whether GPU work was set up
+ */
+static bool _query_emit_result(
+    DvzWasmApiScene* scene, DvzFigure* figure, const DvzPendingQueryRequest* pending,
+    DvzQueryResult* out_result)
+{
+    DvzPathEnvelopeLayoutScope layouts;
+    _scene_path_envelope_layout_scope_init(&layouts);
+    bool needs_gpu = _query_emit_result_scoped(scene, figure, pending, &layouts, out_result);
+    _scene_path_envelope_layout_scope_destroy(&layouts);
+    return needs_gpu;
+}
+
+
 EMSCRIPTEN_KEEPALIVE
 uint32_t dvz_wasm_api_query_pending_count(uint32_t scene_handle)
 {

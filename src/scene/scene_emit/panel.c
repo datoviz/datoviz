@@ -516,7 +516,7 @@ static bool _scene_visual_explicit_viewport_rect(
  * @param visual the visual
  * @return the visual clip rectangle kind
  */
-static DvzFramePlanClipRect _scene_visual_clip_rect(
+DvzFramePlanClipRect _scene_visual_clip_rect(
     const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach)
 {
     ANN(panel);
@@ -547,7 +547,7 @@ static DvzFramePlanClipRect _scene_visual_clip_rect(
  * @param attach the visual attachment
  * @return the visual viewport rectangle kind
  */
-static DvzFramePlanViewportRect _scene_visual_viewport_rect(
+DvzFramePlanViewportRect _scene_visual_viewport_rect(
     const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach)
 {
     ANN(panel);

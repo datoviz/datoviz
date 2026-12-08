@@ -55,6 +55,8 @@
 
 // Error budget of one screen coordinate, in physical pixels.
 #define DVZ_PATH_ENVELOPE_PRECISION_MAX_PX 0.5
+// Largest magnitude of a binned column or rectangle edge: every domain bound fits int64 exactly.
+#define DVZ_PATH_ENVELOPE_DOMAIN_MAX 67108864.0
 
 
 
@@ -275,6 +277,12 @@ DvzPathEnvelopePlan _path_envelope_plan_view(
 
 DvzPathEnvelopeLimits _path_envelope_portable_limits(void);
 
+DvzPathEnvelopeVerdict _path_envelope_check_series_limits(
+    const DvzPathSeriesIndex* index, const DvzPathEnvelopeLimits* limits);
+
+DvzPathEnvelopeVerdict _path_envelope_domain(
+    double x0, double x1, double reach_px, int64_t* out_left, int64_t* out_right);
+
 uint32_t _path_envelope_ykey(float y);
 
 void _path_envelope_encode_instance(
@@ -284,3 +292,11 @@ void _path_envelope_encode_instance(
 double _path_envelope_cap_reach(DvzSegmentCap cap, double width_px);
 
 double _path_envelope_blocker_reach(DvzSegmentCap start_cap, DvzSegmentCap end_cap, double width_px);
+
+DvzPathEnvelopeLimits _path_envelope_limits_for(uint64_t max_buffer_size);
+
+bool _path_envelope_floor_i64(double value, int64_t* out);
+
+DvzPathEnvelopeVerdict _path_envelope_view_domain(
+    double vx, double vy, double vw, double vh, double sx, double sy, double sw, double sh,
+    double reach_px, DvzPathEnvelopeView* view, bool* out_empty);

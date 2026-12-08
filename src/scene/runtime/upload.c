@@ -291,6 +291,11 @@ bool _emitter_emit_upload(
     }
     if (!_resource_ensure_byte_size(&emitter->resources, resource, alloc_size, &is_new))
         return false;
+    // A range write onto known content requires that content in this emitter; a fresh, other
+    // or reset emitter, or a recreated buffer, fails the emission instead of drawing holes.
+    if (node->u.upload.require_stamp != 0 &&
+        (is_new || resource->producer_stamp != node->u.upload.require_stamp))
+        return false;
 
     dvz_strlcpy(resource->data_tag, node->u.upload.data_tag, sizeof(resource->data_tag));
     if (node->u.upload.metadata.has_metadata)
@@ -316,6 +321,11 @@ bool _emitter_emit_upload(
 
     if (is_new && !dvz_drp2_stream_create_buffer(stream, id, resource->byte_size, usage))
         return false;
+    if (node->u.upload.producer_stamp != 0)
+        resource->producer_stamp = node->u.upload.producer_stamp;
+    else if (node->u.upload.require_stamp == 0)
+        // An unstamped write changes the content behind any earlier stamp.
+        resource->producer_stamp = 0;
 
     if (node->u.upload.data != NULL)
     {

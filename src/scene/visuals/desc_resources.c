@@ -328,6 +328,11 @@ bool _scene_render_visual_has_position_resource(
     const DvzFramePlanVisualMeta* meta = &render->u.render.visual_metadata[visual_index];
     if (meta->has_metadata)
     {
+        // A substituted path envelope draw reads its instances; an ENVELOPE path that no
+        // attachment draws STROKED has no stroke bundle.
+        if (meta->path_envelope_stamp != 0)
+            return _scene_visual_resource_lookup_label(
+                       &emitter->resources, meta->path_envelope_instance_id) != 0;
         if (
             _scene_visual_meta_desc_kind(&emitter->resources, meta) ==
                 DVZ_SCENE_VISUAL_DESC_NONE &&

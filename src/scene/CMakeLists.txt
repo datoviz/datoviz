@@ -136,6 +136,9 @@ target_include_directories(datoviz_scene
 )
 
 target_compile_definitions(datoviz_scene PUBLIC ${DVZ_COMPILE_DEFINITIONS})
+# AUTO timing rows qualify the measured Release build, not every configuration with NDEBUG.
+target_compile_definitions(
+    datoviz_scene PRIVATE $<$<CONFIG:Release>:DVZ_PATH_AUTO_CALIBRATED_RELEASE=1>)
 target_link_libraries(datoviz_scene PUBLIC dvz_cglm)
 target_compile_definitions(
     datoviz_scene PUBLIC DVZ_HAS_PRECOMPILED_SHADERS=${DVZ_HAS_PRECOMPILED_SHADERS})

@@ -67,6 +67,14 @@ void _test_scientific_add_gpu_case(
 DvzApp* _test_scientific_app(TstContext* suite, DvzScene* scene);
 
 /**
+ * Borrow the active shared fixture's GPU resources for lifecycle assertions.
+ *
+ * @param suite active test context
+ * @return borrowed resources, or an empty bundle when the fixture is unavailable
+ */
+DvzAppResources _test_scientific_resources(TstContext* suite);
+
+/**
  * Render a figure offscreen for a number of frames and capture its RGBA pixels.
  *
  * The app is created on the shared GPU fixture and destroyed before returning. `skipped` is set
@@ -124,3 +132,9 @@ void _test_scientific_queries_register(TstSuite* suite, const char* tags);
 
 /* src/scene/tests/scientific_freshness.c (T06: query freshness and stationary refresh). */
 void _test_scientific_freshness_register(TstSuite* suite, const char* tags);
+
+/* src/scene/tests/path_envelope_query_gpu.c (CP3: envelope query blockers). */
+void _test_path_envelope_query_gpu_register(TstSuite* suite, const char* tags);
+
+/* src/scene/tests/path_envelope_lifecycle_gpu.c (persistent native lifecycle). */
+void _test_path_envelope_lifecycle_gpu_register(TstSuite* suite, const char* tags);

@@ -326,8 +326,10 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
      .reset_state = _scene_path_visual_reset_state,
      .commit_attach = _scene_path_visual_commit_attach,
      .stage_attach = _scene_path_visual_stage_attach,
+     .plan_attach = _scene_path_visual_plan_attach,
      .derived_upload_pending = _scene_path_visual_derived_upload_pending,
-     .after_attr_set = _scene_stroke_visual_after_attr_set,
+     .after_attr_set = _scene_path_visual_after_attr_set,
+     .before_attr_range_set = _scene_path_visual_before_attr_range_set,
      .upload_position_topology = true},
     {VISUAL_OPS(
          DVZ_VISUAL_TYPE_IMAGE, "image", _scene_image_visual_lowering,

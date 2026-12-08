@@ -21,6 +21,7 @@
 #include "_scene.h"
 #include "core/scene_notify_internal.h"
 #include "interaction/internal.h"
+#include "path/envelope.h"
 
 
 /*************************************************************************************************/
@@ -141,6 +142,8 @@ void _scene_notify_visual_changed(DvzVisual* visual)
 {
     if (visual == NULL || visual->scene == NULL)
         return;
+    if (visual->type == DVZ_VISUAL_TYPE_PATH)
+        _path_envelope_source_changed(visual);
     DvzScene* scene = visual->scene;
     for (uint32_t fi = 0; fi < scene->figure_count; fi++)
     {

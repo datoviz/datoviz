@@ -20,6 +20,7 @@
 
 #include "_assertions.h"
 #include "_compat.h"
+#include "_overflow.h"
 #include "frame_plan/frame_plan.h"
 #include "frame_plan/emit.h"
 #include "_frame_plan_runtime_internal.h"
@@ -64,14 +65,22 @@ static bool _compute_resolve_binding_resources(
             _resource_entry(&emitter->resources, binding->resource_id, &is_new);
         if (resource == NULL)
             return false;
-        if (!_resource_ensure_byte_size(
-                &emitter->resources, resource, binding->byte_offset + binding->byte_size,
-                &is_new))
-            return false;
-
         uint32_t usage = resource->usage != 0 ? resource->usage : DVZ_DRP2_BUFFER_USAGE_STORAGE;
-        if ((usage & DVZ_DRP2_BUFFER_USAGE_STORAGE) == 0)
-            usage |= DVZ_DRP2_BUFFER_USAGE_STORAGE;
+        usage |= DVZ_DRP2_BUFFER_USAGE_STORAGE | binding->buffer_usage;
+        // A buffer created without a usage this binding needs is recreated with every earlier
+        // usage, as uploads do for storage transitions. Its content is not preserved.
+        uint64_t required = 0;
+        if (_dvz_add_u64_overflows(binding->byte_offset, binding->byte_size, &required))
+            return false;
+        if (!is_new && resource->byte_size > 0 && resource->usage != 0 &&
+            (resource->usage & usage) != usage)
+        {
+            if (resource->byte_size > required)
+                required = resource->byte_size;
+            is_new = true;
+        }
+        if (!_resource_ensure_byte_size(&emitter->resources, resource, required, &is_new))
+            return false;
         resource->usage = usage;
         buffer_ids[i] = resource->id;
         new_resources[i] = is_new;
@@ -145,7 +154,12 @@ static bool _compute_emit_one(
         const char* glsl = compute->u.compute.shader_format == DVZ_SCENE_SHADER_FORMAT_GLSL
                                ? compute->u.compute.shader_source
                                : NULL;
-        if (!_emit_shader(stream, shader_id, "COMPUTE", wgsl, glsl, cfg))
+        bool emitted = glsl != NULL && compute->u.compute.spirv_key != NULL
+                           ? _emit_shader_spirv(
+                                 stream, shader_id, "COMPUTE", compute->u.compute.spirv_key, glsl,
+                                 cfg)
+                           : _emit_shader(stream, shader_id, "COMPUTE", wgsl, glsl, cfg);
+        if (!emitted)
             return false;
     }
 
@@ -205,6 +219,12 @@ static bool _compute_emit_one(
     uint64_t bg_id = _obj_id(emitter, key, &is_new);
     if (bg_id == 0)
         return false;
+    ResourceId* group = _resource_find(&emitter->objects, key);
+    if (group == NULL)
+        return false;
+    group->compute_buffer_count = compute->u.compute.binding_count;
+    for (uint32_t i = 0; i < group->compute_buffer_count; i++)
+        group->compute_buffer_ids[i] = buffer_ids[i];
     if (is_new)
     {
         if (!dvz_drp2_stream_create_bind_group_entries(
@@ -237,8 +257,21 @@ static bool _compute_emit_one(
             "VERTEX_READ", binding->byte_offset, binding->byte_size);
     }
 
-    return ok && dvz_drp2_stream_finish_command_encoder(stream, encoder_id, command_buffer_id) &&
-           dvz_drp2_stream_queue_submit(stream, command_buffer_id, submit_id);
+    ok = ok && dvz_drp2_stream_finish_command_encoder(stream, encoder_id, command_buffer_id) &&
+         dvz_drp2_stream_queue_submit(stream, command_buffer_id, submit_id);
+    if (ok && compute->u.compute.producer_stamp != 0)
+    {
+        // The stamp lives in this (candidate) emitter only, so it commits with the stream.
+        ResourceId* produced =
+            _resource_find(&emitter->resources, compute->u.compute.stamp_resource_id);
+        if (produced == NULL)
+        {
+            _diagnostic(report, "scene compute stamps an unknown resource");
+            return false;
+        }
+        produced->producer_stamp = compute->u.compute.producer_stamp;
+    }
+    return ok;
 }
 
 
