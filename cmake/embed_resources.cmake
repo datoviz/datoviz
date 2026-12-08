@@ -13,6 +13,11 @@
 #
 # <name> is derived from the filename with extension stripped and non-alnum chars → '_'.
 
+# Manifest input avoids platform command-line limits; FILES remains supported.
+if(DEFINED FILES_FILE)
+    file(READ "${FILES_FILE}" FILES)
+endif()
+
 function(create_resources files prefix output)
     # Custom-command argument escaping preserves list separators as "\\;" on Windows.
     # Normalize them before using IN LISTS so every generated shader becomes a resource.

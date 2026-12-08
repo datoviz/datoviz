@@ -13,6 +13,11 @@
 #
 # <name> is derived from the filename with extension stripped and non-alnum chars -> '_'.
 
+# Manifest input avoids platform command-line limits; FILES remains supported.
+if(DEFINED FILES_FILE)
+    file(READ "${FILES_FILE}" FILES)
+endif()
+
 function(read_text_with_local_includes input output_data output_size)
     file(READ "${input}" data)
     get_filename_component(input_dir "${input}" DIRECTORY)

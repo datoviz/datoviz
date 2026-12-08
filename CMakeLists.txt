@@ -562,16 +562,17 @@ if(DVZ_GLSLC_EXECUTABLE)
 
     add_custom_target(datoviz_shaders_spirv DEPENDS ${SPIRV_OUTPUTS})
 
-    # Pass the file list with semicolons escaped so cmake -P receives a proper CMake list.
-    string(REPLACE ";" "\\;" _spirv_list_escaped "${SPIRV_OUTPUTS}")
+    # Keep resource paths out of command lines, including long Windows build prefixes.
+    set(_spirv_file_list "${CMAKE_BINARY_DIR}/_spirv_resource_files.txt")
+    file(GENERATE OUTPUT "${_spirv_file_list}" CONTENT "${SPIRV_OUTPUTS}")
     add_custom_command(
         OUTPUT  "${SHADERS_C}"
         COMMAND "${CMAKE_COMMAND}"
-            "-DFILES=${_spirv_list_escaped}"
+            "-DFILES_FILE=${_spirv_file_list}"
             "-DPREFIX=shader"
             "-DOUTPUT=${SHADERS_C}"
             -P "${DVZ_EMBED_RESOURCES_SCRIPT}"
-        DEPENDS datoviz_shaders_spirv ${SPIRV_OUTPUTS} "${DVZ_EMBED_RESOURCES_SCRIPT}"
+        DEPENDS datoviz_shaders_spirv ${SPIRV_OUTPUTS} "${_spirv_file_list}" "${DVZ_EMBED_RESOURCES_SCRIPT}"
         COMMENT "Embedding SPIR-V shaders into _shaders.c"
     )
     add_custom_target(datoviz_shaders DEPENDS "${SHADERS_C}")
@@ -600,15 +601,16 @@ endif()
 
 if(GLSL_TEXT_SOURCES)
     set(GLSL_SHADERS_C "${CMAKE_BINARY_DIR}/_glsl_shaders.c")
-    string(REPLACE ";" "\\;" _glsl_list_escaped "${GLSL_TEXT_SOURCES}")
+    set(_glsl_file_list "${CMAKE_BINARY_DIR}/_glsl_resource_files.txt")
+    file(GENERATE OUTPUT "${_glsl_file_list}" CONTENT "${GLSL_TEXT_SOURCES}")
     add_custom_command(
         OUTPUT  "${GLSL_SHADERS_C}"
         COMMAND "${CMAKE_COMMAND}"
-            "-DFILES=${_glsl_list_escaped}"
+            "-DFILES_FILE=${_glsl_file_list}"
             "-DPREFIX=glsl"
             "-DOUTPUT=${GLSL_SHADERS_C}"
             -P "${DVZ_EMBED_TEXT_RESOURCES_SCRIPT}"
-        DEPENDS ${GLSL_TEXT_SOURCES} "${DVZ_EMBED_TEXT_RESOURCES_SCRIPT}"
+        DEPENDS ${GLSL_TEXT_SOURCES} "${_glsl_file_list}" "${DVZ_EMBED_TEXT_RESOURCES_SCRIPT}"
         COMMENT "Embedding GLSL shaders into _glsl_shaders.c"
     )
     add_custom_target(datoviz_glsl_shaders DEPENDS "${GLSL_SHADERS_C}")
@@ -632,15 +634,16 @@ endif()
 
 if(WGSL_SOURCES)
     set(WGSL_SHADERS_C "${CMAKE_BINARY_DIR}/_wgsl_shaders.c")
-    string(REPLACE ";" "\\;" _wgsl_list_escaped "${WGSL_SOURCES}")
+    set(_wgsl_file_list "${CMAKE_BINARY_DIR}/_wgsl_resource_files.txt")
+    file(GENERATE OUTPUT "${_wgsl_file_list}" CONTENT "${WGSL_SOURCES}")
     add_custom_command(
         OUTPUT  "${WGSL_SHADERS_C}"
         COMMAND "${CMAKE_COMMAND}"
-            "-DFILES=${_wgsl_list_escaped}"
+            "-DFILES_FILE=${_wgsl_file_list}"
             "-DPREFIX=wgsl"
             "-DOUTPUT=${WGSL_SHADERS_C}"
             -P "${DVZ_EMBED_TEXT_RESOURCES_SCRIPT}"
-        DEPENDS ${WGSL_SOURCES} "${DVZ_EMBED_TEXT_RESOURCES_SCRIPT}"
+        DEPENDS ${WGSL_SOURCES} "${_wgsl_file_list}" "${DVZ_EMBED_TEXT_RESOURCES_SCRIPT}"
         COMMENT "Embedding WGSL shaders into _wgsl_shaders.c"
     )
     add_custom_target(datoviz_wgsl_shaders DEPENDS "${WGSL_SHADERS_C}")
@@ -667,15 +670,16 @@ if(DVZ_BUILD_SCENE OR DVZ_BUILD_GUI)
         "${PROJECT_SOURCE_DIR}/assets/runtime/fonts/NotoSansMath-Regular.ttf"
     )
     set(FONTS_C "${CMAKE_BINARY_DIR}/_fonts.c")
-    string(REPLACE ";" "\\;" _font_list_escaped "${FONT_SOURCES}")
+    set(_font_file_list "${CMAKE_BINARY_DIR}/_font_resource_files.txt")
+    file(GENERATE OUTPUT "${_font_file_list}" CONTENT "${FONT_SOURCES}")
     add_custom_command(
         OUTPUT  "${FONTS_C}"
         COMMAND "${CMAKE_COMMAND}"
-            "-DFILES=${_font_list_escaped}"
+            "-DFILES_FILE=${_font_file_list}"
             "-DPREFIX=font"
             "-DOUTPUT=${FONTS_C}"
             -P "${DVZ_EMBED_RESOURCES_SCRIPT}"
-        DEPENDS ${FONT_SOURCES} "${DVZ_EMBED_RESOURCES_SCRIPT}"
+        DEPENDS ${FONT_SOURCES} "${_font_file_list}" "${DVZ_EMBED_RESOURCES_SCRIPT}"
         COMMENT "Embedding scene fonts into _fonts.c"
     )
     add_custom_target(datoviz_fonts DEPENDS "${FONTS_C}")
