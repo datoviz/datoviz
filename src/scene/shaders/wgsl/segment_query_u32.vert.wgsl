@@ -7,12 +7,33 @@
 // WGSL port of glsl/segment_query_u32.vert. Keep the clipped, capped quad identical to the GLSL
 // stage so picking agrees with rendering.
 
+// Storage-pulled rows (see _storage_window.h): group 1 binds one storage window of every input at
+// an aligned offset, and the window-local index list gives item vertex_index >> 2, corner & 3.
+// vec3 rows are read as packed floats: array<vec3f> would pad rows to 16 bytes.
+@group(1) @binding(5) var<storage, read> segment_start_rows: array<f32>;
+@group(1) @binding(6) var<storage, read> segment_end_rows: array<f32>;
+@group(1) @binding(7) var<storage, read> segment_id_rows: array<u32>;
+@group(1) @binding(8) var<storage, read> segment_width_rows: array<f32>;
+
 struct VertexIn {
-    @builtin(vertex_index) vertex_index: u32,
-    @location(0) position_start: vec3f,
-    @location(1) position_end: vec3f,
-    @location(2) id: u32,
-    @location(3) line_width: f32,
+    position_start: vec3f,
+    position_end: vec3f,
+    id: u32,
+    line_width: f32,
+}
+
+fn segment_pull(item: u32) -> VertexIn {
+    var input: VertexIn;
+    input.position_start = vec3f(
+        segment_start_rows[3u * item], segment_start_rows[3u * item + 1u],
+        segment_start_rows[3u * item + 2u]);
+    input.position_end = vec3f(
+        segment_end_rows[3u * item], segment_end_rows[3u * item + 1u],
+        segment_end_rows[3u * item + 2u]);
+    // One-based query identity; zero never writes the target.
+    input.id = segment_id_rows[item];
+    input.line_width = segment_width_rows[item];
+    return input;
 }
 
 struct VertexOut {
@@ -24,7 +45,8 @@ struct VertexOut {
 }
 
 @vertex
-fn main(input: VertexIn) -> VertexOut {
+fn main(@builtin(vertex_index) vertex_index: u32) -> VertexOut {
+    let input = segment_pull(vertex_index >> 2u);
     var output: VertexOut;
     var start_clip = transform(input.position_start);
     var end_clip = transform(input.position_end);
@@ -59,7 +81,7 @@ fn main(input: VertexIn) -> VertexOut {
     let end_extension = dvz_stroke_cap_extension(end_cap, stroke_width);
     let start_half_width = dvz_stroke_cap_half_width(start_cap, stroke_width);
     let end_half_width = dvz_stroke_cap_half_width(end_cap, stroke_width);
-    let vertex = input.vertex_index & 3u;
+    let vertex = vertex_index & 3u;
     var pixel = start_px;
     var clip = start_clip;
 

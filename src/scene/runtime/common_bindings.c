@@ -392,6 +392,8 @@ bool _scene_common_bindings_resolve_visual_set(
     if (visual_id == NULL || visual_id[0] == '\0')
         visual_id = "visual";
     char tag[256];
+    // Every owned allocation of one panel shares its composition origin, so the panel id and the
+    // local flag identify one attachment grid; values are rewritten every emission.
     dvz_snprintf(
         tag, sizeof(tag), "%s_provider_%u_%s_local_%u", mode_tag, (uint32_t)provider, visual_id,
         (uint32_t)raster_target.panel_local);

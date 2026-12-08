@@ -14,6 +14,7 @@
 /*************************************************************************************************/
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -59,8 +60,7 @@ void _emit_target_extent(const DvzFramePlanEmitConfig* cfg, uint32_t* width, uin
 {
     ANN(width);
     ANN(height);
-    *width = (cfg != NULL && cfg->target_width > 0) ? cfg->target_width : 4;
-    *height = (cfg != NULL && cfg->target_height > 0) ? cfg->target_height : 4;
+    _scene_raster_emit_extent(cfg, width, height);
 }
 
 
@@ -848,7 +848,7 @@ uint64_t _graph_sampled_read_texture_id(
  * @param out output graph resource, or NULL when the optional product is absent
  * @return whether the typed lookup is unambiguous and consistent with the graph read
  */
-static bool _graph_typed_product_read_resource(
+bool _graph_typed_product_read_resource(
     const DvzFramePlan* plan, const DvzFrameGraphPass* pass, DvzRenderProductKind kind,
     const DvzFrameGraphResource** out)
 {
@@ -1070,6 +1070,7 @@ bool _runtime_resolve_texture_2d(
 
     if (is_new)
     {
+        resource->texture_generation++;
         DvzDrp2TextureDesc desc = dvz_drp2_texture_desc();
         desc.id = resource->id;
         desc.width = width;
@@ -1105,33 +1106,173 @@ static bool _graph_resource_extent(
     ANN(resource);
     ANN(width);
     ANN(height);
-    switch (resource->extent_kind)
+    *width = *height = 0;
+    // Follow extent references iteratively; a reference cycle cannot exceed the resource count.
+    const uint32_t max_depth = plan != NULL ? plan->graph_resource_count : 0;
+    for (uint32_t depth = 0; resource != NULL && depth <= max_depth; depth++)
     {
-    case DVZ_FRAME_GRAPH_EXTENT_FIGURE:
-        *width = fallback_width;
-        *height = fallback_height;
-        break;
-    case DVZ_FRAME_GRAPH_EXTENT_PANEL:
-    case DVZ_FRAME_GRAPH_EXTENT_FIXED:
-        *width = resource->width;
-        *height = resource->height;
-        break;
-    case DVZ_FRAME_GRAPH_EXTENT_RESOURCE_REF:
-    {
-        if (plan == NULL || resource->extent_resource_id[0] == '\0' ||
-            strcmp(resource->extent_resource_id, resource->id) == 0)
+        switch (resource->extent_kind)
+        {
+        case DVZ_FRAME_GRAPH_EXTENT_FIGURE:
+            *width = fallback_width;
+            *height = fallback_height;
+            return *width > 0 && *height > 0;
+        case DVZ_FRAME_GRAPH_EXTENT_PANEL:
+        case DVZ_FRAME_GRAPH_EXTENT_FIXED:
+            *width = resource->width;
+            *height = resource->height;
+            return *width > 0 && *height > 0;
+        case DVZ_FRAME_GRAPH_EXTENT_RESOURCE_REF:
+            if (plan == NULL || resource->extent_resource_id[0] == '\0' ||
+                strcmp(resource->extent_resource_id, resource->id) == 0)
+                return false;
+            resource = _graph_resource_by_id(plan, resource->extent_resource_id);
+            break;
+        default:
             return false;
-        const DvzFrameGraphResource* source =
-            _graph_resource_by_id(plan, resource->extent_resource_id);
-        if (source == NULL)
-            return false;
-        return _graph_resource_extent(
-            plan, source, fallback_width, fallback_height, width, height);
+        }
     }
-    default:
+    return false;
+}
+
+
+
+/**
+ * Return whether a graph resource lives in the figure-sized framebuffer grid.
+ *
+ * @param resource graph resource descriptor
+ * @return whether it is external, borrowed, or figure-sized
+ */
+static bool _graph_resource_in_figure_grid(const DvzFrameGraphResource* resource)
+{
+    ANN(resource);
+    return resource->kind == DVZ_FRAME_GRAPH_RESOURCE_EXTERNAL_TARGET ||
+           resource->lifetime == DVZ_FRAME_GRAPH_RESOURCE_LIFETIME_BORROWED ||
+           resource->extent_kind == DVZ_FRAME_GRAPH_EXTENT_FIGURE;
+}
+
+
+
+/**
+ * Return the panel composition that owns one graph resource allocation.
+ *
+ * Realized products and scratch resources record their owning panel. An unrealized internal
+ * attachment, such as a multisample color allocation, belongs to the panel of the graph pass
+ * that attaches it.
+ *
+ * @param plan source FramePlan
+ * @param resource graph resource descriptor
+ * @return owning composition snapshot, or NULL when the plan carries no provenance
+ */
+static const DvzPanelCompositionSnapshot*
+_graph_resource_composition(const DvzFramePlan* plan, const DvzFrameGraphResource* resource)
+{
+    ANN(plan);
+    ANN(resource);
+    for (uint32_t i = 0; i < plan->realization_count; i++)
+    {
+        const DvzSceneGraphRealization* realization = &plan->realizations[i];
+        if (realization->graph_resource_index >= plan->graph_resource_count ||
+            strcmp(plan->graph_resources[realization->graph_resource_index].id, resource->id) !=
+                0)
+            continue;
+        const DvzPanelCompositionSnapshot* snapshot =
+            _frame_plan_composition_get(plan, realization->panel_id);
+        if (snapshot != NULL)
+            return snapshot;
+    }
+    for (uint32_t i = 0; i < plan->graph_pass_count; i++)
+    {
+        const DvzFrameGraphPass* pass = &plan->graph_passes[i];
+        bool attached = pass->has_depth_attachment &&
+                        strcmp(pass->depth_attachment.resource_id, resource->id) == 0;
+        for (uint32_t j = 0; !attached && j < pass->color_attachment_count; j++)
+            attached = strcmp(pass->color_attachments[j].resource_id, resource->id) == 0;
+        if (!attached || pass->panel_id[0] == '\0')
+            continue;
+        const DvzPanelCompositionSnapshot* snapshot =
+            _frame_plan_composition_get(plan, pass->panel_id);
+        if (snapshot != NULL)
+            return snapshot;
+    }
+    return NULL;
+}
+
+
+
+/**
+ * Resolve the concrete extent and global placement of one graph texture.
+ *
+ * Panel allocations use the retained composition origin and local-to-target scale, never the
+ * snapped panel origin. A resource sized from another one shares its allocation grid. Hand-built
+ * plans without composition provenance use the same outer allocation rule as panel composition:
+ * the floor of the render node's physical panel origin.
+ *
+ * @param plan source FramePlan
+ * @param resource graph resource descriptor
+ * @param render render node used only when the plan carries no provenance, or NULL
+ * @param cfg emission configuration carrying the figure extent
+ * @param out output placement
+ * @return whether a supported placement was resolved
+ */
+bool _graph_resource_placement(
+    const DvzFramePlan* plan, const DvzFrameGraphResource* resource,
+    const DvzFramePlanNode* render, const DvzFramePlanEmitConfig* cfg,
+    DvzSceneRasterPlacement* out)
+{
+    ANN(plan);
+    ANN(resource);
+    ANN(out);
+    *out = (DvzSceneRasterPlacement){.scale_x = 1.0f, .scale_y = 1.0f};
+    uint32_t target_width = 0;
+    uint32_t target_height = 0;
+    _emit_target_extent(cfg, &target_width, &target_height);
+    if (_graph_resource_in_figure_grid(resource))
+    {
+        out->width = target_width;
+        out->height = target_height;
+        out->borrowed = true;
+        return _scene_raster_placement_supported(*out);
+    }
+    if (!_graph_resource_extent(
+            plan, resource, target_width, target_height, &out->width, &out->height))
         return false;
+
+    const DvzFrameGraphResource* source = resource;
+    for (uint32_t depth = 0; source != NULL && depth <= plan->graph_resource_count; depth++)
+    {
+        if (_graph_resource_in_figure_grid(source))
+            return _scene_raster_placement_supported(*out);
+        const DvzPanelCompositionSnapshot* snapshot = _graph_resource_composition(plan, source);
+        if (snapshot != NULL)
+        {
+            out->origin_x = snapshot->origin_x;
+            out->origin_y = snapshot->origin_y;
+            if (snapshot->local_to_target[0] != 0.0f || snapshot->local_to_target[1] != 0.0f)
+            {
+                out->scale_x = snapshot->local_to_target[0];
+                out->scale_y = snapshot->local_to_target[1];
+            }
+            return _scene_raster_placement_supported(*out);
+        }
+        if (source->extent_kind != DVZ_FRAME_GRAPH_EXTENT_RESOURCE_REF ||
+            source->extent_resource_id[0] == '\0')
+            break;
+        source = _graph_resource_by_id(plan, source->extent_resource_id);
     }
-    return *width > 0 && *height > 0;
+
+    if (render == NULL)
+        return false;
+    const DvzPanelDesc panel = _render_desc_framebuffer_rect(&render->u.render.desc, cfg);
+    const double origin_x = floor((double)panel.x);
+    const double origin_y = floor((double)panel.y);
+    if (!isfinite(origin_x) || !isfinite(origin_y) ||
+        fabs(origin_x) > DVZ_SCENE_RASTER_MAX_EXTENT ||
+        fabs(origin_y) > DVZ_SCENE_RASTER_MAX_EXTENT)
+        return false;
+    out->origin_x = (int32_t)origin_x;
+    out->origin_y = (int32_t)origin_y;
+    return _scene_raster_placement_supported(*out);
 }
 
 

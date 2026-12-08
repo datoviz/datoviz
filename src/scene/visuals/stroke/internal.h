@@ -54,8 +54,24 @@ typedef struct
 bool _stroke_cap_valid(DvzSegmentCap cap);
 bool _stroke_join_valid(DvzPathJoin join);
 
-bool _stroke_quad_segment_cache_rebuild(DvzVisual* visual);
-bool _stroke_quad_vector_cache_rebuild(DvzVisual* visual);
+// Storage-pulled stroke quads (segments and straight vectors): four per-item row arrays
+// (start, end, color or query ID, width) are read by the vertex stage from set-1 storage
+// windows, and one window-local index payload draws 6 indices per item. The vertex stages derive
+// the window-local item from vertex_index >> 2 and the corner from vertex_index & 3. No vertex
+// buffer is bound.
+#define DVZ_STROKE_PULL_INPUT_COUNT 4u
+_Static_assert(
+    DVZ_STROKE_PULL_INPUT_COUNT <= DVZ_SCENE_STORAGE_INPUT_MAX,
+    "stroke pull inputs exceed the storage input budget");
+
+void _stroke_pull_pipeline_layout(DvzSceneVisualPipelineDesc* out);
+bool _stroke_pull_draw_desc(
+    const DvzSceneVisualDesc* visual, DvzSceneShaderFormat shader_format,
+    DvzSceneVisualDrawDesc* out);
+uint64_t _stroke_pull_window_items(const DvzVisual* visual);
+uint64_t _stroke_quad_cache_bytes(const DvzStrokeQuadGpuCache* cache);
+bool _stroke_quad_source_usable(const DvzVisual* visual, bool vector_mode);
+bool _stroke_quad_cache_update(DvzVisual* visual, bool vector_mode);
 bool _path_stroke_subpath_closed(const float* position, uint64_t offset, uint32_t length);
 bool _path_stroke_edge_topology(
     const float* position, uint64_t offset, uint32_t length, bool closed, uint32_t i,
@@ -65,11 +81,8 @@ void _path_stroke_endpoint_disks(
     float out_disks[8]);
 void _path_stroke_link_neighbours(
     float* widths, uint32_t* flags, uint64_t first_segment, uint64_t end_segment, bool closed);
+bool _path_stroke_source_usable(const DvzVisual* visual);
 bool _path_stroke_cache_rebuild(DvzVisual* visual);
-bool _stroke_quad_segment_upload_payloads(
-    DvzVisual* visual, DvzVisualUploadPayload* out_payloads, uint32_t* out_count);
-bool _stroke_quad_vector_upload_payloads(
-    DvzVisual* visual, DvzVisualUploadPayload* out_payloads, uint32_t* out_count);
 bool _path_stroke_upload_payloads(
     DvzVisual* visual, DvzVisualUploadPayload* out_payloads, uint32_t* out_count);
 bool _stroke_query_attr(

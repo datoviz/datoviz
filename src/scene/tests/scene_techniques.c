@@ -569,9 +569,11 @@ int test_scene_panel_local_intermediate_realization(TstContext* suite, const Tst
         if (command->type == DVZ_DRP2_COMMAND_SET_VIEWPORT &&
             command->u.set_viewport.pass_id == gbuffer_pass_id)
         {
+            // Global PANEL [26.39, 101.5) x [23.29, 79.46) snaps to [26, 102) x [23, 79); minus
+            // the retained allocation origin (26, 23), its local content is 76 x 56.
             AC(command->u.set_viewport.viewport[0], 0.0f, 1e-6f);
             AC(command->u.set_viewport.viewport[1], 0.0f, 1e-6f);
-            AC(command->u.set_viewport.viewport[2], 75.0f, 1e-6f);
+            AC(command->u.set_viewport.viewport[2], 76.0f, 1e-6f);
             AC(command->u.set_viewport.viewport[3], 56.0f, 1e-6f);
             found_local_viewport = true;
         }
@@ -580,7 +582,7 @@ int test_scene_panel_local_intermediate_realization(TstContext* suite, const Tst
         {
             AC(command->u.set_scissor.scissor[0], 0.0f, 1e-6f);
             AC(command->u.set_scissor.scissor[1], 0.0f, 1e-6f);
-            AC(command->u.set_scissor.scissor[2], 75.0f, 1e-6f);
+            AC(command->u.set_scissor.scissor[2], 76.0f, 1e-6f);
             AC(command->u.set_scissor.scissor[3], 56.0f, 1e-6f);
             found_local_scissor = true;
         }
@@ -712,7 +714,8 @@ int test_scene_panel_local_resize_refresh(TstContext* suite, const TstCase* item
                  command->u.create_bind_group.entries[1].resource_id == depth_id);
         }
     }
-    AT(!explicit_gtao_rebuild);
+    // Sampled groups must follow same-id texture replacement on every backend.
+    AT(explicit_gtao_rebuild);
 
     dvz_diagnostic_report_init(&report);
     DvzDrp2CommandStream* steady = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
@@ -3415,14 +3418,19 @@ int test_scene_msaa_runtime_lowering(TstContext* suite, const TstCase* item)
         {
             const char* label = dvz_drp2_stream_label(stream, cmd->u.write_buffer.buffer_id);
             if (label != NULL && strstr(label, "_buf_presentation_mapping_") != NULL &&
-                cmd->u.write_buffer.size == 4 * sizeof(float))
+                cmd->u.write_buffer.size == 8 * sizeof(float))
             {
                 const float* mapping = (const float*)cmd->u.write_buffer.data_raw;
                 ANN(mapping);
-                AC(mapping[0], 16.0f, 1e-6f);
-                AC(mapping[1], 24.0f, 1e-6f);
+                // The integer-aligned allocation is the whole source content.
+                AC(mapping[0], 0.0f, 1e-6f);
+                AC(mapping[1], 0.0f, 1e-6f);
                 AC(mapping[2], 64.0f, 1e-6f);
                 AC(mapping[3], 48.0f, 1e-6f);
+                AC(mapping[4], 16.0f, 1e-6f);
+                AC(mapping[5], 24.0f, 1e-6f);
+                AC(mapping[6], 64.0f, 1e-6f);
+                AC(mapping[7], 48.0f, 1e-6f);
                 found_presentation_mapping = true;
             }
         }
@@ -3471,6 +3479,1625 @@ int test_scene_msaa_runtime_lowering(TstContext* suite, const TstCase* item)
 
     dvz_frame_plan_destroy(plan);
     dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Create one panel holding an opaque sphere, optionally with 4x MSAA.
+ *
+ * @param scene the scene
+ * @param figure the parent figure
+ * @param desc normalized panel rectangle
+ * @param msaa whether to enable 4x MSAA, which realizes an owned color target
+ * @return the panel, or NULL on failure
+ */
+static DvzPanel* _test_owned_raster_sphere_panel(
+    DvzScene* scene, DvzFigure* figure, DvzPanelDesc desc, bool msaa)
+{
+    DvzPanel* panel = dvz_panel(figure, &desc);
+    DvzVisual* sphere = dvz_sphere(scene, 0);
+    vec3 positions[1] = {{0.0f, 0.0f, 0.0f}};
+    DvzColor colors[1] = {{255, 128, 64, 255}};
+    float sizes[1] = {0.35f};
+    if (panel == NULL || sphere == NULL ||
+        (msaa && dvz_panel_set_msaa(
+                     panel, &(DvzMsaaDesc){
+                                DVZ_STRUCT_INIT_FIELDS(DvzMsaaDesc), .enabled = true,
+                                .sample_count = 4}) != DVZ_OK) ||
+        dvz_visual_set_data(sphere, "position", positions, 1) != 0 ||
+        dvz_visual_set_data(sphere, "color", colors, 1) != 0 ||
+        dvz_visual_set_data(sphere, "size", sizes, 1) != 0 ||
+        dvz_panel_add_visual(panel, sphere, NULL) != 0)
+        return NULL;
+    return panel;
+}
+
+
+
+/**
+ * Add one opaque MSAA sphere panel to a 128x128 figure, square on both axes.
+ *
+ * @param scene the parent scene
+ * @param figure the 128x128 parent figure
+ * @param x physical panel origin on both axes
+ * @param size physical panel size on both axes
+ * @return the panel, or NULL on failure
+ */
+static DvzPanel*
+_test_owned_raster_msaa_panel(DvzScene* scene, DvzFigure* figure, float x, float size)
+{
+    return _test_owned_raster_sphere_panel(
+        scene, figure, (DvzPanelDesc){x / 128, x / 128, size / 128, size / 128}, true);
+}
+
+
+
+/**
+ * Count presentation bind-group creations in one stream.
+ *
+ * @param stream emitted command stream
+ * @param source_id expected sampled source texture id
+ * @return number of matching bind groups
+ */
+static uint32_t
+_test_presentation_bind_groups(const DvzDrp2CommandStream* stream, uint64_t source_id)
+{
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+    {
+        const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+        if (cmd->type != DVZ_DRP2_COMMAND_CREATE_BIND_GROUP)
+            continue;
+        const char* label = dvz_drp2_stream_label(stream, cmd->u.create_bind_group.id);
+        if (label != NULL && strstr(label, "_bg_presentation_") != NULL &&
+            cmd->u.create_bind_group.entry_count == 3 &&
+            cmd->u.create_bind_group.entries[0].resource_id == source_id &&
+            cmd->u.create_bind_group.entries[2].size == 8 * sizeof(float))
+            count++;
+    }
+    return count;
+}
+
+
+
+/**
+ * Verify owned MSAA content uses the global PANEL edges and presentation crops its padding.
+ *
+ * The authored cases are [.25, 10.75), [.5, 10.75), and [10.5, 20.75) on both axes. Their
+ * retained allocations are [0, 11), [0, 11), and [10, 21); the owned content is [0, 11),
+ * [1, 11), and [1, 11). The direct borrowed route draws [0, 11), [1, 11), and [11, 21).
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_owned_raster_domain_msaa(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    const struct
+    {
+        float x, size;
+        int32_t origin;
+        uint32_t extent;
+        float local_x, local_width, global_x;
+    } cases[] = {
+        {.25f, 10.5f, 0, 11, 0, 11, 0},
+        {.5f, 10.25f, 0, 11, 1, 10, 1},
+        {10.5f, 10.25f, 10, 11, 1, 10, 11},
+    };
+    for (uint32_t ci = 0; ci < DVZ_ARRAY_COUNT(cases); ci++)
+    {
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzFigure* figure = dvz_figure(scene, 128, 128, 0);
+        ANN(figure);
+        DvzPanel* panel = _test_owned_raster_msaa_panel(scene, figure, cases[ci].x, cases[ci].size);
+        ANN(panel);
+
+        DvzFramePlan* plan = dvz_frame_plan("raster.owned", 0);
+        ANN(plan);
+        AT(_scene_emit_panel_render(figure, 0, plan, "figure_0"));
+        const DvzPanelCompositionSnapshot* composition =
+            _frame_plan_composition_get(plan, "figure_0_p0");
+        ANN(composition);
+        AT(composition->origin_x == cases[ci].origin && composition->origin_y == cases[ci].origin);
+        AT(composition->width == cases[ci].extent && composition->height == cases[ci].extent);
+        dvz_frame_plan_destroy(plan);
+
+        DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+        DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+        cfg.shader_format = ci == 1 ? DVZ_SCENE_SHADER_FORMAT_WGSL : DVZ_SCENE_SHADER_FORMAT_GLSL;
+        caps.shader_format_glsl = caps.shader_format_wgsl = true;
+        cfg.color_target_format = DVZ_FORMAT_B8G8R8A8_UNORM;
+        cfg.target_width = 128;
+        cfg.target_height = 128;
+        DvzDiagnosticReport report = {0};
+        dvz_diagnostic_report_init(&report);
+        DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        ANN(stream);
+        AT(dvz_diagnostic_report_count(&report) == 0);
+        AT(dvz_drp2_validate_stream(stream).ok);
+
+        const float lx = cases[ci].local_x, lw = cases[ci].local_width;
+        const float gx = cases[ci].global_x;
+        uint64_t msaa_texture_id = 0, msaa_pass_id = 0, source_id = 0;
+        bool msaa_area = false, local_viewport = false, local_scissor = false;
+        bool mapping_ok = false, present_viewport = false;
+        for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+        {
+            const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+            if (cmd->type == DVZ_DRP2_COMMAND_CREATE_TEXTURE)
+            {
+                const char* label = dvz_drp2_stream_label(stream, cmd->u.create_texture.id);
+                if (label != NULL && strcmp(label, "fig0_p0.msaa.color") == 0)
+                    msaa_texture_id = cmd->u.create_texture.id;
+                if (label != NULL && strstr(label, "scene.color") != NULL)
+                {
+                    source_id = cmd->u.create_texture.id;
+                    AT(cmd->u.create_texture.width == cases[ci].extent);
+                }
+            }
+            else if (
+                cmd->type == DVZ_DRP2_COMMAND_BEGIN_RENDER_PASS && msaa_texture_id != 0 &&
+                cmd->u.begin_render_pass.texture_id == msaa_texture_id)
+            {
+                // The owned pass rasterizes and resolves the full allocation, padding included.
+                msaa_pass_id = cmd->u.begin_render_pass.id;
+                const uint32_t* area = cmd->u.begin_render_pass.render_area_px;
+                msaa_area = area[0] == 0 && area[1] == 0 && area[2] == cases[ci].extent &&
+                            area[3] == cases[ci].extent;
+            }
+            else if (cmd->type == DVZ_DRP2_COMMAND_SET_VIEWPORT)
+            {
+                const float* v = cmd->u.set_viewport.viewport;
+                if (msaa_pass_id != 0 && cmd->u.set_viewport.pass_id == msaa_pass_id)
+                    local_viewport = local_viewport ||
+                                     (v[0] == lx && v[1] == lx && v[2] == lw && v[3] == lw);
+                else if (msaa_pass_id != 0)
+                    present_viewport = present_viewport ||
+                                       (v[0] == gx && v[1] == gx && v[2] == lw && v[3] == lw);
+            }
+            else if (
+                cmd->type == DVZ_DRP2_COMMAND_SET_SCISSOR && msaa_pass_id != 0 &&
+                cmd->u.set_scissor.pass_id == msaa_pass_id)
+            {
+                const float* v = cmd->u.set_scissor.scissor;
+                local_scissor =
+                    local_scissor || (v[0] == lx && v[1] == lx && v[2] == lw && v[3] == lw);
+            }
+            else if (cmd->type == DVZ_DRP2_COMMAND_WRITE_BUFFER)
+            {
+                const char* label = dvz_drp2_stream_label(stream, cmd->u.write_buffer.buffer_id);
+                if (label == NULL || strstr(label, "_buf_presentation_mapping_") == NULL)
+                    continue;
+                AT(cmd->u.write_buffer.size == 8 * sizeof(float));
+                const float* m = (const float*)cmd->u.write_buffer.data_raw;
+                ANN(m);
+                // Source content in allocation texels, then the same PANEL in the destination.
+                mapping_ok = m[0] == lx && m[1] == lx && m[2] == lw && m[3] == lw &&
+                             m[4] == gx && m[5] == gx && m[6] == lw && m[7] == lw;
+            }
+        }
+        AT(msaa_texture_id != 0 && source_id != 0);
+        AT(msaa_area);
+        AT(local_viewport);
+        AT(local_scissor);
+        AT(mapping_ok);
+        AT(present_viewport);
+        AT(_test_presentation_bind_groups(stream, source_id) == 1);
+        _test_scene_stream_destroy(stream);
+
+        if (ci == 2)
+        {
+            // Same-id source replacement: [10.5, 24.75) needs allocation [10, 25).
+            AT(dvz_panel_set_desc(
+                   panel, &(DvzPanelDesc){10.5f / 128, 10.5f / 128, 14.25f / 128,
+                                          14.25f / 128}) == DVZ_OK);
+            dvz_diagnostic_report_init(&report);
+            stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+            ANN(stream);
+            AT(dvz_diagnostic_report_count(&report) == 0);
+            bool recreated = false;
+            for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+            {
+                const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+                if (cmd->type == DVZ_DRP2_COMMAND_CREATE_TEXTURE &&
+                    cmd->u.create_texture.id == source_id)
+                    recreated = cmd->u.create_texture.width == 15;
+            }
+            AT(recreated);
+            // Fresh mapping writes alone cannot repair a bind group dropped by the replacement.
+            AT(_test_presentation_bind_groups(stream, source_id) == 1);
+            _test_scene_stream_destroy(stream);
+
+            dvz_diagnostic_report_init(&report);
+            stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+            ANN(stream);
+            AT(dvz_diagnostic_report_count(&report) == 0);
+            AT(_test_presentation_bind_groups(stream, source_id) == 0);
+            _test_scene_stream_destroy(stream);
+        }
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Verify scene-occlusion sampling origins come from producer and consumer allocations.
+ *
+ * The panel covers [10.5, 20.75) on both axes, so its retained allocation origin is 10. The
+ * shader origin is producer origin minus consumer origin: it is never the raw fractional panel
+ * origin, and it does not depend on the provider family.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_owned_raster_domain_scene_occlusion(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    for (uint32_t owned = 0; owned < 2; owned++)
+    {
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzFigure* figure = dvz_figure(scene, 128, 128, 0);
+        ANN(figure);
+        const float x = 10.5f / 128, size = 10.25f / 128;
+        DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){x, x, size, size});
+        ANN(panel);
+        if (owned)
+            AT(dvz_panel_set_msaa(
+                   panel, &(DvzMsaaDesc){
+                              DVZ_STRUCT_INIT_FIELDS(DvzMsaaDesc), .enabled = true,
+                              .sample_count = 4}) == DVZ_OK);
+        DvzVisual* quads[2] = {0};
+        for (uint32_t q = 0; q < 2; q++)
+        {
+            const float h = q == 0 ? .95f : .45f, z = q == 0 ? .6f : .2f;
+            vec3 positions[6] = {{-h, -h, z}, {h, -h, z}, {-h, h, z},
+                                 {h, -h, z},  {h, h, z},  {-h, h, z}};
+            DvzColor colors[6] = {0};
+            for (uint32_t i = 0; i < 6; i++)
+                colors[i] = (DvzColor){q == 0 ? 240 : 20, q == 0 ? 20 : 220, 20, 220};
+            quads[q] = dvz_primitive(scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+            ANN(quads[q]);
+            AT(dvz_visual_set_data(quads[q], "position", positions, 6) == 0);
+            AT(dvz_visual_set_data(quads[q], "color", colors, 6) == 0);
+            // Use opaque consumers so enabling MSAA actually realizes an owned color target.
+            AT(dvz_visual_set_alpha_mode(quads[q], DVZ_ALPHA_OPAQUE) == 0);
+            AT(dvz_visual_set_depth_test(quads[q], true) == 0);
+            AT(dvz_panel_add_visual(panel, quads[q], NULL) == 0);
+        }
+        AT(dvz_visual_set_scene_occluded(quads[0], true) == 0);
+        AT(dvz_visual_set_scene_occluder(quads[1], true) == 0);
+        AT(dvz_panel_set_scene_occlusion(
+               panel, &(DvzSceneOcclusionDesc){
+                          DVZ_STRUCT_INIT_FIELDS(DvzSceneOcclusionDesc), .enabled = true,
+                          .soft_edge = 0.001f, .hidden_alpha = 0.05f}) == 0);
+
+        DvzFramePlan* plan = dvz_frame_plan("raster.occlusion", 0);
+        ANN(plan);
+        AT(_scene_emit_panel_render(figure, 0, plan, "figure_0"));
+        const DvzPanelCompositionSnapshot* composition =
+            _frame_plan_composition_get(plan, "figure_0_p0");
+        ANN(composition);
+        AT(composition->origin_x == 10 && composition->origin_y == 10);
+        // The producer origin follows the scene-occlusion product's actual graph allocation.
+        int32_t producer = -1;
+        for (uint32_t i = 0; i < plan->product_count; i++)
+        {
+            const DvzRenderProductContract* product = &plan->products[i];
+            if (product->kind != DVZ_RENDER_PRODUCT_SCENE_OCCLUSION_DEPTH ||
+                product->resource_index >= plan->graph_resource_count)
+                continue;
+            const DvzFrameGraphResource* resource =
+                &plan->graph_resources[product->resource_index];
+            producer = resource->extent_kind == DVZ_FRAME_GRAPH_EXTENT_FIGURE ? 0 : 10;
+        }
+        AT(producer >= 0);
+        dvz_frame_plan_destroy(plan);
+
+        DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+        caps.supports_color_blending = true;
+        caps.max_color_attachments = 3;
+        caps.max_color_sample_count = caps.max_depth_sample_count = 4;
+        caps.supports_render_target_sampling = true;
+        caps.render_target_format_rgba16float = true;
+        caps.render_target_format_r16float = true;
+        DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+        cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+        cfg.color_target_format = DVZ_FORMAT_B8G8R8A8_UNORM;
+        cfg.target_width = 128;
+        cfg.target_height = 128;
+        DvzDiagnosticReport report = {0};
+        dvz_diagnostic_report_init(&report);
+        DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        ANN(stream);
+        AT(dvz_diagnostic_report_count(&report) == 0);
+        // A borrowed consumer has origin zero; the owned MSAA consumer shares the allocation.
+        const float expected = (float)(producer - (owned ? 10 : 0));
+        uint32_t writes = 0;
+        for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+        {
+            const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+            if (cmd->type != DVZ_DRP2_COMMAND_WRITE_BUFFER ||
+                cmd->u.write_buffer.size != sizeof(DvzSceneOcclusionUniform))
+                continue;
+            const char* label = dvz_drp2_stream_label(stream, cmd->u.write_buffer.buffer_id);
+            if (label == NULL || strstr(label, "_buf_scene_occ_params_") == NULL)
+                continue;
+            const DvzSceneOcclusionUniform* uniform =
+                (const DvzSceneOcclusionUniform*)cmd->u.write_buffer.data_raw;
+            ANN(uniform);
+            AT(uniform->viewport[0] == expected && uniform->viewport[1] == expected);
+            writes++;
+        }
+        AT(writes > 0);
+        _test_scene_stream_destroy(stream);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Owned-raster packet facts read back from one emitted stream.
+ */
+typedef struct TestOwnedRasterScan
+{
+    uint64_t msaa_texture_id, msaa_pass_id, source_id;
+    uint32_t msaa_width, msaa_height;
+    float viewport[4], scissor[4], mapping[8];
+    bool msaa_created, has_viewport, has_scissor, has_mapping;
+} TestOwnedRasterScan;
+
+
+
+/**
+ * Return whether four floats equal an expected integer rectangle.
+ *
+ * @param v rectangle as x, y, width, height
+ * @param x expected x
+ * @param y expected y
+ * @param w expected width
+ * @param h expected height
+ * @return whether every component matches exactly
+ */
+static bool _test_rect_eq(const float* v, float x, float y, float w, float h)
+{
+    return v[0] == x && v[1] == y && v[2] == w && v[3] == h;
+}
+
+
+
+/**
+ * Read the owned MSAA allocation, its first PANEL viewport and scissor, and the presentation map.
+ *
+ * A steady emission creates no texture, so the MSAA target id from an earlier scan is passed in.
+ *
+ * @param stream emitted command stream
+ * @param msaa_id known MSAA target id, or zero
+ * @param out scanned facts
+ */
+static void _test_owned_raster_scan(
+    const DvzDrp2CommandStream* stream, uint64_t msaa_id, TestOwnedRasterScan* out)
+{
+    *out = (TestOwnedRasterScan){0};
+    out->msaa_texture_id = msaa_id;
+    for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+    {
+        const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+        if (cmd->type == DVZ_DRP2_COMMAND_CREATE_TEXTURE)
+        {
+            const char* label = dvz_drp2_stream_label(stream, cmd->u.create_texture.id);
+            if (label != NULL && strcmp(label, "fig0_p0.msaa.color") == 0)
+            {
+                out->msaa_texture_id = cmd->u.create_texture.id;
+                out->msaa_created = true;
+                out->msaa_width = cmd->u.create_texture.width;
+                out->msaa_height = cmd->u.create_texture.height;
+            }
+            if (label != NULL && strstr(label, "scene.color") != NULL)
+                out->source_id = cmd->u.create_texture.id;
+        }
+        else if (
+            cmd->type == DVZ_DRP2_COMMAND_BEGIN_RENDER_PASS && out->msaa_texture_id != 0 &&
+            cmd->u.begin_render_pass.texture_id == out->msaa_texture_id)
+            out->msaa_pass_id = cmd->u.begin_render_pass.id;
+        else if (
+            cmd->type == DVZ_DRP2_COMMAND_SET_VIEWPORT && !out->has_viewport &&
+            out->msaa_pass_id != 0 && cmd->u.set_viewport.pass_id == out->msaa_pass_id)
+        {
+            dvz_memcpy(out->viewport, sizeof(out->viewport), cmd->u.set_viewport.viewport,
+                       sizeof(out->viewport));
+            out->has_viewport = true;
+        }
+        else if (
+            cmd->type == DVZ_DRP2_COMMAND_SET_SCISSOR && !out->has_scissor &&
+            out->msaa_pass_id != 0 && cmd->u.set_scissor.pass_id == out->msaa_pass_id)
+        {
+            dvz_memcpy(out->scissor, sizeof(out->scissor), cmd->u.set_scissor.scissor,
+                       sizeof(out->scissor));
+            out->has_scissor = true;
+        }
+        else if (
+            cmd->type == DVZ_DRP2_COMMAND_WRITE_BUFFER &&
+            cmd->u.write_buffer.size == sizeof(out->mapping))
+        {
+            const char* label = dvz_drp2_stream_label(stream, cmd->u.write_buffer.buffer_id);
+            if (label == NULL || strstr(label, "_buf_presentation_mapping_") == NULL ||
+                cmd->u.write_buffer.data_raw == NULL)
+                continue;
+            dvz_memcpy(out->mapping, sizeof(out->mapping), cmd->u.write_buffer.data_raw,
+                       sizeof(out->mapping));
+            out->has_mapping = true;
+        }
+    }
+}
+
+
+
+/**
+ * Return whether a viewport outside one pass equals an expected rectangle.
+ *
+ * @param stream emitted command stream
+ * @param skip_pass pass id to ignore, zero for none
+ * @param expected rectangle as x, y, width, height
+ * @return whether a matching SetViewport exists
+ */
+static bool _test_stream_has_viewport(
+    const DvzDrp2CommandStream* stream, uint64_t skip_pass, const float expected[4])
+{
+    for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+    {
+        const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+        if (cmd->type == DVZ_DRP2_COMMAND_SET_VIEWPORT &&
+            (skip_pass == 0 || cmd->u.set_viewport.pass_id != skip_pass) &&
+            _test_rect_eq(
+                cmd->u.set_viewport.viewport, expected[0], expected[1], expected[2], expected[3]))
+            return true;
+    }
+    return false;
+}
+
+
+
+/**
+ * Return whether private planning places the first panel at one allocation.
+ *
+ * @param figure figure to plan outside emission
+ * @param ox expected allocation origin x
+ * @param oy expected allocation origin y
+ * @param w expected allocation width
+ * @param h expected allocation height
+ * @return whether the private plan matches
+ */
+static bool
+_test_owned_raster_plan_allocation(DvzFigure* figure, int32_t ox, int32_t oy, uint32_t w, uint32_t h)
+{
+    DvzFramePlan* plan = dvz_frame_plan("raster.private", 0);
+    if (plan == NULL)
+        return false;
+    bool ok = _scene_emit_panel_render(figure, 0, plan, "figure_0");
+    const DvzPanelCompositionSnapshot* composition =
+        ok ? _frame_plan_composition_get(plan, "figure_0_p0") : NULL;
+    ok = composition != NULL && composition->origin_x == ox && composition->origin_y == oy &&
+         composition->width == w && composition->height == h;
+    dvz_frame_plan_destroy(plan);
+    return ok;
+}
+
+
+
+/**
+ * Verify the effective emission target is the only global grid for owned allocations.
+ *
+ * The 96x64 figure keeps its logical size and scales throughout. Under the 4x4 default fixture
+ * target the panel (.25, .125, .5, .75) is the physical rectangle [1, 3) x [.5, 3.5): its
+ * allocation is [1, 3) x [0, 4) and its content is global [1, 3) x [1, 4). A zero target uses the
+ * same default. Explicit targets then move the allocation without touching the figure, and a
+ * failed or nested emission never leaks its target into later private planning.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_owned_raster_physical_target(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 96, 64, 0);
+    ANN(figure);
+    const DvzPanelDesc desc = {.25f, .125f, .5f, .75f};
+    DvzPanel* panel = _test_owned_raster_sphere_panel(scene, figure, desc, true);
+    ANN(panel);
+    const float device_x = figure->device_scale_x, device_y = figure->device_scale_y;
+    const float render_scale = figure->render_scale;
+
+    // Planning outside an emission keeps the logical grid: [24, 72) x [8, 56).
+    AT(_test_owned_raster_plan_allocation(figure, 24, 8, 48, 48));
+
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.shader_format_glsl = caps.shader_format_wgsl = true;
+    DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+    cfg.color_target_format = DVZ_FORMAT_B8G8R8A8_UNORM;
+    AT(cfg.target_width == 4 && cfg.target_height == 4);
+    DvzDiagnosticReport report = {0};
+    DvzDrp2CommandStream* stream = NULL;
+    TestOwnedRasterScan scan = {0};
+    // Later streams reuse resources from earlier frames; validate them in one persistent runtime.
+    DvzDrp2RuntimeConfig runtime_cfg = dvz_drp2_runtime_vklite_config(NULL, NULL);
+    runtime_cfg.semantic_only = true;
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&runtime_cfg);
+    ANN(runtime);
+
+    for (uint32_t zero = 0; zero < 2; zero++)
+    {
+        cfg.target_width = cfg.target_height = zero ? 0 : 4;
+        dvz_diagnostic_report_init(&report);
+        stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        ANN(stream);
+        AT(dvz_diagnostic_report_count(&report) == 0);
+        DvzDrp2ValidationResult validation = dvz_drp2_runtime_execute(runtime, stream);
+        AT(validation.ok);
+        _test_owned_raster_scan(stream, scan.msaa_texture_id, &scan);
+        // The zero target repeats the effective 4x4 target, so nothing is created again.
+        AT(scan.msaa_created == !zero);
+        if (!zero)
+            AT(scan.msaa_width == 2 && scan.msaa_height == 4);
+        AT(scan.msaa_texture_id != 0);
+        AT(scan.has_viewport && _test_rect_eq(scan.viewport, 0, 1, 2, 3));
+        AT(scan.has_scissor && _test_rect_eq(scan.scissor, 0, 1, 2, 3));
+        AT(scan.has_mapping && _test_rect_eq(scan.mapping, 0, 1, 2, 3) &&
+           _test_rect_eq(scan.mapping + 4, 1, 1, 2, 3));
+        AT(_test_stream_has_viewport(stream, scan.msaa_pass_id, (float[4]){1, 1, 2, 3}));
+        AT(!figure->emit_target_active);
+        AT(figure->committed_target_width == 4 && figure->committed_target_height == 4);
+        _test_scene_stream_destroy(stream);
+    }
+    // The emitted target never leaks into private planning.
+    AT(_test_owned_raster_plan_allocation(figure, 24, 8, 48, 48));
+
+    // Target-only transitions: the panel [w/4, 3w/4) x [h/8, 7h/8) follows the target alone.
+    const struct
+    {
+        uint32_t width, height;
+        float ox, oy, ew, eh;
+        bool changed;
+    } steps[] = {
+        {96, 64, 24, 8, 48, 48, true},
+        {96, 64, 24, 8, 48, 48, false},
+        {192, 128, 48, 16, 96, 96, true},
+        {192, 128, 48, 16, 96, 96, false},
+    };
+    uint64_t revision = figure->query_input_revision;
+    for (uint32_t si = 0; si < DVZ_ARRAY_COUNT(steps); si++)
+    {
+        cfg.target_width = steps[si].width;
+        cfg.target_height = steps[si].height;
+        dvz_diagnostic_report_init(&report);
+        stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        ANN(stream);
+        AT(dvz_diagnostic_report_count(&report) == 0);
+        DvzDrp2ValidationResult validation = dvz_drp2_runtime_execute(runtime, stream);
+        AT(validation.ok);
+        _test_owned_raster_scan(stream, scan.msaa_texture_id, &scan);
+        const float ew = steps[si].ew, eh = steps[si].eh;
+        AT(scan.msaa_created == steps[si].changed);
+        if (steps[si].changed)
+        {
+            AT(scan.msaa_width == (uint32_t)ew && scan.msaa_height == (uint32_t)eh);
+            // The resized source keeps its id, so its presentation group is created again.
+            AT(scan.source_id != 0);
+            AT(_test_presentation_bind_groups(stream, scan.source_id) == 1);
+            AT(figure->query_input_revision != revision);
+        }
+        else
+        {
+            // A repeated target changes no texture, group, or query input.
+            AT(scan.source_id == 0);
+            AT(figure->query_input_revision == revision);
+        }
+        AT(scan.has_viewport && _test_rect_eq(scan.viewport, 0, 0, ew, eh));
+        AT(scan.has_mapping && _test_rect_eq(scan.mapping, 0, 0, ew, eh) &&
+           _test_rect_eq(scan.mapping + 4, steps[si].ox, steps[si].oy, ew, eh));
+        AT(figure->committed_target_width == steps[si].width);
+        AT(figure->committed_target_height == steps[si].height);
+        // The figure, its scales, and its layout are untouched by a target-only change.
+        AT(figure->width == 96 && figure->height == 64);
+        AT(figure->device_scale_x == device_x && figure->device_scale_y == device_y);
+        AT(figure->render_scale == render_scale);
+        AT(memcmp(&panel->desc, &desc, sizeof(desc)) == 0);
+        revision = figure->query_input_revision;
+        _test_scene_stream_destroy(stream);
+    }
+
+    // A failed emission restores the scoped target and commits nothing.
+    const DvzAllocator* previous = dvz_get_allocator();
+    DvzAllocator rejecting = *dvz_system_allocator();
+    rejecting.calloc_fn = _scene_reject_composition_calloc;
+    cfg.target_width = 384;
+    cfg.target_height = 256;
+    dvz_diagnostic_report_init(&report);
+    dvz_set_allocator(&rejecting);
+    stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+    dvz_set_allocator(previous);
+    AT(stream == NULL);
+    AT(!figure->emit_target_active);
+    AT(figure->committed_target_width == 192 && figure->committed_target_height == 128);
+    AT(figure->query_input_revision == revision);
+    AT(_test_owned_raster_plan_allocation(figure, 24, 8, 48, 48));
+
+    // The same request then succeeds at [96, 288) x [32, 224).
+    dvz_diagnostic_report_init(&report);
+    stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+    ANN(stream);
+    AT(dvz_diagnostic_report_count(&report) == 0);
+    DvzDrp2ValidationResult validation = dvz_drp2_runtime_execute(runtime, stream);
+    AT(validation.ok);
+    _test_owned_raster_scan(stream, scan.msaa_texture_id, &scan);
+    AT(scan.msaa_created && scan.msaa_width == 192 && scan.msaa_height == 192);
+    AT(scan.has_mapping && _test_rect_eq(scan.mapping + 4, 96, 32, 192, 192));
+    AT(figure->query_input_revision != revision);
+    _test_scene_stream_destroy(stream);
+
+    // A nested emission restores the enclosing context instead of clearing it.
+    figure->emit_target_active = true;
+    figure->emit_target_width = 7;
+    figure->emit_target_height = 5;
+    dvz_diagnostic_report_init(&report);
+    stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+    ANN(stream);
+    validation = dvz_drp2_runtime_execute(runtime, stream);
+    AT(validation.ok);
+    AT(figure->emit_target_active);
+    AT(figure->emit_target_width == 7 && figure->emit_target_height == 5);
+    _test_scene_stream_destroy(stream);
+    figure->emit_target_active = false;
+    figure->emit_target_width = figure->emit_target_height = 0;
+    AT(_test_owned_raster_plan_allocation(figure, 24, 8, 48, 48));
+
+    dvz_drp2_runtime_destroy(runtime);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Verify a positive subpixel panel keeps its native forced pixel on owned and direct routes.
+ *
+ * A physical panel [10.875, 10.9375) snaps to global pixel 11, which lies past its outward
+ * ceiling 11. Its allocation is [10, 12), so the owned content is local pixel 1 and presents at
+ * global pixel 11, exactly where the direct route draws it. The second case puts the forced pixel
+ * on the last target pixel 127, and the third mixes both cases across axes.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_owned_raster_forced_pixel(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    const struct
+    {
+        float x, y;
+        int32_t ox, oy;
+        float gx, gy;
+    } cases[] = {
+        {10.875f, 10.875f, 10, 10, 11, 11},
+        {126.875f, 126.875f, 126, 126, 127, 127},
+        {10.875f, 126.875f, 10, 126, 11, 127},
+    };
+    const float size = .0625f;
+    for (uint32_t ci = 0; ci < DVZ_ARRAY_COUNT(cases); ci++)
+    {
+        for (uint32_t owned = 0; owned < 2; owned++)
+        {
+            DvzScene* scene = dvz_scene();
+            ANN(scene);
+            DvzFigure* figure = dvz_figure(scene, 128, 128, 0);
+            ANN(figure);
+            const DvzPanelDesc desc = {
+                cases[ci].x / 128, cases[ci].y / 128, size / 128, size / 128};
+            ANN(_test_owned_raster_sphere_panel(scene, figure, desc, owned != 0));
+            if (owned)
+                AT(_test_owned_raster_plan_allocation(
+                    figure, cases[ci].ox, cases[ci].oy, 2, 2));
+
+            DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+            DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+            cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+            caps.shader_format_glsl = true;
+            cfg.color_target_format = DVZ_FORMAT_B8G8R8A8_UNORM;
+            cfg.target_width = cfg.target_height = 128;
+            DvzDiagnosticReport report = {0};
+            dvz_diagnostic_report_init(&report);
+            DvzDrp2CommandStream* stream =
+                _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+            ANN(stream);
+            AT(dvz_diagnostic_report_count(&report) == 0);
+            AT(dvz_drp2_validate_stream(stream).ok);
+            TestOwnedRasterScan scan = {0};
+            _test_owned_raster_scan(stream, 0, &scan);
+            const float global[4] = {cases[ci].gx, cases[ci].gy, 1, 1};
+            if (owned)
+            {
+                AT(scan.msaa_width == 2 && scan.msaa_height == 2);
+                AT(scan.has_viewport && _test_rect_eq(scan.viewport, 1, 1, 1, 1));
+                AT(scan.has_scissor && _test_rect_eq(scan.scissor, 1, 1, 1, 1));
+                AT(scan.has_mapping && _test_rect_eq(scan.mapping, 1, 1, 1, 1) &&
+                   _test_rect_eq(scan.mapping + 4, global[0], global[1], 1, 1));
+            }
+            else
+                AT(scan.msaa_texture_id == 0);
+            // Both routes draw the same native pixel.
+            AT(_test_stream_has_viewport(stream, scan.msaa_pass_id, global));
+            _test_scene_stream_destroy(stream);
+            dvz_scene_destroy(scene);
+        }
+    }
+    return 0;
+}
+
+
+
+/**
+ * Verify GTAO reconstruction and every ambient consumer use the product's own pixel grid.
+ *
+ * The panel [10.5, 30.75) has allocation [10, 31) and content [11, 31). GTAO products are owned
+ * PANEL allocations, so the GTAO viewport is the product-local PANEL rectangle (1, 1, 20, 20).
+ * Each consumer reads with origin O - C, where C follows from the extent of the attachment it
+ * draws into: 10 for a panel allocation and 0 for the full target. Both the material consumer
+ * and the explicit visibility presentation are checked.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_owned_raster_gtao_origins(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    for (uint32_t debug = 0; debug < 2; debug++)
+    {
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzFigure* figure = dvz_figure(scene, 128, 128, 0);
+        ANN(figure);
+        const float x = 10.5f / 128, size = 20.25f / 128;
+        DvzPanel* panel = _test_r4_surface_panel(scene, figure, &(DvzPanelDesc){x, x, size, size}, true);
+        ANN(panel);
+        if (debug)
+            AT(_scene_technique_state_set_ao(
+                &panel->techniques,
+                &(DvzSceneAoDesc){
+                    DVZ_STRUCT_INIT_FIELDS(DvzSceneAoDesc), .radius = 1.0f, .intensity = 1.0f,
+                    .thickness = 0.1f, .quality = DVZ_AO_QUALITY_MEDIUM,
+                    .debug_mode = DVZ_AO_DEBUG_VISIBILITY}));
+        AT(_test_owned_raster_plan_allocation(figure, 10, 10, 21, 21));
+
+        DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+        caps.supports_color_blending = true;
+        caps.max_color_attachments = 3;
+        caps.supports_render_target_sampling = true;
+        caps.render_target_format_rgba16float = true;
+        caps.render_target_format_r16float = true;
+        DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+        cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+        cfg.color_target_format = DVZ_FORMAT_B8G8R8A8_UNORM;
+        cfg.target_width = cfg.target_height = 128;
+        DvzDiagnosticReport report = {0};
+        dvz_diagnostic_report_init(&report);
+        DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        ANN(stream);
+        AT(dvz_diagnostic_report_count(&report) == 0);
+        AT(dvz_drp2_validate_stream(stream).ok);
+
+        enum { CAP = 128 };
+        uint64_t texture_ids[CAP] = {0}, pass_ids[CAP] = {0}, pass_textures[CAP] = {0};
+        uint32_t texture_widths[CAP] = {0}, texture_count = 0, pass_count = 0;
+        uint64_t ambient_bgs[CAP] = {0}, ambient_bufs[CAP] = {0};
+        uint32_t ambient_count = 0, params_writes = 0, raw_width = 0;
+        for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+        {
+            const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+            if (cmd->type == DVZ_DRP2_COMMAND_CREATE_TEXTURE && texture_count < CAP)
+            {
+                texture_ids[texture_count] = cmd->u.create_texture.id;
+                texture_widths[texture_count++] = cmd->u.create_texture.width;
+                const char* label = dvz_drp2_stream_label(stream, cmd->u.create_texture.id);
+                if (label != NULL && strcmp(label, "fig0_p0.gtao.raw_visibility") == 0)
+                    raw_width = cmd->u.create_texture.width;
+            }
+            else if (cmd->type == DVZ_DRP2_COMMAND_BEGIN_RENDER_PASS && pass_count < CAP)
+            {
+                pass_ids[pass_count] = cmd->u.begin_render_pass.id;
+                pass_textures[pass_count++] = cmd->u.begin_render_pass.texture_id;
+            }
+            else if (cmd->type == DVZ_DRP2_COMMAND_CREATE_BIND_GROUP && ambient_count < CAP)
+            {
+                const char* label = dvz_drp2_stream_label(stream, cmd->u.create_bind_group.id);
+                if (label == NULL || strstr(label, "_bg_ambient_visibility_") == NULL)
+                    continue;
+                AT(cmd->u.create_bind_group.entry_count == 3);
+                ambient_bgs[ambient_count] = cmd->u.create_bind_group.id;
+                ambient_bufs[ambient_count++] = cmd->u.create_bind_group.entries[2].resource_id;
+            }
+            else if (
+                cmd->type == DVZ_DRP2_COMMAND_WRITE_BUFFER &&
+                cmd->u.write_buffer.size == sizeof(DvzSceneAoUniform))
+            {
+                const char* label = dvz_drp2_stream_label(stream, cmd->u.write_buffer.buffer_id);
+                if (label == NULL || strcmp(label, "fig0_p0.gtao.params") != 0)
+                    continue;
+                const DvzSceneAoUniform* ao =
+                    (const DvzSceneAoUniform*)cmd->u.write_buffer.data_raw;
+                ANN(ao);
+                // Product-local PANEL geometry, never the raw fractional panel origin.
+                AT(_test_rect_eq(ao->viewport, 1, 1, 20, 20));
+                params_writes++;
+            }
+        }
+        AT(raw_width == 21);
+        AT(params_writes > 0);
+        AT(ambient_count > 0);
+
+        // Pair each ambient bind with its consumer attachment and its mapping write.
+        uint32_t checked = 0;
+        for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+        {
+            const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+            if (cmd->type != DVZ_DRP2_COMMAND_SET_BIND_GROUP)
+                continue;
+            uint64_t buffer = 0;
+            for (uint32_t a = 0; a < ambient_count; a++)
+                if (ambient_bgs[a] == cmd->u.set_bind_group.bind_group_id)
+                    buffer = ambient_bufs[a];
+            if (buffer == 0)
+                continue;
+            uint64_t target = 0;
+            for (uint32_t p = 0; p < pass_count; p++)
+                if (pass_ids[p] == cmd->u.set_bind_group.pass_id)
+                    target = pass_textures[p];
+            AT(target != 0);
+            // The borrowed target is the full grid; any other attachment is identified by extent.
+            bool known = target == cfg.color_target_id;
+            float consumer = 0;
+            for (uint32_t t = 0; t < texture_count; t++)
+                if (texture_ids[t] == target)
+                {
+                    AT(texture_widths[t] == 21 || texture_widths[t] == 128);
+                    consumer = texture_widths[t] == 21 ? 10 : 0;
+                    known = true;
+                }
+            AT(known);
+            const float expected = 10 - consumer;
+            bool written = false;
+            for (uint32_t w = 0; w < dvz_drp2_stream_count(stream); w++)
+            {
+                const DvzDrp2Command* write = dvz_drp2_stream_get(stream, w);
+                if (write->type != DVZ_DRP2_COMMAND_WRITE_BUFFER ||
+                    write->u.write_buffer.buffer_id != buffer)
+                    continue;
+                AT(write->u.write_buffer.size == 4 * sizeof(float));
+                const float* origin = (const float*)write->u.write_buffer.data_raw;
+                ANN(origin);
+                AT(origin[0] == expected && origin[1] == expected);
+                written = true;
+            }
+            AT(written);
+            checked++;
+        }
+        AT(checked > 0);
+        _test_scene_stream_destroy(stream);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Count CreateBindGroup commands for one id from a stream position.
+ *
+ * @param stream command stream
+ * @param start first command index
+ * @param id bind group id
+ * @return number of creations
+ */
+static uint32_t
+_test_bind_group_creates(const DvzDrp2CommandStream* stream, uint32_t start, uint64_t id)
+{
+    uint32_t count = 0;
+    for (uint32_t i = start; i < dvz_drp2_stream_count(stream); i++)
+    {
+        const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+        count += cmd->type == DVZ_DRP2_COMMAND_CREATE_BIND_GROUP &&
+                 cmd->u.create_bind_group.id == id;
+    }
+    return count;
+}
+
+
+
+/**
+ * Return the n-th buffer write of one size from a stream position.
+ *
+ * @param stream command stream
+ * @param start first command index
+ * @param size write size
+ * @param n zero-based match index
+ * @return the matching command, or NULL
+ */
+static const DvzDrp2Command*
+_test_nth_write(const DvzDrp2CommandStream* stream, uint32_t start, uint64_t size, uint32_t n)
+{
+    for (uint32_t i = start; i < dvz_drp2_stream_count(stream); i++)
+    {
+        const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+        if (cmd->type == DVZ_DRP2_COMMAND_WRITE_BUFFER && cmd->u.write_buffer.size == size &&
+            n-- == 0)
+            return cmd;
+    }
+    return NULL;
+}
+
+
+
+/**
+ * Add an opaque sphere with an explicit viewport to a GTAO capture fixture.
+ *
+ * @param scene parent scene
+ * @param panel destination panel
+ * @param attach explicit geometry attachment
+ * @return the attached sphere, or NULL on failure
+ */
+static DvzVisual* _test_gtao_capture_sphere_desc(
+    DvzScene* scene, DvzPanel* panel, const DvzVisualAttachDesc* attach)
+{
+    DvzVisual* sphere = dvz_sphere(scene, 0);
+    const vec3 position[1] = {{0, 0, 0}};
+    const DvzColor color[1] = {{255, 255, 255, 255}};
+    const float size[1] = {.35f};
+    if (sphere == NULL || dvz_visual_set_data(sphere, "position", position, 1) != DVZ_OK ||
+        dvz_visual_set_data(sphere, "color", color, 1) != DVZ_OK ||
+        dvz_visual_set_data(sphere, "size", size, 1) != DVZ_OK ||
+        dvz_panel_add_visual(panel, sphere, attach) != DVZ_OK)
+        return NULL;
+    return sphere;
+}
+
+
+
+/**
+ * Add one capture sphere using one explicit viewport and the panel clip.
+ *
+ * @param scene owning scene
+ * @param panel destination panel
+ * @param viewport selected geometry viewport
+ * @return the sphere, or NULL on setup failure
+ */
+static DvzVisual* _test_gtao_capture_sphere(
+    DvzScene* scene, DvzPanel* panel, DvzVisualViewportRect viewport)
+{
+    DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+    attach.viewport_rect = viewport;
+    attach.clip_rect = DVZ_VISUAL_CLIP_PANEL;
+    return _test_gtao_capture_sphere_desc(scene, panel, &attach);
+}
+
+
+
+/**
+ * Project a known view point into authored raster coordinates, then reconstruct it with AO facts.
+ *
+ * @param ao emitted AO parameters
+ * @param capture MVP actually bound for a captured surface
+ * @param expected independently authored capture viewport
+ * @return whether the shader's ray-depth interpretation recovers the known point
+ */
+static bool _test_gtao_view_roundtrip(const DvzSceneAoUniform* ao, const DvzMVP* capture, const float expected[4])
+{
+    const double known[4] = {-.25, .2, -2, 1};
+    double clip[4] = {0};
+    for (uint32_t r = 0; r < 4; r++)
+        for (uint32_t c = 0; c < 4; c++)
+            clip[r] += (double)capture->proj[c][r] * known[c];
+    if (fabs(clip[3]) < 1e-8)
+        return false;
+    const double px = expected[0] + (.5 * clip[0] / clip[3] + .5) * expected[2];
+    const double py = expected[1] + (.5 - .5 * clip[1] / clip[3]) * expected[3];
+    const double ndc[2] = {
+        2 * (px - ao->viewport[0]) / ao->viewport[2] - 1,
+        1 - 2 * (py - ao->viewport[1]) / ao->viewport[3]};
+    double ray[2][4] = {{0}};
+    for (uint32_t end = 0; end < 2; end++)
+    {
+        const double point[4] = {ndc[0], ndc[1], end == 0 ? -1 : 1, 1};
+        for (uint32_t r = 0; r < 4; r++)
+            for (uint32_t c = 0; c < 4; c++)
+                ray[end][r] += (double)ao->inv_proj[c][r] * point[c];
+        if (fabs(ray[end][3]) < 1e-8)
+            return false;
+        for (uint32_t r = 0; r < 3; r++)
+            ray[end][r] /= ray[end][3];
+    }
+    const double dz = ray[1][2] - ray[0][2];
+    if (fabs(dz) < 1e-8)
+        return false;
+    const double t = (known[2] - ray[0][2]) / dz;
+    for (uint32_t r = 0; r < 3; r++)
+        if (fabs(ray[0][r] + t * (ray[1][r] - ray[0][r]) - known[r]) > 2e-4)
+            return false;
+    return true;
+}
+
+
+
+/**
+ * Match AO projection to the actual bound MVP of every captured draw, not to itself.
+ *
+ * @param stream a first-frame stream with resource creation and uniform writes
+ * @param reconstruct whether the finite-endpoint reconstruction is expected to succeed
+ * @return whether at least one captured common binding and its projection were verified
+ */
+static bool _test_gtao_projection_matches_capture(
+    const DvzDrp2CommandStream* stream, bool reconstruct)
+{
+    const DvzSceneAoUniform* ao = NULL;
+    const uint32_t count = dvz_drp2_stream_count(stream);
+    for (uint32_t i = 0; i < count; i++)
+    {
+        const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+        if (cmd->type != DVZ_DRP2_COMMAND_WRITE_BUFFER ||
+            cmd->u.write_buffer.size != sizeof(DvzSceneAoUniform))
+            continue;
+        const char* label = dvz_drp2_stream_label(stream, cmd->u.write_buffer.buffer_id);
+        if (label != NULL && strcmp(label, "fig0_p0.gtao.params") == 0)
+            ao = cmd->u.write_buffer.data_raw;
+    }
+    if (ao == NULL)
+        return false;
+    uint32_t checked = 0;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        const DvzDrp2Command* bind = dvz_drp2_stream_get(stream, i);
+        if (bind->type != DVZ_DRP2_COMMAND_SET_BIND_GROUP || bind->u.set_bind_group.slot != 0)
+            continue;
+        bool capture_pass = false;
+        uint64_t mvp_id = 0;
+        for (uint32_t j = 0; j < count; j++)
+        {
+            const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, j);
+            if (cmd->type == DVZ_DRP2_COMMAND_BEGIN_RENDER_PASS &&
+                cmd->u.begin_render_pass.id == bind->u.set_bind_group.pass_id &&
+                cmd->u.begin_render_pass.color_attachment_count > 0)
+            {
+                const char* label = dvz_drp2_stream_label(
+                    stream, cmd->u.begin_render_pass.color_attachments[0].texture_id);
+                capture_pass = label != NULL && strstr(label, ".gbuffer.") != NULL;
+            }
+            if (cmd->type == DVZ_DRP2_COMMAND_CREATE_BIND_GROUP &&
+                cmd->u.create_bind_group.id == bind->u.set_bind_group.bind_group_id)
+                for (uint32_t e = 0; e < cmd->u.create_bind_group.entry_count; e++)
+                    if (cmd->u.create_bind_group.entries[e].binding == 0)
+                        mvp_id = cmd->u.create_bind_group.entries[e].resource_id;
+        }
+        if (!capture_pass)
+            continue;
+        const DvzMVP* capture = NULL;
+        for (uint32_t j = 0; j < count; j++)
+        {
+            const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, j);
+            if (cmd->type == DVZ_DRP2_COMMAND_WRITE_BUFFER &&
+                cmd->u.write_buffer.buffer_id == mvp_id && cmd->u.write_buffer.size == sizeof(DvzMVP))
+                capture = cmd->u.write_buffer.data_raw;
+        }
+        if (capture == NULL || memcmp(ao->proj, capture->proj, sizeof(mat4)) != 0)
+        {
+            log_warn("GTAO bound projection mismatch, MVP id=%" PRIu64 " present=%d", mvp_id,
+                     capture != NULL);
+            return false;
+        }
+        if (reconstruct && !_test_gtao_view_roundtrip(ao, capture, ao->viewport))
+        {
+            log_warn("GTAO bound projection failed finite reconstruction");
+            return false;
+        }
+        checked++;
+    }
+    return checked > 0;
+}
+
+
+
+/**
+ * Keep PANEL, reserved PLOT and TARGET capture reconstruction in their actual raster viewports.
+ *
+ * @param suite active test suite
+ * @param item active test case
+ * @return zero on success
+ */
+int test_scene_gtao_capture_viewports(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    const DvzVisualViewportRect selections[3] = {
+        DVZ_VISUAL_VIEWPORT_PANEL, DVZ_VISUAL_VIEWPORT_PLOT, DVZ_VISUAL_VIEWPORT_TARGET};
+    const float expected[3][4] = {{1, 1, 64, 80}, {9, 7, 44, 64}, {0, 0, 65, 81}};
+    for (uint32_t perspective = 0; perspective < 2; perspective++)
+    for (uint32_t selection = 0; selection < 3; selection++)
+    {
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzFigure* figure = dvz_figure(scene, 128, 128, 0);
+        DvzPanel* panel = dvz_panel(
+            figure, &(DvzPanelDesc){10.5f / 128, 20.5f / 128, 64.25f / 128, 80.25f / 128});
+        ANN(panel);
+        AT(dvz_panel_set_reserve(panel, &(DvzPanelReserve){8, 12, 6, 10}) == DVZ_OK);
+        DvzPanelView3DDesc camera = dvz_panel_view3d_desc();
+        camera.projection.type = perspective ? DVZ_CAMERA_PERSPECTIVE : DVZ_CAMERA_ORTHOGRAPHIC;
+        camera.projection.near_clip = .1f;
+        camera.projection.far_clip = 50;
+        camera.projection.ortho_height = 4;
+        AT(dvz_panel_set_view3d_desc(panel, &camera) == DVZ_OK);
+        DvzVisual* first = _test_gtao_capture_sphere(scene, panel, selections[selection]);
+        ANN(first);
+        DvzVisual* other = _test_gtao_capture_sphere(scene, panel, selections[selection]);
+        ANN(other);
+        mat4 model = GLM_MAT4_IDENTITY_INIT;
+        model[3][0] = .125f;
+        AT(dvz_visual_set_transform(other, model) == DVZ_OK);
+        AT(_scene_technique_state_set_ao(
+            &panel->techniques, &(DvzSceneAoDesc){DVZ_STRUCT_INIT_FIELDS(DvzSceneAoDesc),
+                .radius = 1, .intensity = 1, .thickness = .1f, .quality = DVZ_AO_QUALITY_MEDIUM}));
+        DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+        caps.shader_format_glsl = true;
+        caps.max_color_attachments = 3;
+        caps.supports_render_target_sampling = true;
+        caps.render_target_format_rgba16float = true;
+        caps.render_target_format_r16float = true;
+        DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+        cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+        cfg.target_width = cfg.target_height = 128;
+        DvzDiagnosticReport report = {0};
+        dvz_diagnostic_report_init(&report);
+        DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        if (stream == NULL)
+            for (uint32_t ri = 0; ri < report.count; ri++)
+                log_error("GTAO camera=%u selection=%u: %s", perspective, selection,
+                          report.messages[ri]);
+        ANN(stream);
+        AT(dvz_diagnostic_report_count(&report) == 0);
+        uint32_t writes = 0;
+        uint64_t ao_id = 0;
+        for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+        {
+            const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+            if (cmd->type != DVZ_DRP2_COMMAND_WRITE_BUFFER ||
+                cmd->u.write_buffer.size != sizeof(DvzSceneAoUniform))
+                continue;
+            const char* label = dvz_drp2_stream_label(stream, cmd->u.write_buffer.buffer_id);
+            if (label == NULL || strcmp(label, "fig0_p0.gtao.params") != 0)
+                continue;
+            ao_id = cmd->u.write_buffer.buffer_id;
+            const DvzSceneAoUniform* ao = cmd->u.write_buffer.data_raw;
+            AT(_test_rect_eq(ao->viewport, expected[selection][0], expected[selection][1],
+                            expected[selection][2], expected[selection][3]));
+
+            writes++;
+        }
+        AT(writes == 1);
+        AT(_test_gtao_projection_matches_capture(stream, true));
+        AT(_test_stream_has_viewport(stream, 0, expected[selection]));
+        if (selection == 1)
+        {
+            // Raw global plot edges double from 18.5/26.5 to 37/53, not from snapped 19/27.
+            // Allocation origin becomes (21,41), so local plot edges are (16,12)..(105,141).
+            cfg.target_width = cfg.target_height = 256;
+            dvz_diagnostic_report_init(&report);
+            DvzDrp2CommandStream* resized = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+            ANN(resized);
+            AT(report.count == 0);
+            bool matched = false;
+            for (uint32_t i = 0; i < dvz_drp2_stream_count(resized); i++)
+            {
+                const DvzDrp2Command* cmd = dvz_drp2_stream_get(resized, i);
+                if (cmd->type == DVZ_DRP2_COMMAND_WRITE_BUFFER &&
+                    cmd->u.write_buffer.buffer_id == ao_id &&
+                    cmd->u.write_buffer.size == sizeof(DvzSceneAoUniform))
+                {
+                    const DvzSceneAoUniform* ao = cmd->u.write_buffer.data_raw;
+                    matched = _test_rect_eq(ao->viewport, 16, 12, 89, 129);
+                }
+            }
+            AT(matched && _test_stream_has_viewport(resized, 0, (float[4]){16,12,89,129}));
+            AT(figure->width == 128 && figure->height == 128);
+            DvzDrp2RuntimeConfig rcfg = dvz_drp2_runtime_vklite_config(NULL, NULL);
+            rcfg.semantic_only = true;
+            DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&rcfg);
+            ANN(runtime);
+            DvzDrp2ValidationResult valid = dvz_drp2_runtime_execute(runtime, stream);
+            AT(valid.ok);
+            valid = dvz_drp2_runtime_execute(runtime, resized);
+            AT(valid.ok);
+            dvz_drp2_runtime_destroy(runtime);
+            _test_scene_stream_destroy(resized);
+        }
+        _test_scene_stream_destroy(stream);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Refuse incompatible capture viewports before commit and permit a corrected retry.
+ *
+ * @param suite active test suite
+ * @param item active test case
+ * @return zero on success
+ */
+int test_scene_gtao_capture_mixed_viewports(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    for (uint32_t reserved = 0; reserved < 2; reserved++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 128, 128, 0);
+        DvzPanel* panel = dvz_panel_full(figure);
+        ANN(panel);
+        if (reserved)
+            AT(dvz_panel_set_reserve(panel, &(DvzPanelReserve){8, 12, 6, 10}) == DVZ_OK);
+        DvzVisual* first = _test_gtao_capture_sphere(scene, panel, DVZ_VISUAL_VIEWPORT_PANEL);
+        ANN(first);
+        DvzVisual* plot = _test_gtao_capture_sphere(scene, panel, DVZ_VISUAL_VIEWPORT_PLOT);
+        ANN(plot);
+        AT(_scene_technique_state_set_ao(
+            &panel->techniques, &(DvzSceneAoDesc){DVZ_STRUCT_INIT_FIELDS(DvzSceneAoDesc),
+                .radius = 1, .intensity = 1, .thickness = .1f, .quality = DVZ_AO_QUALITY_MEDIUM}));
+        DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+        caps.shader_format_glsl = true;
+        caps.max_color_attachments = 3;
+        caps.supports_render_target_sampling = true;
+        caps.render_target_format_rgba16float = true;
+        caps.render_target_format_r16float = true;
+        DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+        cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+        cfg.target_width = cfg.target_height = 128;
+        DvzDiagnosticReport report = {0};
+        dvz_diagnostic_report_init(&report);
+        if (reserved)
+            tst_expect_error_begin(suite);
+        DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        if (reserved)
+        {
+            (void)tst_expect_error_end(suite);
+            AT(stream == NULL);
+            bool diagnostic = false;
+            for (uint32_t i = 0; i < dvz_diagnostic_report_count(&report); i++)
+                diagnostic |= strstr(dvz_diagnostic_report_get(&report, i),
+                                     "GTAO capture requires a shared raster viewport") != NULL;
+            AT(diagnostic);
+            AT(figure->emit_serial == 0 && figure->committed_target_width == 0);
+            AT(dvz_visual_set_visible(plot, false) == DVZ_OK);
+            dvz_diagnostic_report_init(&report);
+            stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        }
+        ANN(stream);
+        AT(dvz_diagnostic_report_count(&report) == 0);
+        AT(figure->emit_serial == 1);
+        _test_scene_stream_destroy(stream);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Keep valid extreme-range and fixed cameras renderable and honor per-visual projection overrides.
+ *
+ * @param suite active test suite
+ * @param item active test case
+ * @return zero on success
+ */
+int test_scene_gtao_capture_camera_contract(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    for (uint32_t scenario = 0; scenario < 8; scenario++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 128, 128, 0);
+        DvzPanel* panel = dvz_panel_full(figure);
+        ANN(panel);
+        DvzCameraDesc camera = dvz_camera_desc();
+        AT(dvz_panel_set_camera_desc(panel, &camera) == DVZ_OK);
+        if (scenario < 2)
+        {
+            float near = scenario == 0 ? 1e4f : .01f;
+            float far = scenario == 0 ? 2e8f : 1e6f;
+            AT(dvz_camera_set_perspective_bounds(dvz_panel_camera(panel), -.1f, .1f,
+                                                -.1f, .1f, near, far) == DVZ_OK);
+        }
+        DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+        attach.viewport_rect = DVZ_VISUAL_VIEWPORT_PANEL;
+        attach.clip_rect = DVZ_VISUAL_CLIP_PANEL;
+        if (scenario == 2 || scenario == 3)
+            attach.controller_mode = DVZ_CONTROLLER_FIXED;
+        DvzController* arcball = NULL;
+        if (scenario == 4 || scenario == 5)
+        {
+            DvzArcballDesc arc_desc = dvz_arcball_desc();
+            arc_desc.controller_flags |= DVZ_ARCBALL_FLAGS_SCREEN_PAN;
+            arcball = dvz_arcball(scene, &arc_desc);
+            ANN(arcball);
+            AT(dvz_panel_bind_controller(panel, arcball, DVZ_DIM_MASK_XYZ) == DVZ_OK);
+            AT(_scene_figure_resolve_layouts(figure));
+            AT(dvz_arcball_pan_shift(arcball->arcball, (vec2){16, 0}) == DVZ_OK);
+            DvzMVP ordinary = {0}, panned = {0};
+            dvz_camera_mvp(dvz_panel_camera(panel), &ordinary);
+            _scene_panel_apply_mvp(panel, &panned);
+            AT(memcmp(ordinary.proj, panned.proj, sizeof(mat4)) != 0);
+            attach.coord_space = DVZ_VISUAL_COORD_PANEL;
+        }
+        if (scenario == 6)
+        {
+            // The logical plot is positive, but both global edges snap to the target's end.
+            AT(dvz_panel_set_reserve(panel, &(DvzPanelReserve){127.875f,.0625f,0,0}) == DVZ_OK);
+            attach.viewport_rect = DVZ_VISUAL_VIEWPORT_PLOT;
+            attach.clip_rect = DVZ_VISUAL_CLIP_PLOT;
+        }
+        if (scenario == 7)
+        {
+            AT(dvz_panel_set_reserve(panel, &(DvzPanelReserve){8,12,6,10}) == DVZ_OK);
+            attach.clip_rect = DVZ_VISUAL_CLIP_PLOT;
+        }
+        DvzVisual* sphere = _test_gtao_capture_sphere_desc(scene, panel, &attach);
+        ANN(sphere);
+        if (scenario == 3)
+        {
+            mat4 model = GLM_MAT4_IDENTITY_INIT;
+            model[3][0] = .125f;
+            AT(dvz_visual_set_transform(sphere, model) == DVZ_OK);
+        }
+        DvzVisual* different = NULL;
+        if (scenario == 5)
+        {
+            attach.coord_space = DVZ_VISUAL_COORD_DATA;
+            different = _test_gtao_capture_sphere_desc(scene, panel, &attach);
+            ANN(different);
+        }
+        if (scenario == 7)
+        {
+            attach.clip_rect = DVZ_VISUAL_CLIP_PANEL;
+            different = _test_gtao_capture_sphere_desc(scene, panel, &attach);
+            ANN(different);
+        }
+        DvzAoDesc ao = dvz_ao_desc();
+        AT(dvz_panel_set_ao(panel, &ao) == DVZ_OK);
+        DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+        caps.shader_format_glsl = true;
+        caps.max_color_attachments = 3;
+        caps.supports_render_target_sampling = true;
+        caps.render_target_format_rgba16float = caps.render_target_format_r16float = true;
+        DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+        cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+        cfg.target_width = cfg.target_height = 128;
+        DvzDiagnosticReport report = {0};
+        dvz_diagnostic_report_init(&report);
+        if (scenario == 5)
+            tst_expect_error_begin(suite);
+        DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        if (scenario == 5)
+        {
+            (void)tst_expect_error_end(suite);
+            AT(stream == NULL && figure->emit_serial == 0);
+            bool diagnosed = false;
+            for (uint32_t r = 0; r < report.count; r++)
+                diagnosed |= strstr(report.messages[r], "shared view and projection") != NULL;
+            AT(diagnosed);
+            AT(dvz_visual_set_visible(different, false) == DVZ_OK);
+            dvz_diagnostic_report_init(&report);
+            stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        }
+        if (stream == NULL)
+            for (uint32_t r = 0; r < report.count; r++)
+                log_warn("GTAO camera contract %u: %s", scenario, report.messages[r]);
+        ANN(stream);
+        AT(report.count == 0);
+        if (scenario == 2 || scenario == 3)
+        {
+            // FIXED attachments intentionally do not write world depth or enter surface capture.
+            for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+            {
+                const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+                if (cmd->type != DVZ_DRP2_COMMAND_WRITE_BUFFER)
+                    continue;
+                const char* label = dvz_drp2_stream_label(stream, cmd->u.write_buffer.buffer_id);
+                AT(label == NULL || strstr(label, ".gtao.params") == NULL);
+            }
+        }
+        else if (scenario == 6)
+        {
+            bool inert = false;
+            for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+            {
+                const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+                if (cmd->type != DVZ_DRP2_COMMAND_WRITE_BUFFER ||
+                    cmd->u.write_buffer.size != sizeof(DvzSceneAoUniform))
+                    continue;
+                const char* label = dvz_drp2_stream_label(stream, cmd->u.write_buffer.buffer_id);
+                if (label == NULL || strcmp(label, "fig0_p0.gtao.params") != 0)
+                    continue;
+                const DvzSceneAoUniform* params = cmd->u.write_buffer.data_raw;
+                inert = _test_rect_eq(params->viewport, 0, 0, 1, 1);
+                for (uint32_t c = 0; c < 4; c++)
+                    for (uint32_t r = 0; r < 4; r++)
+                        inert = inert && params->proj[c][r] == (c == r ? 1.0f : 0.0f) &&
+                                params->inv_proj[c][r] == (c == r ? 1.0f : 0.0f);
+            }
+            AT(inert);
+        }
+        else
+        {
+            bool same_capture = _test_gtao_projection_matches_capture(stream, scenario >= 2);
+            if (!same_capture)
+                log_warn("GTAO camera contract scenario %u", scenario);
+            AT(same_capture);
+        }
+        AT(dvz_drp2_validate_stream(stream).ok);
+        _test_scene_stream_destroy(stream);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Verify sampled bind groups follow same-id texture replacement and never alias consumers.
+ *
+ * A runtime texture keeps its id when it is created again. Its sampled groups must be created
+ * again for every new generation, including an A-B-A extent sequence, and stay quiet otherwise.
+ * Simultaneous consumers of one product in different grids, and one volume attached to two
+ * panels, each get their own parameter buffer and origin.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_owned_raster_sampled_bind_groups(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzFramePlanEmitter* emitter = dvz_frame_plan_emitter();
+    DvzDrp2CommandStream* stream = dvz_drp2_stream();
+    ANN(emitter);
+    ANN(stream);
+    const uint32_t usage =
+        DVZ_DRP2_TEXTURE_USAGE_TEXTURE_BINDING | DVZ_DRP2_TEXTURE_USAGE_RENDER_ATTACHMENT;
+    const uint32_t fmt = DVZ_FORMAT_R32_SFLOAT;
+    const uint64_t bgl = 9001, sampler = 9002;
+    uint64_t depth_a = 0, depth_b = 0, again = 0;
+    AT(_runtime_resolve_texture_2d(emitter, stream, "test.depth.a", 21, 21, fmt, usage, 1, &depth_a));
+    AT(_runtime_resolve_texture_2d(emitter, stream, "test.depth.b", 40, 30, fmt, usage, 1, &depth_b));
+    AT(depth_a != 0 && depth_b != 0 && depth_a != depth_b);
+
+    DvzSceneVisualBindDesc occ = {0};
+    occ.scene_occlusion_depth_texture_id = depth_a;
+    occ.scene_occlusion = (DvzSceneOcclusionDesc){
+        DVZ_STRUCT_INIT_FIELDS(DvzSceneOcclusionDesc), .enabled = true};
+    occ.scene_occlusion_origin[0] = occ.scene_occlusion_origin[1] = 10;
+    uint64_t bg = 0, bg2 = 0;
+    uint32_t start = dvz_drp2_stream_count(stream);
+    AT(_resolve_scene_occlusion_bind_group(emitter, stream, bgl, sampler, &occ, &bg));
+    AT(bg != 0 && _test_bind_group_creates(stream, start, bg) == 1);
+    start = dvz_drp2_stream_count(stream);
+    AT(_resolve_scene_occlusion_bind_group(emitter, stream, bgl, sampler, &occ, &bg2));
+    AT(bg2 == bg && _test_bind_group_creates(stream, start, bg) == 0);
+
+    // Each same-id replacement, including a return to the first extent, recreates the group.
+    const struct
+    {
+        uint32_t width, height, samples;
+    } replacements[] = {{22, 21, 1}, {22, 21, 4}, {21, 21, 1}};
+    for (uint32_t r = 0; r < DVZ_ARRAY_COUNT(replacements); r++)
+    {
+        AT(_runtime_resolve_texture_2d(
+            emitter, stream, "test.depth.a", replacements[r].width, replacements[r].height, fmt,
+            usage, replacements[r].samples, &again));
+        AT(again == depth_a);
+        start = dvz_drp2_stream_count(stream);
+        AT(_resolve_scene_occlusion_bind_group(emitter, stream, bgl, sampler, &occ, &bg2));
+        AT(bg2 == bg && _test_bind_group_creates(stream, start, bg) == 1);
+    }
+    // An unrelated replacement leaves the group alone.
+    AT(_runtime_resolve_texture_2d(emitter, stream, "test.depth.b", 41, 30, fmt, usage, 1, &again));
+    start = dvz_drp2_stream_count(stream);
+    AT(_resolve_scene_occlusion_bind_group(emitter, stream, bgl, sampler, &occ, &bg2));
+    AT(_test_bind_group_creates(stream, start, bg) == 0);
+
+    // A borrowed consumer (O - C = 10) and an owned consumer (O - C = 0) of one product.
+    DvzSceneVisualBindDesc owned = occ;
+    owned.sampled_consumer_key = UINT64_C(0xabcdef);
+    owned.scene_occlusion_origin[0] = owned.scene_occlusion_origin[1] = 0;
+    uint64_t bg_owned = 0;
+    start = dvz_drp2_stream_count(stream);
+    AT(_resolve_scene_occlusion_bind_group(emitter, stream, bgl, sampler, &occ, &bg2));
+    AT(_resolve_scene_occlusion_bind_group(emitter, stream, bgl, sampler, &owned, &bg_owned));
+    AT(bg_owned != 0 && bg_owned != bg);
+    const DvzDrp2Command* w0 = _test_nth_write(stream, start, sizeof(DvzSceneOcclusionUniform), 0);
+    const DvzDrp2Command* w1 = _test_nth_write(stream, start, sizeof(DvzSceneOcclusionUniform), 1);
+    ANN(w0);
+    ANN(w1);
+    AT(w0->u.write_buffer.buffer_id != w1->u.write_buffer.buffer_id);
+    AT(((const DvzSceneOcclusionUniform*)w0->u.write_buffer.data_raw)->viewport[0] == 10);
+    AT(((const DvzSceneOcclusionUniform*)w1->u.write_buffer.data_raw)->viewport[0] == 0);
+    // A fractional origin is rejected, never rounded.
+    DvzSceneVisualBindDesc fractional = owned;
+    fractional.scene_occlusion_origin[0] = 10.5f;
+    AT(!_resolve_scene_occlusion_bind_group(emitter, stream, bgl, sampler, &fractional, &bg2));
+
+    // One volume visual attached to two panels samples two depth products in the same frame.
+    DvzSceneVisualBindDesc vol[3] = {0};
+    vol[0].volume_texture_id = 9100;
+    vol[0].volume_depth_texture_id = depth_a;
+    vol[0].sampled_panel_origin[0] = vol[0].sampled_panel_origin[1] = 10;
+    vol[1] = vol[0];
+    vol[1].volume_depth_texture_id = depth_b;
+    vol[1].sampled_panel_origin[0] = vol[1].sampled_panel_origin[1] = 0;
+    // A third consumer reads the first product from its own owned grid.
+    vol[2] = vol[0];
+    vol[2].sampled_consumer_key = UINT64_C(0x1234);
+    vol[2].sampled_panel_origin[0] = 5;
+    vol[2].sampled_panel_origin[1] = 7;
+    uint64_t vol_bg[3] = {0};
+    start = dvz_drp2_stream_count(stream);
+    for (uint32_t v = 0; v < 3; v++)
+        AT(_resolve_volume_bind_group(emitter, stream, bgl, sampler, &vol[v], &vol_bg[v]));
+    AT(vol_bg[0] != vol_bg[1] && vol_bg[0] != vol_bg[2] && vol_bg[1] != vol_bg[2]);
+    const DvzDrp2Command* vw[3] = {0};
+    for (uint32_t v = 0; v < 3; v++)
+    {
+        vw[v] = _test_nth_write(stream, start, sizeof(DvzSceneVolumeUniform), v);
+        ANN(vw[v]);
+        const DvzSceneVolumeUniform* uniform =
+            (const DvzSceneVolumeUniform*)vw[v]->u.write_buffer.data_raw;
+        ANN(uniform);
+        AT(uniform->texture_params[1] == vol[v].sampled_panel_origin[0]);
+        AT(uniform->texture_params[2] == vol[v].sampled_panel_origin[1]);
+    }
+    AT(vw[0]->u.write_buffer.buffer_id != vw[1]->u.write_buffer.buffer_id);
+    AT(vw[0]->u.write_buffer.buffer_id != vw[2]->u.write_buffer.buffer_id);
+    AT(vw[1]->u.write_buffer.buffer_id != vw[2]->u.write_buffer.buffer_id);
+
+    // Replacing the first depth product recreates only the groups that sample it.
+    AT(_runtime_resolve_texture_2d(emitter, stream, "test.depth.a", 30, 30, fmt, usage, 1, &again));
+    AT(again == depth_a);
+    start = dvz_drp2_stream_count(stream);
+    for (uint32_t v = 0; v < 3; v++)
+        AT(_resolve_volume_bind_group(emitter, stream, bgl, sampler, &vol[v], &bg2));
+    AT(_test_bind_group_creates(stream, start, vol_bg[0]) == 1);
+    AT(_test_bind_group_creates(stream, start, vol_bg[1]) == 0);
+    AT(_test_bind_group_creates(stream, start, vol_bg[2]) == 1);
+
+    dvz_drp2_stream_destroy(stream);
+    dvz_frame_plan_emitter_destroy(emitter);
     return 0;
 }
 
@@ -4921,8 +6548,12 @@ int test_scene_gtao_runtime_lowering(TstContext* suite, const TstCase* item)
         {
             found_gtao_bind_group =
                 found_gtao_bind_group || cmd->u.create_bind_group.entry_count == 5;
+            // Ambient consumers bind visibility, sampler, and their O - C mapping uniform.
+            const char* label = dvz_drp2_stream_label(stream, cmd->u.create_bind_group.id);
             found_ambient_bind_group =
-                found_ambient_bind_group || cmd->u.create_bind_group.entry_count == 2;
+                found_ambient_bind_group ||
+                (label != NULL && strstr(label, "_bg_ambient_visibility_") != NULL &&
+                 cmd->u.create_bind_group.entry_count == 3);
         }
     }
     AT(found_raw_visibility_texture);
@@ -7198,7 +8829,8 @@ int test_scene_visual_alpha_mode_emits_depth_peel_drp2(TstContext* suite, const 
         }
     }
     AT(resized_front_accum);
-    AT(!explicit_composite_bind_group_rebuild);
+    // Sampled groups must follow same-id texture replacement on every backend.
+    AT(explicit_composite_bind_group_rebuild);
 
     DvzDrp2RuntimeConfig runtime_cfg = dvz_drp2_runtime_vklite_config(NULL, NULL);
     runtime_cfg.semantic_only = true;
@@ -7710,7 +9342,8 @@ int test_scene_visual_alpha_mode_emits_wboit_drp2(TstContext* suite, const TstCa
             (command->u.create_bind_group.entries[0].resource_id == resized_accum_texture_id &&
              command->u.create_bind_group.entries[1].resource_id == resized_weight_texture_id);
     }
-    AT(!explicit_resolve_bind_group_rebuild);
+    // Sampled groups must follow same-id texture replacement on every backend.
+    AT(explicit_resolve_bind_group_rebuild);
 
     DvzDrp2RuntimeConfig runtime_cfg = dvz_drp2_runtime_vklite_config(NULL, NULL);
     runtime_cfg.semantic_only = true;
@@ -7927,6 +9560,53 @@ static int _test_scene_drp2_ordered_draw_contracts(TstContext* suite)
     render.u.render.visual_count = 3;
     dvz_diagnostic_report_init(&report);
     AT(_scene_frame_plan_drp2_contracts_validate(&plan, stream, &report));
+    dvz_drp2_stream_destroy(stream);
+
+    // Empty raster work is omitted only with exact target facts; nonempty omissions still fail.
+    render.u.render.desc = (DvzPanelDesc){0,0,1,1};
+    render.u.render.has_plot_desc = true;
+    render.u.render.plot_desc = (DvzPanelDesc){1,0,0,1};
+    render.u.render.draw_span_count = 3;
+    render.u.render.draw_spans = spans;
+    render.u.render.visual_count = 2;
+    metadata[0].viewport_rect = DVZ_FRAME_PLAN_VIEWPORT_PANEL;
+    metadata[0].clip_rect = DVZ_FRAME_PLAN_CLIP_RECT_PANEL;
+    metadata[1].viewport_rect = DVZ_FRAME_PLAN_VIEWPORT_PLOT;
+    metadata[1].clip_rect = DVZ_FRAME_PLAN_CLIP_RECT_PLOT;
+    DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+    stream = dvz_drp2_stream();
+    ANN(stream);
+    AT(dvz_drp2_stream_set_label(stream, 7, "ordered-contract"));
+    AT(dvz_drp2_stream_begin_render_pass(stream, 7, 1, 2));
+    AT(dvz_drp2_stream_draw_indexed(stream, 7, 6, 1, 0, 0, 0));
+    AT(dvz_drp2_stream_draw_indexed(stream, 7, 6, 1, 6, 0, 0));
+    AT(dvz_drp2_stream_end_render_pass(stream, 7));
+    dvz_diagnostic_report_init(&report);
+    AT(_scene_frame_plan_drp2_contracts_validate_ex(&plan, stream, &cfg, &report));
+    dvz_diagnostic_report_init(&report);
+    AT(!_scene_frame_plan_drp2_contracts_validate(&plan, stream, &report));
+    spans[3] = spans[1];
+    render.u.render.draw_span_count = 4;
+    dvz_diagnostic_report_init(&report);
+    AT(_scene_frame_plan_drp2_contracts_validate_ex(&plan, stream, &cfg, &report));
+    render.u.render.draw_span_count = 3;
+    DvzFramePlanDrawSpan first = spans[0];
+    spans[0] = spans[1];
+    spans[1] = first;
+    dvz_diagnostic_report_init(&report);
+    AT(_scene_frame_plan_drp2_contracts_validate_ex(&plan, stream, &cfg, &report));
+    // Dropping one of the visible spans remains an error even alongside empty work.
+    const DvzDrp2Command saved = stream->commands[2];
+    stream->commands[2] = stream->commands[3];
+    stream->count = 3;
+    dvz_diagnostic_report_init(&report);
+    AT(!_scene_frame_plan_drp2_contracts_validate_ex(&plan, stream, &cfg, &report));
+    stream->commands[2] = saved;
+    stream->count = 4;
+    metadata[1].viewport_rect = DVZ_FRAME_PLAN_VIEWPORT_PANEL;
+    metadata[1].clip_rect = DVZ_FRAME_PLAN_CLIP_RECT_PANEL;
+    dvz_diagnostic_report_init(&report);
+    AT(!_scene_frame_plan_drp2_contracts_validate_ex(&plan, stream, &cfg, &report));
     dvz_drp2_stream_destroy(stream);
     return 0;
 }

@@ -934,6 +934,8 @@ typedef struct DvzFramePlanDrawSpan
 
 typedef struct DvzFramePlanVisualMeta
 {
+    // Retained source attachment identity; zero for synthetic fixture/query metadata.
+    uint64_t source_attach_serial;
     bool has_metadata;
     DvzFramePlanClipRect clip_rect;
     DvzFramePlanViewportRect viewport_rect;
@@ -952,6 +954,10 @@ typedef struct DvzFramePlanVisualMeta
     bool has_item_range;
     uint32_t item_range_first;
     uint32_t item_range_count;
+    /* Storage-pulled quads: logical item count drawn from vertex-stage storage rows (0 when the
+     * visual uses vertex inputs) and the items per storage window. */
+    uint32_t storage_item_count;
+    uint32_t storage_window_items;
     DvzAlphaMode alpha_mode;
     bool depth_test_enabled;
     DvzCompareOp depth_compare_op;
@@ -1070,6 +1076,9 @@ struct DvzFramePlanNode
             bool external;         /* register only; resource is provided by the live runtime */
             uint32_t buffer_usage; /* optional DRP2 buffer-usage mask (0 = vertex default) */
             uint32_t item_stride;  /* optional element stride, used by index buffers */
+            /* Optional buffer allocation size; the buffer is allocated at least this large
+             * (bounded by the device max buffer size) so appends reuse it. 0 = exact size. */
+            uint64_t buffer_capacity;
             /* Optional primitive topology hint, propagated to the converter resource entry.
              * UINT32_MAX = unspecified (default; used by POINT and other typed families). */
             uint32_t topology;

@@ -258,7 +258,32 @@ Standard — see `SHARED_ATTRIBUTES.md`. Default: `screen`.
 
 In stroked lowering, an edge touching a non-finite row has no coverage. Adjacency stops at that row, finite runs use the authored caps, and queries retain the original edge IDs. An isolated finite point between invalid rows has no segment; an explicitly authored finite point-only subpath keeps its existing dot behaviour. A closed-ring sentinel still joins its adjacent finite runs when a different row breaks the ring. Endpoint gaps apply only at the authored subpath ends; an invalid end has no endpoint gap. Empty finite geometry has neither coverage nor query hits.
 
-These rules are qualified for the stroked lane. Thin line-strip lowering remains unqualified for non-finite positions; callers should supply finite runs or use the stroked lane.
+These rules are qualified for the stroked lane. The default line strip used without `line_width` remains unqualified for non-finite positions, and it connects consecutive subpaths. Callers should supply finite runs, use the stroked lane, or request `DVZ_PATH_LINE_THIN`.
+
+
+## Line Modes
+
+Status: normative for `DVZ_PATH_LINE_STROKED` and `DVZ_PATH_LINE_THIN`. `DVZ_PATH_LINE_ENVELOPE` and `DVZ_PATH_LINE_AUTO` are reserved; the setter rejects them and leaves the mode unchanged.
+
+| Mode | Draws | Ignores | Queries |
+|---|---|---|---|
+| `STROKED` (default) | The stroked lane with `line_width`, otherwise the primitive line strip. | — | Unchanged |
+| `THIN` | One `LINE_LIST` pair per finite authored segment over the retained positions, one physical pixel wide, rasterized by the backend without anti-aliasing. | `line_width`, caps, joins, endpoint gaps | Item targets return the stroked authored segment ID |
+
+Rules:
+
+- The visual owns the requested mode (`dvz_path_set_line_mode()`). Mode changes follow the usual mutation guards and re-upload from retained data. No mode is chosen implicitly and no data is dropped.
+- `THIN` uses the stroked gap rule: a row with a non-finite x, y or z is a gap. A segment joins rows `i` and `i + 1` of one subpath only when both are finite, so `THIN` never connects across a gap or a subpath boundary. Isolated finite rows draw nothing.
+- Segment IDs count every authored segment of every subpath in order, finite or not, as the stroked query does. Segments whose two endpoints have alpha 0 report no identity.
+- `THIN` needs CPU-resident `vec3` positions and does not support item ranges. If the index cannot be built, for example when subpath lengths do not cover the rows, the emission fails rather than drawing a stale or unindexed list.
+- Each mode keeps its derived upload pending until a successful emission carries it: the index for `THIN`, the stroke buffers for `STROKED`. A failed emission does not consume it, whether the failure comes after the frame plan was built or from an upload that could not be added to the plan. An emitter reset makes it pending again. Subpath and endpoint-gap updates follow this rule like data updates. A thin path reports no pending work for stroke-only state such as caps or endpoint gaps.
+
+Status (`dvz_panel_path_line_status()`) is per (panel, visual) attachment and is versioned by `struct_size`:
+
+- It is committed only by a successful figure emission and records that emission's `emit_serial`. A failed emission leaves it unchanged. Before the first emission that draws the attachment, `reason` is `NOT_EMITTED`.
+- A new attachment starts at `NOT_EMITTED`. The lookup fails for a visual attached to the panel zero times or more than once.
+- An emitter reset keeps the status and sets `GPU_STATE_DROPPED`; the next commit clears it.
+- `submitted_samples` counts position rows; `submitted_segments` counts segments sent to the rasterizer: stroked segments, every strip pair including gap pairs, or finite thin pairs. `submitted_runs` counts finite runs of at least two rows. `columns` counts the physical pixel columns the attachment's draw covers: its viewport (panel, plot or target) clipped by its scissor (panel or plot), with a column counted when its pixel center is inside. It uses the actual emission target grid and the emitted viewport/scissor, including target-size changes that leave the logical figure size unchanged. Envelope counts and `SPAN_KNOWN` stay zero until the envelope lands.
 
 
 ## Variant Axes

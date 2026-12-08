@@ -146,7 +146,7 @@ add_test(NAME dvztest_scheduler COMMAND dvztest_scheduler)
 # -------------------------------------------------------------------------------------------------
 
 # All module C/C++ test sources.
-file(GLOB_RECURSE DVZ_MODULE_TEST_SOURCES
+file(GLOB_RECURSE DVZ_MODULE_TEST_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/../src/*/tests/*.c*"
 )
 

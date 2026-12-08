@@ -264,6 +264,43 @@ def _failures() -> list[str]:
                 "distance == 0.0 && include_zero != 0u" not in wgsl:
             failures.append(f"WGSL mesh clip predicate missing: {stem}")
 
+    # Pulled segments: set 1 bindings 5-8 hold the start, end, color-or-id and width rows read by
+    # vertex_index >> 2 (DVZ_SCENE_SHADER_BINDING_STORAGE_INPUT_0); no vertex attribute remains.
+    for name, slot in [("segment.vert", "colorRows"), ("segment_query_u32.vert", "idRows")]:
+        text = (GLSL_DIR / name).read_text(encoding="utf8")
+        tokens = ["set = 1, binding = 5) readonly buffer", "set = 1, binding = 6) readonly buffer",
+                  "set = 1, binding = 7) readonly buffer", "set = 1, binding = 8) readonly buffer",
+                  slot, "uint(gl_VertexIndex) >> 2", "gl_VertexIndex & 3"]
+        if not all(token in text for token in tokens) or re.search(r"layout\(location = \d+\) in ", text):
+            failures.append(f"GLSL pulled segment layout differs: {name}")
+    for name, slot in [("segment.vert.wgsl", "segment_color_rows"),
+                       ("segment_query_u32.vert.wgsl", "segment_id_rows")]:
+        text = (WGSL_DIR / name).read_text(encoding="utf8")
+        tokens = [f"@group(1) @binding({b}) var<storage, read>" for b in range(5, 9)]
+        tokens += [slot, "segment_pull(vertex_index >> 2u)", "vertex_index & 3u"]
+        if not all(token in text for token in tokens) or "@location(0) position_start" in text:
+            failures.append(f"WGSL pulled segment layout differs: {name}")
+    # Owned GTAO products are padded panel allocations. Reconstruction must use the geometry
+    # viewport in product pixels, and every consumer must read texels through its origin O - C
+    # (binding 2 of the ambient-visibility group) instead of rescaling viewport UVs.
+    gtao = (GLSL_DIR / "gtao.frag").read_text(encoding="utf8")
+    if "gtao.viewport.xy" not in gtao or "geometryViewportExtent()" not in gtao or \
+            "/ max(vec2(size), vec2(1.0))" in gtao:
+        failures.append("GTAO reconstruction does not use the product-local geometry viewport")
+    if "gtao.viewport.zw" not in (GLSL_DIR / "gtao_denoise.frag").read_text(encoding="utf8"):
+        failures.append("GTAO denoise projection does not use the product-local geometry viewport")
+    ambient_consumers = [
+        ("scene_material.glsl", "layout(set = 3, binding = 2) uniform AmbientVisibilityMapping",
+         "gl_FragCoord.xy - ambientVisibilityMapping.origin.xy"),
+        ("gtao_visibility_present.frag",
+         "layout(set = 0, binding = 2) uniform AmbientVisibilityMapping",
+         "gl_FragCoord.xy - ambientMapping.origin.xy"),
+    ]
+    for name, binding, read in ambient_consumers:
+        text = (GLSL_DIR / name).read_text(encoding="utf8")
+        if binding not in text or read not in text or "localUv * vec2(extent)" in text:
+            failures.append(f"ambient visibility consumer bypasses its product origin: {name}")
+
     # Stroked paths: binding 5 packs the segment's widths and its neighbours' widths at the
     # joints (DVZ_PATH_VERTEX_WIDTH_FLOATS); render and query stages must read the same layout.
     for name in ["path.vert", "path_query_u32.vert"]:

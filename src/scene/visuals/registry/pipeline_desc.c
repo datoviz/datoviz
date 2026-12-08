@@ -230,7 +230,8 @@ void _scene_visual_pipeline_desc_apply_pass_policy(
     {
         pipeline->needs_image_layout = false;
         pipeline->needs_glyph_layout = false;
-        pipeline->needs_material_layout = false;
+        // Storage-pulled inputs live in the material set, so a pulled pipeline keeps it.
+        pipeline->needs_material_layout = pipeline->storage_input_count > 0;
         pipeline->needs_scene_occlusion_layout = false;
         pipeline->has_depth_state = true;
         pipeline->depth_write_enabled = true;

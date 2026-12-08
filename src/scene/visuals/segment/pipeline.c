@@ -20,6 +20,7 @@
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_visual_pipeline_internal.h"
+#include "stroke/internal.h"
 
 
 
@@ -62,15 +63,10 @@ bool _scene_segment_visual_pipeline_desc(
         out->depth_compare_op = DVZ_COMPARE_OP_ALWAYS;
     }
 
-    out->vertex_buffer_count = 4;
-    out->binding_count = 4;
-    out->attr_count = 4;
-    _scene_visual_pipeline_attr(out, 0, 0, 0, DVZ_FORMAT_R32G32B32_SFLOAT, 3 * sizeof(float));
-    _scene_visual_pipeline_attr(out, 1, 1, 1, DVZ_FORMAT_R32G32B32_SFLOAT, 3 * sizeof(float));
-    _scene_visual_pipeline_attr(out, 2, 2, 2, DVZ_FORMAT_R8G8B8A8_UNORM, 4 * sizeof(uint8_t));
-    _scene_visual_pipeline_attr(out, 3, 3, 3, DVZ_FORMAT_R32_SFLOAT, sizeof(float));
+    _stroke_pull_pipeline_layout(out);
     out->needs_common_layout = caps.uses_common_set;
-    out->needs_material_layout = caps.needs_material_layout;
+    // The pulled inputs are bound in the material set.
+    out->needs_material_layout = true;
     _scene_visual_pipeline_apply_standard_depth_state(
         &caps, pass_needs_depth, wboit_accumulation, alpha_mode, visual->depth_compare_op, out);
     return true;

@@ -50,6 +50,35 @@ static DvzDrp2ColorRole _drp2_color_role(DvzColorRole role)
 }
 
 
+
+/**
+ * Return the allocation size of a buffer upload with a capacity hint.
+ *
+ * The hint is used as is when it fits the device. A hint beyond the device limit is clamped to
+ * a terminal capacity: the largest whole number of rows that fits, so appends up to the limit
+ * keep reusing one buffer and its bind groups instead of growing to each new exact size. Rows
+ * whose stride is not a multiple of 4 bytes keep the exact size.
+ *
+ * @param capacity_bytes the capacity hint
+ * @param item_stride the row stride, 0 when unknown
+ * @param logical_bytes the uploaded content size, within the device limit
+ * @param max_buffer_size the device limit, 0 when unlimited
+ * @return the allocation size, at least the content size
+ */
+static uint64_t _upload_capacity_bytes(
+    uint64_t capacity_bytes, uint32_t item_stride, uint64_t logical_bytes,
+    uint64_t max_buffer_size)
+{
+    if (max_buffer_size == 0 || capacity_bytes <= max_buffer_size)
+        return capacity_bytes > logical_bytes ? capacity_bytes : logical_bytes;
+    if (item_stride == 0 || item_stride % 4u != 0)
+        return logical_bytes;
+    uint64_t terminal = max_buffer_size - max_buffer_size % item_stride;
+    return terminal > logical_bytes ? terminal : logical_bytes;
+}
+
+
+
 /**
  * Emit runtime-mode upload commands.
  *
@@ -227,13 +256,40 @@ bool _emitter_emit_upload(
     uint64_t buffer_size = 0;
     if (_dvz_add_u64_overflows(node->u.upload.byte_offset, node->u.upload.byte_size, &buffer_size))
         return false;
+    uint32_t usage =
+        node->u.upload.buffer_usage != 0
+            ? node->u.upload.buffer_usage
+            : (DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_VERTEX);
+    // Logical content that does not fit the device is refused, never truncated.
+    if (emitter->max_buffer_size != 0 && buffer_size > emitter->max_buffer_size)
+        return false;
+    // A capacity hint pads the allocation so later appends reuse the buffer and its bindings.
+    uint64_t alloc_size = buffer_size;
+    if (node->u.upload.buffer_capacity > alloc_size)
+        alloc_size = _upload_capacity_bytes(
+            node->u.upload.buffer_capacity, node->u.upload.item_stride, buffer_size,
+            emitter->max_buffer_size);
 
     bool is_new = false;
     ResourceId* resource =
         _resource_entry(&emitter->resources, node->u.upload.resource_id, &is_new);
     if (resource == NULL)
         return false;
-    if (!_resource_ensure_byte_size(&emitter->resources, resource, buffer_size, &is_new))
+    // One resource may back a vertex buffer and a storage buffer across representations (a
+    // vector switching between straight and curved strokes). A buffer created without a usage
+    // the upload now needs is recreated, keeping its earlier usages and size so existing
+    // bindings stay valid. Only storage transitions are upgraded; other uploads keep their
+    // historical create-once behaviour.
+    if (!is_new && resource->byte_size > 0 && resource->usage != 0 &&
+        (resource->usage & usage) != usage &&
+        ((resource->usage | usage) & DVZ_DRP2_BUFFER_USAGE_STORAGE) != 0)
+    {
+        usage |= resource->usage;
+        if (resource->byte_size > alloc_size)
+            alloc_size = resource->byte_size;
+        is_new = true;
+    }
+    if (!_resource_ensure_byte_size(&emitter->resources, resource, alloc_size, &is_new))
         return false;
 
     dvz_strlcpy(resource->data_tag, node->u.upload.data_tag, sizeof(resource->data_tag));
@@ -246,15 +302,11 @@ bool _emitter_emit_upload(
         resource->has_logical_extent = node->u.upload.metadata.has_logical_extent;
     }
     resource->logical_byte_size = buffer_size;
-    resource->usage = node->u.upload.buffer_usage;
+    resource->usage = usage;
     resource->item_stride = node->u.upload.item_stride;
     if (node->u.upload.topology != UINT32_MAX)
         resource->topology = node->u.upload.topology;
     uint64_t id = resource->id;
-    uint32_t usage =
-        node->u.upload.buffer_usage != 0
-            ? node->u.upload.buffer_usage
-            : (DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_VERTEX);
     if (emitter->resources.first_vertex_buffer_id == 0)
         emitter->resources.first_vertex_buffer_id = id;
     *out_id = id;
@@ -262,7 +314,7 @@ bool _emitter_emit_upload(
     if (node->u.upload.external)
         return true;
 
-    if (is_new && !dvz_drp2_stream_create_buffer(stream, id, buffer_size, usage))
+    if (is_new && !dvz_drp2_stream_create_buffer(stream, id, resource->byte_size, usage))
         return false;
 
     if (node->u.upload.data != NULL)

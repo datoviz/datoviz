@@ -19,6 +19,8 @@
 #include "_assertions.h"
 #include "_visual_pipeline_internal.h"
 #include "registry/registry.h"
+#include "scene_emit/visual_lowering.h"
+#include "stroke/derived_upload.h"
 
 
 
@@ -47,6 +49,40 @@ static bool _vector_uses_path_stroke(const DvzVisual* visual)
 /*************************************************************************************************/
 /*  Functions                                                                                    */
 /*************************************************************************************************/
+
+/**
+ * Report pending uploads only for the vector representation that will be drawn.
+ *
+ * The inactive representation's cache is ignored. The drawn one is pending while its CPU cache
+ * is dirty: one emission settles it, even for an unusable source. While the current source is
+ * usable, it is also pending while its bundle is uncommitted, the other representation owns the
+ * shared resources, or the vector's material params are not uploaded. Those states wait for a
+ * usable source, checked fresh rather than from the last decision, and the source edit that makes
+ * it usable requests the frame by itself.
+ *
+ * @param visual retained vector visual
+ * @return whether its active derived geometry or material needs emission
+ */
+bool _scene_vector_visual_derived_upload_pending(const DvzVisual* visual)
+{
+    ANN(visual);
+    const DvzVectorState* vector = &_visual_family_state(visual)->vector;
+    bool curved = _vector_uses_path_stroke(visual);
+    if (curved ? vector->path_gpu.dirty : vector->stroke_gpu.dirty)
+        return true;
+    if (!_scene_visual_source_usable(visual))
+        return false;
+    // A representation whose resources the other one overwrote must upload again, even when
+    // no attribute is dirty.
+    uint64_t resident = curved ? vector->path_gpu.resident_generation
+                               : vector->stroke_gpu.resident_generation;
+    bool uncommitted =
+        curved ? _path_stroke_upload_uncommitted(visual) : _stroke_quad_upload_uncommitted(visual);
+    return uncommitted || resident != vector->resource_generation ||
+           _visual_family_state(visual)->material_params_dirty;
+}
+
+
 
 /**
  * Resolve vector visual lowering facts.

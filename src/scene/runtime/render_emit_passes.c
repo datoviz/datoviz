@@ -76,115 +76,105 @@ static uint32_t _render_pass_color_target_formats(
 }
 
 
-static uint32_t _rect_u32(float value) { return value > 0.0f ? (uint32_t)(value + 0.5f) : 0; }
-
-
-
 /**
- * Resolve one internal graph resource to its exact attachment-local extent.
+ * Convert one snapped rectangle to a DRP2 render area.
  *
- * @param plan source FramePlan
- * @param resource graph resource descriptor
- * @param depth recursive resource-reference depth
- * @param target_width borrowed target width
- * @param target_height borrowed target height
- * @param width output width
- * @param height output height
- * @return whether the local extent was resolved
+ * @param rect snapped attachment-space rectangle
+ * @param area output x, y, width, height
+ * @return whether every edge is finite, nonnegative, and within the supported raster extent
  */
-static bool _graph_resource_local_extent(
-    const DvzFramePlan* plan, const DvzFrameGraphResource* resource, uint32_t depth,
-    uint32_t target_width, uint32_t target_height, uint32_t* width, uint32_t* height)
+static bool _render_area_from_rect(DvzPanelDesc rect, uint32_t area[4])
 {
-    ANN(plan);
-    ANN(resource);
-    ANN(width);
-    ANN(height);
-    if (depth > plan->graph_resource_count)
-        return false;
-    if (resource->extent_kind == DVZ_FRAME_GRAPH_EXTENT_PANEL ||
-        resource->extent_kind == DVZ_FRAME_GRAPH_EXTENT_FIXED)
-    {
-        *width = resource->width;
-        *height = resource->height;
-        return *width > 0 && *height > 0;
-    }
-    if (resource->extent_kind == DVZ_FRAME_GRAPH_EXTENT_FIGURE)
-    {
-        *width = target_width;
-        *height = target_height;
-        return *width > 0 && *height > 0;
-    }
-    if (resource->extent_kind != DVZ_FRAME_GRAPH_EXTENT_RESOURCE_REF ||
-        resource->extent_resource_id[0] == '\0')
-        return false;
-    const DvzFrameGraphResource* source =
-        _graph_resource_by_id(plan, resource->extent_resource_id);
-    if (source == NULL || source == resource)
-        return false;
-    return _graph_resource_local_extent(
-        plan, source, depth + 1, target_width, target_height, width, height);
+    ANN(area);
+    return _scene_raster_edge_u32(rect.x, &area[0]) && _scene_raster_edge_u32(rect.y, &area[1]) &&
+           _scene_raster_edge_u32(rect.width, &area[2]) &&
+           _scene_raster_edge_u32(rect.height, &area[3]);
 }
 
 
 
 /**
- * Resolve one typed pass rectangle in attachment coordinates.
- *
- * @param plan source FramePlan
- * @param graph_pass typed graph pass
- * @param render render node
- * @param cfg emission configuration
- * @param out output attachment-space rectangle
- * @param borrowed_target output whether the first attachment is borrowed or figure-sized
- * @return whether the rectangle was resolved
- */
-static bool _graph_render_rect(
-    const DvzFramePlan* plan, const DvzFrameGraphPass* graph_pass, const DvzFramePlanNode* render,
-    const DvzFramePlanEmitConfig* cfg, DvzPanelDesc* out, bool* borrowed_target)
-{
-    ANN(plan);
-    ANN(render);
-    ANN(out);
-    ANN(borrowed_target);
-    *borrowed_target = true;
-    *out = _render_desc_framebuffer_rect(&render->u.render.desc, cfg);
-    if (graph_pass == NULL || graph_pass->color_attachment_count == 0)
-        return true;
-    const DvzFrameGraphResource* resource =
-        _graph_resource_by_id(plan, graph_pass->color_attachments[0].resource_id);
-    if (resource == NULL)
-        return false;
-    if (resource->kind == DVZ_FRAME_GRAPH_RESOURCE_EXTERNAL_TARGET ||
-        resource->lifetime == DVZ_FRAME_GRAPH_RESOURCE_LIFETIME_BORROWED ||
-        resource->extent_kind == DVZ_FRAME_GRAPH_EXTENT_FIGURE)
-        return true;
-    uint32_t width = 0;
-    uint32_t height = 0;
-    uint32_t target_width = 0;
-    uint32_t target_height = 0;
-    _emit_target_extent(cfg, &target_width, &target_height);
-    if (!_graph_resource_local_extent(
-            plan, resource, 0, target_width, target_height, &width, &height))
-        return false;
-    *borrowed_target = false;
-    *out = (DvzPanelDesc){.x = 0, .y = 0, .width = (float)width, .height = (float)height};
-    return true;
-}
-
-
-
-/**
- * Return a figure-size raster target for legacy render paths.
+ * Return the figure-sized raster target used by borrowed and legacy render paths.
  *
  * @param cfg emission configuration
- * @return attachment dimensions in figure coordinates
+ * @return attachment facts whose grid is the global framebuffer
  */
 static DvzSceneRasterTarget _figure_raster_target(const DvzFramePlanEmitConfig* cfg)
 {
     DvzSceneRasterTarget target = {0};
     _emit_target_extent(cfg, &target.width, &target.height);
+    target.global_width = target.width;
+    target.global_height = target.height;
     return target;
+}
+
+
+
+/**
+ * Resolve the shader origin for one texture sampled by a consumer attachment.
+ *
+ * @param plan source FramePlan
+ * @param resource sampled graph resource, or NULL when sampled through the consumer grid
+ * @param render consumer render node
+ * @param cfg emission configuration
+ * @param consumer consumer attachment facts
+ * @param out output origin O - C in consumer attachment pixels
+ * @return whether the producer placement shares the consumer's unit-scale global grid
+ */
+static bool _sampled_resource_origin(
+    const DvzFramePlan* plan, const DvzFrameGraphResource* resource,
+    const DvzFramePlanNode* render, const DvzFramePlanEmitConfig* cfg,
+    DvzSceneRasterTarget consumer, float out[2])
+{
+    ANN(plan);
+    ANN(out);
+    out[0] = out[1] = 0;
+    if (resource == NULL)
+        return true;
+    DvzSceneRasterPlacement placement = {0};
+    return _graph_resource_placement(plan, resource, render, cfg, &placement) &&
+           _scene_raster_sampled_origin(placement, consumer, out);
+}
+
+
+
+/**
+ * Return a stable identity for an owned consumer attachment.
+ *
+ * Sampled-product parameters depend on the consumer origin. Keying them by the consumer's first
+ * color attachment keeps simultaneous consumers apart without minting a key per origin value.
+ *
+ * @param raster_target consumer attachment facts
+ * @param pass consumer graph pass, or NULL
+ * @return nonzero identity for an owned attachment, zero for the global framebuffer grid
+ */
+static uint64_t
+_sampled_consumer_key(DvzSceneRasterTarget raster_target, const DvzFrameGraphPass* pass)
+{
+    if (!raster_target.panel_local || pass == NULL || pass->color_attachment_count == 0)
+        return 0;
+    uint64_t hash = UINT64_C(1469598103934665603);
+    for (const char* c = pass->color_attachments[0].resource_id; *c != '\0'; c++)
+        hash = (hash ^ (uint8_t)*c) * UINT64_C(1099511628211);
+    return hash != 0 ? hash : UINT64_C(1);
+}
+
+
+
+/**
+ * Return the depth attachment resource of a graph pass.
+ *
+ * @param plan source FramePlan
+ * @param pass graph pass, or NULL
+ * @return depth resource, or NULL when the pass has none
+ */
+static const DvzFrameGraphResource*
+_graph_pass_depth_resource(const DvzFramePlan* plan, const DvzFrameGraphPass* pass)
+{
+    ANN(plan);
+    if (pass == NULL || !pass->has_depth_attachment)
+        return NULL;
+    return _graph_resource_by_id(plan, pass->depth_attachment.resource_id);
 }
 
 
@@ -213,35 +203,42 @@ static bool _render_panel_raster_empty(
 
 
 /**
- * Resolve the dimensions and coordinate convention of a typed pass attachment.
+ * Resolve the actual extent and global origin of a typed pass attachment.
+ *
+ * The first color attachment defines the pass raster grid. Borrowed and figure-sized
+ * attachments use the global framebuffer grid. Owned allocations keep their retained origin.
  *
  * @param plan source FramePlan
  * @param graph_pass typed graph pass
  * @param render render node
  * @param cfg emission configuration
- * @return actual attachment dimensions, with zero extents on resolution failure
+ * @return actual attachment facts, with zero extents on resolution failure
  */
 DvzSceneRasterTarget _scene_frame_plan_raster_target(
     const DvzFramePlan* plan, const DvzFrameGraphPass* graph_pass, const DvzFramePlanNode* render,
     const DvzFramePlanEmitConfig* cfg)
 {
-    DvzSceneRasterTarget target = {0};
-    _emit_target_extent(cfg, &target.width, &target.height);
-    DvzPanelDesc rect = {0};
-    bool borrowed = true;
-    if (!_graph_render_rect(plan, graph_pass, render, cfg, &rect, &borrowed))
+    DvzSceneRasterTarget target = _figure_raster_target(cfg);
+    if (graph_pass == NULL || graph_pass->color_attachment_count == 0)
+        return target;
+    ANN(plan);
+    const DvzFrameGraphResource* resource =
+        _graph_resource_by_id(plan, graph_pass->color_attachments[0].resource_id);
+    DvzSceneRasterPlacement placement = {0};
+    if (resource == NULL || !_graph_resource_placement(plan, resource, render, cfg, &placement))
         return (DvzSceneRasterTarget){0};
-    if (!borrowed)
-    {
-        if (!isfinite(rect.width) || !isfinite(rect.height) ||
-            !(rect.width > 0) || !(rect.height > 0) ||
-            (double)rect.width > UINT32_MAX || (double)rect.height > UINT32_MAX)
-            return (DvzSceneRasterTarget){0};
-        target.width = (uint32_t)rect.width;
-        target.height = (uint32_t)rect.height;
-        target.panel_local = true;
-    }
-    return target;
+    if (placement.borrowed)
+        return target;
+    // Geometry rasterizes one attachment pixel per global pixel; scaled products need their own
+    // explicit mapping, which no render pass provides.
+    if (placement.scale_x != 1.0f || placement.scale_y != 1.0f)
+        return (DvzSceneRasterTarget){0};
+    target.width = placement.width;
+    target.height = placement.height;
+    target.origin_x = placement.origin_x;
+    target.origin_y = placement.origin_y;
+    target.panel_local = true;
+    return _scene_raster_target_supported(target) ? target : (DvzSceneRasterTarget){0};
 }
 
 
@@ -274,34 +271,32 @@ static bool _stream_begin_render_pass_graph_rect(
     ANN(render);
     ANN(clear_color);
     ANN(out_rect);
-    bool borrowed_target = true;
-    if (!_graph_render_rect(plan, graph_pass, render, cfg, out_rect, &borrowed_target))
-        return false;
-
-    DvzSceneRasterTarget raster_target =
+    *out_rect = (DvzPanelDesc){0};
+    const DvzSceneRasterTarget raster_target =
         _scene_frame_plan_raster_target(plan, graph_pass, render, cfg);
-    *out_rect = _scene_raster_rect(*out_rect, raster_target);
+    if (!_scene_raster_target_supported(raster_target))
+        return false;
+    // Owned allocations rasterize their full extent, including padding defined by the clear;
+    // geometry viewports and presentation select the effective content inside it.
+    if (raster_target.panel_local)
+        *out_rect = (DvzPanelDesc){
+            .width = (float)raster_target.width, .height = (float)raster_target.height};
+    else
+        *out_rect = _scene_raster_domain_rect(
+            _render_desc_framebuffer_rect(&render->u.render.desc, cfg), raster_target);
     if (!(out_rect->width > 0) || !(out_rect->height > 0))
         return false;
 
-    uint32_t target_width = 0;
-    uint32_t target_height = 0;
-    _emit_target_extent(cfg, &target_width, &target_height);
     DvzDrp2RenderPassDesc desc = dvz_drp2_render_pass_desc();
     desc.id = pass_id;
     desc.encoder_id = encoder_id;
-    if (clear_full_target && borrowed_target)
+    if (clear_full_target && !raster_target.panel_local)
     {
-        desc.render_area_px[2] = target_width;
-        desc.render_area_px[3] = target_height;
+        desc.render_area_px[2] = raster_target.width;
+        desc.render_area_px[3] = raster_target.height;
     }
-    else
-    {
-        desc.render_area_px[0] = _rect_u32(out_rect->x);
-        desc.render_area_px[1] = _rect_u32(out_rect->y);
-        desc.render_area_px[2] = _rect_u32(out_rect->width);
-        desc.render_area_px[3] = _rect_u32(out_rect->height);
-    }
+    else if (!_render_area_from_rect(*out_rect, desc.render_area_px))
+        return false;
     desc.viewport_px[0] = out_rect->x;
     desc.viewport_px[1] = out_rect->y;
     desc.viewport_px[2] = out_rect->width;
@@ -332,11 +327,9 @@ static bool _stream_begin_render_pass_panel_rect(
     ANN(clear_color);
     ANN(region);
 
-    uint32_t target_width = 0;
-    uint32_t target_height = 0;
-    _emit_target_extent(cfg, &target_width, &target_height);
-    DvzPanelDesc rect = _render_desc_framebuffer_rect(region, cfg);
-    rect = _scene_raster_rect(rect, _figure_raster_target(cfg));
+    const DvzSceneRasterTarget target = _figure_raster_target(cfg);
+    DvzPanelDesc rect =
+        _scene_raster_domain_rect(_render_desc_framebuffer_rect(region, cfg), target);
     if (!(rect.width > 0) || !(rect.height > 0))
         return false;
 
@@ -345,16 +338,11 @@ static bool _stream_begin_render_pass_panel_rect(
     desc.encoder_id = encoder_id;
     if (clear_full_target)
     {
-        desc.render_area_px[2] = target_width;
-        desc.render_area_px[3] = target_height;
+        desc.render_area_px[2] = target.width;
+        desc.render_area_px[3] = target.height;
     }
-    else
-    {
-        desc.render_area_px[0] = _rect_u32(rect.x);
-        desc.render_area_px[1] = _rect_u32(rect.y);
-        desc.render_area_px[2] = _rect_u32(rect.width);
-        desc.render_area_px[3] = _rect_u32(rect.height);
-    }
+    else if (!_render_area_from_rect(rect, desc.render_area_px))
+        return false;
     desc.viewport_px[0] = rect.x;
     desc.viewport_px[1] = rect.y;
     desc.viewport_px[2] = rect.width;
@@ -730,13 +718,22 @@ bool _emitter_emit_render_multi(
     const DvzSceneResolvedPass* resolved = _graph_composition_pass(plan, graph_pass);
     DvzSceneWorkProviderKey provider =
         resolved != NULL ? resolved->provider : DVZ_SCENE_WORK_PROVIDER_OPAQUE;
+    const DvzSceneRasterTarget raster_target = _figure_raster_target(cfg);
+    SceneSampledOrigins sampled_origins = {0};
+    if (sampled_depth_id != 0 &&
+        !_sampled_resource_origin(
+            plan, _graph_pass_depth_resource(plan, graph_pass), render, cfg, raster_target,
+            sampled_origins.depth))
+    {
+        _diagnostic(report, "sampled depth placement is unsupported");
+        dvz_free(draws);
+        return false;
+    }
     ok = _emitter_prepare_render_multi(
-        emitter, stream, render, provider, cfg,
-        _figure_raster_target(cfg),
-        pass_has_depth_attachment, false,
+        emitter, stream, render, provider, cfg, raster_target, pass_has_depth_attachment, false,
         color_target_formats, color_target_count, sampled_depth_id, false, 0, 0, 0, 0, 0, 0,
-        pass_sample_count, graph_pass != NULL && graph_pass->alpha_to_coverage, report, draws,
-        &draw_count);
+        pass_sample_count, graph_pass != NULL && graph_pass->alpha_to_coverage,
+        &sampled_origins, report, draws, &draw_count);
     if (!ok)
     {
         dvz_free(draws);
@@ -833,7 +830,7 @@ bool _emitter_emit_scene_figure_renders(
         uint32_t report_start = dvz_diagnostic_report_count(report);
         ok = _emitter_prepare_render_multi(
             emitter, stream, render, DVZ_SCENE_WORK_PROVIDER_OPAQUE, cfg, _figure_raster_target(cfg), needs_depth,
-            false, &scene_color_format, 1, 0, false, 0, 0, 0, 0, 0, 0, 1, false, report,
+            false, &scene_color_format, 1, 0, false, 0, 0, 0, 0, 0, 0, 1, false, NULL, report,
             batch->draws, &batch->draw_count);
         if (!ok && dvz_diagnostic_report_count(report) == report_start)
             _diagnostic(report, "scene figure render preparation failed");
@@ -1019,6 +1016,9 @@ bool _emitter_emit_scene_graph_renders(
             _scene_render_needs_depth(emitter, render))
             pass_has_depth_attachment = true;
         uint64_t sampled_depth_id = 0;
+        // Depth sampled by WBOIT, peel, or a read-only depth attachment is this pass's own depth.
+        const DvzFrameGraphResource* sampled_depth_resource =
+            _graph_pass_depth_resource(plan, render_graph_pass);
         if (render_graph_pass != NULL && render_graph_pass->has_depth_attachment &&
             render_graph_pass->depth_attachment.access == DVZ_FRAME_GRAPH_ATTACHMENT_ACCESS_READ)
             sampled_depth_id = render_graph_depth_id;
@@ -1083,29 +1083,74 @@ bool _emitter_emit_scene_graph_renders(
         {
             sampled_depth_id = volume_occlusion_depth_id;
             sampled_depth_is_volume_occlusion = true;
+            ok = _graph_typed_product_read_resource(
+                plan, render_graph_pass, DVZ_RENDER_PRODUCT_VOLUME_FIRST_HIT_DEPTH,
+                &sampled_depth_resource);
+            if (!ok)
+                break;
         }
         uint64_t scene_occlusion_depth_id = 0;
         ok = _graph_resolve_scene_occlusion_read(
             emitter, stream, plan, cfg, render_graph_pass, &scene_occlusion_depth_id);
         if (!ok)
             break;
+        const DvzSceneRasterTarget raster_target =
+            _scene_frame_plan_raster_target(plan, render_graph_pass, render, cfg);
+        SceneSampledOrigins sampled_origins = {0};
+        sampled_origins.consumer_key = _sampled_consumer_key(raster_target, render_graph_pass);
+        const bool has_visuals = render->u.render.visual_count > 0;
+        if (has_visuals && sampled_depth_id != 0)
+            ok = _sampled_resource_origin(
+                plan, sampled_depth_resource, render, cfg, raster_target, sampled_origins.depth);
+        if (ok && has_visuals && scene_occlusion_depth_id != 0)
+        {
+            const DvzFrameGraphResource* scene_occlusion_resource = NULL;
+            ok = _graph_typed_product_read_resource(
+                     plan, render_graph_pass, DVZ_RENDER_PRODUCT_SCENE_OCCLUSION_DEPTH,
+                     &scene_occlusion_resource) &&
+                 _sampled_resource_origin(
+                     plan, scene_occlusion_resource, render, cfg, raster_target,
+                     sampled_origins.scene_occlusion);
+        }
+        if (!ok)
+        {
+            _diagnostic(report, "sampled product placement is unsupported");
+            break;
+        }
         uint64_t ambient_visibility_bgl_id = 0;
         uint64_t ambient_visibility_bg_id = 0;
         uint64_t ambient_dummy_bg_id = 0;
-        if (_graph_composition_pass_reads_product_kind(
+        if (has_visuals &&
+            _graph_composition_pass_reads_product_kind(
                 plan, render_graph_pass, DVZ_RENDER_PRODUCT_AMBIENT_VISIBILITY))
         {
             const SceneWorkRuntime* ambient = _work_runtime_for_provider_panel(
                 work_runtimes, work_runtime_count, DVZ_SCENE_WORK_PROVIDER_GTAO,
                 render->u.render.panel_id);
-            if (ambient == NULL || ambient->ambient_bgl_id == 0 || ambient->ambient_bg_id == 0)
+            if (ambient == NULL || ambient->ambient_bgl_id == 0)
             {
                 _diagnostic(report, "typed ambient visibility runtime is unavailable");
                 ok = false;
                 break;
             }
+            // The material reads the visibility product through this consumer's own O - C.
+            const DvzFrameGraphResource* ambient_resource = NULL;
+            float ambient_origin[2] = {0};
+            if (!_graph_typed_product_read_resource(
+                    plan, render_graph_pass, DVZ_RENDER_PRODUCT_AMBIENT_VISIBILITY,
+                    &ambient_resource) ||
+                !_sampled_resource_origin(
+                    plan, ambient_resource != NULL ? ambient_resource : ambient->visibility_resource,
+                    render, cfg, raster_target, ambient_origin) ||
+                !_emitter_resolve_ambient_visibility_bind_group(
+                    emitter, stream, ambient, ambient_origin, sampled_origins.consumer_key,
+                    &ambient_visibility_bg_id))
+            {
+                _diagnostic(report, "ambient visibility placement is unsupported");
+                ok = false;
+                break;
+            }
             ambient_visibility_bgl_id = ambient->ambient_bgl_id;
-            ambient_visibility_bg_id = ambient->ambient_bg_id;
             ambient_dummy_bg_id = ambient->dummy_bg_id;
         }
 
@@ -1118,16 +1163,15 @@ bool _emitter_emit_scene_graph_renders(
                 plan, render_graph_pass, cfg, color_target_formats);
             ok = color_target_count > 0 &&
                  _emitter_prepare_render_multi(
-                     emitter, stream, render, provider, cfg,
-                     _scene_frame_plan_raster_target(plan, render_graph_pass, render, cfg),
+                     emitter, stream, render, provider, cfg, raster_target,
                      pass_has_depth_attachment, false, color_target_formats, color_target_count,
                      sampled_depth_id, sampled_depth_is_volume_occlusion, scene_occlusion_depth_id,
                      ambient_visibility_bgl_id, ambient_visibility_bg_id,
                      depth_peel_sampled_bgl_id, depth_peel_sampled_bg_id,
                      depth_peel_dummy_bg_id != 0 ? depth_peel_dummy_bg_id : ambient_dummy_bg_id,
                      _graph_render_pass_sample_count(emitter, plan, render_graph_pass),
-                     render_graph_pass != NULL && render_graph_pass->alpha_to_coverage, report,
-                     batch->draws, &batch->draw_count);
+                     render_graph_pass != NULL && render_graph_pass->alpha_to_coverage,
+                     &sampled_origins, report, batch->draws, &batch->draw_count);
             if (ok)
                 batch_count++;
             else
@@ -1753,6 +1797,22 @@ bool _emitter_emit_scene_graph_renders(
                                                       : _graph_pass_for_render(plan, render);
             uint64_t target_id = _graph_color_attachment_texture_id(
                 graph_pass, 0, scene_color_id, &graph_targets, scene_color_id);
+            // The presented target may be borrowed or another allocation: sample through O - C.
+            const DvzSceneRasterTarget visibility_target =
+                _scene_frame_plan_raster_target(plan, graph_pass, render, cfg);
+            float visibility_origin[2] = {0};
+            uint64_t visibility_bg_id = 0;
+            if (!_sampled_resource_origin(
+                    plan, targets->visibility_resource, render, cfg, visibility_target,
+                    visibility_origin) ||
+                !_emitter_resolve_ambient_visibility_bind_group(
+                    emitter, stream, targets, visibility_origin,
+                    _sampled_consumer_key(visibility_target, graph_pass), &visibility_bg_id))
+            {
+                _diagnostic(report, "ambient visibility presentation placement is unsupported");
+                ok = false;
+                break;
+            }
             DvzPanelDesc render_rect = {0};
             const float composite_clear[4] = {0};
             ok = _stream_begin_render_pass_graph_rect(
@@ -1767,7 +1827,7 @@ bool _emitter_emit_scene_graph_renders(
                      stream, pass_id, render_rect.x, render_rect.y, render_rect.width,
                      render_rect.height) &&
                  dvz_drp2_stream_set_pipeline(stream, pass_id, targets->composite_pipeline_id) &&
-                 dvz_drp2_stream_set_bind_group(stream, pass_id, 0, targets->composite_bg_id) &&
+                 dvz_drp2_stream_set_bind_group(stream, pass_id, 0, visibility_bg_id) &&
                  dvz_drp2_stream_draw(stream, pass_id, 3, 1, 0, 0) &&
                  dvz_drp2_stream_end_render_pass(stream, pass_id);
             clear_final = false;
@@ -1868,17 +1928,19 @@ bool _emitter_emit_scene_graph_renders(
                      stream, plan, graph_pass, render, cfg, pass_id, encoder_id, target_id,
                      clear_color, clear_panel, false, &render_rect) &&
                  _stream_apply_graph_color_ops(
-                     stream, graph_pass, presentation_target_id, &graph_targets) &&
-                 dvz_drp2_stream_set_viewport(
-                     stream, pass_id, render_rect.x, render_rect.y, render_rect.width,
-                     render_rect.height) &&
-                 dvz_drp2_stream_set_scissor(
-                     stream, pass_id, render_rect.x, render_rect.y, render_rect.width,
-                     render_rect.height) &&
-                 dvz_drp2_stream_set_pipeline(stream, pass_id, runtime->pipeline_id) &&
-                 dvz_drp2_stream_set_bind_group(stream, pass_id, 0, runtime->bind_group_id) &&
-                 dvz_drp2_stream_draw(stream, pass_id, 3, 1, 0, 0) &&
-                 dvz_drp2_stream_end_render_pass(stream, pass_id);
+                     stream, graph_pass, presentation_target_id, &graph_targets);
+            // Draw only the content covered by both the source allocation and the destination;
+            // the pass itself keeps the PANEL render area and its clear.
+            const float* present = runtime->present_rect;
+            if (ok && runtime->present_draw)
+                ok = dvz_drp2_stream_set_viewport(
+                         stream, pass_id, present[0], present[1], present[2], present[3]) &&
+                     dvz_drp2_stream_set_scissor(
+                         stream, pass_id, present[0], present[1], present[2], present[3]) &&
+                     dvz_drp2_stream_set_pipeline(stream, pass_id, runtime->pipeline_id) &&
+                     dvz_drp2_stream_set_bind_group(stream, pass_id, 0, runtime->bind_group_id) &&
+                     dvz_drp2_stream_draw(stream, pass_id, 3, 1, 0, 0);
+            ok = ok && dvz_drp2_stream_end_render_pass(stream, pass_id);
             clear_final = false;
             presentation_emitted = ok;
         }

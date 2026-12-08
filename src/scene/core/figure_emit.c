@@ -22,6 +22,7 @@
 #include "_assertions.h"
 #include "_compat.h"
 #include "frame_plan/frame_plan.h"
+#include "frame_plan/emit.h"
 #include "_log.h"
 #include "scene_emit/scene_emit.h"
 #include "_technique.h"
@@ -31,6 +32,7 @@
 #include "render_contract/render_contract.h"
 #include "_scene.h"
 #include "core/_scene_resource_key.h"
+#include "core/raster_rect.h"
 #include "annotation/prepare_internal.h"
 #include "core/figure_emit_internal.h"
 #include "core/panel_diagnostics.h"
@@ -40,6 +42,8 @@
 #include "plot/internal.h"
 #include "_visual_internal.h"
 #include "visuals/registry/registry.h"
+#include "stroke/derived_upload.h"
+#include "scene_emit/visual_lowering.h"
 #include "datoviz/scene.h"
 
 
@@ -438,7 +442,29 @@ static bool _scene_visual_has_pending_render_work(const DvzVisual* visual)
     {
         return true;
     }
-    if (_visual_family_state(visual)->segment.gpu.dirty || _visual_family_state(visual)->path.gpu.dirty || _visual_family_state(visual)->image_gpu.dirty)
+    if (_visual_family_state(visual)->segment.gpu.dirty ||
+        _visual_family_state(visual)->image_gpu.dirty)
+        return true;
+    // A family with several representations reports only the one it draws.
+    if (visual->ops != NULL && visual->ops->derived_upload_pending != NULL)
+    {
+        if (visual->ops->derived_upload_pending(visual))
+            return true;
+    }
+    else if (_visual_family_state(visual)->path.gpu.dirty)
+    {
+        return true;
+    }
+    // A pulled payload remains pending only for the currently drawn representation.
+    // Curved vectors retain their inactive straight cache without drawing it. A dirty cache
+    // requests one emission, whose decision settles it even for an unusable source. Uncommitted
+    // payloads of a currently unusable source wait for a source edit, which is pending by itself.
+    DvzVisualLowering lowering = {0};
+    if (_scene_visual_lowering_resolve(visual, &lowering) &&
+        lowering.renderable_kind == DVZ_RENDERABLE_STROKE_QUAD &&
+        lowering.stroke_quad_cache != NULL &&
+        (lowering.stroke_quad_cache->dirty ||
+         (_stroke_quad_upload_uncommitted(visual) && _scene_visual_source_usable(visual))))
         return true;
 
     for (uint32_t i = 0; i < visual->attr_count; i++)
@@ -476,6 +502,10 @@ static bool _scene_visual_has_attr_data(const DvzVisual* visual, const char* att
 /**
  * Return whether a dirty material payload is emitted for one visual family.
  *
+ * Segments and stroked paths upload material params only with a usable source. While the current
+ * source is unusable, their dirty params request no frame but stay dirty: the source edit that
+ * makes them usable requests the frame that uploads them.
+ *
  * @param visual the visual to inspect
  * @return whether material_params_dirty should trigger app rendering
  */
@@ -489,10 +519,13 @@ static bool _scene_visual_dirty_material_emits_upload(const DvzVisual* visual)
     case DVZ_VISUAL_TYPE_POINT:
     case DVZ_VISUAL_TYPE_PIXEL:
     case DVZ_VISUAL_TYPE_MARKER:
-    case DVZ_VISUAL_TYPE_SEGMENT:
-    case DVZ_VISUAL_TYPE_PATH:
     case DVZ_VISUAL_TYPE_SPHERE:
         return true;
+    case DVZ_VISUAL_TYPE_SEGMENT:
+    case DVZ_VISUAL_TYPE_PATH:
+        // A thin path uploads no material params: one emission settles the flag.
+        return !_scene_visual_needs_material_params(visual) ||
+               _scene_visual_source_usable(visual);
     case DVZ_VISUAL_TYPE_PRIMITIVE:
     case DVZ_VISUAL_TYPE_MESH:
         return _scene_visual_has_attr_data(visual, "normal");
@@ -643,6 +676,60 @@ static bool _scene_panel_needs_lights(const DvzPanel* panel)
 
 
 /**
+ * Stage attachment diagnostics after graph resources establish the actual draw domains.
+ *
+ * @param figure retained figure
+ * @param plan finalized plan
+ * @param cfg physical emission configuration
+ * @return whether every retained attachment's draw facts could be staged
+ */
+static bool _scene_stage_attach_draw_facts(
+    const DvzFigure* figure, const DvzFramePlan* plan, const DvzFramePlanEmitConfig* cfg)
+{
+    for (uint32_t ni = 0; ni < plan->count; ni++)
+    {
+        const DvzFramePlanNode* render = &plan->nodes[ni];
+        if (render->type != DVZ_FRAME_PLAN_NODE_RENDER)
+            continue;
+        for (uint32_t vi = 0; vi < render->u.render.visual_count; vi++)
+        {
+            const DvzFramePlanVisualMeta* meta = &render->u.render.visual_metadata[vi];
+            if (meta->source_attach_serial == 0)
+                continue;
+            if (meta->visual_index >= figure->scene->visual_count)
+                return false;
+            const DvzVisual* visual = &figure->scene->visuals[meta->visual_index];
+            if (visual->ops == NULL || visual->ops->stage_attach == NULL)
+                continue;
+            bool found = false;
+            for (uint32_t pi = 0; !found && pi < figure->panel_count; pi++)
+            {
+                const DvzPanel* panel = &figure->panels[pi];
+                for (uint32_t ai = 0; ai < panel->visual_count; ai++)
+                {
+                    const DvzPanelAttach* attach = &panel->visuals[ai];
+                    if (attach->attach_serial != meta->source_attach_serial)
+                        continue;
+                    if (attach->visual != visual)
+                        return false;
+                    DvzVisualAttachDrawFacts facts = {0};
+                    if (!_scene_frame_plan_draw_columns(plan, render, vi, cfg, &facts.columns) ||
+                        !visual->ops->stage_attach(figure, panel, attach, &facts))
+                        return false;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found)
+                return false;
+        }
+    }
+    return true;
+}
+
+
+
+/**
  * Clear dirty scene state after one successful figure emit.
  *
  * @param figure the emitted figure
@@ -651,6 +738,7 @@ static void _scene_commit_emit_success(DvzFigure* figure)
 {
     ANN(figure);
     ANN(figure->scene);
+    figure->emit_serial++;
     for (uint32_t pi = 0; pi < figure->panel_count; pi++)
     {
         DvzPanel* panel = &figure->panels[pi];
@@ -665,6 +753,10 @@ static void _scene_commit_emit_success(DvzFigure* figure)
             DvzVisual* visual = panel->visuals[vi].visual;
             if (visual == NULL || !visual->visible)
                 continue;
+            // Commit before the dirty ranges below are cleared: the hook reads the emitted state.
+            _scene_commit_visual_family_derived_uploads(visual);
+            if (visual->ops != NULL && visual->ops->commit_attach != NULL)
+                visual->ops->commit_attach(figure, panel, &panel->visuals[vi]);
             uint32_t visual_index = (uint32_t)(visual - figure->scene->visuals);
             const char* typed_names[2] = {"state_index", "fragment_clip"};
             for (uint32_t slot = 0; slot < 2; slot++)
@@ -711,11 +803,24 @@ static void _scene_commit_emit_success(DvzFigure* figure)
                                   visual->type == DVZ_VISUAL_TYPE_MARKER ||
                                   visual->type == DVZ_VISUAL_TYPE_SPHERE ||
                                   visual->type == DVZ_VISUAL_TYPE_MESH;
-                if (point_like || has_normals || visual->type == DVZ_VISUAL_TYPE_SEGMENT ||
-                    visual->type == DVZ_VISUAL_TYPE_PATH || visual->type == DVZ_VISUAL_TYPE_SPHERE)
+                bool stroke_family = visual->type == DVZ_VISUAL_TYPE_SEGMENT ||
+                                     visual->type == DVZ_VISUAL_TYPE_PATH;
+                if (!stroke_family && (point_like || has_normals))
                     _visual_family_state(visual)->material_params_dirty = false;
                 if (point_like)
                     _visual_family_state(visual)->item_state_style_params_dirty = false;
+            }
+            // Segments, stroked paths and vectors upload their material params only with a usable
+            // source, so they stay dirty after an emission that skipped the visual before
+            // appending them. A representation without material params (thin path) settles here.
+            if (
+                (visual->type == DVZ_VISUAL_TYPE_SEGMENT || visual->type == DVZ_VISUAL_TYPE_PATH ||
+                 visual->type == DVZ_VISUAL_TYPE_VECTOR) &&
+                (!_scene_visual_needs_material_params(visual) ||
+                 _visual_family_state(visual)->material_params_staged_attempt ==
+                     figure->scene->emit_attempt_serial))
+            {
+                _visual_family_state(visual)->material_params_dirty = false;
             }
             if (
                 visual->type == DVZ_VISUAL_TYPE_IMAGE ||
@@ -791,7 +896,16 @@ bool _scene_visual_mutation_allowed(const DvzScene* scene, const char* action)
 }
 
 
-DvzDrp2CommandStream* _scene_figure_emit_stream_ex(
+/**
+ * Emit one figure inside an established physical-target attempt context.
+ *
+ * @param figure the figure
+ * @param caps optional capability snapshot
+ * @param report optional diagnostic report
+ * @param cfg effective emission configuration with a resolved physical target
+ * @return an owned DRP2 stream, or NULL on failure
+ */
+static DvzDrp2CommandStream* _scene_figure_emit_stream_attempt(
     DvzFigure* figure, const DvzCapabilitySnapshot* caps, DvzDiagnosticReport* report,
     const DvzFramePlanEmitConfig* cfg)
 {
@@ -867,6 +981,9 @@ DvzDrp2CommandStream* _scene_figure_emit_stream_ex(
         return NULL;
     }
 
+    // A new attempt: derived uploads and draw facts staged from here commit only if this
+    // attempt succeeds.
+    figure->scene->emit_attempt_serial++;
     if (!_scene_emit_visual_uploads(figure, plan, report))
     {
         (void)dvz_diagnostic_report_add(report, "scene visual upload preparation failed");
@@ -897,7 +1014,7 @@ DvzDrp2CommandStream* _scene_figure_emit_stream_ex(
                 figure, pi, plan, first_node, dvz_time_monotonic_ns() - panel_start, panel_ok);
         panels_ok = panel_ok && panels_ok;
     }
-    if (!panels_ok)
+    if (!panels_ok || !_scene_stage_attach_draw_facts(figure, plan, cfg))
     {
         if (dvz_diagnostic_report_count(report) == graph_report_start)
             (void)dvz_diagnostic_report_add(report, "scene FramePlan graph emission failed");
@@ -964,6 +1081,54 @@ DvzDrp2CommandStream* _scene_figure_emit_stream_ex(
     dvz_frame_plan_destroy(plan);
     if (figure->emit_timing_enabled)
         timing->cleanup_ns = dvz_time_monotonic_ns() - phase_start;
+    return stream;
+}
+
+
+
+DvzDrp2CommandStream* _scene_figure_emit_stream_ex(
+    DvzFigure* figure, const DvzCapabilitySnapshot* caps, DvzDiagnosticReport* report,
+    const DvzFramePlanEmitConfig* cfg)
+{
+    ANN(figure);
+
+    // One effective configuration: planning, raster commands and column status share its target.
+    DvzFramePlanEmitConfig effective = cfg != NULL ? *cfg : dvz_frame_plan_emit_config();
+    _scene_raster_emit_extent(&effective, &effective.target_width, &effective.target_height);
+    if (effective.target_width > DVZ_SCENE_RASTER_MAX_EXTENT ||
+        effective.target_height > DVZ_SCENE_RASTER_MAX_EXTENT)
+    {
+        if (report != NULL)
+            (void)dvz_diagnostic_report_add(report, "scene emission target extent is unsupported");
+        return NULL;
+    }
+
+    // The attempt context is scoped to this call and restored on every return, including
+    // failures and nested emission, so private planning never sees a stale target.
+    const bool previous_active = figure->emit_target_active;
+    const uint32_t previous_width = figure->emit_target_width;
+    const uint32_t previous_height = figure->emit_target_height;
+    figure->emit_target_active = true;
+    figure->emit_target_width = effective.target_width;
+    figure->emit_target_height = effective.target_height;
+    DvzDrp2CommandStream* stream =
+        _scene_figure_emit_stream_attempt(figure, caps, report, &effective);
+    figure->emit_target_active = previous_active;
+    figure->emit_target_width = previous_width;
+    figure->emit_target_height = previous_height;
+
+    // A target-only change moves every raster domain without touching authored screen-space
+    // sizes: advance query freshness, but do not mark screen-space attributes dirty.
+    if (stream != NULL && (figure->committed_target_width != effective.target_width ||
+                           figure->committed_target_height != effective.target_height))
+    {
+        if (figure->committed_target_width != 0)
+            figure->query_input_revision = figure->query_input_revision == UINT64_MAX
+                                               ? 1
+                                               : figure->query_input_revision + 1;
+        figure->committed_target_width = effective.target_width;
+        figure->committed_target_height = effective.target_height;
+    }
     return stream;
 }
 

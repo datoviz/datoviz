@@ -71,6 +71,19 @@ typedef bool (*DvzVisualFamilyMetadataFn)(
 typedef void (*DvzVisualFamilyInitFn)(DvzVisual* visual);
 typedef void (*DvzVisualFamilyResetFn)(DvzVisual* visual);
 typedef void (*DvzVisualFamilyMaterialSyncFn)(DvzVisual* visual);
+typedef void (*DvzVisualFamilyCommitAttachFn)(
+    const DvzFigure* figure, const DvzPanel* panel, const DvzPanelAttach* attach);
+
+/* Draw facts of one attachment, resolved while an emission attempt plans its draw. */
+typedef struct DvzVisualAttachDrawFacts
+{
+    uint64_t columns; /* physical pixel columns inside the draw's viewport and scissor */
+} DvzVisualAttachDrawFacts;
+
+typedef bool (*DvzVisualFamilyStageAttachFn)(
+    const DvzFigure* figure, const DvzPanel* panel, const DvzPanelAttach* attach,
+    const DvzVisualAttachDrawFacts* facts);
+typedef bool (*DvzVisualFamilyPendingFn)(const DvzVisual* visual);
 typedef bool (*DvzVisualFamilyValidateAttrFn)(
     const DvzVisual* visual, const char* attr_name, const void* data, uint32_t item_count);
 typedef bool (*DvzVisualFamilyAfterAttrFn)(
@@ -109,6 +122,13 @@ struct DvzVisualFamilyOps
     DvzVisualFamilyInitFn init_state;
     DvzVisualFamilyMaterialSyncFn sync_material_params;
     DvzVisualFamilyResetFn reset_state;
+    // Called once per visible attachment after a successful figure emission.
+    DvzVisualFamilyCommitAttachFn commit_attach;
+    // Called for each planned draw of an attachment; commit_attach commits it on success.
+    DvzVisualFamilyStageAttachFn stage_attach;
+    // Whether family-derived GPU data still needs an emission. Replaces the generic check of
+    // the family caches, so a family can ignore the cache of an inactive representation.
+    DvzVisualFamilyPendingFn derived_upload_pending;
     DvzVisualFamilyValidateAttrFn validate_attr;
     const char* (*eligibility_error)(const DvzVisual* visual);
     DvzVisualFamilyAfterAttrFn after_attr_set;
@@ -192,6 +212,13 @@ void _scene_vector_visual_init_state(DvzVisual* visual);
 void _scene_labels_visual_init_state(DvzVisual* visual);
 void _scene_volume_visual_init_state(DvzVisual* visual);
 void _scene_text_visual_reset_state(DvzVisual* visual);
+void _scene_path_visual_reset_state(DvzVisual* visual);
+void _scene_path_visual_commit_attach(
+    const DvzFigure* figure, const DvzPanel* panel, const DvzPanelAttach* attach);
+bool _scene_path_visual_stage_attach(
+    const DvzFigure* figure, const DvzPanel* panel, const DvzPanelAttach* attach,
+    const DvzVisualAttachDrawFacts* facts);
+bool _scene_path_visual_derived_upload_pending(const DvzVisual* visual);
 bool _scene_splat_visual_validate_attr(
     const DvzVisual* visual, const char* attr_name, const void* data, uint32_t item_count);
 bool _scene_mesh_visual_after_attr_set(DvzVisual* visual, const char* attr_name, uint32_t item_count);

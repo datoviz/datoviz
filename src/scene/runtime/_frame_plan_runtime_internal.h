@@ -105,7 +105,23 @@ struct SceneDrawPacket
     int32_t base_vertex;
     uint32_t index_count;
     bool indexed;
+    /* Storage-pulled draws bind no vertex buffer; the draw repeats once per storage window with
+     * that window's set-1 bind group. storage_window_bgs points into the emission scratch. */
+    uint32_t storage_input_count;
+    uint32_t storage_window_count;
+    uint64_t storage_item_count;
+    uint64_t storage_window_items;
+    const uint64_t* storage_window_bgs;
 };
+
+
+/* Sampled-texture origins O - C, from producer texture placement and consumer attachment. */
+typedef struct SceneSampledOrigins
+{
+    float depth[2];           /* scene or volume depth sampled by volume shaders        */
+    float scene_occlusion[2]; /* scene-occlusion depth sampled by occluded visuals      */
+    uint64_t consumer_key;    /* stable owned consumer attachment identity, zero if global */
+} SceneSampledOrigins;
 
 
 struct SceneRenderBatch
@@ -143,7 +159,8 @@ struct SceneWorkRuntime
     uint64_t denoise_bg_ids[2];
     uint64_t denoise_pipeline_ids[2];
     uint64_t ambient_bgl_id;
-    uint64_t ambient_bg_id;
+    uint64_t ambient_bg_id; /* unused: ambient visibility groups are resolved per consumer */
+    const DvzFrameGraphResource* visibility_resource; /* presented ambient visibility product */
     uint64_t composite_bgl_id;
     uint64_t composite_bg_id;
     uint64_t composite_pipeline_id;
@@ -155,6 +172,9 @@ struct SceneWorkRuntime
     uint64_t dummy_bg_id;
     uint64_t sampled_depth_id;
     uint64_t fallback_bind_group_id;
+    /* Presentation destination rectangle in attachment pixels, valid when present_draw is set. */
+    float present_rect[4];
+    bool present_draw;
 };
 
 
@@ -223,6 +243,13 @@ void _pipeline_bind_group_layouts(
     uint64_t* out_layouts, uint32_t* out_count);
 bool _resolve_material_bind_group_layout(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, uint64_t* out_id);
+bool _resolve_material_storage_bind_group_layout(
+    DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, uint32_t storage_input_count,
+    uint64_t* out_id);
+bool _resolve_material_storage_bind_groups(
+    DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, uint64_t layout_id,
+    uint64_t material_buffer_id, uint64_t panel_light_buffer_id, const DvzSceneVisualDesc* desc,
+    const uint64_t** out_window_bgs, uint32_t* out_window_count, const char** out_error);
 bool _resolve_item_state_style_bind_group_layout(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, bool indexed, uint64_t* out_id);
 bool _resolve_textured_mesh_bind_group_layout(
@@ -283,6 +310,12 @@ bool _scene_draw_packet_init(
     DvzDiagnosticReport* report, SceneDrawPacket* out);
 bool _scene_draw_packet_emit(
     DvzDrp2CommandStream* stream, uint64_t render_pass_id, const SceneDrawPacket* packet);
+bool _scene_draw_packet_set_storage_windows(
+    SceneDrawPacket* packet, const uint64_t* window_bgs, uint32_t window_count,
+    DvzDiagnosticReport* report);
+bool _scene_draw_packet_emit_windows(
+    DvzDrp2CommandStream* stream, uint64_t render_pass_id, const SceneDrawPacket* packet,
+    uint64_t* last_bg_set1);
 bool _runtime_associated_shader_validate(
     const DvzSceneVisualShaderDesc* shader, DvzSceneBlendPolicy policy,
     DvzDiagnosticReport* report);
@@ -295,10 +328,8 @@ bool _emitter_prepare_render_multi(
     uint64_t ambient_visibility_bgl_id, uint64_t ambient_visibility_bg_id,
     uint64_t depth_peel_sampled_bgl_id, uint64_t depth_peel_sampled_bg_id,
     uint64_t depth_peel_dummy_bg_id, uint32_t pass_sample_count, bool pass_alpha_to_coverage,
-    DvzDiagnosticReport* report, SceneDrawPacket* draws, uint32_t* draw_count_out);
-DvzPanelDesc _render_viewport_rect(
-    const DvzFramePlanNode* render, DvzFramePlanViewportRect selection,
-    const DvzFramePlanEmitConfig* cfg, DvzSceneRasterTarget raster_target);
+    const SceneSampledOrigins* sampled_origins, DvzDiagnosticReport* report,
+    SceneDrawPacket* draws, uint32_t* draw_count_out);
 DvzPanelDesc
 _render_desc_framebuffer_rect(const DvzPanelDesc* desc, const DvzFramePlanEmitConfig* cfg);
 bool _emitter_emit_render_multi_draws(
@@ -354,6 +385,13 @@ uint64_t _graph_color_attachment_texture_id(
 uint64_t _graph_sampled_read_texture_id(
     const DvzFrameGraphPass* pass, uint32_t read_index, uint64_t final_color_id,
     const SceneGraphRuntimeTargets* targets, uint64_t fallback_id);
+bool _graph_typed_product_read_resource(
+    const DvzFramePlan* plan, const DvzFrameGraphPass* pass, DvzRenderProductKind kind,
+    const DvzFrameGraphResource** out);
+bool _graph_resource_placement(
+    const DvzFramePlan* plan, const DvzFrameGraphResource* resource,
+    const DvzFramePlanNode* render, const DvzFramePlanEmitConfig* cfg,
+    DvzSceneRasterPlacement* out);
 bool _graph_resolve_volume_occlusion_read(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const DvzFramePlan* plan,
     const DvzFramePlanEmitConfig* cfg, const DvzFrameGraphPass* pass, uint64_t* out_id);
@@ -377,8 +415,6 @@ bool _graph_resolve_render_depth(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const DvzFramePlan* plan,
     const DvzFramePlanNode* render, const DvzFramePlanEmitConfig* cfg,
     const DvzFrameGraphPass** graph_pass, uint64_t* out_depth_id);
-uint64_t _edl_bind_group_fingerprint(
-    uint64_t color_id, uint64_t depth_id, uint64_t sampler_id, uint64_t params_id);
 bool _emitter_prepare_presentation_targets(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const DvzFramePlan* plan,
     const DvzFramePlanNode* render, const DvzFramePlanEmitConfig* cfg,
@@ -391,21 +427,17 @@ bool _emitter_prepare_edl_targets(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const DvzFramePlan* plan,
     const DvzFramePlanNode* render, const DvzFramePlanEmitConfig* cfg,
     SceneGraphRuntimeTargets* graph_targets, SceneWorkRuntime* out);
-uint64_t _gtao_bind_group_fingerprint(
-    uint64_t first_id, uint64_t second_id, uint64_t third_id, uint64_t fourth_id,
-    uint64_t sampler_id, uint64_t params_id);
+bool _emitter_resolve_ambient_visibility_bind_group(
+    DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const SceneWorkRuntime* ambient,
+    const float origin[2], uint64_t consumer_key, uint64_t* out_bg_id);
 bool _emitter_prepare_gtao_targets(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const DvzFramePlan* plan,
     const DvzFramePlanNode* render, const DvzFramePlanEmitConfig* cfg,
     SceneGraphRuntimeTargets* graph_targets, SceneWorkRuntime* out);
-uint64_t
-_wboit_bind_group_fingerprint(uint64_t accum_id, uint64_t transmittance_id, uint64_t sampler_id);
 bool _emitter_prepare_wboit_targets(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const DvzFramePlan* plan,
     const DvzFramePlanNode* render, uint64_t color_id, const DvzFramePlanEmitConfig* cfg,
     SceneGraphRuntimeTargets* graph_targets, SceneWorkRuntime* out);
-uint64_t _depth_peel_bind_group_fingerprint(
-    const uint64_t* texture_ids, uint32_t texture_count, uint64_t sampler_id);
 bool _depth_peel_resolve_sampled_bind_group(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const DvzFramePlan* plan,
     const DvzFrameGraphPass* pass, const SceneGraphRuntimeTargets* targets, uint32_t binding_set,

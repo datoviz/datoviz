@@ -14,6 +14,7 @@
 /*************************************************************************************************/
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -61,13 +62,18 @@ static const char PRESENTATION_FRAGMENT_GLSL[] =
     "#version 450\n"
     "layout(set = 0, binding = 0) uniform texture2D sourceTex;\n"
     "layout(set = 0, binding = 1) uniform sampler samp;\n"
-    "layout(set = 0, binding = 2) uniform PresentationMapping { vec4 targetRect; };\n"
+    "layout(set = 0, binding = 2) uniform PresentationMapping { vec4 sourceRect; vec4 targetRect; "
+    "};\n"
     "layout(location = 0) out vec4 outColor;\n"
     "void main()\n"
     "{\n"
     "    ivec2 extent = textureSize(sampler2D(sourceTex, samp), 0);\n"
-    "    vec2 localPixel = (gl_FragCoord.xy - targetRect.xy) / targetRect.zw * vec2(extent);\n"
-    "    ivec2 p = clamp(ivec2(floor(localPixel)), ivec2(0), extent - ivec2(1));\n"
+    "    vec2 localPixel = sourceRect.xy + (gl_FragCoord.xy - targetRect.xy) * "
+    "(sourceRect.zw / targetRect.zw);\n"
+    "    ivec2 lo = clamp(ivec2(floor(sourceRect.xy)), ivec2(0), extent - ivec2(1));\n"
+    "    ivec2 hi = clamp(ivec2(ceil(sourceRect.xy + sourceRect.zw)) - ivec2(1), lo, "
+    "extent - ivec2(1));\n"
+    "    ivec2 p = clamp(ivec2(floor(localPixel)), lo, hi);\n"
     "    outColor = texelFetch(sampler2D(sourceTex, samp), p, 0);\n"
     "}\n";
 
@@ -75,7 +81,8 @@ static const char PRESENTATION_ENCODE_FRAGMENT_GLSL[] =
     "#version 450\n"
     "layout(set = 0, binding = 0) uniform texture2D sourceTex;\n"
     "layout(set = 0, binding = 1) uniform sampler samp;\n"
-    "layout(set = 0, binding = 2) uniform PresentationMapping { vec4 targetRect; };\n"
+    "layout(set = 0, binding = 2) uniform PresentationMapping { vec4 sourceRect; vec4 targetRect; "
+    "};\n"
     "layout(location = 0) out vec4 outColor;\n"
     "vec3 linearToSrgb(vec3 value)\n"
     "{\n"
@@ -87,8 +94,12 @@ static const char PRESENTATION_ENCODE_FRAGMENT_GLSL[] =
     "void main()\n"
     "{\n"
     "    ivec2 extent = textureSize(sampler2D(sourceTex, samp), 0);\n"
-    "    vec2 localPixel = (gl_FragCoord.xy - targetRect.xy) / targetRect.zw * vec2(extent);\n"
-    "    ivec2 p = clamp(ivec2(floor(localPixel)), ivec2(0), extent - ivec2(1));\n"
+    "    vec2 localPixel = sourceRect.xy + (gl_FragCoord.xy - targetRect.xy) * "
+    "(sourceRect.zw / targetRect.zw);\n"
+    "    ivec2 lo = clamp(ivec2(floor(sourceRect.xy)), ivec2(0), extent - ivec2(1));\n"
+    "    ivec2 hi = clamp(ivec2(ceil(sourceRect.xy + sourceRect.zw)) - ivec2(1), lo, "
+    "extent - ivec2(1));\n"
+    "    ivec2 p = clamp(ivec2(floor(localPixel)), lo, hi);\n"
     "    vec4 color = texelFetch(sampler2D(sourceTex, samp), p, 0);\n"
     "    outColor = vec4(linearToSrgb(color.rgb), clamp(color.a, 0.0, 1.0));\n"
     "}\n";
@@ -108,20 +119,25 @@ static const char PRESENTATION_VERTEX_WGSL[] =
 static const char PRESENTATION_FRAGMENT_WGSL[] =
     "@group(0) @binding(0) var source_tex: texture_2d<f32>;\n"
     "@group(0) @binding(1) var samp: sampler;\n"
-    "struct PresentationMapping { target_rect: vec4f };\n"
+    "struct PresentationMapping { source_rect: vec4f, target_rect: vec4f };\n"
     "@group(0) @binding(2) var<uniform> presentation: PresentationMapping;\n"
     "@fragment fn main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {\n"
     "    let extent = vec2i(textureDimensions(source_tex));\n"
-    "    let local_pixel = (frag_coord.xy - presentation.target_rect.xy) / "
-    "presentation.target_rect.zw * vec2f(extent);\n"
-    "    let p = clamp(vec2i(floor(local_pixel)), vec2i(0), extent - vec2i(1));\n"
+    "    let source_rect = presentation.source_rect;\n"
+    "    let target_rect = presentation.target_rect;\n"
+    "    let local_pixel = source_rect.xy + (frag_coord.xy - target_rect.xy) * "
+    "(source_rect.zw / target_rect.zw);\n"
+    "    let lo = clamp(vec2i(floor(source_rect.xy)), vec2i(0), extent - vec2i(1));\n"
+    "    let hi = clamp(vec2i(ceil(source_rect.xy + source_rect.zw)) - vec2i(1), lo, "
+    "extent - vec2i(1));\n"
+    "    let p = clamp(vec2i(floor(local_pixel)), lo, hi);\n"
     "    return textureLoad(source_tex, p, 0);\n"
     "}\n";
 
 static const char PRESENTATION_ENCODE_FRAGMENT_WGSL[] =
     "@group(0) @binding(0) var source_tex: texture_2d<f32>;\n"
     "@group(0) @binding(1) var samp: sampler;\n"
-    "struct PresentationMapping { target_rect: vec4f };\n"
+    "struct PresentationMapping { source_rect: vec4f, target_rect: vec4f };\n"
     "@group(0) @binding(2) var<uniform> presentation: PresentationMapping;\n"
     "fn linear_to_srgb(value: vec3f) -> vec3f {\n"
     "    let clipped = clamp(value, vec3f(0.0), vec3f(1.0));\n"
@@ -131,9 +147,14 @@ static const char PRESENTATION_ENCODE_FRAGMENT_WGSL[] =
     "}\n"
     "@fragment fn main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {\n"
     "    let extent = vec2i(textureDimensions(source_tex));\n"
-    "    let local_pixel = (frag_coord.xy - presentation.target_rect.xy) / "
-    "presentation.target_rect.zw * vec2f(extent);\n"
-    "    let p = clamp(vec2i(floor(local_pixel)), vec2i(0), extent - vec2i(1));\n"
+    "    let source_rect = presentation.source_rect;\n"
+    "    let target_rect = presentation.target_rect;\n"
+    "    let local_pixel = source_rect.xy + (frag_coord.xy - target_rect.xy) * "
+    "(source_rect.zw / target_rect.zw);\n"
+    "    let lo = clamp(vec2i(floor(source_rect.xy)), vec2i(0), extent - vec2i(1));\n"
+    "    let hi = clamp(vec2i(ceil(source_rect.xy + source_rect.zw)) - vec2i(1), lo, "
+    "extent - vec2i(1));\n"
+    "    let p = clamp(vec2i(floor(local_pixel)), lo, hi);\n"
     "    let color = textureLoad(source_tex, p, 0);\n"
     "    return vec4f(linear_to_srgb(color.rgb), clamp(color.a, 0.0, 1.0));\n"
     "}\n";
@@ -287,7 +308,8 @@ bool _emitter_prepare_surface_resolve_targets(
     dvz_snprintf(
         bg_key, sizeof(bg_key), "_bg_surface_resolve_%" PRIu64 "_%" PRIu64 "_%" PRIu64,
         sampled_ids[0], sampled_ids[1], sampled_ids[2]);
-    uint64_t bg_id = _obj_id(emitter, bg_key, &is_new);
+    uint64_t bg_id = _emitter_bind_group_id(
+        emitter, bg_key, _emitter_bind_group_fingerprint(emitter, sampled_ids, 3), &is_new);
     if (bg_id == 0)
         return false;
     if (ok && is_new)
@@ -401,9 +423,18 @@ bool _emitter_prepare_presentation_targets(
     if (is_new)
         ok = dvz_drp2_stream_create_sampler(stream, sampler_id);
 
-    DvzPanelDesc target_rect = _render_desc_framebuffer_rect(&render->u.render.desc, cfg);
-    if (target_rect.width <= 0 || target_rect.height <= 0)
+    // The source content is the global PANEL expressed through the source product placement;
+    // the destination is the same PANEL in the presentation attachment. Allocation padding is
+    // outside both rectangles.
+    DvzSceneRasterPlacement source_placement = {0};
+    if (!_graph_resource_placement(plan, source, render, cfg, &source_placement))
         return false;
+    const DvzSceneRasterTarget destination =
+        _scene_frame_plan_raster_target(plan, pass, render, cfg);
+    float mapping[8] = {0};
+    const bool present_draw = _scene_raster_presentation_mapping(
+        _render_desc_framebuffer_rect(&render->u.render.desc, cfg), source_placement, destination,
+        &mapping[0], &mapping[4]);
     char params_key[96];
     dvz_snprintf(
         params_key, sizeof(params_key), "_buf_presentation_mapping_%s", render->u.render.panel_id);
@@ -413,9 +444,7 @@ bool _emitter_prepare_presentation_targets(
     uint32_t params_usage = DVZ_DRP2_BUFFER_USAGE_UNIFORM | DVZ_DRP2_BUFFER_USAGE_MAP_WRITE |
                             DVZ_DRP2_BUFFER_USAGE_COPY_DST;
     if (ok && is_new)
-        ok = dvz_drp2_stream_create_buffer(stream, params_id, 4 * sizeof(float), params_usage);
-    const float mapping[4] = {
-        target_rect.x, target_rect.y, target_rect.width, target_rect.height};
+        ok = dvz_drp2_stream_create_buffer(stream, params_id, sizeof(mapping), params_usage);
     if (ok)
         ok = dvz_drp2_stream_write_buffer_bytes(
             stream, params_id, 0, sizeof(mapping), mapping);
@@ -452,7 +481,10 @@ bool _emitter_prepare_presentation_targets(
     dvz_snprintf(
         bg_key, sizeof(bg_key), "_bg_presentation_%" PRIu64 "_%" PRIu64 "_%" PRIu64, source_id,
         sampler_id, params_id);
-    uint64_t bg_id = _obj_id(emitter, bg_key, &is_new);
+    // A resize recreates the source texture under the same id, which drops dependent bind groups.
+    const uint64_t bound_ids[3] = {source_id, sampler_id, params_id};
+    uint64_t bg_id = _emitter_bind_group_id(
+        emitter, bg_key, _emitter_bind_group_fingerprint(emitter, bound_ids, 3), &is_new);
     if (bg_id == 0)
         return false;
     if (ok && is_new)
@@ -476,7 +508,7 @@ bool _emitter_prepare_presentation_targets(
                 .resource_kind = DVZ_DRP2_BINDING_RESOURCE_BUFFER,
                 .resource_id = params_id,
                 .offset = 0,
-                .size = 4 * sizeof(float),
+                .size = sizeof(mapping),
             },
         };
         ok = dvz_drp2_stream_create_bind_group_entries(stream, bg_id, bgl_id, 3, entries);
@@ -531,30 +563,10 @@ bool _emitter_prepare_presentation_targets(
         .pipeline_id = pipeline_id,
         .bind_group_layout_id = bgl_id,
         .bind_group_id = bg_id,
+        .present_rect = {mapping[4], mapping[5], mapping[6], mapping[7]},
+        .present_draw = present_draw,
     };
     return ok;
-}
-
-
-
-/**
- * Return a compact fingerprint for an EDL sampled bind group dependency set.
- *
- * @param color_id scene color texture id
- * @param depth_id scene depth texture id
- * @param sampler_id sampler id
- * @param params_id EDL uniform buffer id
- * @return dependency fingerprint
- */
-uint64_t _edl_bind_group_fingerprint(
-    uint64_t color_id, uint64_t depth_id, uint64_t sampler_id, uint64_t params_id)
-{
-    uint64_t hash = UINT64_C(1469598103934665603);
-    hash = (hash ^ color_id) * UINT64_C(1099511628211);
-    hash = (hash ^ depth_id) * UINT64_C(1099511628211);
-    hash = (hash ^ sampler_id) * UINT64_C(1099511628211);
-    hash = (hash ^ params_id) * UINT64_C(1099511628211);
-    return hash != 0 ? hash : UINT64_C(1);
 }
 
 
@@ -663,14 +675,11 @@ bool _emitter_prepare_edl_targets(
     dvz_snprintf(
         bg_key, sizeof(bg_key), "_bg_edl_%" PRIu64 "_%" PRIu64 "_%" PRIu64, color_id, depth_id,
         params_id);
-    ResourceId* bg_resource = _resource_entry(&emitter->objects, bg_key, &is_new);
-    if (bg_resource == NULL || bg_resource->id == 0)
+    const uint64_t bound_ids[4] = {color_id, depth_id, sampler_id, params_id};
+    uint64_t bg_id = _emitter_bind_group_id(
+        emitter, bg_key, _emitter_bind_group_fingerprint(emitter, bound_ids, 4), &is_new);
+    if (bg_id == 0)
         return false;
-    uint64_t bg_id = bg_resource->id;
-    uint64_t fingerprint = _edl_bind_group_fingerprint(color_id, depth_id, sampler_id, params_id);
-    if (!is_new && bg_resource->byte_size != fingerprint)
-        is_new = true;
-    bg_resource->byte_size = fingerprint;
     if (ok && is_new)
     {
         DvzDrp2BindGroupEntry entries[4] = {
@@ -746,28 +755,91 @@ bool _emitter_prepare_edl_targets(
 
 
 /**
- * Return a compact fingerprint for an GTAO sampled bind group dependency set.
+ * Resolve the ambient-visibility bind group sampled by one consumer attachment.
  *
- * @param first_id first sampled texture id
- * @param second_id second sampled texture id
- * @param third_id third sampled texture id, or zero
- * @param fourth_id fourth sampled texture id, or zero
- * @param sampler_id sampler id
- * @param params_id GTAO uniform buffer id, or zero for visibility presentation
- * @return dependency fingerprint
+ * The visibility product is an owned panel allocation. A consumer fragment at attachment pixel p
+ * reads product texel p - (O - C), so the mapping uniform carries O - C. Parameters are keyed by
+ * the consumer attachment, never by an origin value, and the group follows the product's
+ * concrete texture generation across same-id resize.
+ *
+ * @param emitter the persistent emitter
+ * @param stream destination DRP2 command stream
+ * @param ambient prepared GTAO runtime of the panel
+ * @param origin sampled origin O - C in consumer attachment pixels
+ * @param consumer_key owned consumer attachment identity, zero for the global grid
+ * @param out_bg_id output bind group id
+ * @return whether the bind group is available
  */
-uint64_t _gtao_bind_group_fingerprint(
-    uint64_t first_id, uint64_t second_id, uint64_t third_id, uint64_t fourth_id,
-    uint64_t sampler_id, uint64_t params_id)
+bool _emitter_resolve_ambient_visibility_bind_group(
+    DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const SceneWorkRuntime* ambient,
+    const float origin[2], uint64_t consumer_key, uint64_t* out_bg_id)
 {
-    uint64_t hash = UINT64_C(1469598103934665603);
-    hash = (hash ^ first_id) * UINT64_C(1099511628211);
-    hash = (hash ^ second_id) * UINT64_C(1099511628211);
-    hash = (hash ^ third_id) * UINT64_C(1099511628211);
-    hash = (hash ^ fourth_id) * UINT64_C(1099511628211);
-    hash = (hash ^ sampler_id) * UINT64_C(1099511628211);
-    hash = (hash ^ params_id) * UINT64_C(1099511628211);
-    return hash != 0 ? hash : UINT64_C(1);
+    ANN(emitter);
+    ANN(stream);
+    ANN(ambient);
+    ANN(origin);
+    ANN(out_bg_id);
+    *out_bg_id = 0;
+    const uint64_t texture_id = ambient->visibility_present_input_id;
+    if (texture_id == 0 || ambient->sampler_id == 0 || ambient->ambient_bgl_id == 0)
+        return false;
+    const double limit = 2.0 * DVZ_SCENE_RASTER_MAX_EXTENT;
+    if (!(fabs((double)origin[0]) <= limit) || !(fabs((double)origin[1]) <= limit) ||
+        origin[0] != floorf(origin[0]) || origin[1] != floorf(origin[1]))
+        return false;
+
+    char suffix[24] = {0};
+    if (consumer_key != 0)
+        dvz_snprintf(suffix, sizeof(suffix), "_c%016" PRIx64, consumer_key);
+    char params_key[DVZ_SCENE_LABEL_SIZE];
+    char bg_key[DVZ_SCENE_LABEL_SIZE];
+    dvz_snprintf(
+        params_key, sizeof(params_key), "_buf_ambient_visibility_%" PRIu64 "%s", texture_id,
+        suffix);
+    dvz_snprintf(
+        bg_key, sizeof(bg_key), "_bg_ambient_visibility_%" PRIu64 "%s", texture_id, suffix);
+
+    bool is_new = false;
+    const uint32_t usage = DVZ_DRP2_BUFFER_USAGE_UNIFORM | DVZ_DRP2_BUFFER_USAGE_MAP_WRITE |
+                           DVZ_DRP2_BUFFER_USAGE_COPY_DST;
+    const uint64_t params_id = _obj_id(emitter, params_key, &is_new);
+    if (params_id == 0)
+        return false;
+    if (is_new && !dvz_drp2_stream_create_buffer(stream, params_id, 4 * sizeof(float), usage))
+        return false;
+
+    const uint64_t bound_ids[3] = {texture_id, ambient->sampler_id, params_id};
+    const uint64_t bg_id = _emitter_bind_group_id(
+        emitter, bg_key, _emitter_bind_group_fingerprint(emitter, bound_ids, 3), &is_new);
+    if (bg_id == 0)
+        return false;
+    if (is_new)
+    {
+        DvzDrp2BindGroupEntry entries[3] = {
+            {.binding = 0,
+             .binding_type = DVZ_DRP2_BINDING_TYPE_SAMPLED_TEXTURE,
+             .resource_kind = DVZ_DRP2_BINDING_RESOURCE_TEXTURE,
+             .resource_id = texture_id},
+            {.binding = 1,
+             .binding_type = DVZ_DRP2_BINDING_TYPE_SAMPLER,
+             .resource_kind = DVZ_DRP2_BINDING_RESOURCE_SAMPLER,
+             .resource_id = ambient->sampler_id},
+            {.binding = 2,
+             .binding_type = DVZ_DRP2_BINDING_TYPE_UNIFORM_BUFFER,
+             .resource_kind = DVZ_DRP2_BINDING_RESOURCE_BUFFER,
+             .resource_id = params_id,
+             .offset = 0,
+             .size = 4 * sizeof(float)},
+        };
+        if (!dvz_drp2_stream_create_bind_group_entries(
+                stream, bg_id, ambient->ambient_bgl_id, 3, entries))
+            return false;
+    }
+    const float mapping[4] = {origin[0], origin[1], 0.0f, 0.0f};
+    if (!dvz_drp2_stream_write_buffer_bytes(stream, params_id, 0, sizeof(mapping), mapping))
+        return false;
+    *out_bg_id = bg_id;
+    return true;
 }
 
 
@@ -953,15 +1025,19 @@ bool _emitter_prepare_gtao_targets(
     dvz_snprintf(
         bg_key, sizeof(bg_key), "_bg_gtao_%" PRIu64 "_%" PRIu64 "_%" PRIu64 "_%" PRIu64,
         out->normal_id, out->depth_id, out->coverage_id, out->params_id);
-    ResourceId* bg_resource = _resource_entry(&emitter->objects, bg_key, &is_new);
-    if (bg_resource == NULL || bg_resource->id == 0)
-        return false;
-    out->ao_bg_id = bg_resource->id;
-    uint64_t fingerprint = _gtao_bind_group_fingerprint(
-        out->normal_id, out->depth_id, out->coverage_id, 0, out->sampler_id, out->params_id);
-    if (!is_new && bg_resource->byte_size != fingerprint)
-        is_new = true;
-    bg_resource->byte_size = fingerprint;
+    {
+        const uint64_t bound_ids[5] = {
+            _graph_sampled_read_texture_id(pass, 0, 0, graph_targets, out->normal_id),
+            _graph_sampled_read_texture_id(pass, 1, 0, graph_targets, out->depth_id),
+            _graph_sampled_read_texture_id(pass, 2, 0, graph_targets, out->coverage_id),
+            out->sampler_id,
+            out->params_id,
+        };
+        out->ao_bg_id = _emitter_bind_group_id(
+            emitter, bg_key, _emitter_bind_group_fingerprint(emitter, bound_ids, 5), &is_new);
+        if (out->ao_bg_id == 0)
+            return false;
+    }
     if (ok && is_new)
     {
         uint64_t normal_id =
@@ -1062,16 +1138,19 @@ bool _emitter_prepare_gtao_targets(
             "_bg_gtao_denoise_%" PRIu64 "_%" PRIu64 "_%" PRIu64 "_%" PRIu64 "_%" PRIu64,
             out->raw_visibility_id, out->normal_id, out->depth_id, out->coverage_id,
             out->params_id);
-        ResourceId* blur_bg = _resource_entry(&emitter->objects, bg_key, &is_new);
-        if (blur_bg == NULL || blur_bg->id == 0)
+        const uint64_t blur_ids[6] = {
+            _graph_sampled_read_texture_id(
+                denoise_x_pass, 0, 0, graph_targets, out->raw_visibility_id),
+            _graph_sampled_read_texture_id(denoise_x_pass, 1, 0, graph_targets, out->normal_id),
+            _graph_sampled_read_texture_id(denoise_x_pass, 2, 0, graph_targets, out->depth_id),
+            _graph_sampled_read_texture_id(denoise_x_pass, 3, 0, graph_targets, out->coverage_id),
+            out->sampler_id,
+            out->params_id,
+        };
+        out->denoise_bg_ids[0] = _emitter_bind_group_id(
+            emitter, bg_key, _emitter_bind_group_fingerprint(emitter, blur_ids, 6), &is_new);
+        if (out->denoise_bg_ids[0] == 0)
             return false;
-        out->denoise_bg_ids[0] = blur_bg->id;
-        fingerprint = _gtao_bind_group_fingerprint(
-            out->raw_visibility_id, out->normal_id, out->depth_id, out->coverage_id,
-            out->sampler_id, out->params_id);
-        if (!is_new && blur_bg->byte_size != fingerprint)
-            is_new = true;
-        blur_bg->byte_size = fingerprint;
         if (ok && is_new)
         {
             uint64_t raw_visibility_id = _graph_sampled_read_texture_id(
@@ -1131,16 +1210,19 @@ bool _emitter_prepare_gtao_targets(
             "_bg_gtao_denoise_y_%" PRIu64 "_%" PRIu64 "_%" PRIu64 "_%" PRIu64 "_%" PRIu64,
             out->denoise_intermediate_id, out->normal_id, out->depth_id, out->coverage_id,
             out->params_id);
-        ResourceId* blur_y_bg = _resource_entry(&emitter->objects, bg_key, &is_new);
-        if (blur_y_bg == NULL || blur_y_bg->id == 0)
+        const uint64_t blur_y_ids[6] = {
+            _graph_sampled_read_texture_id(
+                denoise_y_pass, 0, 0, graph_targets, out->denoise_intermediate_id),
+            _graph_sampled_read_texture_id(denoise_y_pass, 1, 0, graph_targets, out->normal_id),
+            _graph_sampled_read_texture_id(denoise_y_pass, 2, 0, graph_targets, out->depth_id),
+            _graph_sampled_read_texture_id(denoise_y_pass, 3, 0, graph_targets, out->coverage_id),
+            out->sampler_id,
+            out->params_id,
+        };
+        out->denoise_bg_ids[1] = _emitter_bind_group_id(
+            emitter, bg_key, _emitter_bind_group_fingerprint(emitter, blur_y_ids, 6), &is_new);
+        if (out->denoise_bg_ids[1] == 0)
             return false;
-        out->denoise_bg_ids[1] = blur_y_bg->id;
-        fingerprint = _gtao_bind_group_fingerprint(
-            out->denoise_intermediate_id, out->normal_id, out->depth_id, out->coverage_id,
-            out->sampler_id, out->params_id);
-        if (!is_new && blur_y_bg->byte_size != fingerprint)
-            is_new = true;
-        blur_y_bg->byte_size = fingerprint;
         if (ok && is_new)
         {
             const uint64_t sampled_ids[4] = {
@@ -1190,52 +1272,31 @@ bool _emitter_prepare_gtao_targets(
         return false;
     if (ok && is_new)
     {
-        DvzDrp2BindGroupLayoutEntry entries[2] = {
+        DvzDrp2BindGroupLayoutEntry entries[3] = {
             {.binding = 0,
              .binding_type = DVZ_DRP2_BINDING_TYPE_SAMPLED_TEXTURE,
              .visibility = DVZ_DRP2_SHADER_STAGE_FRAGMENT,
              .access = DVZ_DRP2_BINDING_ACCESS_READ},
             {.binding = 1,
              .binding_type = DVZ_DRP2_BINDING_TYPE_SAMPLER,
+             .visibility = DVZ_DRP2_SHADER_STAGE_FRAGMENT,
+             .access = DVZ_DRP2_BINDING_ACCESS_READ},
+            {.binding = 2,
+             .binding_type = DVZ_DRP2_BINDING_TYPE_UNIFORM_BUFFER,
              .visibility = DVZ_DRP2_SHADER_STAGE_FRAGMENT,
              .access = DVZ_DRP2_BINDING_ACCESS_READ},
         };
         ok = dvz_drp2_stream_create_bind_group_layout_entries(
-            stream, out->ambient_bgl_id, 2, entries);
+            stream, out->ambient_bgl_id, 3, entries);
     }
-    dvz_snprintf(
-        bg_key, sizeof(bg_key), "_bg_ambient_visibility_%" PRIu64,
-        out->visibility_present_input_id);
-    ResourceId* ambient_bg = _resource_entry(&emitter->objects, bg_key, &is_new);
-    if (ambient_bg == NULL || ambient_bg->id == 0)
-        return false;
-    out->ambient_bg_id = ambient_bg->id;
-    fingerprint = _gtao_bind_group_fingerprint(
-        out->visibility_present_input_id, 0, 0, 0, out->sampler_id, 0);
-    if (!is_new && ambient_bg->byte_size != fingerprint)
-        is_new = true;
-    ambient_bg->byte_size = fingerprint;
-    if (ok && is_new)
-    {
-        DvzDrp2BindGroupEntry entries[2] = {
-            {.binding = 0,
-             .binding_type = DVZ_DRP2_BINDING_TYPE_SAMPLED_TEXTURE,
-             .resource_kind = DVZ_DRP2_BINDING_RESOURCE_TEXTURE,
-             .resource_id = out->visibility_present_input_id},
-            {.binding = 1,
-             .binding_type = DVZ_DRP2_BINDING_TYPE_SAMPLER,
-             .resource_kind = DVZ_DRP2_BINDING_RESOURCE_SAMPLER,
-             .resource_id = out->sampler_id},
-        };
-        ok = dvz_drp2_stream_create_bind_group_entries(
-            stream, out->ambient_bg_id, out->ambient_bgl_id, 2, entries);
-    }
-
+    // Each consumer samples the visibility product through its own origin O - C, so the bind
+    // groups are resolved per consumer by _emitter_resolve_ambient_visibility_bind_group().
+    out->visibility_resource = denoised_visibility_resource != NULL
+                                   ? denoised_visibility_resource
+                                   : raw_visibility_resource;
+    out->ambient_bg_id = 0;
     if (composite_pass != NULL)
-    {
         out->composite_bgl_id = out->ambient_bgl_id;
-        out->composite_bg_id = out->ambient_bg_id;
-    }
 
     const char* fmt = _shader_format_tag(cfg);
     char vs_key[32];
@@ -1358,26 +1419,6 @@ bool _emitter_prepare_gtao_targets(
 
 
 /**
- * Return a compact fingerprint for a WBOIT resolve bind group dependency set.
- *
- * @param accum_id accumulation texture id.
- * @param transmittance_id transparent transmittance texture id.
- * @param sampler_id sampler id.
- * @return dependency fingerprint.
- */
-uint64_t
-_wboit_bind_group_fingerprint(uint64_t accum_id, uint64_t transmittance_id, uint64_t sampler_id)
-{
-    uint64_t hash = UINT64_C(1469598103934665603);
-    hash = (hash ^ accum_id) * UINT64_C(1099511628211);
-    hash = (hash ^ transmittance_id) * UINT64_C(1099511628211);
-    hash = (hash ^ sampler_id) * UINT64_C(1099511628211);
-    return hash != 0 ? hash : UINT64_C(1);
-}
-
-
-
-/**
  * Prepare WBOIT intermediate targets and resolve pipeline resources for one panel.
  *
  * @param emitter the persistent emitter.
@@ -1494,16 +1535,15 @@ bool _emitter_prepare_wboit_targets(
     dvz_snprintf(
         bg_key, sizeof(bg_key), "_bg_wboit_%" PRIu64 "_%" PRIu64, out->accum_id,
         out->transmittance_id);
-    ResourceId* bg_resource = _resource_entry(&emitter->objects, bg_key, &is_new);
-    if (bg_resource == NULL || bg_resource->id == 0)
+    const uint64_t bound_ids[3] = {
+        _graph_sampled_read_texture_id(resolve_graph_pass, 0, out->color_id, graph_targets, 0),
+        _graph_sampled_read_texture_id(resolve_graph_pass, 1, out->color_id, graph_targets, 0),
+        out->sampler_id,
+    };
+    out->resolve_bg_id = _emitter_bind_group_id(
+        emitter, bg_key, _emitter_bind_group_fingerprint(emitter, bound_ids, 3), &is_new);
+    if (out->resolve_bg_id == 0)
         return false;
-    out->resolve_bg_id = bg_resource->id;
-
-    uint64_t bg_fingerprint =
-        _wboit_bind_group_fingerprint(out->accum_id, out->transmittance_id, out->sampler_id);
-    if (!is_new && bg_resource->byte_size != bg_fingerprint)
-        is_new = true;
-    bg_resource->byte_size = bg_fingerprint;
     if (ok && is_new)
     {
         uint64_t accum_id =
@@ -1586,27 +1626,6 @@ bool _emitter_prepare_wboit_targets(
 
 
 /**
- * Return a compact fingerprint for a depth-peel sampled bind group dependency set.
- *
- * @param texture_ids sampled texture ids.
- * @param texture_count sampled texture count.
- * @param sampler_id sampler id.
- * @return dependency fingerprint.
- */
-uint64_t _depth_peel_bind_group_fingerprint(
-    const uint64_t* texture_ids, uint32_t texture_count, uint64_t sampler_id)
-{
-    ANN(texture_ids);
-    uint64_t hash = UINT64_C(1469598103934665603);
-    for (uint32_t i = 0; i < texture_count; i++)
-        hash = (hash ^ texture_ids[i]) * UINT64_C(1099511628211);
-    hash = (hash ^ sampler_id) * UINT64_C(1099511628211);
-    return hash != 0 ? hash : UINT64_C(1);
-}
-
-
-
-/**
  * Resolve one sampled bind group for a depth-peeling graph pass.
  *
  * @param emitter the persistent emitter.
@@ -1678,15 +1697,15 @@ bool _depth_peel_resolve_sampled_bind_group(
             return false;
 
     bool is_new = false;
-    ResourceId* resource = _resource_entry(&emitter->objects, key, &is_new);
-    if (resource == NULL || resource->id == 0)
+    uint64_t bound_ids[DVZ_DRP2_MAX_BINDINGS] = {0};
+    for (uint32_t i = 0; i < texture_count; i++)
+        bound_ids[i] = texture_ids[i];
+    bound_ids[texture_count] = sampler_id;
+    uint64_t bg_id = _emitter_bind_group_id(
+        emitter, key, _emitter_bind_group_fingerprint(emitter, bound_ids, texture_count + 1),
+        &is_new);
+    if (bg_id == 0)
         return false;
-    uint64_t bg_id = resource->id;
-    uint64_t fingerprint =
-        _depth_peel_bind_group_fingerprint(texture_ids, texture_count, sampler_id);
-    if (!is_new && resource->byte_size != fingerprint)
-        is_new = true;
-    resource->byte_size = fingerprint;
     if (is_new)
     {
         DvzDrp2BindGroupEntry entries[DVZ_DRP2_MAX_BINDINGS] = {0};

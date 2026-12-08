@@ -272,6 +272,77 @@ static bool _draw_packet_fill_vertex_buffers(
 
 
 
+/**
+ * Validate the storage-pulled draw facts of one packet.
+ *
+ * A pulled pipeline has no vertex input, so the descriptor must carry no vertex buffer. The
+ * draw describes one storage window: four corners and six window-local indices per window item.
+ *
+ * @param visual visual descriptor being packetized
+ * @param pipeline pipeline descriptor
+ * @param report optional diagnostic report
+ * @param out draw packet with its draw counts resolved
+ * @return whether the storage facts are consistent
+ */
+static bool _draw_packet_fill_storage(
+    const DvzSceneVisualDesc* visual, const DvzSceneVisualPipelineDesc* pipeline,
+    DvzDiagnosticReport* report, SceneDrawPacket* out)
+{
+    ANN(visual);
+    ANN(pipeline);
+    ANN(out);
+
+    const char* error = NULL;
+    uint64_t window_items = 0;
+    if (pipeline->storage_input_count != visual->storage_input_count ||
+        visual->storage_input_count > DVZ_SCENE_STORAGE_INPUT_MAX)
+        error = "pipeline and descriptor storage input counts differ";
+    else if (
+        visual->vbuf_count != 0 || pipeline->vertex_buffer_count != 0 ||
+        pipeline->binding_count != 0 || pipeline->attr_count != 0)
+        error = "storage-pulled draw carries vertex inputs";
+    else if (!out->indexed || out->instance_count != 1 || out->first_instance != 0 ||
+             out->first_index != 0 || out->base_vertex != 0 || out->first_vertex != 0)
+        error = "storage-pulled draw must be one indexed instance from the window origin";
+    else if (
+        visual->storage_item_count == 0 ||
+        visual->storage_item_count > DVZ_SCENE_STORAGE_ITEM_MAX ||
+        !_scene_storage_window_items_valid(visual->storage_window_items))
+        error = "storage-pulled draw has no item count or an invalid window size";
+    if (error == NULL)
+    {
+        window_items = visual->storage_item_count < visual->storage_window_items
+                           ? visual->storage_item_count
+                           : visual->storage_window_items;
+        if (out->index_count !=
+                _scene_storage_index_count(
+                    visual->storage_item_count, visual->storage_window_items) ||
+            (uint64_t)out->vertex_count != window_items * DVZ_SCENE_STORAGE_QUAD_CORNERS)
+            error = "storage-pulled draw counts do not match one window";
+    }
+    if (error != NULL)
+    {
+        char message[DVZ_SCENE_DIAGNOSTIC_SIZE];
+        dvz_snprintf(
+            message, sizeof(message),
+            "scene draw storage validation failed: visual=%s %s",
+            _scene_visual_desc_kind_name(visual->kind), error);
+        _diagnostic(report, message);
+        return false;
+    }
+
+    out->vertex_buffer_count = 0;
+    out->validation_binding_count = 0;
+    out->storage_input_count = visual->storage_input_count;
+    out->storage_item_count = visual->storage_item_count;
+    out->storage_window_items = visual->storage_window_items;
+    out->storage_window_count =
+        _scene_storage_window_count(visual->storage_item_count, visual->storage_window_items);
+    return out->storage_window_count > 0;
+}
+
+
+
 /*************************************************************************************************/
 /*  Functions                                                                                    */
 /*************************************************************************************************/
@@ -337,8 +408,29 @@ bool _scene_draw_packet_init(
     out->index_count = draw_desc.index_count;
     out->indexed = draw_desc.indexed;
 
-    if (!_draw_packet_fill_vertex_buffers(state, visual, pipeline, report, out))
+    if (visual->storage_input_count > 0 || pipeline->storage_input_count > 0)
+    {
+        // The window bind groups are attached by _scene_draw_packet_set_storage_windows().
+        if (!_draw_packet_fill_storage(visual, pipeline, report, out))
+            return false;
+    }
+    else if (pipeline->vertex_buffer_count == 0 && pipeline->binding_count == 0 &&
+             visual->vbuf_count > 0)
+    {
+        // A pipeline without vertex input never receives vertex buffer bindings.
+        char message[DVZ_SCENE_DIAGNOSTIC_SIZE];
+        dvz_snprintf(
+            message, sizeof(message),
+            "scene draw resource validation failed: visual=%s vbuf_count=%" PRIu32
+            " for a pipeline without vertex input",
+            _scene_visual_desc_kind_name(visual->kind), visual->vbuf_count);
+        _diagnostic(report, message);
         return false;
+    }
+    else if (!_draw_packet_fill_vertex_buffers(state, visual, pipeline, report, out))
+    {
+        return false;
+    }
 
     if (out->indexed)
     {
@@ -360,6 +452,84 @@ bool _scene_draw_packet_init(
 
 
 /**
+ * Attach the per-window set-1 bind groups of one storage-pulled draw packet.
+ *
+ * @param packet packet initialized from a pulled descriptor
+ * @param window_bgs one bind group id per storage window
+ * @param window_count number of ids
+ * @param report optional diagnostic report
+ * @return whether the ids cover every window of the packet
+ */
+bool _scene_draw_packet_set_storage_windows(
+    SceneDrawPacket* packet, const uint64_t* window_bgs, uint32_t window_count,
+    DvzDiagnosticReport* report)
+{
+    ANN(packet);
+    bool ok = packet->storage_window_count > 0 && window_bgs != NULL &&
+              window_count == packet->storage_window_count;
+    for (uint32_t w = 0; ok && w < window_count; w++)
+        ok = window_bgs[w] != 0;
+    if (!ok)
+    {
+        _diagnostic(report, "scene draw storage validation failed: missing window bind groups");
+        return false;
+    }
+    packet->storage_window_bgs = window_bgs;
+    packet->bg_set1 = window_bgs[0];
+    return true;
+}
+
+
+
+/**
+ * Lower one validated storage-pulled draw packet, one indexed draw per storage window.
+ *
+ * Every window reuses the window-local index buffer from index zero; only the set-1 bind group,
+ * which binds the window's rows, changes. The caller has bound the other sets.
+ *
+ * @param stream destination DRP2 command stream
+ * @param render_pass_id active render pass id
+ * @param packet validated pulled draw packet with its window bind groups
+ * @param last_bg_set1 input/output bind group currently bound at set 1
+ * @return whether all DRP2 commands were appended successfully
+ */
+bool _scene_draw_packet_emit_windows(
+    DvzDrp2CommandStream* stream, uint64_t render_pass_id, const SceneDrawPacket* packet,
+    uint64_t* last_bg_set1)
+{
+    ANN(stream);
+    ANN(packet);
+    ANN(last_bg_set1);
+    if (packet->storage_window_count == 0 || packet->storage_window_bgs == NULL ||
+        !packet->indexed)
+        return false;
+
+    bool ok = dvz_drp2_stream_set_index_buffer(
+        stream, render_pass_id, packet->index_buffer_id, packet->index_format, 0);
+    for (uint32_t w = 0; ok && w < packet->storage_window_count; w++)
+    {
+        uint64_t first = 0;
+        uint64_t count = 0;
+        ok = _scene_storage_window_range(
+            packet->storage_item_count, packet->storage_window_items, w, &first, &count);
+        if (!ok)
+            break;
+        uint64_t bg = packet->storage_window_bgs[w];
+        if (bg != *last_bg_set1)
+        {
+            ok = dvz_drp2_stream_set_bind_group(stream, render_pass_id, 1, bg);
+            *last_bg_set1 = bg;
+        }
+        ok = ok && dvz_drp2_stream_draw_indexed(
+                       stream, render_pass_id,
+                       (uint32_t)(count * DVZ_SCENE_STORAGE_QUAD_INDICES), 1, 0, 0, 0);
+    }
+    return ok;
+}
+
+
+
+/**
  * Lower one validated scene draw packet to DRP2 render-pass commands.
  *
  * @param stream destination DRP2 command stream
@@ -372,6 +542,9 @@ bool _scene_draw_packet_emit(
 {
     ANN(stream);
     ANN(packet);
+    // Windowed packets go through _scene_draw_packet_emit_windows().
+    if (packet->storage_window_count > 0)
+        return false;
 
     bool ok = true;
     for (uint32_t i = 0; ok && i < packet->vertex_buffer_count; i++)

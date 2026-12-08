@@ -23,6 +23,7 @@
 #include "_scene.h"
 #include "_technique.h"
 #include "_visual_pipeline.h"
+#include "core/raster_rect.h"
 
 
 
@@ -135,6 +136,14 @@ typedef struct
 const char* _scene_panel_render_visual_draw_position_attr(const DvzVisual* visual);
 
 bool _scene_panel_render_visual_is_visible_drawable(const DvzVisual* visual);
+
+bool _scene_panel_render_plan_content_rect(
+    const DvzFigure* figure, const DvzPanel* panel, const DvzPanelRenderPlan* plan,
+    DvzPanelDesc* out);
+
+bool _scene_panel_render_plan_raster_target(
+    const DvzFigure* figure, const DvzPanel* panel, const DvzPanelRenderPlan* plan,
+    DvzSceneRasterTarget* out);
 
 bool _scene_panel_render_plan_build(
     DvzFigure* figure, uint32_t panel_index, const char* figure_id,

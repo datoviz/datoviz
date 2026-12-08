@@ -186,6 +186,24 @@ void _stroke_query_mark_last_upload_index(DvzFramePlan* plan, uint32_t stride)
 
 
 /**
+ * Mark the most recent stroke query upload node as a pulled storage row array.
+ *
+ * @param plan the frame plan
+ * @param stride the row stride in bytes
+ */
+static void _stroke_query_mark_last_upload_storage(DvzFramePlan* plan, uint32_t stride)
+{
+    ANN(plan);
+    DvzFramePlanNode* node = plan->count > 0 ? &plan->nodes[plan->count - 1] : NULL;
+    if (node == NULL || node->type != DVZ_FRAME_PLAN_NODE_UPLOAD)
+        return;
+    node->u.upload.buffer_usage = DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_STORAGE;
+    node->u.upload.item_stride = stride;
+}
+
+
+
+/**
  * Mark the most recent stroke query upload node as a material uniform buffer.
  *
  * @param plan the frame plan
@@ -310,10 +328,14 @@ bool _stroke_query_build(
     bool owned = _dvz_scene_query_plan_owned(ctx);
     DvzFramePlan* plan = _dvz_scene_query_plan_open(ctx, desc->plan_id);
     out_plan->scratch.plan = owned ? plan : NULL;
+    // Straight strokes pull their four row arrays from storage windows, as in rendering.
+    const bool pulled = !desc->path_stroke;
     bool ok = plan != NULL;
     ok = ok && dvz_frame_plan_upload_bytes(
                    plan, position_start_id, 0, position_bytes, "position_start",
                    out_plan->scratch.query_position_start);
+    if (ok && pulled)
+        _stroke_query_mark_last_upload_storage(plan, 3 * sizeof(float));
     if (desc->path_stroke)
     {
         ok = ok && dvz_frame_plan_upload_bytes(
@@ -322,16 +344,22 @@ bool _stroke_query_build(
     }
     ok = ok && dvz_frame_plan_upload_bytes(
                    plan, position_end_id, 0, position_bytes, "position_end",
-                   out_plan->scratch.query_position_end) &&
-         (!desc->path_stroke ||
-          dvz_frame_plan_upload_bytes(
-              plan, position_next_id, 0, position_bytes, "position_next",
-              out_plan->scratch.query_position_next)) &&
-         dvz_frame_plan_upload_bytes(
-             plan, id_id, 0, id_bytes, "query_id", out_plan->scratch.query_ids) &&
-         dvz_frame_plan_upload_bytes(
-             plan, line_width_id, 0, width_bytes, "line_width",
-             out_plan->scratch.query_line_width);
+                   out_plan->scratch.query_position_end);
+    if (ok && pulled)
+        _stroke_query_mark_last_upload_storage(plan, 3 * sizeof(float));
+    ok = ok && (!desc->path_stroke ||
+                dvz_frame_plan_upload_bytes(
+                    plan, position_next_id, 0, position_bytes, "position_next",
+                    out_plan->scratch.query_position_next));
+    ok = ok && dvz_frame_plan_upload_bytes(
+                   plan, id_id, 0, id_bytes, "query_id", out_plan->scratch.query_ids);
+    if (ok && pulled)
+        _stroke_query_mark_last_upload_storage(plan, sizeof(uint32_t));
+    ok = ok && dvz_frame_plan_upload_bytes(
+                   plan, line_width_id, 0, width_bytes, "line_width",
+                   out_plan->scratch.query_line_width);
+    if (ok && pulled)
+        _stroke_query_mark_last_upload_storage(plan, sizeof(float));
     if (desc->path_stroke)
     {
         ok = ok && dvz_frame_plan_upload_bytes(
@@ -361,6 +389,11 @@ bool _stroke_query_build(
     metadata.depth_compare_op = ctx->visual->depth_compare_op;
     metadata.vertex_count = (uint32_t)vertex_count;
     metadata.index_count = (uint32_t)index_count;
+    if (pulled)
+    {
+        metadata.storage_item_count = (uint32_t)vertex_count;
+        metadata.storage_window_items = (uint32_t)_stroke_pull_window_items(ctx->visual);
+    }
     dvz_strlcpy(metadata.position_start_id, position_start_id, sizeof(metadata.position_start_id));
     if (desc->path_stroke)
         dvz_strlcpy(metadata.position_id, position_id, sizeof(metadata.position_id));
@@ -417,10 +450,14 @@ bool _stroke_query_readout(const DvzSceneQueryReadoutContext* ctx, DvzQueryResul
 /**
  * Build temporary GPU stroke buffers for one segment or straight-vector visual.
  *
+ * The query draw uses the render layout: one storage row per item (start, end, one-based item
+ * ID, width) and the window-local index list of one storage window. An item whose color alpha is
+ * zero draws nothing in rendering, so its ID is zero and it never occludes another identity.
+ *
  * @param visual segment or vector visual
  * @param scratch output scratch plan storage
- * @param out_vertex_count output derived vertex count
- * @param out_index_count output derived index count
+ * @param out_vertex_count output storage row count, one per item
+ * @param out_index_count output index count of one storage window
  * @return true when derived buffers were created
  */
 bool _stroke_quad_query_geometry(
@@ -437,6 +474,7 @@ bool _stroke_quad_query_geometry(
     const DvzVisualAttr* position_attr = NULL;
     const DvzVisualAttr* vector_attr = NULL;
     const DvzVisualAttr* width_attr = NULL;
+    const DvzVisualAttr* color_attr = NULL;
     bool vector_mode = visual->type == DVZ_VISUAL_TYPE_VECTOR;
     if (vector_mode)
     {
@@ -456,7 +494,11 @@ bool _stroke_quad_query_geometry(
             return false;
         }
     }
+    if (!_stroke_query_attr(visual, "color", sizeof(DvzColor), &color_attr))
+        return false;
     uint64_t item_count = vector_mode ? position_attr->item_count : start_attr->item_count;
+    if (color_attr->item_count != item_count)
+        return false;
     if (vector_mode)
     {
         if (vector_attr->item_count != item_count || width_attr->item_count != item_count)
@@ -467,36 +509,37 @@ bool _stroke_quad_query_geometry(
         return false;
     }
 
-    uint64_t vertex_count = 0;
-    uint64_t index_count = 0;
-    if (_dvz_mul_u64_overflows(item_count, 4, &vertex_count) ||
-        _dvz_mul_u64_overflows(item_count, 6, &index_count) || vertex_count > UINT32_MAX)
+    // One-based item IDs must fit in u32.
+    uint64_t window_items = _stroke_pull_window_items(visual);
+    uint64_t index_count = _scene_storage_index_count(item_count, window_items);
+    if (item_count > DVZ_SCENE_STORAGE_ITEM_MAX || index_count == 0)
     {
         log_error("segment query request buffer size overflow");
         return false;
     }
 
     if (!_stroke_query_alloc(
-            "segment",
-            (void**)&scratch->query_position_start, vertex_count, 3 * sizeof(float)) ||
+            "segment", (void**)&scratch->query_position_start, item_count, 3 * sizeof(float)) ||
         !_stroke_query_alloc(
-            "segment",
-            (void**)&scratch->query_position_end, vertex_count, 3 * sizeof(float)) ||
+            "segment", (void**)&scratch->query_position_end, item_count, 3 * sizeof(float)) ||
         !_stroke_query_alloc(
-            "segment", (void**)&scratch->query_line_width, vertex_count, sizeof(float)) ||
+            "segment", (void**)&scratch->query_line_width, item_count, sizeof(float)) ||
         !_stroke_query_alloc(
-            "segment", (void**)&scratch->query_ids, vertex_count, sizeof(uint32_t)) ||
+            "segment", (void**)&scratch->query_ids, item_count, sizeof(uint32_t)) ||
         !_stroke_query_alloc(
             "segment", (void**)&scratch->query_indices, index_count, sizeof(uint32_t)))
     {
         return false;
     }
+    _scene_storage_fill_window_indices(
+        scratch->query_indices, index_count / DVZ_SCENE_STORAGE_QUAD_INDICES);
 
     const float* position_start = vector_mode ? NULL : (const float*)start_attr->data;
     const float* position_end = vector_mode ? NULL : (const float*)end_attr->data;
     const float* position = vector_mode ? (const float*)position_attr->data : NULL;
     const float* vector = vector_mode ? (const float*)vector_attr->data : NULL;
     const float* line_width = (const float*)width_attr->data;
+    const DvzColor* color = (const DvzColor*)color_attr->data;
     for (uint64_t i = 0; i < item_count; i++)
     {
         float vector_start[3] = {0};
@@ -523,29 +566,17 @@ bool _stroke_quad_query_geometry(
                 vector_end[k] = position[3 * i + k] + head_factor * delta;
             }
         }
-        for (uint32_t j = 0; j < 4; j++)
-        {
-            uint64_t dst = 4 * i + j;
-            const float* start = vector_mode ? vector_start : &position_start[3 * i];
-            const float* end = vector_mode ? vector_end : &position_end[3 * i];
-            dvz_memcpy(
-                &scratch->query_position_start[3 * dst], 3 * sizeof(float), start,
-                3 * sizeof(float));
-            dvz_memcpy(
-                &scratch->query_position_end[3 * dst], 3 * sizeof(float), end,
-                3 * sizeof(float));
-            scratch->query_line_width[dst] = line_width[i];
-            scratch->query_ids[dst] = (uint32_t)i + 1u;
-        }
-        scratch->query_indices[6 * i + 0] = (uint32_t)(4 * i + 0);
-        scratch->query_indices[6 * i + 1] = (uint32_t)(4 * i + 1);
-        scratch->query_indices[6 * i + 2] = (uint32_t)(4 * i + 2);
-        scratch->query_indices[6 * i + 3] = (uint32_t)(4 * i + 0);
-        scratch->query_indices[6 * i + 4] = (uint32_t)(4 * i + 2);
-        scratch->query_indices[6 * i + 5] = (uint32_t)(4 * i + 3);
+        const float* start = vector_mode ? vector_start : &position_start[3 * i];
+        const float* end = vector_mode ? vector_end : &position_end[3 * i];
+        dvz_memcpy(
+            &scratch->query_position_start[3 * i], 3 * sizeof(float), start, 3 * sizeof(float));
+        dvz_memcpy(&scratch->query_position_end[3 * i], 3 * sizeof(float), end, 3 * sizeof(float));
+        scratch->query_line_width[i] = line_width[i];
+        // The item ID is the authored source row, independent of its storage window.
+        scratch->query_ids[i] = color[i].a == 0 ? 0u : (uint32_t)i + 1u;
     }
 
-    *out_vertex_count = vertex_count;
+    *out_vertex_count = item_count;
     *out_index_count = index_count;
     return true;
 }

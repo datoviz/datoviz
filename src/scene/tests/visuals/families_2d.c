@@ -18,6 +18,7 @@
 #include "common.h"
 #include "query/internal.h"
 #include "visuals/stroke/internal.h"
+#include "stroke_pull_support.h"
 
 
 
@@ -547,9 +548,6 @@ int test_scene_segment_emit_glsl(TstContext* suite, const TstCase* item)
 
     bool found_pipeline = false;
     bool found_set_index = false;
-    bool found_draw_indexed = false;
-    bool found_material_bg = false;
-    uint32_t set_vertex_buffer_count = 0;
     for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
     {
         const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
@@ -560,9 +558,6 @@ int test_scene_segment_emit_glsl(TstContext* suite, const TstCase* item)
             if (label != NULL && strstr(label, "_pipe_segmentg") == label)
             {
                 found_pipeline = true;
-                AT(cmd->u.create_render_pipeline.topology == DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-                AT(cmd->u.create_render_pipeline.binding_count == 4);
-                AT(cmd->u.create_render_pipeline.attr_count == 4);
                 AT(cmd->u.create_render_pipeline.color_targets[0].blend_enabled);
                 AT(
                     cmd->u.create_render_pipeline.color_targets[0].src_color_blend_factor ==
@@ -572,19 +567,24 @@ int test_scene_segment_emit_glsl(TstContext* suite, const TstCase* item)
                     DVZ_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
             }
         }
-        else if (cmd->type == DVZ_DRP2_COMMAND_SET_VERTEX_BUFFER)
-            set_vertex_buffer_count++;
         else if (cmd->type == DVZ_DRP2_COMMAND_SET_INDEX_BUFFER)
             found_set_index = strcmp(cmd->u.set_index_buffer.index_format, "uint32") == 0;
-        else if (cmd->type == DVZ_DRP2_COMMAND_DRAW_INDEXED)
-            found_draw_indexed = cmd->u.draw_indexed.index_count == 12;
     }
 
     AT(found_pipeline);
     AT(found_set_index);
-    AT(found_draw_indexed);
-    AT(set_vertex_buffer_count == 4);
     AT(_stream_write_buffer_range_count(stream, 0, sizeof(DvzSceneMaterialParams)) == 1);
+
+    // Rows are pulled from storage: no vertex buffer is bound, one window draws both items.
+    TestStrokePullStream facts = {0};
+    TestStrokePullShadow shadow = {0};
+    _test_stroke_pull_scan(stream, "_pipe_segmentg", &facts);
+    AT(_test_stroke_pull_shadow_apply(&shadow, &facts));
+    AT(_test_stroke_pull_check_draws(&facts, 2, DVZ_SCENE_STORAGE_WINDOW_ITEMS, true) == 0);
+    AT(_test_stroke_pull_check_rows(
+           &shadow, position_start, position_end, colors, stroke_widths, 2,
+           DVZ_SCENE_STORAGE_WINDOW_ITEMS) == 0);
+    _test_stroke_pull_shadow_destroy(&shadow);
 
     dvz_frame_plan_destroy(plan);
     _test_scene_stream_destroy(stream);
@@ -728,41 +728,408 @@ int test_scene_vector_emit_glsl(TstContext* suite, const TstCase* item)
     AT(_visual_family_state(visual)->segment.gpu.index_count == 0);
     AT(_visual_family_state(visual)->path.gpu.vertex_count == 0);
     AT(_visual_family_state(visual)->path.gpu.index_count == 0);
-    AT(_visual_family_state(visual)->vector.stroke_gpu.vertex_count == 8);
-    AT(_visual_family_state(visual)->vector.stroke_gpu.index_count == 12);
+    // One storage row per straight vector and the window-local index list of two items.
+    AT(_visual_family_state(visual)->vector.stroke_gpu.item_count == 2);
+    AT(_visual_family_state(visual)->vector.stroke_gpu.vertex_count == 2);
+    AT(_visual_family_state(visual)->vector.stroke_gpu.index_count ==
+       2 * DVZ_SCENE_STORAGE_QUAD_INDICES);
 
-    bool found_pipeline = false;
     bool found_set_index = false;
-    bool found_draw_indexed = false;
-    uint32_t set_vertex_buffer_count = 0;
     for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
     {
         const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
         ANN(cmd);
-        if (cmd->type == DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE)
-        {
-            const char* label = dvz_drp2_stream_label(stream, cmd->u.create_render_pipeline.id);
-            if (label != NULL && strstr(label, "_pipe_segmentg") == label)
-                found_pipeline = true;
-        }
-        else if (cmd->type == DVZ_DRP2_COMMAND_SET_VERTEX_BUFFER)
-            set_vertex_buffer_count++;
-        else if (cmd->type == DVZ_DRP2_COMMAND_SET_INDEX_BUFFER)
+        if (cmd->type == DVZ_DRP2_COMMAND_SET_INDEX_BUFFER)
             found_set_index = strcmp(cmd->u.set_index_buffer.index_format, "uint32") == 0;
-        else if (cmd->type == DVZ_DRP2_COMMAND_DRAW_INDEXED)
-            found_draw_indexed = cmd->u.draw_indexed.index_count == 12;
     }
 
-    AT(found_pipeline);
     AT(found_set_index);
-    AT(found_draw_indexed);
-    AT(set_vertex_buffer_count == 4);
     AT(_stream_write_buffer_range_count(stream, 0, sizeof(DvzSceneMaterialParams)) == 1);
+
+    // Default tail anchor and unit scale: start = position, end = position + vector.
+    float start[6] = {0};
+    float end[6] = {0};
+    for (uint32_t k = 0; k < 6; k++)
+    {
+        start[k] = positions[k];
+        end[k] = positions[k] + vectors[k];
+    }
+    TestStrokePullStream facts = {0};
+    TestStrokePullShadow shadow = {0};
+    _test_stroke_pull_scan(stream, "_pipe_segmentg", &facts);
+    AT(_test_stroke_pull_shadow_apply(&shadow, &facts));
+    AT(_test_stroke_pull_check_draws(&facts, 2, DVZ_SCENE_STORAGE_WINDOW_ITEMS, true) == 0);
+    AT(_test_stroke_pull_check_rows(
+           &shadow, start, end, colors, stroke_widths, 2, DVZ_SCENE_STORAGE_WINDOW_ITEMS) == 0);
+    _test_stroke_pull_shadow_destroy(&shadow);
 
     _test_scene_stream_destroy(stream);
     dvz_scene_destroy(scene);
     return 0;
 }
+
+
+// Five authored segments: item 2 has zero length and item 3 zero width, and both stay
+// addressable items.
+static const float TEST_SEGMENT_START[15] = {
+    -0.9f, -0.8f, 0.0f, -0.5f, -0.4f, 0.0f, 0.1f, 0.1f, 0.0f, -0.3f, 0.5f, 0.0f, 0.2f, 0.8f, 0.0f,
+};
+static const float TEST_SEGMENT_END[15] = {
+    0.9f, -0.8f, 0.0f, 0.5f, -0.2f, 0.0f, 0.1f, 0.1f, 0.0f, 0.3f, 0.5f, 0.0f, 0.7f, 0.9f, 0.0f,
+};
+static const DvzColor TEST_SEGMENT_COLORS[5] = {
+    {255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}, {255, 255, 0, 128}, {0, 255, 255, 255}};
+static const float TEST_SEGMENT_WIDTHS[5] = {1.0f, 2.0f, 3.0f, 0.0f, 9.0f};
+
+
+
+/**
+ * Create one figure holding the five authored test segments.
+ *
+ * @param scene the scene
+ * @param out_visual output segment visual
+ * @return the figure
+ */
+static DvzFigure* _test_segment_pulled_figure(DvzScene* scene, DvzVisual** out_visual)
+{
+    ANN(scene);
+    ANN(out_visual);
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+    DvzVisual* visual = dvz_segment(scene, 0);
+    ANN(visual);
+    dvz_visual_set_data(visual, "position_start", TEST_SEGMENT_START, 5);
+    dvz_visual_set_data(visual, "position_end", TEST_SEGMENT_END, 5);
+    dvz_visual_set_data(visual, "color", TEST_SEGMENT_COLORS, 5);
+    dvz_visual_set_data(visual, "stroke_width_px", TEST_SEGMENT_WIDTHS, 5);
+    dvz_segment_set_caps(visual, DVZ_SEGMENT_CAP_ROUND, DVZ_SEGMENT_CAP_SQUARE);
+    dvz_panel_add_visual(panel, visual, NULL);
+    *out_visual = visual;
+    return figure;
+}
+
+
+
+/**
+ * Verify pulled segment quads keep per-item identity, ranges and updates.
+ *
+ * Covers first/last items, a zero-length and a zero-width item, both shader formats, ranged and
+ * replacement updates, and the unchanged public item-range policy. The expected rows are the
+ * authored rows: one storage row per item in source order, never a per-corner replica. A ranged
+ * update uploads only the payloads it changed; the GPU contents still match every authored row.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_segment_pulled_quads(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    const uint64_t window = DVZ_SCENE_STORAGE_WINDOW_ITEMS;
+
+    // Both shader formats share the pulled layout and draw; each gets a fresh first frame.
+    const DvzSceneShaderFormat formats[2] = {
+        DVZ_SCENE_SHADER_FORMAT_GLSL, DVZ_SCENE_SHADER_FORMAT_WGSL};
+    const char* prefixes[2] = {"_pipe_segmentg", "_pipe_segmentw"};
+    for (uint32_t f = 0; f < 2; f++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzVisual* visual = NULL;
+        DvzFigure* figure = _test_segment_pulled_figure(scene, &visual);
+        DvzDrp2CommandStream* stream = _test_stroke_pull_emit(figure, formats[f]);
+        ANN(stream);
+        TestStrokePullStream facts = {0};
+        TestStrokePullShadow shadow = {0};
+        _test_stroke_pull_scan(stream, prefixes[f], &facts);
+        AT(_test_stroke_pull_shadow_apply(&shadow, &facts));
+        AT(_test_stroke_pull_check_draws(&facts, 5, window, true) == 0);
+        AT(_test_stroke_pull_check_rows(
+               &shadow, TEST_SEGMENT_START, TEST_SEGMENT_END, TEST_SEGMENT_COLORS,
+               TEST_SEGMENT_WIDTHS, 5, window) == 0);
+        _test_stroke_pull_shadow_destroy(&shadow);
+        _test_scene_stream_destroy(stream);
+        // Caps stay material state, not geometry.
+        AT(_visual_family_state(visual)->material_params.params[0] ==
+           (float)DVZ_SEGMENT_CAP_ROUND);
+        AT(_visual_family_state(visual)->material_params.params[1] ==
+           (float)DVZ_SEGMENT_CAP_SQUARE);
+        dvz_scene_destroy(scene);
+    }
+
+    DvzScene* scene = dvz_scene();
+    DvzVisual* visual = NULL;
+    DvzFigure* figure = _test_segment_pulled_figure(scene, &visual);
+    DvzDrp2CommandStream* stream = _test_stroke_pull_emit(figure, DVZ_SCENE_SHADER_FORMAT_GLSL);
+    ANN(stream);
+    TestStrokePullStream facts = {0};
+    TestStrokePullShadow shadow = {0};
+    _test_stroke_pull_scan(stream, "_pipe_segmentg", &facts);
+    AT(_test_stroke_pull_shadow_apply(&shadow, &facts));
+    AT(facts.write_count == TEST_STROKE_PULL_PAYLOADS);
+    _test_scene_stream_destroy(stream);
+
+    // A ranged update of the last item uploads its color and end rows only, in source order.
+    float start[15] = {0};
+    float end[15] = {0};
+    DvzColor colors[5] = {0};
+    float widths[5] = {0};
+    dvz_memcpy(start, sizeof(start), TEST_SEGMENT_START, sizeof(start));
+    dvz_memcpy(end, sizeof(end), TEST_SEGMENT_END, sizeof(end));
+    dvz_memcpy(colors, sizeof(colors), TEST_SEGMENT_COLORS, sizeof(colors));
+    dvz_memcpy(widths, sizeof(widths), TEST_SEGMENT_WIDTHS, sizeof(widths));
+    DvzColor last_color = {10, 20, 30, 255};
+    float last_end[3] = {-0.7f, 0.95f, 0.0f};
+    AT(dvz_visual_set_data_range(visual, "color", 4, &last_color, 1) == DVZ_OK);
+    AT(dvz_visual_set_data_range(visual, "position_end", 4, last_end, 1) == DVZ_OK);
+    colors[4] = last_color;
+    end[12] = last_end[0];
+    end[13] = last_end[1];
+    end[14] = last_end[2];
+    stream = _test_stroke_pull_emit(figure, DVZ_SCENE_SHADER_FORMAT_GLSL);
+    ANN(stream);
+    _test_stroke_pull_scan(stream, "_pipe_segmentg", &facts);
+    AT(_test_stroke_pull_shadow_apply(&shadow, &facts));
+    AT(facts.write_count == 2);
+    AT(facts.writes[TEST_STROKE_PULL_COLOR] != NULL);
+    AT(facts.writes[TEST_STROKE_PULL_END] != NULL);
+    AT(_test_stroke_pull_check_draws(&facts, 5, window, false) == 0);
+    AT(_test_stroke_pull_check_rows(&shadow, start, end, colors, widths, 5, window) == 0);
+    _test_scene_stream_destroy(stream);
+
+    // A ranged update of the first item uploads its width row only.
+    float first_width = 6.0f;
+    AT(dvz_visual_set_data_range(visual, "stroke_width_px", 0, &first_width, 1) == DVZ_OK);
+    widths[0] = first_width;
+    stream = _test_stroke_pull_emit(figure, DVZ_SCENE_SHADER_FORMAT_GLSL);
+    ANN(stream);
+    _test_stroke_pull_scan(stream, "_pipe_segmentg", &facts);
+    AT(_test_stroke_pull_shadow_apply(&shadow, &facts));
+    AT(facts.write_count == 1 && facts.writes[TEST_STROKE_PULL_WIDTH] != NULL);
+    AT(_test_stroke_pull_check_rows(&shadow, start, end, colors, widths, 5, window) == 0);
+    _test_scene_stream_destroy(stream);
+
+    // Replacement data with fewer items shrinks the draw and every row upload.
+    float small_start[6] = {-0.5f, 0.0f, 0.0f, 0.0f, -0.5f, 0.0f};
+    float small_end[6] = {0.5f, 0.0f, 0.0f, 0.0f, 0.5f, 0.0f};
+    DvzColor small_colors[2] = {{1, 2, 3, 255}, {4, 5, 6, 255}};
+    float small_widths[2] = {4.0f, 5.0f};
+    DvzVisualDataUpdate shrink[4] = {
+        {.attr_name = "position_start", .data = small_start, .item_count = 2},
+        {.attr_name = "position_end", .data = small_end, .item_count = 2},
+        {.attr_name = "color", .data = small_colors, .item_count = 2},
+        {.attr_name = "stroke_width_px", .data = small_widths, .item_count = 2},
+    };
+    AT(dvz_visual_set_data_many(visual, shrink, 4) == DVZ_OK);
+    stream = _test_stroke_pull_emit(figure, DVZ_SCENE_SHADER_FORMAT_GLSL);
+    ANN(stream);
+    _test_stroke_pull_scan(stream, "_pipe_segmentg", &facts);
+    AT(_test_stroke_pull_shadow_apply(&shadow, &facts));
+    AT(facts.write_count == TEST_STROKE_PULL_PAYLOADS);
+    AT(_test_stroke_pull_check_draws(&facts, 2, window, false) == 0);
+    AT(_test_stroke_pull_check_rows(
+           &shadow, small_start, small_end, small_colors, small_widths, 2, window) == 0);
+    _test_scene_stream_destroy(stream);
+    _test_stroke_pull_shadow_destroy(&shadow);
+    AT(_visual_family_state(visual)->segment.gpu.item_count == 2);
+    AT(_visual_family_state(visual)->segment.gpu.index_count == 2 * DVZ_SCENE_STORAGE_QUAD_INDICES);
+
+    // Segment item ranges remain unsupported publicly, and the refusal leaves the draw intact.
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_visual_set_item_range(visual, 0, 1) != DVZ_OK);
+    AT(!visual->has_item_range);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Verify the storage-pulled stroke-quad draw descriptor contract.
+ *
+ * The draw describes one storage window: four corners and six window-local indices per window
+ * item, one instance, every offset zero. Item ranges, vertex buffers, a missing storage extent,
+ * an invalid window size and stale per-item or instanced index counts are refused.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_stroke_pull_draw_desc(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+
+    const uint64_t window = DVZ_SCENE_STORAGE_WINDOW_ITEMS;
+    DvzSceneVisualDesc desc = {0};
+    desc.kind = DVZ_SCENE_VISUAL_DESC_SEGMENT;
+    desc.visual_type = DVZ_VISUAL_TYPE_SEGMENT;
+    desc.vertex_count = 0x10001u;
+    desc.instance_count = 1;
+    desc.index_buffer_id = 7;
+    desc.index_format = "uint32";
+    desc.storage_input_count = DVZ_STROKE_PULL_INPUT_COUNT;
+    for (uint32_t i = 0; i < DVZ_STROKE_PULL_INPUT_COUNT; i++)
+    {
+        desc.storage_buffer_ids[i] = 10 + i;
+        desc.storage_strides[i] = i == 2 ? 4 : (i == 3 ? 4 : 12);
+    }
+    desc.storage_item_count = 0x10001u;
+    desc.storage_window_items = (uint32_t)window;
+    desc.index_count = 0x10001u * DVZ_SCENE_STORAGE_QUAD_INDICES;
+
+    // Below one window: the window is the whole visual.
+    DvzSceneVisualDrawDesc draw = {0};
+    AT(_scene_visual_draw_desc(&desc, DVZ_SCENE_SHADER_FORMAT_GLSL, &draw));
+    AT(draw.indexed);
+    AT(draw.index_buffer_id == 7);
+    AT(draw.index_count == 0x10001u * DVZ_SCENE_STORAGE_QUAD_INDICES);
+    AT(draw.first_index == 0);
+    AT(draw.base_vertex == 0);
+    AT(draw.first_vertex == 0);
+    AT(draw.vertex_count == 0x10001u * DVZ_SCENE_STORAGE_QUAD_CORNERS);
+    AT(draw.first_instance == 0);
+    AT(draw.instance_count == 1);
+
+    // Above one window: the draw is one full window; its largest index stays 0xFFFFFF.
+    desc.storage_item_count = (uint32_t)window + 1u;
+    desc.vertex_count = desc.storage_item_count;
+    desc.index_count = (uint32_t)(window * DVZ_SCENE_STORAGE_QUAD_INDICES);
+    AT(_scene_visual_draw_desc(&desc, DVZ_SCENE_SHADER_FORMAT_WGSL, &draw));
+    AT(draw.index_count == window * DVZ_SCENE_STORAGE_QUAD_INDICES);
+    AT(draw.vertex_count == window * DVZ_SCENE_STORAGE_QUAD_CORNERS);
+    AT(draw.vertex_count - 1u == DVZ_SCENE_STORAGE_MAX_INDEX_VALUE);
+    AT(draw.instance_count == 1 && draw.first_instance == 0);
+
+    // Straight vectors share the contract; curved vectors keep the path draw.
+    desc.visual_type = DVZ_VISUAL_TYPE_VECTOR;
+    AT(_scene_visual_draw_desc(&desc, DVZ_SCENE_SHADER_FORMAT_GLSL, &draw));
+    AT(draw.index_count == window * DVZ_SCENE_STORAGE_QUAD_INDICES && draw.instance_count == 1);
+    DvzSceneVisualDesc path_desc = {0};
+    path_desc.kind = DVZ_SCENE_VISUAL_DESC_PATH;
+    path_desc.visual_type = DVZ_VISUAL_TYPE_VECTOR;
+    path_desc.vertex_count = 12;
+    path_desc.instance_count = 1;
+    path_desc.index_buffer_id = 7;
+    path_desc.index_format = "uint32";
+    path_desc.index_count = 18;
+    AT(_scene_visual_draw_desc(&path_desc, DVZ_SCENE_SHADER_FORMAT_GLSL, &draw));
+    AT(draw.index_count == 18 && draw.instance_count == 1 && draw.first_instance == 0);
+
+    // Refusals: item range, vertex buffers, no storage, bad window, stale index counts, no index.
+    desc.visual_type = DVZ_VISUAL_TYPE_SEGMENT;
+    DvzSceneVisualDesc bad = desc;
+    bad.has_item_range = true;
+    bad.item_range_first = 0;
+    bad.item_range_count = 1;
+    AT(!_scene_visual_draw_desc(&bad, DVZ_SCENE_SHADER_FORMAT_GLSL, &draw));
+    bad = desc;
+    bad.vbuf_count = 1;
+    bad.vbuf_ids[0] = 10;
+    AT(!_scene_visual_draw_desc(&bad, DVZ_SCENE_SHADER_FORMAT_GLSL, &draw));
+    bad = desc;
+    bad.storage_input_count = 0;
+    AT(!_scene_visual_draw_desc(&bad, DVZ_SCENE_SHADER_FORMAT_GLSL, &draw));
+    bad = desc;
+    bad.storage_item_count = 0;
+    AT(!_scene_visual_draw_desc(&bad, DVZ_SCENE_SHADER_FORMAT_GLSL, &draw));
+    bad = desc;
+    bad.storage_window_items = (uint32_t)window + DVZ_SCENE_STORAGE_ITEM_GRANULE;
+    AT(!_scene_visual_draw_desc(&bad, DVZ_SCENE_SHADER_FORMAT_GLSL, &draw));
+    bad = desc;
+    bad.storage_window_items = 100; // not a multiple of the granule
+    AT(!_scene_visual_draw_desc(&bad, DVZ_SCENE_SHADER_FORMAT_GLSL, &draw));
+    bad = desc;
+    bad.index_count = DVZ_SCENE_STORAGE_QUAD_INDICES; // former instanced quad
+    AT(!_scene_visual_draw_desc(&bad, DVZ_SCENE_SHADER_FORMAT_GLSL, &draw));
+    bad = desc;
+    bad.index_count = (uint32_t)((window + 1u) * DVZ_SCENE_STORAGE_QUAD_INDICES); // global list
+    AT(!_scene_visual_draw_desc(&bad, DVZ_SCENE_SHADER_FORMAT_GLSL, &draw));
+    bad = desc;
+    bad.index_buffer_id = 0;
+    AT(!_scene_visual_draw_desc(&bad, DVZ_SCENE_SHADER_FORMAT_GLSL, &draw));
+    return 0;
+}
+
+
+
+/**
+ * Verify straight vectors honour anchor and scale on pulled rows while curved vectors keep their
+ * path payload.
+ *
+ * A parameter-only style change rebuilds both endpoint rows from the retained anchors.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_vector_pulled_anchor_scale(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    const uint64_t window = DVZ_SCENE_STORAGE_WINDOW_ITEMS;
+
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+    DvzVisual* visual = dvz_vector(scene, 0);
+    AT(visual != NULL);
+
+    float positions[9] = {-0.5f, -0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.4f, 0.3f, 0.1f};
+    float vectors[9] = {0.2f, 0.0f, 0.0f, 0.0f, 0.1f, 0.0f, -0.1f, 0.2f, 0.0f};
+    DvzColor colors[3] = {{255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}};
+    float widths[3] = {2.0f, 3.0f, 4.0f};
+    AT(dvz_visual_set_data(visual, "position", positions, 3) == DVZ_OK);
+    AT(dvz_visual_set_data(visual, "vector", vectors, 3) == DVZ_OK);
+    AT(dvz_visual_set_data(visual, "color", colors, 3) == DVZ_OK);
+    AT(dvz_visual_set_data(visual, "stroke_width_px", widths, 3) == DVZ_OK);
+    DvzVectorStyle style = dvz_vector_style();
+    style.anchor = DVZ_VECTOR_ANCHOR_CENTER;
+    style.scale = 2.0f;
+    AT(dvz_vector_set_style(visual, &style) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, visual, NULL) == DVZ_OK);
+
+    // Centre anchor, scale 2: start = p - v, end = p + v, computed independently here.
+    float start[9] = {0};
+    float end[9] = {0};
+    for (uint32_t k = 0; k < 9; k++)
+    {
+        start[k] = positions[k] - vectors[k];
+        end[k] = positions[k] + vectors[k];
+    }
+    DvzDrp2CommandStream* stream = _test_stroke_pull_emit(figure, DVZ_SCENE_SHADER_FORMAT_WGSL);
+    ANN(stream);
+    TestStrokePullStream facts = {0};
+    TestStrokePullShadow shadow = {0};
+    _test_stroke_pull_scan(stream, "_pipe_segmentw", &facts);
+    AT(_test_stroke_pull_shadow_apply(&shadow, &facts));
+    AT(_test_stroke_pull_check_draws(&facts, 3, window, true) == 0);
+    AT(_test_stroke_pull_check_rows(&shadow, start, end, colors, widths, 3, window) == 0);
+    _test_scene_stream_destroy(stream);
+
+    // Head anchor, unit scale: start = p - v, end = p. No attribute changed.
+    style.anchor = DVZ_VECTOR_ANCHOR_HEAD;
+    style.scale = 1.0f;
+    AT(dvz_vector_set_style(visual, &style) == DVZ_OK);
+    for (uint32_t k = 0; k < 9; k++)
+    {
+        start[k] = positions[k] - vectors[k];
+        end[k] = positions[k];
+    }
+    stream = _test_stroke_pull_emit(figure, DVZ_SCENE_SHADER_FORMAT_WGSL);
+    ANN(stream);
+    _test_stroke_pull_scan(stream, "_pipe_segmentw", &facts);
+    AT(_test_stroke_pull_shadow_apply(&shadow, &facts));
+    AT(facts.writes[TEST_STROKE_PULL_START] != NULL && facts.writes[TEST_STROKE_PULL_END] != NULL);
+    AT(_test_stroke_pull_check_draws(&facts, 3, window, false) == 0);
+    AT(_test_stroke_pull_check_rows(&shadow, start, end, colors, widths, 3, window) == 0);
+    _test_scene_stream_destroy(stream);
+    _test_stroke_pull_shadow_destroy(&shadow);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
 
 
 /**
@@ -1151,12 +1518,137 @@ int test_scene_stroke_query_emit_wgsl(TstContext* suite, const TstCase* item)
     AT(!facts.any_include);
     ANN(facts.vertex_code);
     ANN(facts.fragment_code);
-    AT(strstr(facts.vertex_code, "@location(2) id: u32") != NULL);
+    AT(strstr(facts.vertex_code, "@group(1) @binding(7) var<storage, read> segment_id_rows") != NULL);
     AT(strstr(facts.vertex_code, "fn dvz_stroke_clip_to_view") != NULL);
     AT(strstr(facts.fragment_code, "dvz_stroke_cap_alpha(") != NULL);
     AT(strstr(facts.fragment_code, "-> @location(0) u32") != NULL);
     _test_scene_stream_destroy(stream);
     _scene_query_scratch_destroy(&segment_plan.scratch);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Verify segment item queries pull one identity row per item through storage windows.
+ *
+ * The query IDs are the one-based authored rows, so the first, middle and last items decode to
+ * item IDs 0, 1 and 2. An item whose color alpha is zero draws nothing in rendering, so its ID is
+ * zero and it never covers another identity. Identity-pass tokens are assigned per item,
+ * including above the 31st bit, and skip zero IDs.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_segment_query_pulled_rows(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+    DvzVisual* segment = dvz_segment(scene, 0);
+    AT(segment != NULL);
+    float start[9] = {-0.6f, -0.5f, 0.0f, -0.6f, 0.0f, 0.0f, -0.6f, 0.5f, 0.0f};
+    float end[9] = {0.6f, -0.5f, 0.0f, 0.6f, 0.0f, 0.0f, 0.6f, 0.5f, 0.0f};
+    DvzColor colors[3] = {{255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}};
+    float widths[3] = {3.0f, 6.0f, 9.0f};
+    dvz_visual_set_query_capabilities(segment, DVZ_QUERY_CAPABILITY_ITEM);
+    AT(dvz_visual_set_data(segment, "position_start", start, 3) == DVZ_OK);
+    AT(dvz_visual_set_data(segment, "position_end", end, 3) == DVZ_OK);
+    AT(dvz_visual_set_data(segment, "color", colors, 3) == DVZ_OK);
+    AT(dvz_visual_set_data(segment, "line_width", widths, 3) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, segment, NULL) == DVZ_OK);
+
+    DvzSceneQueryPlan plan = {0};
+    DvzDrp2CommandStream* stream = _test_stroke_query_emit_wgsl(figure, panel, segment, &plan);
+    ANN(stream);
+    ANN(plan.scratch.query_ids);
+    ANN(plan.scratch.query_indices);
+    // The window-local index list of three items.
+    const uint32_t quad[DVZ_SCENE_STORAGE_QUAD_INDICES] = {0, 1, 2, 0, 2, 3};
+    for (uint32_t j = 0; j < 3; j++)
+        for (uint32_t k = 0; k < DVZ_SCENE_STORAGE_QUAD_INDICES; k++)
+            AT(plan.scratch.query_indices[DVZ_SCENE_STORAGE_QUAD_INDICES * j + k] ==
+               4u * j + quad[k]);
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        AT(plan.scratch.query_ids[i] == i + 1u);
+        AC(plan.scratch.query_line_width[i], widths[i], 1e-6f);
+        for (uint32_t k = 0; k < 3; k++)
+        {
+            AC(plan.scratch.query_position_start[3 * i + k], start[3 * i + k], 1e-6f);
+            AC(plan.scratch.query_position_end[3 * i + k], end[3 * i + k], 1e-6f);
+        }
+    }
+
+    uint32_t query_pipelines = 0;
+    uint32_t draws = 0;
+    uint32_t vertex_buffers = 0;
+    for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+    {
+        const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+        ANN(cmd);
+        if (cmd->type == DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE)
+        {
+            const char* label = dvz_drp2_stream_label(stream, cmd->u.create_render_pipeline.id);
+            if (label != NULL && strstr(label, "_pipe_segment") == label &&
+                strstr(label, "_query_u32") != NULL)
+            {
+                query_pipelines++;
+                AT(_test_stroke_pull_layout(cmd));
+            }
+        }
+        else if (cmd->type == DVZ_DRP2_COMMAND_DRAW_INDEXED)
+        {
+            draws++;
+            AT(cmd->u.draw_indexed.index_count == 3 * DVZ_SCENE_STORAGE_QUAD_INDICES);
+            AT(cmd->u.draw_indexed.instance_count == 1);
+            AT(cmd->u.draw_indexed.first_instance == 0);
+            AT(cmd->u.draw_indexed.first_index == 0);
+            AT(cmd->u.draw_indexed.base_vertex == 0);
+        }
+        else if (cmd->type == DVZ_DRP2_COMMAND_SET_VERTEX_BUFFER)
+            vertex_buffers++;
+    }
+    AT(query_pipelines == 1);
+    AT(draws == 1);
+    AT(vertex_buffers == 0);
+    _test_scene_stream_destroy(stream);
+
+    // Identity-pass tokens are one per item row and keep high bits.
+    uint32_t ids[3] = {0};
+    dvz_memcpy(ids, sizeof(ids), plan.scratch.query_ids, sizeof(ids));
+    DvzSceneQueryIdentity identity = {0};
+    identity.token_base = 0xFFFFFFF0u;
+    DvzSceneQueryBuildContext ctx = {.figure = figure, .panel = panel, .visual = segment};
+    ctx.identity = &identity;
+    AT(_dvz_scene_query_encode_ids(&ctx, ids, 3));
+    AT(identity.token_count == 3);
+    AT(ids[0] == 0xFFFFFFF0u && ids[1] == 0xFFFFFFF1u && ids[2] == 0xFFFFFFF2u);
+    _scene_query_scratch_destroy(&plan.scratch);
+
+    // A fully transparent middle item keeps no identity; its neighbours keep theirs.
+    DvzColor hidden = {0, 255, 0, 0};
+    AT(dvz_visual_set_data_range(segment, "color", 1, &hidden, 1) == DVZ_OK);
+    DvzSceneQueryPlan hidden_plan = {0};
+    stream = _test_stroke_query_emit_wgsl(figure, panel, segment, &hidden_plan);
+    ANN(stream);
+    _test_scene_stream_destroy(stream);
+    ANN(hidden_plan.scratch.query_ids);
+    AT(hidden_plan.scratch.query_ids[0] == 1u);
+    AT(hidden_plan.scratch.query_ids[1] == 0u);
+    AT(hidden_plan.scratch.query_ids[2] == 3u);
+    dvz_memcpy(ids, sizeof(ids), hidden_plan.scratch.query_ids, sizeof(ids));
+    identity = (DvzSceneQueryIdentity){0};
+    identity.token_base = 0xFFFFFFF0u;
+    AT(_dvz_scene_query_encode_ids(&ctx, ids, 3));
+    AT(ids[0] == 0xFFFFFFF0u && ids[1] == 0u && ids[2] == 0xFFFFFFF2u);
+    _scene_query_scratch_destroy(&hidden_plan.scratch);
 
     dvz_scene_destroy(scene);
     return 0;

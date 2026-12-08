@@ -296,3 +296,7 @@ bool _scene_frame_plan_contracts_validate_ex(
 
 bool _scene_frame_plan_drp2_contracts_validate(
     const DvzFramePlan* plan, const DvzDrp2CommandStream* stream, DvzDiagnosticReport* report);
+
+bool _scene_frame_plan_drp2_contracts_validate_ex(
+    const DvzFramePlan* plan, const DvzDrp2CommandStream* stream,
+    const DvzFramePlanEmitConfig* cfg, DvzDiagnosticReport* report);

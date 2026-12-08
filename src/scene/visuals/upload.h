@@ -43,4 +43,8 @@ typedef struct DvzVisualUploadPayload
     // Optional float fields, repeated at item_size stride, authored in logical pixels.
     uint32_t screen_space_offset_count;
     uint32_t screen_space_offsets[2];
+    // Optional DRP2 buffer usage, 0 for the vertex (or index) default.
+    uint32_t buffer_usage;
+    // Optional allocated rows (at least item_count) so appends reuse the buffer, 0 for exact.
+    uint64_t capacity_items;
 } DvzVisualUploadPayload;

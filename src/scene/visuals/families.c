@@ -968,6 +968,8 @@ DvzResult dvz_panel_add_visual(DvzPanel* panel, DvzVisual* visual, const DvzVisu
     slot->clip_rect = resolved.clip_rect;
     slot->viewport_rect = resolved.viewport_rect;
     slot->insertion_index = panel->visual_count;
+    // A fresh serial separates this attachment's line-mode status from an earlier one.
+    slot->attach_serial = ++panel->figure->scene->next_attach_serial;
     panel->visual_count++;
     if (slot->controller_mode != DVZ_CONTROLLER_FIXED)
         _scene_notify_query_input_changed(panel->figure);

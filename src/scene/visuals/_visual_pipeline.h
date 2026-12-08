@@ -19,6 +19,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "_storage_window.h"
 #include "datoviz/render_types.h"
 #include "frame_plan/emit.h"
 
@@ -162,6 +163,14 @@ typedef struct DvzSceneVisualDesc
     bool has_item_range;
     uint32_t item_range_first;
     uint32_t item_range_count;
+    /* Storage-pulled quads: read-only vertex-stage row arrays bound per window in set 1, with
+     * no vertex buffer. storage_item_count is the logical item count N, kept apart from the
+     * window-local index count. */
+    uint32_t storage_input_count;
+    uint64_t storage_buffer_ids[DVZ_SCENE_STORAGE_INPUT_MAX];
+    uint32_t storage_strides[DVZ_SCENE_STORAGE_INPUT_MAX];
+    uint32_t storage_item_count;
+    uint32_t storage_window_items;
     uint32_t vertex_count;
     uint32_t index_count;
     uint32_t instance_count;
@@ -240,6 +249,9 @@ typedef struct DvzSceneVisualShaderDesc
 typedef struct DvzSceneVisualPipelineDesc
 {
     uint32_t vertex_buffer_count;
+    // Read-only vertex-stage storage inputs appended to the set-1 material layout; non-zero
+    // requires zero vertex buffers, bindings and attributes.
+    uint32_t storage_input_count;
     DvzPrimitiveTopology topology;
     uint32_t binding_count;
     uint32_t attr_count;
@@ -313,7 +325,9 @@ typedef struct DvzSceneVisualBindDesc
     bool uses_scene_occlusion_set2;
     uint64_t scene_occlusion_depth_texture_id;
     DvzSceneOcclusionDesc scene_occlusion;
-    float sampled_panel_origin[2];
+    float sampled_panel_origin[2];   /* sampled depth origin O - C in consumer pixels       */
+    float scene_occlusion_origin[2]; /* scene-occlusion origin O - C in consumer pixels     */
+    uint64_t sampled_consumer_key;   /* owned consumer attachment identity, zero if global   */
 } DvzSceneVisualBindDesc;
 
 

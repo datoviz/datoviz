@@ -873,6 +873,48 @@ function expectDraw(stream, vertexCount, instanceCount, label) {
   );
 }
 
+// Pulled segments draw one indexed window per 2^22 items: 6 indices per item, one instance, and
+// window-local indices from the origin.
+function expectPulledSegmentDraw(stream, itemCount, label) {
+  const found = commandsOf(stream, "DrawIndexed").some(
+    (draw) =>
+      draw.index_count === 6 * itemCount &&
+      draw.instance_count === 1 &&
+      (draw.first_index ?? 0) === 0 &&
+      (draw.base_vertex ?? 0) === 0 &&
+      (draw.first_instance ?? 0) === 0,
+  );
+  requireOk(found, `${label}: missing pulled DrawIndexed index_count=${6 * itemCount} instance_count=1`);
+}
+
+// Pulled segments have no vertex buffers; their rows come from four vertex-stage storage bindings
+// (start, end, color or id, width) at bindings 5 to 8 of the material set.
+function expectPulledSegmentPipeline(stream, pipeline, label) {
+  requireOk(
+    pipeline.vertex_buffer_slots === 0 && pipeline.vertex_buffers.length === 0,
+    `${label}: pulled segment pipeline must not declare vertex buffers`,
+  );
+  const vertex = commandsOf(stream, "CreateShaderModule").find(
+    (shader) => shader.id === pipeline.vertex_shader_module_id,
+  );
+  for (let binding = 5; binding <= 8; binding++) {
+    requireOk(
+      vertex?.code.includes(`@group(1) @binding(${binding}) var<storage, read>`),
+      `${label}: pulled segment storage binding ${binding} missing`,
+    );
+  }
+  requireOk(
+    commandsOf(stream, "CreateBindGroup").some((group) =>
+      [5, 6, 7, 8].every((binding) =>
+        group.entries.some(
+          (entry) => entry.binding === binding && entry.binding_type === "storage_buffer",
+        ),
+      ),
+    ),
+    `${label}: pulled segment storage bind group missing`,
+  );
+}
+
 function expectDrawIndexed(stream, indexCount, instanceCount, label) {
   const found = commandsOf(stream, "DrawIndexed").some(
     (draw) => draw.index_count === indexCount && draw.instance_count === instanceCount,
@@ -915,7 +957,7 @@ function expect2DSceneStreamShape(stream, label) {
   expectDraw(stream, 6, 5, `${label} point`);
   expectDraw(stream, 6, 6, `${label} pixel`);
   expectDraw(stream, 6, 4, `${label} marker`);
-  expectDrawIndexed(stream, 18, 1, `${label} segment`);
+  expectPulledSegmentDraw(stream, 3, `${label} segment`);
   expectDrawIndexed(stream, 24, 1, `${label} path`);
   expectDraw(stream, 3, 1, `${label} primitive`);
   expectDraw(stream, 4, 1, `${label} image`);
@@ -979,16 +1021,7 @@ function expect2DSceneStreamShape(stream, label) {
     (pipeline) => pipeline.builtin_pipeline === "scene.segment",
   );
   requireOk((segmentPipeline.topology ?? "triangle-list") === "triangle-list", `${label} segment: unexpected topology`);
-  requireOk(
-    JSON.stringify(pipelineAttributeFormats(segmentPipeline)) ===
-      JSON.stringify([
-        { stepMode: "vertex", formats: ["float32x3"] },
-        { stepMode: "vertex", formats: ["float32x3"] },
-        { stepMode: "vertex", formats: ["unorm8x4"] },
-        { stepMode: "vertex", formats: ["float32"] },
-      ]),
-    `${label} segment: unexpected vertex attributes`,
-  );
+  expectPulledSegmentPipeline(stream, segmentPipeline, `${label} segment`);
   const pathPipeline = expectPipeline(
     stream,
     `${label} path`,
@@ -1186,7 +1219,7 @@ function expect2DUpdateStreamShape(
   expectDraw(stream, 6, pointInstances, `${label} point`);
   expectDraw(stream, 6, 6, `${label} pixel`);
   expectDraw(stream, 6, 4, `${label} marker`);
-  expectDrawIndexed(stream, 18, 1, `${label} segment`);
+  expectPulledSegmentDraw(stream, 3, `${label} segment`);
   expectDrawIndexed(stream, 24, 1, `${label} path`);
   expectDraw(stream, 3, 1, `${label} primitive`);
   expectDraw(stream, 4, 1, `${label} image`);
@@ -4818,7 +4851,7 @@ try {
       expectDraw(visualReload.stream, 6, 5, "generic 2D visual reload point");
       expectDraw(visualReload.stream, 6, 6, "generic 2D visual reload pixel");
       expectDraw(visualReload.stream, 6, 4, "generic 2D visual reload marker");
-      expectDrawIndexed(visualReload.stream, 18, 1, "generic 2D visual reload segment");
+      expectPulledSegmentDraw(visualReload.stream, 3, "generic 2D visual reload segment");
       expectDrawIndexed(visualReload.stream, 24, 1, "generic 2D visual reload path");
       expectDraw(visualReload.stream, 3, 1, "generic 2D visual reload primitive");
       expectDraw(visualReload.stream, 4, 1, "generic 2D visual reload image");

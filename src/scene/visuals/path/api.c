@@ -147,9 +147,16 @@ DvzResult dvz_path_set_subpaths(DvzVisual* visual, uint32_t subpath_count, const
         log_error("dvz_path_set_subpaths requires a path visual");
         return -1;
     }
-    return _stroke_set_path_subpaths(
+    DvzResult result = _stroke_set_path_subpaths(
         visual, subpath_count, lengths, "path", &_visual_family_state(visual)->path.subpath_lengths,
         &_visual_family_state(visual)->path.subpath_count, &_visual_family_state(visual)->path.gpu);
+    if (result == DVZ_OK)
+    {
+        // Thin indices and line-mode counts are keyed by this version.
+        _visual_family_state(visual)->path.line.subpaths_version++;
+        _visual_family_state(visual)->path.line.thin.dirty = true;
+    }
+    return result;
 }
 
 

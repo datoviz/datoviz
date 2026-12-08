@@ -27,6 +27,9 @@
 
 bool _scene_vector_visual_lowering(const DvzVisual* visual, DvzVisualLowering* out);
 
+/** Return pending derived uploads for the active vector representation. */
+bool _scene_vector_visual_derived_upload_pending(const DvzVisual* visual);
+
 bool _scene_vector_visual_desc_from_metadata(
     DvzFramePlanEmitter* emitter, const DvzFramePlanVisualMeta* meta, DvzSceneVisualDesc* out,
     const char** error);

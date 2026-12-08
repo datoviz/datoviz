@@ -4704,6 +4704,226 @@ static void _app_px_to_ndc(uint32_t width, uint32_t height, double x, double y, 
 
 
 /**
+ * Render one offscreen frame and capture it.
+ *
+ * @param app the offscreen app
+ * @param canvas the view canvas
+ * @param out_rgba output RGBA capture owned by the caller
+ * @return whether a 64x64 capture was produced
+ */
+static bool _app_segment_capture(DvzApp* app, DvzCanvas* canvas, uint8_t** out_rgba)
+{
+    ANN(app);
+    ANN(canvas);
+    ANN(out_rgba);
+    *out_rgba = NULL;
+    uint32_t width = 0, height = 0;
+    for (uint32_t frame = 0; frame < 2; frame++)
+    {
+        dvz_app_run(app, 1);
+        dvz_free(*out_rgba);
+        *out_rgba = NULL;
+        if (dvz_canvas_capture_rgba(canvas, &width, &height, out_rgba) != 0)
+            return false;
+    }
+    return *out_rgba != NULL && width == 64 && height == 64;
+}
+
+
+
+/**
+ * Return whether one captured pixel matches an expected opaque color.
+ *
+ * @param rgba 64x64 RGBA capture
+ * @param x pixel column
+ * @param y pixel row
+ * @param color expected color; zero channels must stay dark, full channels bright
+ * @return whether the pixel matches
+ */
+static bool _app_segment_pixel_is(const uint8_t* rgba, uint32_t x, uint32_t y, DvzColor color)
+{
+    ANN(rgba);
+    const uint8_t* pixel = _pixel_at(rgba, 64, 64, x, y);
+    const uint8_t expected[3] = {color.r, color.g, color.b};
+    for (uint32_t c = 0; c < 3; c++)
+    {
+        if (expected[c] == 255 ? pixel[c] < 230 : pixel[c] > 24)
+        {
+            log_warn(
+                "segment pixel (%u,%u) = (%u,%u,%u), expected (%u,%u,%u)", x, y, pixel[0],
+                pixel[1], pixel[2], expected[0], expected[1], expected[2]);
+            return false;
+        }
+    }
+    return true;
+}
+
+
+
+/**
+ * Render four styled segments placed at chosen item rows, then apply ranged updates.
+ *
+ * Four horizontal butt-capped segments sit on pixel-row centres with widths 2, 4, 6 and 8 px and
+ * distinct colors; every other item is an invisible zero-alpha point outside the view. If a
+ * vertex read the wrong row, the first segment would become wide or the last thin, or a row
+ * would take another row's color. A ranged update of the first width and the last color must
+ * then change only those items.
+ *
+ * @param suite the active test suite
+ * @param window_items storage window size, or 0 for the production window
+ * @param item_count total item count
+ * @param item_rows item index of each visible segment
+ * @return 0 on success
+ */
+static int _app_segment_rows_run(
+    TstContext* suite, uint32_t window_items, uint32_t item_count, const uint32_t item_rows[4])
+{
+    const uint32_t size = 64;
+    const uint32_t rows[4] = {12, 25, 38, 51};
+    float widths[4] = {2.0f, 4.0f, 6.0f, 8.0f};
+    DvzColor colors[4] = {
+        {255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}, {255, 255, 255, 255}};
+    const DvzColor black = {0, 0, 0, 255};
+    vec3* start = (vec3*)dvz_calloc(item_count, sizeof(vec3));
+    vec3* end = (vec3*)dvz_calloc(item_count, sizeof(vec3));
+    DvzColor* item_colors = (DvzColor*)dvz_calloc(item_count, sizeof(DvzColor));
+    float* item_widths = (float*)dvz_calloc(item_count, sizeof(float));
+    ANN(start);
+    ANN(end);
+    ANN(item_colors);
+    ANN(item_widths);
+    for (uint32_t i = 0; i < item_count; i++)
+    {
+        start[i][0] = 5.0f;
+        end[i][0] = 5.0f;
+    }
+    for (uint32_t k = 0; k < 4; k++)
+    {
+        // Centre each segment on a pixel-row centre, from x = 8 to x = 56.
+        uint32_t i = item_rows[k];
+        _app_px_to_ndc(size, size, 8.0, rows[k] + 0.5, start[i]);
+        _app_px_to_ndc(size, size, 56.0, rows[k] + 0.5, end[i]);
+        item_colors[i] = colors[k];
+        item_widths[i] = widths[k];
+    }
+
+    DvzScene* scene = dvz_scene();
+    scene->test.storage_window_items = window_items;
+    DvzFigure* figure = dvz_figure(scene, size, size, 0);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+    dvz_panel_set_background_color(panel, dvz_color_from_unit(0.0f, 0.0f, 0.0f, 1.0f));
+    DvzVisual* visual = dvz_segment(scene, 0);
+    ANN(visual);
+    AT(dvz_visual_set_data(visual, "position_start", start, item_count) == DVZ_OK);
+    AT(dvz_visual_set_data(visual, "position_end", end, item_count) == DVZ_OK);
+    AT(dvz_visual_set_data(visual, "color", item_colors, item_count) == DVZ_OK);
+    AT(dvz_visual_set_data(visual, "stroke_width_px", item_widths, item_count) == DVZ_OK);
+    AT(dvz_segment_set_caps(visual, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, visual, NULL) == DVZ_OK);
+    dvz_free(start);
+    dvz_free(end);
+    dvz_free(item_colors);
+    dvz_free(item_widths);
+
+    DvzApp* app = _app_test_create(suite, scene);
+    if (app == NULL)
+    {
+        dvz_scene_destroy(scene);
+        return 0;
+    }
+    DvzView* view = dvz_view_offscreen(app, figure, size, size);
+    ANN(view);
+    DvzCanvas* canvas = dvz_view_canvas(view);
+    ANN(canvas);
+
+    uint8_t* rgba = NULL;
+    AT(_app_segment_capture(app, canvas, &rgba));
+    for (uint32_t i = 0; i < 4; i++)
+    {
+        // Centre and both butt-capped ends.
+        AT(_app_segment_pixel_is(rgba, 32, rows[i], colors[i]));
+        AT(_app_segment_pixel_is(rgba, 10, rows[i], colors[i]));
+        AT(_app_segment_pixel_is(rgba, 54, rows[i], colors[i]));
+        AT(_app_segment_pixel_is(rgba, 5, rows[i], black));
+        AT(_app_segment_pixel_is(rgba, 59, rows[i], black));
+    }
+    // Width per item, sampled 2 px inside or outside each edge: rows 3 px away miss the 2 px
+    // segment, rows 4 px away miss the 4 px one, and the 6 and 8 px segments fill rows 1 and 2 px
+    // away.
+    AT(_app_segment_pixel_is(rgba, 32, rows[0] - 3, black));
+    AT(_app_segment_pixel_is(rgba, 32, rows[0] + 3, black));
+    AT(_app_segment_pixel_is(rgba, 32, rows[1] - 4, black));
+    AT(_app_segment_pixel_is(rgba, 32, rows[1] + 4, black));
+    AT(_app_segment_pixel_is(rgba, 32, rows[2] - 1, colors[2]));
+    AT(_app_segment_pixel_is(rgba, 32, rows[2] + 1, colors[2]));
+    AT(_app_segment_pixel_is(rgba, 32, rows[3] - 2, colors[3]));
+    AT(_app_segment_pixel_is(rgba, 32, rows[3] + 2, colors[3]));
+    dvz_free(rgba);
+
+    // Ranged updates touch only the first width and the last color.
+    float first_width = 6.0f;
+    DvzColor last_color = {255, 0, 255, 255};
+    AT(dvz_visual_set_data_range(visual, "stroke_width_px", item_rows[0], &first_width, 1) ==
+       DVZ_OK);
+    AT(dvz_visual_set_data_range(visual, "color", item_rows[3], &last_color, 1) == DVZ_OK);
+    AT(_app_segment_capture(app, canvas, &rgba));
+    AT(_app_segment_pixel_is(rgba, 32, rows[0] + 1, colors[0]));
+    AT(_app_segment_pixel_is(rgba, 32, rows[0] - 1, colors[0]));
+    AT(_app_segment_pixel_is(rgba, 32, rows[1], colors[1]));
+    AT(_app_segment_pixel_is(rgba, 32, rows[1] + 4, black));
+    AT(_app_segment_pixel_is(rgba, 32, rows[2], colors[2]));
+    AT(_app_segment_pixel_is(rgba, 32, rows[3], last_color));
+    AT(_app_segment_pixel_is(rgba, 32, rows[3] + 2, last_color));
+    dvz_free(rgba);
+
+    dvz_app_destroy(app);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Verify pulled segment quads render every item with its own color and width.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_app_offscreen_segment_rows_keep_style(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+    const uint32_t item_rows[4] = {0, 1, 2, 3};
+    return _app_segment_rows_run(suite, 0, 4, item_rows);
+}
+
+
+
+/**
+ * Verify pulled segment quads keep their rows across storage windows.
+ *
+ * A 64-item window puts the four styled segments at items 0, 63, 64 and 129: the last item of
+ * window 0, the first of window 1 and the first of window 2. Each window binds its rows at its
+ * own offset, so a window-local row or a repeated offset would draw the wrong style or nothing.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_app_offscreen_segment_window_seams_keep_style(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+    const uint32_t item_rows[4] = {0, 63, 64, 129};
+    return _app_segment_rows_run(suite, 64, 130, item_rows);
+}
+
+
+
+/**
  * Project a scene clip position into top-left capture pixels.
  *
  * @param clip scene clip position with w > 0
@@ -5378,6 +5598,95 @@ static bool _app_incoming_half_miter(const double q[3][2], double half, vec2 a, 
     tip[0] = (float)(ax + s * din[0]);
     tip[1] = (float)(ay + s * din[1]);
     return true;
+}
+
+
+
+/**
+ * Preserve every boundary pixel when a fractional panel is presented from an owned allocation.
+ *
+ * @param suite active test context
+ * @param item active case
+ * @return zero on success
+ */
+static int test_app_offscreen_owned_raster_boundary(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+    const struct { float x, size; uint32_t first, end; } cases[] = {
+        {.49f, 10.02f, 0, 11}, {.5f, 10.2f, 1, 11}, {10.5f, 10.2f, 11, 21},
+        {10.875f, .0625f, 11, 12}, {126.875f, .0625f, 127, 128}};
+    for (uint32_t transparent = 0; transparent < 2; transparent++)
+    for (uint32_t owned = 0; owned < 2; owned++)
+    for (uint32_t ci = 0; ci < DVZ_ARRAY_COUNT(cases); ci++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 128, 128, 0);
+        DvzPanel* background = dvz_panel_full(figure);
+        AT(dvz_panel_set_background_color(background, dvz_color_rgba(0, 255, 0, 255)) == DVZ_OK);
+        DvzPanelDesc rect = {cases[ci].x / 128, cases[ci].x / 128,
+                             cases[ci].size / 128, cases[ci].size / 128};
+        DvzPanel* panel = dvz_panel(figure, &rect);
+        ANN(panel);
+        if (owned)
+        {
+            DvzMsaaDesc msaa = dvz_msaa_desc();
+            msaa.enabled = true;
+            msaa.sample_count = 4;
+            msaa.alpha_to_coverage = false;
+            AT(dvz_panel_set_msaa(panel, &msaa) == DVZ_OK);
+        }
+        DvzVisual* quad = dvz_primitive(scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+        vec3 positions[6] = {{-1, -1, 0}, {1, -1, 0}, {-1, 1, 0},
+                             {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}};
+        DvzColor colors[6];
+        for (uint32_t row = 0; row < 6; row++)
+            colors[row] = dvz_color_rgba(255, 0, 0, 255);
+        AT(dvz_visual_set_data(quad, "position", positions, 6) == DVZ_OK);
+        AT(dvz_visual_set_data(quad, "color", colors, 6) == DVZ_OK);
+        AT(dvz_visual_set_alpha_mode(quad, DVZ_ALPHA_OPAQUE) == DVZ_OK);
+        DvzVisualAttachDesc attach = {
+            DVZ_STRUCT_INIT_FIELDS(DvzVisualAttachDesc), .controller_mode = DVZ_CONTROLLER_FIXED};
+        AT(dvz_panel_add_visual(panel, quad, &attach) == DVZ_OK);
+        DvzApp* app = _app_test_create(suite, scene);
+        if (app == NULL)
+        {
+            dvz_scene_destroy(scene);
+            tst_skip(suite, "GPU context creation failed");
+            return 0;
+        }
+        DvzViewDesc desc = dvz_view_desc(DVZ_VIEW_OFFSCREEN);
+        desc.flags = transparent ? DVZ_VIEW_FLAGS_TRANSPARENT : 0;
+        desc.size_width = desc.size_height = 128;
+        DvzView* view = dvz_view(app, figure, &desc);
+        ANN(view);
+        dvz_app_run(app, 1);
+        uint32_t width = 0, height = 0;
+        uint8_t* rgba = NULL;
+        AT(dvz_canvas_capture_rgba(dvz_view_canvas(view), &width, &height, &rgba) == DVZ_OK);
+        ANN(rgba);
+        AT(width == 128 && height == 128);
+        bool correct = true;
+        for (uint32_t y = 0; correct && y < height; y++)
+        for (uint32_t x = 0; correct && x < width; x++)
+        {
+            const bool inside = x >= cases[ci].first && x < cases[ci].end &&
+                                y >= cases[ci].first && y < cases[ci].end;
+            const uint8_t* pixel = _pixel_at(rgba, width, height, x, y);
+            correct = inside ? pixel[0] >= 230 && pixel[1] < 10 && pixel[2] < 10
+                             : pixel[0] < 10 && pixel[1] >= 230 && pixel[2] < 10;
+            correct = correct && pixel[3] >= 230;
+            if (!correct)
+                log_warn("owned raster transparent=%u owned=%u case=%u pixel=(%u,%u): %u,%u,%u,%u",
+                         transparent, owned, ci, x, y, pixel[0], pixel[1], pixel[2], pixel[3]);
+        }
+        dvz_free(rgba);
+        dvz_app_destroy(app);
+        dvz_scene_destroy(scene);
+        AT(correct);
+    }
+    return 0;
 }
 
 
@@ -15652,6 +15961,8 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_point_default_edge_has_fractional_pixels);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_has_nonblank_pixels);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_clips_behind_camera);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_segment_rows_keep_style);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_segment_window_seams_keep_style);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_preserves_lateral_stroke_overlap);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_preserves_rotated_cap_overlap);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_preserves_miter_join_overlap);
@@ -15668,6 +15979,7 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_join_alpha_at_pixel_centers);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_join_near_plane_neighbour);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_far_joint_miter_reaches_view);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_owned_raster_boundary);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_empty_raster_panel);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_raster_viewport_offset);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_far_joint_bodies_share_ownership);

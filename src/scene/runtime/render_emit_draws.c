@@ -37,8 +37,12 @@ DvzPanelDesc
 _render_desc_framebuffer_rect(const DvzPanelDesc* desc, const DvzFramePlanEmitConfig* cfg)
 {
     ANN(desc);
-    float width = cfg != NULL && cfg->target_width > 0 ? (float)cfg->target_width : 1.0f;
-    float height = cfg != NULL && cfg->target_height > 0 ? (float)cfg->target_height : 1.0f;
+    // Share the physical target fallback with planning and texture allocation.
+    uint32_t target_width = 0;
+    uint32_t target_height = 0;
+    _scene_raster_emit_extent(cfg, &target_width, &target_height);
+    const float width = (float)target_width;
+    const float height = (float)target_height;
     return (DvzPanelDesc){
         .x = desc->x * width,
         .y = desc->y * height,
@@ -49,60 +53,86 @@ _render_desc_framebuffer_rect(const DvzPanelDesc* desc, const DvzFramePlanEmitCo
 
 
 /**
- * Resolve a render-node viewport selection to framebuffer coordinates.
+ * Resolve a render-node viewport selection in the actual attachment.
+ *
+ * TARGET covers the whole attachment. PANEL and PLOT are snapped in the global framebuffer grid,
+ * then translated by the attachment origin and bounded by its extent.
  *
  * @param render the render node
  * @param selection viewport rectangle selection
  * @param cfg emission configuration carrying target extent
- * @param raster_target actual attachment dimensions and coordinate convention
- * @return framebuffer-coordinate rectangle
+ * @param raster_target actual attachment facts
+ * @return attachment-space rectangle, or a zero rectangle when empty or unsupported
  */
 DvzPanelDesc _render_viewport_rect(
     const DvzFramePlanNode* render, DvzFramePlanViewportRect selection,
     const DvzFramePlanEmitConfig* cfg, DvzSceneRasterTarget raster_target)
 {
     ANN(render);
-    DvzPanelDesc panel = _render_desc_framebuffer_rect(&render->u.render.desc, cfg);
-    DvzPanelDesc viewport = panel;
+    if (!_scene_raster_target_supported(raster_target))
+        return (DvzPanelDesc){0};
     if (selection == DVZ_FRAME_PLAN_VIEWPORT_TARGET)
         return (DvzPanelDesc){.width = (float)raster_target.width,
                               .height = (float)raster_target.height};
+    DvzPanelDesc viewport = _render_desc_framebuffer_rect(&render->u.render.desc, cfg);
     if (selection == DVZ_FRAME_PLAN_VIEWPORT_PLOT && render->u.render.has_plot_desc)
         viewport = _render_desc_framebuffer_rect(&render->u.render.plot_desc, cfg);
-    if (raster_target.panel_local)
-    {
-        viewport.x -= panel.x;
-        viewport.y -= panel.y;
-    }
-    return _scene_raster_rect(viewport, raster_target);
+    return _scene_raster_domain_rect(viewport, raster_target);
 }
 
 
 
 /**
- * Resolve a render-node scissor selection to framebuffer coordinates.
+ * Resolve a render-node scissor selection in the actual attachment.
  *
  * @param render the render node
  * @param selection clip rectangle selection
  * @param cfg emission configuration carrying target extent
- * @param raster_target actual attachment dimensions and coordinate convention
- * @return framebuffer-coordinate rectangle
+ * @param raster_target actual attachment facts
+ * @return attachment-space rectangle, or a zero rectangle when empty or unsupported
  */
 static DvzPanelDesc _render_scissor_rect(
     const DvzFramePlanNode* render, DvzFramePlanClipRect selection,
     const DvzFramePlanEmitConfig* cfg, DvzSceneRasterTarget raster_target)
 {
     ANN(render);
-    DvzPanelDesc panel = _render_desc_framebuffer_rect(&render->u.render.desc, cfg);
-    DvzPanelDesc scissor = panel;
+    DvzPanelDesc scissor = _render_desc_framebuffer_rect(&render->u.render.desc, cfg);
     if (selection == DVZ_FRAME_PLAN_CLIP_RECT_PLOT && render->u.render.has_plot_desc)
         scissor = _render_desc_framebuffer_rect(&render->u.render.plot_desc, cfg);
-    if (raster_target.panel_local)
-    {
-        scissor.x -= panel.x;
-        scissor.y -= panel.y;
-    }
-    return _scene_raster_rect(scissor, raster_target);
+    return _scene_raster_domain_rect(scissor, raster_target);
+}
+
+
+
+/**
+ * Resolve a draw's physical columns from the exact renderer rectangle selection.
+ *
+ * @param plan finalized frame plan
+ * @param render render node
+ * @param visual_index metadata index
+ * @param cfg physical emission configuration
+ * @param out_columns covered physical columns
+ * @return whether actual attachment and metadata resolution succeeded
+ */
+bool _scene_frame_plan_draw_columns(
+    const DvzFramePlan* plan, const DvzFramePlanNode* render, uint32_t visual_index,
+    const DvzFramePlanEmitConfig* cfg, uint64_t* out_columns)
+{
+    ANN(plan);
+    ANN(render);
+    ANN(out_columns);
+    *out_columns = 0;
+    if (render->type != DVZ_FRAME_PLAN_NODE_RENDER || visual_index >= render->u.render.visual_count)
+        return false;
+    const DvzFramePlanVisualMeta* meta = &render->u.render.visual_metadata[visual_index];
+    const DvzFrameGraphPass* pass = _graph_pass_for_render(plan, render);
+    DvzSceneRasterTarget target = _scene_frame_plan_raster_target(plan, pass, render, cfg);
+    if (target.width == 0 || target.height == 0)
+        return false;
+    DvzPanelDesc viewport = _render_viewport_rect(render, meta->viewport_rect, cfg, target);
+    DvzPanelDesc scissor = _render_scissor_rect(render, meta->clip_rect, cfg, target);
+    *out_columns = _scene_raster_columns(viewport, scissor);
+    return true;
 }
 
 
@@ -113,7 +143,7 @@ static DvzPanelDesc _render_scissor_rect(
  * @param stream destination DRP2 command stream.
  * @param render render node whose viewport/scissor and visuals are emitted.
  * @param cfg emission configuration carrying target extent
- * @param raster_target actual attachment dimensions and coordinate convention
+ * @param raster_target actual attachment facts
  * @param render_pass_id active render-pass id.
  * @param draws prepared draw descriptors.
  * @param draw_count number of prepared draw descriptors.
@@ -129,7 +159,7 @@ bool _emitter_emit_render_multi_draws(
     ANN(render);
     ANN(draws);
 
-    if (raster_target.width == 0 || raster_target.height == 0)
+    if (!_scene_raster_target_supported(raster_target))
         return false;
 
     DvzPanelDesc viewport =
@@ -165,6 +195,10 @@ bool _emitter_emit_render_multi_draws(
                 return false;
         }
         SceneDrawPacket packet = draws[d];
+        // A windowed packet draws every window from index zero; an index span cannot select a
+        // sub-range of it.
+        if (span != NULL && span->indexed_range && packet.storage_window_count > 0)
+            return false;
         if (span != NULL && span->indexed_range)
         {
             if (!packet.indexed || span->first_index < packet.first_index ||
@@ -178,8 +212,7 @@ bool _emitter_emit_render_multi_draws(
             _render_viewport_rect(render, packet.viewport_rect, cfg, raster_target);
         DvzPanelDesc draw_scissor =
             _render_scissor_rect(render, packet.clip_rect, cfg, raster_target);
-        if (!(draw_viewport.width > 0) || !(draw_viewport.height > 0) ||
-            !(draw_scissor.width > 0) || !(draw_scissor.height > 0))
+        if (_scene_raster_columns(draw_viewport, draw_scissor) == 0)
             continue;
         if (draw_viewport.x != active_viewport.x || draw_viewport.y != active_viewport.y ||
             draw_viewport.width != active_viewport.width ||
@@ -230,7 +263,11 @@ bool _emitter_emit_render_multi_draws(
                           stream, render_pass_id, DVZ_SCENE_DEPTH_PEEL_BIND_SET, packet.bg_set3);
             last_bg_set3 = packet.bg_set3;
         }
-        ok = ok && _scene_draw_packet_emit(stream, render_pass_id, &packet);
+        if (packet.storage_window_count > 0)
+            ok = ok && _scene_draw_packet_emit_windows(
+                           stream, render_pass_id, &packet, &last_bg_set1);
+        else
+            ok = ok && _scene_draw_packet_emit(stream, render_pass_id, &packet);
     }
 
     if (cache != NULL)

@@ -8,6 +8,10 @@
 
 layout(set = 3, binding = 0) uniform texture2D ambientVisibilityTex;
 layout(set = 3, binding = 1) uniform sampler ambientVisibilitySamp;
+// origin.xy is O - C: the visibility product origin minus this attachment's origin.
+layout(set = 3, binding = 2) uniform AmbientVisibilityMapping {
+    vec4 origin;
+} ambientVisibilityMapping;
 #endif
 
 #define DVZ_SCENE_MAX_PANEL_LIGHTS 8
@@ -40,13 +44,14 @@ layout(set = 1, binding = 4) uniform ScenePanelLights {
 float sceneAmbientVisibility()
 {
 #ifdef DVZ_AMBIENT_VISIBILITY
-    vec2 viewportExtent = max(viewport.rect.zw, vec2(1.0));
-    vec2 localUv = (gl_FragCoord.xy - viewport.rect.xy) / viewportExtent;
+    // The product is a possibly padded panel allocation in the same unit pixel grid: read the
+    // texel under this fragment through the explicit origin, not through viewport UVs.
     ivec2 productExtent = textureSize(sampler2D(ambientVisibilityTex, ambientVisibilitySamp), 0);
-    vec2 halfTexel = 0.5 / max(vec2(productExtent), vec2(1.0));
-    localUv = clamp(localUv, halfTexel, vec2(1.0) - halfTexel);
+    ivec2 texel = clamp(
+        ivec2(floor(gl_FragCoord.xy - ambientVisibilityMapping.origin.xy)), ivec2(0),
+        max(productExtent - ivec2(1), ivec2(0)));
     return clamp(
-        texture(sampler2D(ambientVisibilityTex, ambientVisibilitySamp), localUv).r, 0.0, 1.0);
+        texelFetch(sampler2D(ambientVisibilityTex, ambientVisibilitySamp), texel, 0).r, 0.0, 1.0);
 #else
     return 1.0;
 #endif

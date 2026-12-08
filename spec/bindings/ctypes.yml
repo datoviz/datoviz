@@ -177,6 +177,7 @@ layout_records:
     - DvzPanelView3DState
     - DvzMVP
     - DvzPanelFrameInfo
+    - DvzPathLineStatus
     - DvzPanzoomEval
     - DvzPanzoomResolved
     - DvzPolygonRing

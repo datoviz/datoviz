@@ -19,6 +19,7 @@
 
 #include "_assertions.h"
 #include "_visual_pipeline_internal.h"
+#include "stroke/internal.h"
 
 
 
@@ -27,7 +28,10 @@
 /*************************************************************************************************/
 
 /**
- * Resolve stroke-quad descriptor metadata.
+ * Resolve storage-pulled stroke-quad descriptor metadata.
+ *
+ * The four row arrays are storage inputs, not vertex buffers: the descriptor carries no vertex
+ * buffer, and its vertex count is the logical item count the storage windows cover.
  *
  * @param emitter the persistent emitter
  * @param meta the typed visual metadata
@@ -39,29 +43,44 @@ bool _scene_stroke_quad_visual_desc_from_metadata(
     DvzFramePlanEmitter* emitter, const DvzFramePlanVisualMeta* meta, DvzSceneVisualDesc* out,
     const char** error)
 {
+    ANN(emitter);
+    ANN(meta);
     ANN(out);
-    if (!_scene_visual_desc_set_primary_position(
-            emitter, meta, meta->position_start_id,
-            "typed stroke metadata missing position_start resource", out, error))
-        return false;
-
-    uint64_t end_id = _scene_visual_desc_resource(emitter, meta->position_end_id);
-    uint64_t color_id = _scene_visual_desc_resource(emitter, meta->color_id);
-    uint64_t line_width_id = _scene_visual_desc_resource(emitter, meta->line_width_id);
+    const char* keys[DVZ_STROKE_PULL_INPUT_COUNT] = {
+        meta->position_start_id, meta->position_end_id, meta->color_id, meta->line_width_id};
+    static const uint32_t strides[DVZ_STROKE_PULL_INPUT_COUNT] = {
+        3 * sizeof(float), 3 * sizeof(float), 4 * sizeof(uint8_t), sizeof(float)};
+    uint64_t ids[DVZ_STROKE_PULL_INPUT_COUNT] = {0};
+    for (uint32_t i = 0; i < DVZ_STROKE_PULL_INPUT_COUNT; i++)
+        ids[i] = _scene_visual_desc_resource(emitter, keys[i]);
     uint64_t index_id = _scene_visual_desc_resource(emitter, meta->index_id);
     uint64_t material_id = _scene_visual_desc_resource(emitter, meta->material_id);
-    if (end_id == 0 || color_id == 0 || line_width_id == 0 || index_id == 0 ||
+    if (ids[0] == 0 || ids[1] == 0 || ids[2] == 0 || ids[3] == 0 || index_id == 0 ||
         material_id == 0)
     {
         if (error != NULL)
             *error = "typed segment metadata missing endpoint/color/width/index/cap resource";
         return false;
     }
+    if (meta->storage_item_count == 0 ||
+        !_scene_storage_window_items_valid(meta->storage_window_items))
+    {
+        if (error != NULL)
+            *error = "typed segment metadata missing storage item count or window size";
+        return false;
+    }
 
     out->kind = DVZ_SCENE_VISUAL_DESC_SEGMENT;
-    out->vbuf_ids[out->vbuf_count++] = end_id;
-    out->vbuf_ids[out->vbuf_count++] = color_id;
-    out->vbuf_ids[out->vbuf_count++] = line_width_id;
+    out->vbuf_count = 0;
+    out->storage_input_count = DVZ_STROKE_PULL_INPUT_COUNT;
+    for (uint32_t i = 0; i < DVZ_STROKE_PULL_INPUT_COUNT; i++)
+    {
+        out->storage_buffer_ids[i] = ids[i];
+        out->storage_strides[i] = strides[i];
+    }
+    out->storage_item_count = meta->storage_item_count;
+    out->storage_window_items = meta->storage_window_items;
+    out->vertex_count = meta->storage_item_count;
     out->topology = DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     out->index_buffer_id = index_id;
     out->material_buffer_id = material_id;

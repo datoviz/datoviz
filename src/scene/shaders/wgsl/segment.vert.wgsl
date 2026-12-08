@@ -1,11 +1,33 @@
 #include "common.wgsl"
 #include "scene_material.wgsl"
 
+// Storage-pulled rows (see _storage_window.h): group 1 binds one storage window of every input at
+// an aligned offset, and the window-local index list gives item vertex_index >> 2, corner & 3.
+// vec3 rows are read as packed floats: array<vec3f> would pad rows to 16 bytes.
+@group(1) @binding(5) var<storage, read> segment_start_rows: array<f32>;
+@group(1) @binding(6) var<storage, read> segment_end_rows: array<f32>;
+@group(1) @binding(7) var<storage, read> segment_color_rows: array<u32>;
+@group(1) @binding(8) var<storage, read> segment_width_rows: array<f32>;
+
 struct VertexIn {
-    @location(0) position_start: vec3f,
-    @location(1) position_end: vec3f,
-    @location(2) color: vec4f,
-    @location(3) line_width: f32,
+    position_start: vec3f,
+    position_end: vec3f,
+    color: vec4f,
+    line_width: f32,
+}
+
+fn segment_pull(item: u32) -> VertexIn {
+    var input: VertexIn;
+    input.position_start = vec3f(
+        segment_start_rows[3u * item], segment_start_rows[3u * item + 1u],
+        segment_start_rows[3u * item + 2u]);
+    input.position_end = vec3f(
+        segment_end_rows[3u * item], segment_end_rows[3u * item + 1u],
+        segment_end_rows[3u * item + 2u]);
+    // Packed RGBA8 rows, matching the former unorm8x4 vertex attribute.
+    input.color = unpack4x8unorm(segment_color_rows[item]);
+    input.line_width = segment_width_rows[item];
+    return input;
 }
 
 struct VertexOut {
@@ -99,7 +121,8 @@ fn stroke_cap_half_width(cap: i32, line_width: f32) -> f32 {
 }
 
 @vertex
-fn main(@builtin(vertex_index) vertex_index: u32, input: VertexIn) -> VertexOut {
+fn main(@builtin(vertex_index) vertex_index: u32) -> VertexOut {
+    let input = segment_pull(vertex_index >> 2u);
     var start_clip = transform(input.position_start);
     var end_clip = transform(input.position_end);
     if (!clip_segment_to_view(&start_clip, &end_clip)) {

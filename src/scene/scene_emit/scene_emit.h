@@ -28,6 +28,9 @@
 bool _scene_emit_visual_uploads(
     DvzFigure* figure, DvzFramePlan* plan, DvzDiagnosticReport* report);
 
+// Commit the derived uploads staged by the emission attempt that just succeeded.
+void _scene_commit_visual_family_derived_uploads(DvzVisual* visual);
+
 bool _scene_visual_needs_material_params(const DvzVisual* visual);
 
 void _scene_emit_panel_light_uploads(

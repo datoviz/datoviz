@@ -19,6 +19,7 @@
 #include <stdint.h>
 
 #include "_visual_internal.h"
+#include "path/line_mode.h"
 #include "stroke/internal.h"
 #include "../../query/internal.h"
 #include "_assertions.h"
@@ -60,6 +61,14 @@ static bool _path_query_eligible(
     {
         return false;
     }
+    if (_path_line_query_is_thin(visual))
+    {
+        // Thin paths answer from their line list and need no line_width.
+        const float* position = NULL;
+        uint64_t point_count = 0;
+        return _path_line_position(visual, &position, &point_count) && point_count > 0 &&
+               (visual->query_capabilities & DVZ_QUERY_CAPABILITY_ITEM) != 0;
+    }
     int width_idx = _attr_index(visual, "line_width");
     if (width_idx < 0)
         return false;
@@ -80,6 +89,9 @@ static bool _path_query_eligible(
  */
 static bool _path_query_build(const DvzSceneQueryBuildContext* ctx, DvzSceneQueryPlan* out_plan)
 {
+    ANN(ctx);
+    if (_path_line_query_is_thin(ctx->visual))
+        return _path_thin_query_build(ctx, out_plan);
     static const DvzStrokeQueryDesc desc = {
         .label = "path",
         .plan_id = "figure.query.path",

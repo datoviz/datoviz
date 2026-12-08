@@ -93,19 +93,33 @@ bool _image_uses_generated_quads(const DvzVisual* visual)
 
 
 /**
- * Rebuild one image visual's derived six-vertex rectangle upload cache.
+ * Validate the retained rectangle source of one image-like visual.
  *
- * @param figure parent figure
- * @param visual the image visual
- * @return whether the cache is ready for upload
+ * Unusable sources lack generated-quad attributes, have both or neither rectangle kind, have
+ * mismatched or empty counts, or too many items. Only `report` logs; nothing is mutated.
+ *
+ * @param visual the image-like visual
+ * @param report whether to log the reason a source is unusable
+ * @param out_pixel_rect output whether the rectangles are in pixel space
+ * @param out_item_count output rectangle count
+ * @param out_vertex_count output generated vertex count
+ * @return whether the source can be lowered
  */
-bool _image_generated_quad_cache_rebuild(const DvzFigure* figure, DvzVisual* visual)
+static bool _image_generated_quad_source(
+    const DvzVisual* visual, bool report, bool* out_pixel_rect, uint64_t* out_item_count,
+    uint64_t* out_vertex_count)
 {
-    ANN(figure);
     ANN(visual);
+    ANN(out_pixel_rect);
+    ANN(out_item_count);
+    ANN(out_vertex_count);
+    *out_pixel_rect = false;
+    *out_item_count = 0;
+    *out_vertex_count = 0;
     if (!_image_uses_generated_quads(visual))
     {
-        log_error("image-like visual per-item rectangles require extent attributes");
+        if (report)
+            log_error("image-like visual per-item rectangles require extent attributes");
         return false;
     }
 
@@ -116,37 +130,98 @@ bool _image_generated_quad_cache_rebuild(const DvzFigure* figure, DvzVisual* vis
                           _image_has_attr_data(visual, "extent_px");
     if (has_visual_rect == has_pixel_rect)
     {
-        log_error(
-            "image visual per-item rectangles require exactly one of position/extent or "
-            "position_px/extent_px");
+        if (report)
+            log_error(
+                "image visual per-item rectangles require exactly one of position/extent or "
+                "position_px/extent_px");
         return false;
     }
 
-    const char* position_name = has_pixel_rect ? "position_px" : "position";
-    const char* extent_name = has_pixel_rect ? "extent_px" : "extent";
-    DvzVisualAttr* position_attr = &visual->attrs[_attr_index(visual, position_name)];
-    DvzVisualAttr* extent_attr = &visual->attrs[_attr_index(visual, extent_name)];
+    const DvzVisualAttr* position_attr =
+        &visual->attrs[_attr_index(visual, has_pixel_rect ? "position_px" : "position")];
+    const DvzVisualAttr* extent_attr =
+        &visual->attrs[_attr_index(visual, has_pixel_rect ? "extent_px" : "extent")];
     const uint64_t item_count = position_attr->item_count;
     if (item_count == 0 || extent_attr->item_count != item_count)
     {
-        log_error("image visual rectangle position and extent item counts must match");
+        if (report)
+            log_error("image visual rectangle position and extent item counts must match");
         return false;
     }
 
     uint64_t vertex_count = 0;
     if (_dvz_mul_u64_overflows(item_count, 6, &vertex_count) || vertex_count > UINT32_MAX)
     {
-        log_error("image visual item count is too large");
+        if (report)
+            log_error("image visual item count is too large");
+        return false;
+    }
+    *out_pixel_rect = has_pixel_rect;
+    *out_item_count = item_count;
+    *out_vertex_count = vertex_count;
+    return true;
+}
+
+
+
+/**
+ * Return whether the retained rectangle source of an image-like visual can be lowered now.
+ *
+ * Reads the current retained source only: no logging, cache or ownership change.
+ *
+ * @param visual the image-like visual using generated quads
+ * @return whether the source can be lowered
+ */
+bool _image_generated_quad_source_usable(const DvzVisual* visual)
+{
+    ANN(visual);
+    bool pixel_rect = false;
+    uint64_t item_count = 0;
+    uint64_t vertex_count = 0;
+    return _image_generated_quad_source(visual, false, &pixel_rect, &item_count, &vertex_count);
+}
+
+
+
+/**
+ * Rebuild one image visual's derived six-vertex rectangle upload cache.
+ *
+ * The cache stays dirty until an emission that appended its payloads succeeds. A failed
+ * allocation marks it dirty, so the next emission retries the rebuild. An unusable source clears
+ * `dirty`: the visual is skipped and not drawn until a source edit.
+ *
+ * @param figure parent figure
+ * @param visual the image visual
+ * @return whether the cache is ready for upload
+ */
+bool _image_generated_quad_cache_rebuild(const DvzFigure* figure, DvzVisual* visual)
+{
+    ANN(figure);
+    ANN(visual);
+    bool has_pixel_rect = false;
+    uint64_t item_count = 0;
+    uint64_t vertex_count = 0;
+    DvzImageGpuCache* cache = &_visual_family_state(visual)->image_gpu;
+    if (!_image_generated_quad_source(visual, true, &has_pixel_rect, &item_count, &vertex_count))
+    {
+        // Retrying cannot succeed until a source edit, which is pending by itself; the visual is
+        // not drawn meanwhile.
+        cache->dirty = false;
         return false;
     }
 
-    DvzImageGpuCache* cache = &_visual_family_state(visual)->image_gpu;
+    const DvzVisualAttr* position_attr =
+        &visual->attrs[_attr_index(visual, has_pixel_rect ? "position_px" : "position")];
+    const DvzVisualAttr* extent_attr =
+        &visual->attrs[_attr_index(visual, has_pixel_rect ? "extent_px" : "extent")];
+
     if (!_image_generated_quad_cache_resize(
             (void**)&cache->position, vertex_count, 3 * sizeof(float)) ||
         !_image_generated_quad_cache_resize(
             (void**)&cache->texcoords, vertex_count, 2 * sizeof(float)))
     {
         log_error("failed to allocate image visual derived GPU cache");
+        cache->dirty = true;
         return false;
     }
 
@@ -212,7 +287,6 @@ bool _image_generated_quad_cache_rebuild(const DvzFigure* figure, DvzVisual* vis
     cache->item_count = item_count;
     cache->vertex_count = vertex_count;
     cache->pixel_space = has_pixel_rect;
-    cache->dirty = false;
     return true;
 }
 
@@ -282,10 +356,50 @@ bool _image_generated_quad_derived_upload_payloads(
     if (!*out_handled)
         return true;
 
-    bool dirty = _visual_family_state(visual)->image_gpu.dirty || attrs_dirty;
+    DvzImageGpuCache* cache = &_visual_family_state(visual)->image_gpu;
+    bool dirty = cache->dirty || attrs_dirty;
     if (!dirty)
+        return true;
+    // Retained data cannot change during an attempt: a bundle this attempt already appended for
+    // another attachment is current, and rebuilding would move the arrays its upload nodes read.
+    uint64_t attempt = visual->scene != NULL ? visual->scene->emit_attempt_serial : 0;
+    if (attempt != 0 && cache->staged_attempt == attempt)
         return true;
 
     return _image_generated_quad_cache_rebuild(figure, visual) &&
            _image_generated_quad_upload_payloads(figure, visual, out_payloads, out_count);
+}
+
+
+
+/**
+ * Record that the generated-quad payloads of one image-like visual are in the current plan.
+ *
+ * @param visual the image-like visual
+ */
+void _image_generated_quad_upload_stage(DvzVisual* visual)
+{
+    ANN(visual);
+    _visual_family_state(visual)->image_gpu.staged_attempt =
+        visual->scene != NULL ? visual->scene->emit_attempt_serial : 0;
+}
+
+
+
+/**
+ * Clear the generated-quad dirty flag after the emission attempt that staged it succeeded.
+ *
+ * A bundle staged by an earlier, failed attempt is not committed: its payloads stay pending.
+ *
+ * @param visual the emitted visual
+ */
+void _image_generated_quad_upload_commit(DvzVisual* visual)
+{
+    ANN(visual);
+    DvzImageGpuCache* cache = &_visual_family_state(visual)->image_gpu;
+    if (visual->scene == NULL || cache->staged_attempt == 0 ||
+        cache->staged_attempt != visual->scene->emit_attempt_serial)
+        return;
+    cache->dirty = false;
+    cache->staged_attempt = 0;
 }

@@ -14,6 +14,7 @@
 /*************************************************************************************************/
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -35,6 +36,8 @@
 #include "core/generated_visual_policy.h"
 #include "datoviz/drp2/runtime.h"
 #include "domain/buffer_internal.h"
+#include "datoviz/math/_cglm.h"
+#include "frame_plan/emit.h"
 #include "frame_plan/internal.h"
 #include "registry/registry.h"
 #include "render_contract/render_contract.h"
@@ -569,6 +572,7 @@ static DvzFramePlanViewportRect _scene_visual_viewport_rect(
 }
 
 
+
 /**
  * Return whether a planned visual is the generated panel background.
  *
@@ -729,6 +733,7 @@ static bool _scene_append_visual_to_render_pass(
     }
     metadata.clip_rect = _scene_visual_clip_rect(panel, visual, attach);
     metadata.viewport_rect = _scene_visual_viewport_rect(panel, visual, attach);
+    metadata.source_attach_serial = attach->attach_serial;
     if (!_scene_resource_key_panel_lights(
             node->u.render.panel_id, metadata.panel_lights_id,
             sizeof(metadata.panel_lights_id)))
@@ -922,23 +927,175 @@ static bool _scene_emit_edl_params_upload(
 
 
 
+/**
+ * Check the projection interpretation used by GTAO reconstruction and projected radii.
+ *
+ * @param mvp effective surface-capture transform
+ * @return whether the view is affine and the projection is a finite supported camera mapping
+ */
+static bool _scene_gtao_projection_supported(const DvzMVP* mvp)
+{
+    for (uint32_t c = 0; c < 4; c++)
+        for (uint32_t r = 0; r < 4; r++)
+            if (!isfinite(mvp->view[c][r]) || !isfinite(mvp->proj[c][r]))
+                return false;
+    if (mvp->view[0][3] != 0 || mvp->view[1][3] != 0 ||
+        mvp->view[2][3] != 0 || mvp->view[3][3] != 1)
+        return false;
+    const float (*p)[4] = mvp->proj;
+    if (p[0][0] == 0 || p[1][1] == 0 || p[0][1] != 0 || p[1][0] != 0 ||
+        p[0][2] != 0 || p[1][2] != 0 || p[0][3] != 0 || p[1][3] != 0)
+        return false;
+    const bool perspective = p[2][3] == -1 && p[3][3] == 0 &&
+                             p[3][0] == 0 && p[3][1] == 0 && p[3][2] != 0;
+    const bool orthographic = p[2][3] == 0 && p[3][3] == 1 &&
+                              p[2][0] == 0 && p[2][1] == 0 && p[2][2] != 0;
+    if (!perspective && !orthographic)
+        return false;
+    mat4 projection = {0}, inverse = {0};
+    dvz_memcpy(projection, sizeof(projection), mvp->proj, sizeof(mvp->proj));
+    glm_mat4_inv(projection, inverse);
+    for (uint32_t c = 0; c < 4; c++)
+        for (uint32_t r = 0; r < 4; r++)
+            if (!isfinite(inverse[c][r]))
+                return false;
+    // Preserve the existing shader's per-pixel reconstruction guard for extreme depth ranges.
+    // Its absolute w/dz epsilon can disable AO for a valid camera; it must not abort the figure.
+    return true;
+}
+
+
+
+/**
+ * Resolve one coherent reconstruction domain from the surfaces actually captured.
+ *
+ * @param capture populated surface-capture render node
+ * @param target retained allocation and global framebuffer facts
+ * @param out_mvp effective shared view/projection (model is irrelevant to reconstruction)
+ * @param out_viewport effective geometry viewport in product pixels
+ * @param report output diagnostic report
+ * @return whether every nonempty captured surface shares a supported reconstruction domain
+ */
+static bool _scene_gtao_capture_domain(
+    const DvzFramePlanNode* capture, DvzSceneRasterTarget target, DvzMVP* out_mvp,
+    DvzSceneViewportUniform* out_viewport, DvzDiagnosticReport* report)
+{
+    DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+    cfg.target_width = target.global_width;
+    cfg.target_height = target.global_height;
+    bool found = false;
+    for (uint32_t i = 0; i < capture->u.render.visual_count; i++)
+    {
+        const DvzFramePlanVisualMeta* meta = &capture->u.render.visual_metadata[i];
+        const DvzPanelDesc viewport =
+            _render_viewport_rect(capture, meta->viewport_rect, &cfg, target);
+        const DvzFramePlanViewportRect clip = meta->clip_rect == DVZ_FRAME_PLAN_CLIP_RECT_PLOT
+                                                 ? DVZ_FRAME_PLAN_VIEWPORT_PLOT
+                                                 : DVZ_FRAME_PLAN_VIEWPORT_PANEL;
+        const DvzPanelDesc scissor = _render_viewport_rect(capture, clip, &cfg, target);
+        if (_scene_raster_columns(viewport, scissor) == 0)
+            continue;
+        DvzMVP identity = {0};
+        const DvzMVP* mvp = capture->u.render.visual_has_mvp[i]
+                                ? &capture->u.render.visual_mvp[i]
+                                : &capture->u.render.apply_mvp;
+        if (!capture->u.render.visual_has_mvp[i] &&
+            (capture->u.render.controller_modes[i] == DVZ_CONTROLLER_FIXED ||
+             !capture->u.render.has_mvp))
+        {
+            glm_mat4_identity(identity.model);
+            glm_mat4_identity(identity.view);
+            glm_mat4_identity(identity.proj);
+            mvp = &identity;
+        }
+        if (!_scene_gtao_projection_supported(mvp))
+        {
+            _scene_emit_graph_report(report, "GTAO capture projection is unsupported");
+            return false;
+        }
+        if (found)
+        {
+            if (viewport.x != out_viewport->x || viewport.y != out_viewport->y ||
+                viewport.width != out_viewport->width || viewport.height != out_viewport->height)
+            {
+                _scene_emit_graph_report(report, "GTAO capture requires a shared raster viewport");
+                return false;
+            }
+            for (uint32_t c = 0; c < 4; c++)
+                for (uint32_t r = 0; r < 4; r++)
+                    if (mvp->view[c][r] != out_mvp->view[c][r] ||
+                        mvp->proj[c][r] != out_mvp->proj[c][r])
+                    {
+                        _scene_emit_graph_report(
+                            report, "GTAO capture requires a shared view and projection");
+                        return false;
+                    }
+        }
+        else
+        {
+            *out_mvp = *mvp;
+            *out_viewport = (DvzSceneViewportUniform){
+                viewport.x, viewport.y, viewport.width, viewport.height};
+            found = true;
+        }
+    }
+    if (!found)
+    {
+        // All surface draws are clipped away. Coverage is empty, so use finite inert facts.
+        dvz_memset(out_mvp, sizeof(*out_mvp), 0, sizeof(*out_mvp));
+        glm_mat4_identity(out_mvp->model);
+        glm_mat4_identity(out_mvp->view);
+        glm_mat4_identity(out_mvp->proj);
+        *out_viewport = (DvzSceneViewportUniform){0, 0, 1, 1};
+    }
+    return true;
+}
+
+
+
+/**
+ * Upload GTAO parameters using the actual surface-capture reconstruction domain.
+ *
+ * @param plan destination frame plan
+ * @param figure parent figure
+ * @param panel panel owning the capture
+ * @param render_plan retained allocation facts
+ * @param panel_id stable panel identifier
+ * @param ao_state AO technique state
+ * @param capture populated surface-capture node
+ * @param out_node_index output uniform upload node
+ * @param report output diagnostics
+ * @return whether a coherent parameter upload was appended
+ */
 static bool _scene_emit_gtao_params_upload(
-    DvzFramePlan* plan, DvzPanel* panel, const char* panel_id,
-    const DvzSceneAoTechniqueState* ao_state, const DvzMVP* panel_apply_mvp,
-    const DvzSceneViewportUniform* panel_viewport, uint32_t* out_node_index)
+    DvzFramePlan* plan, const DvzFigure* figure, DvzPanel* panel,
+    const DvzPanelRenderPlan* render_plan, const char* panel_id,
+    const DvzSceneAoTechniqueState* ao_state, const DvzFramePlanNode* capture,
+    uint32_t* out_node_index, DvzDiagnosticReport* report)
 {
     ANN(plan);
+    ANN(figure);
     ANN(panel);
+    ANN(render_plan);
     ANN(panel_id);
     ANN(ao_state);
-    ANN(panel_apply_mvp);
-    ANN(panel_viewport);
+    ANN(capture);
     ANN(out_node_index);
     char gtao_params_key[DVZ_SCENE_LABEL_SIZE];
     if (!_scene_gtao_params_resource_key(panel_id, gtao_params_key, sizeof(gtao_params_key)))
         return false;
+    DvzSceneRasterTarget target = {0};
+    if (!_scene_panel_render_plan_raster_target(figure, panel, render_plan, &target))
+    {
+        _scene_emit_graph_report(report, "GTAO capture raster target is unsupported");
+        return false;
+    }
+    DvzMVP capture_mvp = {0};
+    DvzSceneViewportUniform product_viewport = {0};
+    if (!_scene_gtao_capture_domain(capture, target, &capture_mvp, &product_viewport, report))
+        return false;
     _scene_technique_ao_uniform(
-        ao_state, panel_apply_mvp, panel_viewport, &panel->techniques.ao.uniform);
+        ao_state, &capture_mvp, &product_viewport, &panel->techniques.ao.uniform);
     if (!dvz_frame_plan_upload_bytes(
             plan, gtao_params_key, 0, sizeof(DvzSceneAoUniform), "gtao_params",
             &panel->techniques.ao.uniform))
@@ -1477,8 +1634,8 @@ static bool _scene_emit_panel_render_plan(
         render_plan->gbuffer.producer_count > 0)
     {
         if (!_scene_emit_gtao_params_upload(
-                plan, panel, panel_id, render_plan->ao_state, &panel_apply_mvp, &panel_viewport,
-                &gtao_params_node))
+                plan, figure, panel, render_plan, panel_id, render_plan->ao_state,
+                dvz_frame_plan_node_get(plan, gbuffer_node), &gtao_params_node, report))
             graph_ok = false;
         if (!_scene_begin_panel_render_pass(
                 plan, panel_id, "rt.gtao.raw_visibility", panel->desc,

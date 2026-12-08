@@ -191,6 +191,7 @@ static bool _render_pass_resolve_linear_intermediate(
     }
     if (needs_create)
     {
+        resource->texture_generation++;
         uint32_t usage = DVZ_DRP2_TEXTURE_USAGE_RENDER_ATTACHMENT |
                          DVZ_DRP2_TEXTURE_USAGE_TEXTURE_BINDING |
                          DVZ_DRP2_TEXTURE_USAGE_COPY_SRC;
@@ -256,6 +257,7 @@ bool _render_pass_resolve_color_target(
     }
     if (needs_create)
     {
+        resource->texture_generation++;
         uint32_t usage =
             DVZ_DRP2_TEXTURE_USAGE_RENDER_ATTACHMENT | DVZ_DRP2_TEXTURE_USAGE_COPY_SRC;
         if (!dvz_drp2_stream_create_texture_2d_format_usage(
@@ -289,47 +291,6 @@ bool _render_pass_resolve_scene_color_target(
         return _render_pass_resolve_linear_intermediate(emitter, stream, cfg, out_scene_id);
     *out_scene_id = *out_final_id;
     return true;
-}
-
-
-
-/**
- * Return a fingerprint for the final encode bind group dependency set.
- *
- * The scene color intermediate keeps its id when it is recreated at a new size or format, so the
- * fingerprint includes its current texture extent and format.
- *
- * @param emitter the persistent emitter
- * @param scene_color_id the sampled scene color texture id
- * @param sampler_id the final encode sampler id
- * @return dependency fingerprint
- */
-static uint64_t _final_encode_bind_group_fingerprint(
-    DvzFramePlanEmitter* emitter, uint64_t scene_color_id, uint64_t sampler_id)
-{
-    ANN(emitter);
-
-    uint64_t width = 0;
-    uint64_t height = 0;
-    uint64_t format = 0;
-    for (uint32_t i = 0; i < emitter->objects.count; i++)
-    {
-        const ResourceId* resource = &emitter->objects.resources[i];
-        if (resource->id == scene_color_id)
-        {
-            width = resource->texture_width;
-            height = resource->texture_height;
-            format = resource->texture_format;
-            break;
-        }
-    }
-    uint64_t hash = UINT64_C(1469598103934665603);
-    hash = (hash ^ scene_color_id) * UINT64_C(1099511628211);
-    hash = (hash ^ sampler_id) * UINT64_C(1099511628211);
-    hash = (hash ^ width) * UINT64_C(1099511628211);
-    hash = (hash ^ height) * UINT64_C(1099511628211);
-    hash = (hash ^ format) * UINT64_C(1099511628211);
-    return hash != 0 ? hash : UINT64_C(1);
 }
 
 
@@ -376,16 +337,12 @@ bool _render_pass_emit_final_encode(
 
     char bg_key[96];
     dvz_snprintf(bg_key, sizeof(bg_key), "_bg_final_srgb_encode_%" PRIu64, scene_color_id);
-    ResourceId* bg_resource = _resource_entry(&emitter->objects, bg_key, &is_new);
-    if (bg_resource == NULL || bg_resource->id == 0)
-        return false;
-    uint64_t bg_id = bg_resource->id;
     // A resize recreates the scene color texture under the same id; rebind it.
-    uint64_t fingerprint =
-        _final_encode_bind_group_fingerprint(emitter, scene_color_id, sampler_id);
-    if (!is_new && bg_resource->byte_size != fingerprint)
-        is_new = true;
-    bg_resource->byte_size = fingerprint;
+    const uint64_t bound_ids[2] = {scene_color_id, sampler_id};
+    uint64_t bg_id = _emitter_bind_group_id(
+        emitter, bg_key, _emitter_bind_group_fingerprint(emitter, bound_ids, 2), &is_new);
+    if (bg_id == 0)
+        return false;
     if (ok && is_new)
     {
         DvzDrp2BindGroupEntry entries[2] = {

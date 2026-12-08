@@ -468,9 +468,59 @@ int test_scene_vector_style_and_bounds(TstContext* suite, const TstCase* item);
 
 int test_scene_vector_emit_glsl(TstContext* suite, const TstCase* item);
 
+int test_scene_segment_pulled_quads(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_draw_desc(TstContext* suite, const TstCase* item);
+
+int test_scene_vector_pulled_anchor_scale(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_window_math(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_window_seams(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_full_window_seam(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_growth_buckets(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_failed_emit_retry(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_vector_param_retry(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_packet_validation(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_alloc_failure(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_vector_representation_switch(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_device_limit_growth(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_storage_rows_refused(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_vector_switch_late_failure(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_vector_invalid_settles(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_vector_material_uploads(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_vector_switch_windows(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_txn_vector_alloc_failure(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_txn_segment_cold_alloc_failure(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_txn_material_failure(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_txn_cold_material(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_txn_fresh_predicate(TstContext* suite, const TstCase* item);
+
+int test_scene_stroke_pull_txn_image_quads(TstContext* suite, const TstCase* item);
+
 int test_scene_vector_curved_emit_glsl(TstContext* suite, const TstCase* item);
 
 int test_scene_stroke_query_emit_wgsl(TstContext* suite, const TstCase* item);
+
+int test_scene_segment_query_pulled_rows(TstContext* suite, const TstCase* item);
 
 int test_scene_path_stroke_style(TstContext* suite, const TstCase* item);
 
@@ -1006,6 +1056,15 @@ int test_scene_frame_plan_node_reallocation_safe(TstContext* suite, const TstCas
 int test_scene_frame_plan_visual_reallocation_safe(TstContext* suite, const TstCase* item);
 
 int test_scene_msaa_runtime_lowering(TstContext* suite, const TstCase* item);
+int test_scene_owned_raster_domain_msaa(TstContext* suite, const TstCase* item);
+int test_scene_owned_raster_domain_scene_occlusion(TstContext* suite, const TstCase* item);
+int test_scene_owned_raster_physical_target(TstContext* suite, const TstCase* item);
+int test_scene_owned_raster_forced_pixel(TstContext* suite, const TstCase* item);
+int test_scene_owned_raster_gtao_origins(TstContext* suite, const TstCase* item);
+int test_scene_gtao_capture_viewports(TstContext* suite, const TstCase* item);
+int test_scene_gtao_capture_mixed_viewports(TstContext* suite, const TstCase* item);
+int test_scene_gtao_capture_camera_contract(TstContext* suite, const TstCase* item);
+int test_scene_owned_raster_sampled_bind_groups(TstContext* suite, const TstCase* item);
 
 int test_scene_msaa_mixed_plain_panel_resolve_region(TstContext* suite, const TstCase* item);
 
@@ -1247,11 +1306,15 @@ int test_scene_sphere_query_preserves_camera_arcball_y_orientation(
 
 int test_scene_segment_query_resolves_item(TstContext* suite, const TstCase* item);
 
+int test_scene_segment_query_pulled_high_ids(TstContext* suite, const TstCase* item);
+
 int test_scene_path_query_resolves_item(TstContext* suite, const TstCase* item);
 
 int test_scene_path_query_round_degenerate_coverage(TstContext* suite, const TstCase* item);
 
 int test_scene_path_query_nonfinite_breaks(TstContext* suite, const TstCase* item);
+
+int test_scene_path_thin_query_segment_ids(TstContext* suite, const TstCase* item);
 
 int test_scene_path_query_dense_spike_tip(TstContext* suite, const TstCase* item);
 
@@ -1342,6 +1405,62 @@ int test_scene_transparent_emit_rejects_additive_color(TstContext* suite, const 
 int test_scene_volume_opaque_output_blend_routes(TstContext* suite, const TstCase* item);
 
 int test_scene_path_emit(TstContext* suite, const TstCase* item);
+
+int test_scene_path_line_mode_api(TstContext* suite, const TstCase* item);
+
+int test_scene_path_thin_finite_scan(TstContext* suite, const TstCase* item);
+
+int test_scene_path_thin_emit(TstContext* suite, const TstCase* item);
+
+int test_scene_path_line_status_two_panels(TstContext* suite, const TstCase* item);
+
+int test_scene_path_line_status_failure_and_reset(TstContext* suite, const TstCase* item);
+
+int test_scene_path_thin_upload_retry_first(TstContext* suite, const TstCase* item);
+
+int test_scene_path_thin_upload_retry_changed_gaps(TstContext* suite, const TstCase* item);
+
+int test_scene_path_thin_upload_emitter_reset(TstContext* suite, const TstCase* item);
+
+int test_scene_path_thin_pending_work(TstContext* suite, const TstCase* item);
+
+int test_scene_path_line_status_columns(TstContext* suite, const TstCase* item);
+
+int test_scene_path_thin_upload_append_failure(TstContext* suite, const TstCase* item);
+
+int test_scene_path_stroke_subpath_retry(TstContext* suite, const TstCase* item);
+
+int test_scene_path_stroke_endpoint_gap_retry(TstContext* suite, const TstCase* item);
+
+int test_scene_path_stroke_payload_failures(TstContext* suite, const TstCase* item);
+
+int test_scene_path_stroke_staged_then_failed(TstContext* suite, const TstCase* item);
+
+int test_scene_path_stroke_vector_retry(TstContext* suite, const TstCase* item);
+
+int test_scene_vector_active_representation_pending(TstContext* suite, const TstCase* item);
+
+int test_scene_path_line_status_fractional_columns(TstContext* suite, const TstCase* item);
+
+int test_scene_path_series_index(TstContext* suite, const TstCase* item);
+
+int test_scene_path_series_update(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_eligibility(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_projection(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_projection_ftz(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_reference(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_span(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_limits(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_abi(TstContext* suite, const TstCase* item);
+
+int test_scene_path_envelope_caps(TstContext* suite, const TstCase* item);
 
 int test_scene_image_emit(TstContext* suite, const TstCase* item);
 
@@ -1525,6 +1644,9 @@ int test_scene_text_block_image_lowering(TstContext* suite, const TstCase* item)
 int test_app_offscreen_has_nonblank_pixels(TstContext* suite, const TstCase* item);
 
 int test_app_offscreen_path_clips_behind_camera(TstContext* suite, const TstCase* item);
+
+int test_app_offscreen_segment_rows_keep_style(TstContext* suite, const TstCase* item);
+int test_app_offscreen_segment_window_seams_keep_style(TstContext* suite, const TstCase* item);
 
 int test_app_offscreen_path_preserves_lateral_stroke_overlap(
     TstContext* suite, const TstCase* item);

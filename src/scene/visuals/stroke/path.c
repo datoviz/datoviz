@@ -389,14 +389,29 @@ void _path_stroke_link_neighbours(
 
 
 /**
- * Rebuild one path visual's derived adjacency-style upload cache.
+ * Validate the retained source of one path-stroke visual and size its derived cache.
  *
- * @param visual the path visual
- * @return whether the cache is ready for upload
+ * Unusable sources are missing or inconsistent attributes, fewer than two points, subpath lengths
+ * that do not cover the points, or too many segments. Only `report` logs; nothing is mutated.
+ *
+ * @param visual the path or curved vector visual
+ * @param report whether to log the reason a source is unusable
+ * @param out_point_count output point count
+ * @param out_vertex_count output derived vertex count
+ * @param out_index_count output derived index count
+ * @return whether the source can be lowered
  */
-bool _path_stroke_cache_rebuild(DvzVisual* visual)
+static bool _path_stroke_source_counts(
+    const DvzVisual* visual, bool report, uint64_t* out_point_count, uint64_t* out_vertex_count,
+    uint64_t* out_index_count)
 {
     ANN(visual);
+    ANN(out_point_count);
+    ANN(out_vertex_count);
+    ANN(out_index_count);
+    *out_point_count = 0;
+    *out_vertex_count = 0;
+    *out_index_count = 0;
     uint64_t point_count = 0;
     if (!_path_stroke_required_attrs(visual, &point_count) || point_count < 2)
         return false;
@@ -421,7 +436,8 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
         }
         if (consumed != point_count)
         {
-            log_error("path subpath lengths must sum to the path point count");
+            if (report)
+                log_error("path subpath lengths must sum to the path point count");
             return false;
         }
     }
@@ -437,12 +453,87 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
     if (_dvz_mul_u64_overflows(segment_count, 4, &vertex_count) ||
         _dvz_mul_u64_overflows(segment_count, 6, &index_count) || vertex_count > UINT32_MAX)
     {
-        log_error("path visual segment count is too large");
+        if (report)
+            log_error("path visual segment count is too large");
         return false;
     }
+    *out_point_count = point_count;
+    *out_vertex_count = vertex_count;
+    *out_index_count = index_count;
+    return true;
+}
 
-    DvzPathGpuCache* cache =
-        visual->type == DVZ_VISUAL_TYPE_VECTOR ? &_visual_family_state(visual)->vector.path_gpu : &_visual_family_state(visual)->path.gpu;
+
+
+/**
+ * Record that a path-stroke rebuild skipped unusable attributes.
+ *
+ * Retrying cannot succeed until a source edit, which makes the visual pending by itself, so the
+ * cache stops being dirty.
+ *
+ * @param cache the path-stroke cache
+ * @return false, for the caller to return
+ */
+static bool _path_stroke_cache_invalid(DvzPathGpuCache* cache)
+{
+    ANN(cache);
+    cache->invalid_skip = true;
+    cache->dirty = false;
+    return false;
+}
+
+
+
+/**
+ * Return whether the retained source of a path-stroke visual can be lowered now.
+ *
+ * Reads the current retained source only: no logging, cache or ownership change. This is the
+ * fresh truth that the cache's `invalid_skip` records only as of the last rebuild.
+ *
+ * @param visual the path or curved vector visual
+ * @return whether the source can be lowered
+ */
+bool _path_stroke_source_usable(const DvzVisual* visual)
+{
+    ANN(visual);
+    uint64_t point_count = 0;
+    uint64_t vertex_count = 0;
+    uint64_t index_count = 0;
+    return _path_stroke_source_counts(visual, false, &point_count, &vertex_count, &index_count);
+}
+
+
+
+/**
+ * Rebuild one path visual's derived adjacency-style upload cache.
+ *
+ * Unusable attributes (missing, inconsistent, fewer than two points, subpath lengths that do not
+ * cover the points, too many segments) set `invalid_skip` and clear `dirty`. A failed allocation
+ * clears `invalid_skip` and sets `dirty`, so the visual stays pending and the next emission
+ * retries the whole rebuild.
+ *
+ * @param visual the path visual
+ * @return whether the cache is ready for upload
+ */
+bool _path_stroke_cache_rebuild(DvzVisual* visual)
+{
+    ANN(visual);
+    DvzPathGpuCache* cache = visual->type == DVZ_VISUAL_TYPE_VECTOR
+                                 ? &_visual_family_state(visual)->vector.path_gpu
+                                 : &_visual_family_state(visual)->path.gpu;
+    uint64_t point_count = 0;
+    uint64_t vertex_count = 0;
+    uint64_t index_count = 0;
+    if (!_path_stroke_source_counts(visual, true, &point_count, &vertex_count, &index_count))
+        return _path_stroke_cache_invalid(cache);
+    const uint32_t* subpath_lengths = visual->type == DVZ_VISUAL_TYPE_VECTOR
+                                          ? _visual_family_state(visual)->vector.subpath_lengths
+                                          : _visual_family_state(visual)->path.subpath_lengths;
+    uint32_t subpath_count = visual->type == DVZ_VISUAL_TYPE_VECTOR
+                                 ? _visual_family_state(visual)->vector.subpath_count
+                                 : _visual_family_state(visual)->path.subpath_count;
+
+    cache->invalid_skip = false;
     if (!_path_stroke_cache_resize(
             (void**)&cache->position_prev, vertex_count, 3 * sizeof(float)) ||
         !_path_stroke_cache_resize(
@@ -462,6 +553,9 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
         !_path_stroke_cache_resize((void**)&cache->indices, index_count, sizeof(uint32_t)))
     {
         log_error("failed to allocate path visual derived GPU cache");
+        // Some arrays may already have their new size: a dirty cache is never emitted before
+        // a rebuild succeeds.
+        cache->dirty = true;
         return false;
     }
 
@@ -570,6 +664,8 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
         cache->vertex_count = 4;
         cache->index_count = 6;
     }
+    // The CPU bundle is current; its upload stays pending until an emission commits it.
     cache->dirty = false;
+    cache->content_serial++;
     return true;
 }

@@ -279,6 +279,32 @@ bool _scene_visual_frame_plan_metadata(
             return false;
         metadata->vertex_count = (uint32_t)vertex_count;
         metadata->index_count = (uint32_t)index_count;
+        if (stroke_quad && stroke_cache != NULL)
+        {
+            // Pulled stroke quads: one storage row per item, drawn window by window.
+            if (stroke_cache->item_count > DVZ_SCENE_STORAGE_ITEM_MAX ||
+                stroke_cache->window_items > UINT32_MAX)
+                return false;
+            metadata->storage_item_count = (uint32_t)stroke_cache->item_count;
+            metadata->storage_window_items = (uint32_t)stroke_cache->window_items;
+        }
+    }
+    if (lowering.path_thin_cache != NULL)
+    {
+        // The derived line-list index replaces any bound index buffer; vertices stay the
+        // retained dense positions.
+        if (!_scene_visual_attr_resource_key(
+                figure, visual, visual_index, "index", metadata->index_id,
+                sizeof(metadata->index_id)))
+            return false;
+        // An empty cache means the last index rebuild failed: refuse the draw rather than draw
+        // a stale or non-indexed line list.
+        if (lowering.path_thin_cache->index_count == 0 ||
+            lowering.path_thin_cache->index_count > UINT32_MAX)
+            return false;
+        metadata->index_count = (uint32_t)lowering.path_thin_cache->index_count;
+        if (lowering.has_position_topology)
+            metadata->topology = lowering.position_topology;
     }
     return true;
 }

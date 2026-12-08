@@ -526,6 +526,36 @@ struct DvzPanelFrameInfo
 typedef struct DvzPanelFrameInfo DvzPanelFrameInfo;
 
 
+/**
+ * Committed line-mode status of one path visual in one panel.
+ *
+ * The status describes the last successful figure emission that drew the attachment. Counts
+ * that do not apply to the effective mode are zero.
+ */
+struct DvzPathLineStatus
+{
+    uint32_t struct_size;
+    uint32_t flags; /**< Reserved, zero. */
+    DvzPathLineMode requested;
+    DvzPathLineMode effective; /**< Never `DVZ_PATH_LINE_AUTO`. */
+    DvzPathLineReason reason;
+    uint32_t status_flags; /**< `DvzPathLineStatusFlags`. */
+    uint64_t reason_detail[2];
+    uint64_t emit_serial;        /**< Successful figure emission that committed the status. */
+    uint64_t submitted_samples;  /**< Position rows bound by the draw. */
+    uint64_t submitted_segments; /**< Line segments submitted to the rasterizer. */
+    uint64_t columns;            /**< Physical pixel columns in the draw's viewport and scissor. */
+    uint64_t submitted_runs;     /**< Finite runs with at least two rows. */
+    uint64_t span_samples;
+    uint64_t span_runs;
+    uint64_t envelope_slots;
+    uint64_t submitted_instances;
+    uint64_t compute_passes;
+    uint64_t envelope_gpu_bytes;
+};
+typedef struct DvzPathLineStatus DvzPathLineStatus;
+
+
 typedef enum
 {
     DVZ_GUIDE_KIND_NONE = 0,

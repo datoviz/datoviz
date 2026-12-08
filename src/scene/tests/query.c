@@ -2898,6 +2898,163 @@ int test_scene_segment_query_resolves_item(TstContext* suite, const TstCase* ite
 
 
 /**
+ * Query the first, middle and last of 70001 segments with one storage window size.
+ *
+ * Only items 0, 35000 and 70000 are visible, on three rows. Item 69999 lies on the middle row,
+ * above item 35000 in draw order, but its alpha is zero: it draws nothing, so it must not take
+ * the identity of the pixel.
+ *
+ * @param runtime the DRP2 runtime
+ * @param window_items storage window size, or 0 for the production window
+ * @return 0 on success
+ */
+static int _test_segment_query_pulled_ids_run(DvzDrp2Runtime* runtime, uint32_t window_items)
+{
+    const uint32_t count = 70001;
+    const uint32_t visible[3] = {0, 35000, 70000};
+    const uint32_t decoy = 69999;
+    // Panel-pixel rows (top-left origin) of the visible items: NDC y 0.5, 0 and -0.5.
+    const double query_rows[3] = {16.0, 32.0, 48.0};
+    const float visible_y[3] = {0.5f, 0.0f, -0.5f};
+    vec3* start = (vec3*)dvz_calloc(count, sizeof(vec3));
+    vec3* end = (vec3*)dvz_calloc(count, sizeof(vec3));
+    DvzColor* color = (DvzColor*)dvz_calloc(count, sizeof(DvzColor));
+    float* width = (float*)dvz_calloc(count, sizeof(float));
+    ANN(start);
+    ANN(end);
+    ANN(color);
+    ANN(width);
+    for (uint32_t i = 0; i < count; i++)
+    {
+        // Hidden items sit far outside the view.
+        start[i][0] = 5.0f;
+        end[i][0] = 5.5f;
+        color[i] = (DvzColor){255, 255, 255, 255};
+        width[i] = 2.0f;
+    }
+    for (uint32_t k = 0; k < 3; k++)
+    {
+        uint32_t i = visible[k];
+        start[i][0] = -0.75f;
+        start[i][1] = visible_y[k];
+        end[i][0] = 0.75f;
+        end[i][1] = visible_y[k];
+        width[i] = 8.0f;
+    }
+    // A transparent decoy over the middle item.
+    start[decoy][0] = -0.75f;
+    end[decoy][0] = 0.75f;
+    width[decoy] = 12.0f;
+    color[decoy] = (DvzColor){255, 0, 0, 0};
+
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    scene->test.storage_window_items = window_items;
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    ANN(figure);
+    DvzPanel* panel =
+        dvz_panel(figure, &(DvzPanelDesc){.x = 0.0f, .y = 0.0f, .width = 1.0f, .height = 1.0f});
+    ANN(panel);
+    DvzVisual* segment = dvz_segment(scene, 0);
+    ANN(segment);
+    dvz_visual_set_query_capabilities(segment, DVZ_QUERY_CAPABILITY_ITEM);
+    AT(dvz_visual_set_data(segment, "position_start", start, count) == 0);
+    AT(dvz_visual_set_data(segment, "position_end", end, count) == 0);
+    AT(dvz_visual_set_data(segment, "color", color, count) == 0);
+    AT(dvz_visual_set_data(segment, "line_width", width, count) == 0);
+    AT(dvz_segment_set_caps(segment, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT) == 0);
+    AT(dvz_panel_add_visual(panel, segment, NULL) == 0);
+    dvz_free(start);
+    dvz_free(end);
+    dvz_free(color);
+    dvz_free(width);
+
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.shader_format_glsl = true;
+
+    for (uint32_t k = 0; k < 3; k++)
+    {
+        AT(dvz_panel_query_px(
+               panel, 32.0, query_rows[k],
+               &(DvzQueryRequest){
+                   DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 80 + k,
+                   .target = DVZ_SCENE_TARGET_ITEM}) == 0);
+        AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+        DvzQueryResult query = {0};
+        AT(dvz_scene_poll_query(scene, &query));
+        AT(query.request_id == 80 + k);
+        AT(query.hit);
+        AT(query.visual_family == DVZ_SCENE_VISUAL_FAMILY_SEGMENT);
+        AT(query.resolved_target == DVZ_SCENE_TARGET_ITEM);
+        AT(query.item_id == visible[k]);
+        AT(!dvz_scene_poll_query(scene, &query));
+    }
+
+    // A gap between rows hits nothing.
+    AT(dvz_panel_query_px(
+           panel, 32.0, 24.0,
+           &(DvzQueryRequest){
+               DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 90,
+               .target = DVZ_SCENE_TARGET_ITEM}) == 0);
+    AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+    DvzQueryResult miss = {0};
+    AT(dvz_scene_poll_query(scene, &miss));
+    AT(miss.request_id == 90);
+    AT(!miss.hit);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Ensure pulled segment queries resolve first, middle and last items beyond 16 bits.
+ *
+ * Each query must return the authored row, so a window offset applied twice, a window-local ID,
+ * a per-vertex ID replica, a 16-bit truncation or a transparent item taking the pixel would
+ * resolve the wrong item or miss. The production window holds every item; a 64-item window
+ * puts the three visible items in windows 0, 546 and 1093.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_segment_query_pulled_high_ids(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    ANN(item);
+    TST_SCENE_QUERY_REQUIRE_VKLITE(suite);
+
+    DvzGpuCtxConfig gpu_cfg = dvz_testing_gpu_ctx_config(suite);
+    VkPhysicalDeviceVulkan13Features features13 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    features13.dynamicRendering = true;
+    features13.synchronization2 = true;
+    dvz_gpu_ctx_config_features13(&gpu_cfg, &features13);
+    DvzGpuCtx* ctx = dvz_gpu_ctx(&gpu_cfg);
+    if (ctx == NULL)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+
+    DvzDrp2RuntimeConfig runtime_cfg =
+        dvz_drp2_runtime_vklite_config(dvz_gpu_ctx_device(ctx), dvz_gpu_ctx_alloc(ctx));
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&runtime_cfg);
+    ANN(runtime);
+    int rc = _test_segment_query_pulled_ids_run(runtime, 0);
+    if (rc == 0)
+        rc = _test_segment_query_pulled_ids_run(runtime, 64);
+
+    dvz_drp2_runtime_destroy(runtime);
+    dvz_gpu_ctx_destroy(ctx);
+    return rc;
+}
+
+
+
+/**
  * Ensure native path queries resolve stroked segment identity.
  *
  * @param suite the active test suite
@@ -3175,6 +3332,101 @@ int test_scene_path_query_nonfinite_breaks(TstContext* suite, const TstCase* ite
     AT(dvz_scene_poll_query(scene, &query));
     AT(query.request_id == 221);
     AT(!query.hit);
+
+    AT(dvz_gpu_ctx_error_count(ctx) == 0);
+    dvz_scene_destroy(scene);
+    dvz_drp2_runtime_destroy(runtime);
+    dvz_gpu_ctx_destroy(ctx);
+    return 0;
+}
+
+
+
+/**
+ * Thin paths answer item queries from their one-pixel line list with authored segment IDs.
+ *
+ * The line lies on a pixel-row boundary, so each probe checks three rows and accepts any hit
+ * row; every hit must carry the expected ID, and the gap must never hit.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_path_thin_query_segment_ids(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    ANN(item);
+    TST_SCENE_QUERY_REQUIRE_VKLITE(suite);
+
+    DvzGpuCtxConfig gpu_cfg = dvz_testing_gpu_ctx_config(suite);
+    VkPhysicalDeviceVulkan13Features features13 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    features13.dynamicRendering = true;
+    features13.synchronization2 = true;
+    dvz_gpu_ctx_config_features13(&gpu_cfg, &features13);
+    DvzGpuCtx* ctx = dvz_gpu_ctx(&gpu_cfg);
+    if (ctx == NULL)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        return 0;
+    }
+
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    ANN(figure);
+    DvzPanel* panel = dvz_panel_full(figure);
+    ANN(panel);
+    DvzVisual* path = dvz_path(scene, 0);
+    ANN(path);
+    dvz_visual_set_query_capabilities(path, DVZ_QUERY_CAPABILITY_ITEM);
+    // Rows land at x = 8, 20, 32, 44, 56 px; row 2 is a gap; no line_width is needed.
+    vec3 positions[5] = {
+        {-0.75f, 0, 0}, {-0.375f, 0, 0}, {0, NAN, 0}, {0.375f, 0, 0}, {0.75f, 0, 0}};
+    DvzColor colors[5] = {0};
+    for (uint32_t i = 0; i < 5; i++)
+        colors[i] = dvz_color_rgba(255, 255, 255, 255);
+    AT(dvz_visual_set_data(path, "position", positions, 5) == DVZ_OK);
+    AT(dvz_visual_set_data(path, "color", colors, 5) == DVZ_OK);
+    AT(dvz_path_set_line_mode(path, DVZ_PATH_LINE_THIN) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, path, NULL) == DVZ_OK);
+
+    DvzDrp2RuntimeConfig runtime_cfg =
+        dvz_drp2_runtime_vklite_config(dvz_gpu_ctx_device(ctx), dvz_gpu_ctx_alloc(ctx));
+    DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&runtime_cfg);
+    ANN(runtime);
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.shader_format_glsl = true;
+
+    struct
+    {
+        double x;
+        bool hit;
+        uint64_t edge;
+    } samples[] = {{14, true, 0}, {50, true, 3}, {32, false, 0}, {26, false, 0}};
+    uint64_t request_id = 300;
+    for (uint32_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++)
+    {
+        uint32_t hits = 0;
+        for (int dy = -1; dy <= 1; dy++)
+        {
+            DvzQueryRequest request = {
+                DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = request_id,
+                .target = DVZ_SCENE_TARGET_ITEM};
+            AT(dvz_panel_query_px(panel, samples[i].x, 32 + dy, &request) == DVZ_OK);
+            AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+            DvzQueryResult query = {0};
+            AT(dvz_scene_poll_query(scene, &query));
+            AT(query.request_id == request_id);
+            request_id++;
+            if (!query.hit)
+                continue;
+            hits++;
+            AT(samples[i].hit);
+            AT(query.item_id == samples[i].edge);
+        }
+        AT(samples[i].hit ? hits >= 1 : hits == 0);
+    }
 
     AT(dvz_gpu_ctx_error_count(ctx) == 0);
     dvz_scene_destroy(scene);
@@ -7347,9 +7599,11 @@ int test_scene_query(TstSuite* suite)
     TST_SCENE_QUERY_GPU_CASE(test_scene_sphere_query_resolves_camera_arcball_item);
     TST_SCENE_QUERY_GPU_CASE(test_scene_sphere_query_preserves_camera_arcball_y_orientation);
     TST_SCENE_QUERY_GPU_CASE(test_scene_segment_query_resolves_item);
+    TST_SCENE_QUERY_GPU_CASE(test_scene_segment_query_pulled_high_ids);
     TST_SCENE_QUERY_GPU_CASE(test_scene_path_query_resolves_item);
     TST_SCENE_QUERY_GPU_CASE(test_scene_path_query_round_degenerate_coverage);
     TST_SCENE_QUERY_GPU_CASE(test_scene_path_query_nonfinite_breaks);
+    TST_SCENE_QUERY_GPU_CASE(test_scene_path_thin_query_segment_ids);
     TST_SCENE_QUERY_GPU_CASE(test_scene_path_query_dense_spike_tip);
     TST_SCENE_QUERY_GPU_CASE(test_scene_path_query_join_ownership);
     TST_CASE(test_scene_path_duplicate_lowering_preserves_source);

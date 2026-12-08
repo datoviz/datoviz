@@ -49,6 +49,12 @@ bool _image_generated_quad_derived_upload_payloads(
     const DvzFigure* figure, DvzVisual* visual, bool attrs_dirty,
     DvzVisualUploadPayload* out_payloads, uint32_t* out_count, bool* out_handled);
 
+bool _image_generated_quad_source_usable(const DvzVisual* visual);
+
+void _image_generated_quad_upload_stage(DvzVisual* visual);
+
+void _image_generated_quad_upload_commit(DvzVisual* visual);
+
 bool _image_texture_upload_payload(DvzVisual* visual, DvzImageTextureUploadPayload* out);
 
 bool _image_texture_upload_payload_if_dirty(

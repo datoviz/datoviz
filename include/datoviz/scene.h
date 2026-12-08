@@ -3832,6 +3832,50 @@ DVZ_EXPORT DvzResult dvz_path_set_subpaths(
 
 
 /**
+ * Request the line representation of a path visual.
+ *
+ * `DVZ_PATH_LINE_STROKED` is the default and keeps today's rendering. `DVZ_PATH_LINE_THIN` draws
+ * every finite authored segment as a one-physical-pixel line list, rasterized by the backend
+ * without anti-aliasing. It never connects across non-finite rows or subpaths. It ignores
+ * `line_width`, caps, joins and endpoint gaps. Queries on a thin path return the same authored
+ * segment IDs as the stroked path. `DVZ_PATH_LINE_ENVELOPE` and `DVZ_PATH_LINE_AUTO` are
+ * reserved and rejected in this release.
+ *
+ * @param visual the path visual
+ * @param mode the requested line mode
+ * @return DVZ_OK on success, or an error on invalid or unsupported input or forbidden mutation;
+ *         the mode is unchanged on error
+ */
+DVZ_EXPORT DvzResult dvz_path_set_line_mode(DvzVisual* visual, DvzPathLineMode mode);
+
+
+/**
+ * Return the line representation requested for a path visual.
+ *
+ * @param visual the path visual
+ * @return the requested mode, or `DVZ_PATH_LINE_STROKED` for an invalid visual
+ */
+DVZ_EXPORT DvzPathLineMode dvz_path_line_mode(const DvzVisual* visual);
+
+
+/**
+ * Copy the committed line-mode status of a path visual in one panel.
+ *
+ * Before the first successful emission that draws the attachment, the status reports
+ * `DVZ_PATH_LINE_REASON_NOT_EMITTED`, the requested mode, and zero counts. A failed emission
+ * leaves the status unchanged.
+ *
+ * @param panel the panel holding the attachment
+ * @param visual the path visual attached once to `panel`
+ * @param out output status, fully written on success
+ * @return DVZ_OK on success, or an error for a non-path visual, a visual not attached to the
+ *         panel, or a visual attached to it more than once
+ */
+DVZ_EXPORT DvzResult dvz_panel_path_line_status(
+    const DvzPanel* panel, const DvzVisual* visual, DvzPathLineStatus* out);
+
+
+/**
  * Create an image visual.
  *
  * The current image path supports one sampled 2D texture per visual. The quad-corner form accepts

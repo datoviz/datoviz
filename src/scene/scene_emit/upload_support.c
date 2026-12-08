@@ -496,8 +496,8 @@ bool _scene_visual_color_rgba(
  * @param plan destination frame plan
  * @param visual the visual
  * @param visual_index the scene visual index
- * @param attr scalar color attribute
- * @return whether an upload was emitted
+ * @param attr scalar color attribute with a dirty range
+ * @return whether the upload and its metadata were appended
  */
 static bool _scene_emit_scalar_color_upload(
     const DvzFigure* figure, DvzFramePlan* plan, const DvzVisual* visual, uint32_t visual_index,
@@ -542,13 +542,13 @@ static bool _scene_emit_scalar_color_upload(
         dvz_free(colors);
         return false;
     }
-    _scene_attach_upload_metadata(
-        plan, visual, visual_index, DVZ_FRAME_PLAN_RESOURCE_ROLE_COLOR,
-        DVZ_FRAME_PLAN_RESOURCE_KIND_BUFFER, UINT32_MAX, attr->item_count);
+    // The appended node owns the colors from here, even if its metadata cannot be attached.
     DvzFramePlanNode* node = &plan->nodes[plan->count - 1];
     node->u.upload.owned_data = colors;
     node->u.upload.item_stride = sizeof(DvzColor);
-    return true;
+    return _scene_attach_upload_metadata(
+        plan, visual, visual_index, DVZ_FRAME_PLAN_RESOURCE_ROLE_COLOR,
+        DVZ_FRAME_PLAN_RESOURCE_KIND_BUFFER, UINT32_MAX, attr->item_count);
 }
 
 
@@ -583,14 +583,18 @@ bool _scene_emit_visual_material_upload_if_needed(
 /**
  * Emit dirty dense attribute uploads for one retained visual.
  *
+ * Every dirty upload is required: a failed key, payload lowering, append or metadata attachment
+ * stops here, without touching another node, so that the caller fails the emission.
+ *
  * @param figure the figure
  * @param plan the destination frame plan
  * @param visual the visual
  * @param visual_index the scene visual index
  * @param upload_position_topology whether position uploads carry the visual topology
  * @param emitted_buffers scene-buffer emission guards shared across the upload pass
+ * @return whether every dirty upload and its metadata were appended
  */
-void _scene_emit_visual_dense_attr_uploads(
+bool _scene_emit_visual_dense_attr_uploads(
     const DvzFigure* figure, DvzFramePlan* plan, const DvzVisual* visual, uint32_t visual_index,
     bool upload_position_topology, bool* emitted_buffers)
 {
@@ -612,22 +616,23 @@ void _scene_emit_visual_dense_attr_uploads(
             char buffer_resource_id[128];
             if (!_scene_resource_key_buffer(
                     attr->buffer->id, buffer_resource_id, sizeof(buffer_resource_id)))
-                continue;
+                return false;
             bool has_cpu_data = attr->buffer->data != NULL;
             if ((has_cpu_data && attr->buffer->dirty) || !has_cpu_data)
             {
-                dvz_frame_plan_upload_bytes(
-                    plan, buffer_resource_id, 0, attr->buffer->desc.byte_size, attr->name,
-                    attr->buffer->data);
-                _scene_attach_upload_metadata(
-                    plan, visual, visual_index, _scene_attr_frame_plan_role(attr->name),
-                    DVZ_FRAME_PLAN_RESOURCE_KIND_BUFFER, buffer_idx, attr->item_count);
+                if (!dvz_frame_plan_upload_bytes(
+                        plan, buffer_resource_id, 0, attr->buffer->desc.byte_size, attr->name,
+                        attr->buffer->data) ||
+                    !_scene_attach_upload_metadata(
+                        plan, visual, visual_index, _scene_attr_frame_plan_role(attr->name),
+                        DVZ_FRAME_PLAN_RESOURCE_KIND_BUFFER, buffer_idx, attr->item_count))
+                    return false;
                 DvzFramePlanNode* node = &plan->nodes[plan->count - 1];
                 node->u.upload.external = !has_cpu_data;
                 node->u.upload.buffer_usage = _scene_buffer_drp2_usage(attr->buffer->desc.usage);
                 node->u.upload.item_stride = attr->buffer->desc.stride;
                 if (upload_position_topology && strcmp(attr->name, "position") == 0)
-                    node->u.upload.topology = (uint32_t)_visual_family_state(visual)->topology;
+                    node->u.upload.topology = _scene_visual_lowering_position_topology(visual);
             }
             emitted_buffers[buffer_idx] = true;
             continue;
@@ -636,33 +641,36 @@ void _scene_emit_visual_dense_attr_uploads(
             continue;
         if (_scene_attr_needs_scalar_color_upload(visual, attr))
         {
-            _scene_emit_scalar_color_upload(figure, plan, visual, visual_index, attr);
+            if (!_scene_emit_scalar_color_upload(figure, plan, visual, visual_index, attr))
+                return false;
             continue;
         }
         char resource_id[128];
         if (!_scene_visual_attr_resource_key(
                 figure, visual, visual_index, attr->name, resource_id, sizeof(resource_id)))
         {
-            continue;
+            return false;
         }
         uint64_t byte_offset = (uint64_t)attr->dirty_first_item * attr->item_size;
         uint64_t byte_size = (uint64_t)attr->dirty_item_count * attr->item_size;
         const void* data_ptr = (const uint8_t*)attr->data + byte_offset;
         DvzFramePlanResourceRole role = _scene_attr_frame_plan_role(attr->name);
         if (!_scene_frame_plan_upload_style_bytes(
-                figure, visual, plan, resource_id, byte_offset, byte_size, attr->name, data_ptr))
+                figure, visual, plan, resource_id, byte_offset, byte_size, attr->name,
+                data_ptr) ||
+            !_scene_attach_upload_metadata(
+                plan, visual, visual_index, role, DVZ_FRAME_PLAN_RESOURCE_KIND_BUFFER, UINT32_MAX,
+                attr->item_count))
         {
-            continue;
+            return false;
         }
-        _scene_attach_upload_metadata(
-            plan, visual, visual_index, role, DVZ_FRAME_PLAN_RESOURCE_KIND_BUFFER, UINT32_MAX,
-            attr->item_count);
         if (upload_position_topology && strcmp(attr->name, "position") == 0)
         {
             DvzFramePlanNode* node = &plan->nodes[plan->count - 1];
-            node->u.upload.topology = (uint32_t)_visual_family_state(visual)->topology;
+            node->u.upload.topology = _scene_visual_lowering_position_topology(visual);
         }
     }
+    return true;
 }
 
 
@@ -675,8 +683,9 @@ void _scene_emit_visual_dense_attr_uploads(
  * @param visual the visual
  * @param visual_index the scene visual index
  * @param emitted_buffers scene-buffer emission guards shared across the upload pass
+ * @return whether no index upload was due or it was appended with its metadata
  */
-void _scene_emit_visual_index_buffer_upload(
+bool _scene_emit_visual_index_buffer_upload(
     const DvzFigure* figure, DvzFramePlan* plan, const DvzVisual* visual, uint32_t visual_index,
     bool* emitted_buffers)
 {
@@ -688,38 +697,71 @@ void _scene_emit_visual_index_buffer_upload(
     if (_visual_family_state(visual)->buffer == NULL ||
         _visual_family_state(visual)->buffer->data == NULL ||
         _visual_family_state(visual)->buffer->desc.byte_size == 0)
-        return;
+        return true;
 
     uint32_t buffer_idx = _scene_buffer_index(figure->scene, _visual_family_state(visual)->buffer);
     if (!_visual_family_state(visual)->buffer->dirty || buffer_idx == UINT32_MAX ||
         emitted_buffers[buffer_idx])
-        return;
+        return true;
 
     char buffer_resource_id[128];
     if (!_scene_resource_key_buffer(
             _visual_family_state(visual)->buffer->id, buffer_resource_id,
             sizeof(buffer_resource_id)))
-        return;
-    dvz_frame_plan_upload_bytes(
-        plan, buffer_resource_id, 0, _visual_family_state(visual)->buffer->desc.byte_size, "index",
-        _visual_family_state(visual)->buffer->data);
-    _scene_attach_upload_metadata(
-        plan, visual, visual_index, DVZ_FRAME_PLAN_RESOURCE_ROLE_INDEX,
-        DVZ_FRAME_PLAN_RESOURCE_KIND_BUFFER, buffer_idx,
-        _visual_family_state(visual)->buffer->desc.stride > 0
-            ? _visual_family_state(visual)->buffer->desc.byte_size /
-                  _visual_family_state(visual)->buffer->desc.stride
-            : 0);
+        return false;
+    if (!dvz_frame_plan_upload_bytes(
+            plan, buffer_resource_id, 0, _visual_family_state(visual)->buffer->desc.byte_size,
+            "index", _visual_family_state(visual)->buffer->data) ||
+        !_scene_attach_upload_metadata(
+            plan, visual, visual_index, DVZ_FRAME_PLAN_RESOURCE_ROLE_INDEX,
+            DVZ_FRAME_PLAN_RESOURCE_KIND_BUFFER, buffer_idx,
+            _visual_family_state(visual)->buffer->desc.stride > 0
+                ? _visual_family_state(visual)->buffer->desc.byte_size /
+                      _visual_family_state(visual)->buffer->desc.stride
+                : 0))
+        return false;
     DvzFramePlanNode* node = &plan->nodes[plan->count - 1];
     node->u.upload.buffer_usage = DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_INDEX;
     node->u.upload.item_stride = _visual_family_state(visual)->buffer->desc.stride;
     emitted_buffers[buffer_idx] = true;
+    return true;
+}
+
+
+
+/**
+ * Consume the one-shot test fault for a required payload append, if it targets this payload.
+ *
+ * Derived buffer payloads and material parameters ("material_params") consult it.
+ *
+ * @param figure the figure being emitted
+ * @param name the payload name
+ * @return whether this append must fail
+ */
+bool _scene_emit_payload_fault(const DvzFigure* figure, const char* name)
+{
+    DvzScene* scene = figure->scene;
+    if (scene == NULL || scene->test.fail_payload_name[0] == '\0' || name == NULL ||
+        strcmp(scene->test.fail_payload_name, name) != 0)
+        return false;
+    if (scene->test.fail_payload_skip > 0)
+    {
+        scene->test.fail_payload_skip--;
+        return false;
+    }
+    scene->test.fail_payload_name[0] = '\0';
+    log_error("derived payload '%s' append failed (injected)", name);
+    return true;
 }
 
 
 
 /**
  * Emit derived buffer payloads prepared by one visual family helper.
+ *
+ * Every payload is required: the helper stops at the first payload it cannot append, leaving
+ * the plan without it, and reports the failure so that the caller fails the emission. Payloads
+ * appended before the failure stay in the plan, which the caller then discards.
  *
  * @param figure the figure
  * @param plan the destination frame plan
@@ -728,8 +770,9 @@ void _scene_emit_visual_index_buffer_upload(
  * @param payloads prepared payload descriptors
  * @param payload_count number of prepared payload descriptors
  * @param position_topology topology to set on position payloads, or zero to leave unset
+ * @return whether every payload and its metadata were appended
  */
-void _scene_emit_visual_buffer_payloads(
+bool _scene_emit_visual_buffer_payloads(
     const DvzFigure* figure, DvzFramePlan* plan, const DvzVisual* visual, uint32_t visual_index,
     const DvzVisualUploadPayload* payloads, uint32_t payload_count, uint32_t position_topology)
 {
@@ -740,34 +783,44 @@ void _scene_emit_visual_buffer_payloads(
     for (uint32_t i = 0; i < payload_count; i++)
     {
         const DvzVisualUploadPayload* payload = &payloads[i];
+        if (_scene_emit_payload_fault(figure, payload->name))
+            return false;
         char resource_id[128];
         if (!_scene_visual_attr_resource_key(
                 figure, visual, visual_index, payload->name, resource_id, sizeof(resource_id)))
         {
-            continue;
+            log_error("derived payload '%s' has no resource key", payload->name);
+            return false;
         }
         uint64_t byte_size = 0;
         if (_dvz_mul_u64_overflows(payload->item_count, payload->item_size, &byte_size))
-            continue;
+        {
+            log_error("derived payload '%s' byte size overflows", payload->name);
+            return false;
+        }
 
         DvzFramePlanResourceRole role = payload->index
                                             ? DVZ_FRAME_PLAN_RESOURCE_ROLE_INDEX
                                             : _scene_attr_frame_plan_role(payload->name);
+        bool appended = false;
         if (payload->index)
         {
-            if (!dvz_frame_plan_upload_bytes(
-                    plan, resource_id, 0, byte_size, payload->name, payload->data))
-            {
-                continue;
-            }
+            appended = dvz_frame_plan_upload_bytes(
+                plan, resource_id, 0, byte_size, payload->name, payload->data);
         }
         else if (payload->screen_space_offset_count > 0)
         {
             if (byte_size > SIZE_MAX || payload->screen_space_offset_count > 2)
-                continue;
+            {
+                log_error("derived payload '%s' has invalid screen-space fields", payload->name);
+                return false;
+            }
             uint8_t* owned = dvz_malloc((size_t)byte_size);
             if (owned == NULL)
-                continue;
+            {
+                log_error("derived payload '%s' allocation failed", payload->name);
+                return false;
+            }
             dvz_memcpy(owned, (size_t)byte_size, payload->data, (size_t)byte_size);
             bool valid = true;
             for (uint32_t field = 0; field < payload->screen_space_offset_count; field++)
@@ -787,35 +840,57 @@ void _scene_emit_visual_buffer_payloads(
                     dvz_memcpy(ptr, sizeof(value), &value, sizeof(value));
                 }
             }
-            if (!valid || !dvz_frame_plan_upload_bytes(
-                              plan, resource_id, 0, byte_size, payload->name, owned))
-            {
+            appended = valid && dvz_frame_plan_upload_bytes(
+                                    plan, resource_id, 0, byte_size, payload->name, owned);
+            if (!appended)
                 dvz_free(owned);
-                continue;
-            }
-            plan->nodes[plan->count - 1].u.upload.owned_data = owned;
+            else
+                plan->nodes[plan->count - 1].u.upload.owned_data = owned;
         }
-        else if (!_scene_frame_plan_upload_style_bytes(
-                     figure, visual, plan, resource_id, 0, byte_size, payload->name,
-                     payload->data))
+        else
         {
-            continue;
+            appended = _scene_frame_plan_upload_style_bytes(
+                figure, visual, plan, resource_id, 0, byte_size, payload->name, payload->data);
+        }
+        if (!appended)
+        {
+            log_error("derived payload '%s' could not be appended", payload->name);
+            return false;
         }
 
-        _scene_attach_upload_metadata(
-            plan, visual, visual_index, role, DVZ_FRAME_PLAN_RESOURCE_KIND_BUFFER, UINT32_MAX,
-            payload->item_count);
+        if (!_scene_attach_upload_metadata(
+                plan, visual, visual_index, role, DVZ_FRAME_PLAN_RESOURCE_KIND_BUFFER, UINT32_MAX,
+                payload->item_count))
+        {
+            log_error("derived payload '%s' metadata could not be attached", payload->name);
+            return false;
+        }
+        DvzFramePlanNode* node = &plan->nodes[plan->count - 1];
         if (payload->index)
         {
-            DvzFramePlanNode* node = &plan->nodes[plan->count - 1];
             node->u.upload.buffer_usage =
                 DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_INDEX;
             node->u.upload.item_stride = payload->item_size;
         }
         else if (position_topology != 0 && strcmp(payload->name, "position") == 0)
         {
-            DvzFramePlanNode* node = &plan->nodes[plan->count - 1];
             node->u.upload.topology = position_topology;
         }
+        if (payload->buffer_usage != 0)
+        {
+            node->u.upload.buffer_usage = DVZ_DRP2_BUFFER_USAGE_COPY_DST | payload->buffer_usage;
+            node->u.upload.item_stride = payload->item_size;
+        }
+        if (payload->capacity_items > payload->item_count)
+        {
+            uint64_t capacity_bytes = 0;
+            if (_dvz_mul_u64_overflows(payload->capacity_items, payload->item_size, &capacity_bytes))
+            {
+                log_error("derived payload '%s' capacity overflows", payload->name);
+                return false;
+            }
+            node->u.upload.buffer_capacity = capacity_bytes;
+        }
     }
+    return true;
 }

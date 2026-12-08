@@ -30,6 +30,8 @@
 #define DVZ_SCENE_SHADER_BINDING_ITEM_STATE_WORDS    2u
 #define DVZ_SCENE_SHADER_BINDING_MESH_TEXTURE_PARAMS 3u
 #define DVZ_SCENE_SHADER_BINDING_PANEL_LIGHTS 4u
+/* Read-only storage rows pulled by the vertex stage, one binding per input, in the material set. */
+#define DVZ_SCENE_SHADER_BINDING_STORAGE_INPUT_0 5u
 
 #define DVZ_SCENE_SHADER_BINDING_IMAGE_TEXTURE 0u
 #define DVZ_SCENE_SHADER_BINDING_IMAGE_SAMPLER 1u

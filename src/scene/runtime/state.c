@@ -164,6 +164,10 @@ bool _emitter_state_clone(
     *candidate = *emitter;
     candidate->resources.resources = NULL;
     candidate->objects.resources = NULL;
+    // Per-emission scratch is never shared with the persistent emitter.
+    candidate->window_bg_blocks = NULL;
+    candidate->window_bg_block_count = 0;
+    candidate->window_bg_block_capacity = 0;
     if (!_state_clone(&emitter->resources, &candidate->resources) ||
         !_state_clone(&emitter->objects, &candidate->objects))
     {
@@ -186,6 +190,8 @@ void _emitter_state_commit(
 {
     ANN(emitter);
     ANN(candidate);
+    _emitter_window_bg_release(emitter);
+    _emitter_window_bg_release(candidate);
     _state_destroy(&emitter->resources);
     _state_destroy(&emitter->objects);
     *emitter = *candidate;
@@ -203,9 +209,65 @@ void _emitter_state_discard(DvzFramePlanEmitter* candidate)
 {
     if (candidate == NULL)
         return;
+    _emitter_window_bg_release(candidate);
     _state_destroy(&candidate->resources);
     _state_destroy(&candidate->objects);
     dvz_memset(candidate, sizeof(DvzFramePlanEmitter), 0, sizeof(DvzFramePlanEmitter));
+}
+
+
+
+/**
+ * Allocate one run of storage-window bind-group ids for a prepared draw packet.
+ *
+ * The run stays valid, at a stable address, until the emission ends.
+ *
+ * @param emitter the emitter of the emission in progress
+ * @param count number of ids
+ * @return zero-initialized ids, or NULL on allocation failure
+ */
+uint64_t* _emitter_window_bg_alloc(DvzFramePlanEmitter* emitter, uint32_t count)
+{
+    ANN(emitter);
+    if (count == 0)
+        return NULL;
+    if (emitter->window_bg_block_count == emitter->window_bg_block_capacity)
+    {
+        uint32_t capacity =
+            emitter->window_bg_block_capacity == 0 ? 8u : emitter->window_bg_block_capacity * 2u;
+        if (capacity <= emitter->window_bg_block_capacity)
+            return NULL;
+        uint64_t** blocks = (uint64_t**)dvz_realloc(
+            emitter->window_bg_blocks, (size_t)capacity * sizeof(uint64_t*));
+        if (blocks == NULL)
+            return NULL;
+        emitter->window_bg_blocks = blocks;
+        emitter->window_bg_block_capacity = capacity;
+    }
+    uint64_t* block = (uint64_t*)dvz_calloc(count, sizeof(uint64_t));
+    if (block == NULL)
+        return NULL;
+    emitter->window_bg_blocks[emitter->window_bg_block_count++] = block;
+    return block;
+}
+
+
+
+/**
+ * Release the storage-window bind-group id runs of the emission that ended.
+ *
+ * @param emitter the emitter
+ */
+void _emitter_window_bg_release(DvzFramePlanEmitter* emitter)
+{
+    if (emitter == NULL)
+        return;
+    for (uint32_t i = 0; i < emitter->window_bg_block_count; i++)
+        dvz_free(emitter->window_bg_blocks[i]);
+    dvz_free(emitter->window_bg_blocks);
+    emitter->window_bg_blocks = NULL;
+    emitter->window_bg_block_count = 0;
+    emitter->window_bg_block_capacity = 0;
 }
 
 
@@ -503,6 +565,7 @@ bool _resource_ensure_texture(
         resource->texture_height = height;
         resource->texture_depth = depth;
         resource->texture_format = format;
+        resource->texture_generation++;
         *needs_create = true;
         return true;
     }
@@ -514,6 +577,7 @@ bool _resource_ensure_texture(
     resource->texture_height = height;
     resource->texture_depth = depth;
     resource->texture_format = format;
+    resource->texture_generation++;
     *needs_create = true;
     return true;
 }
@@ -566,6 +630,25 @@ uint64_t _resource_byte_size(const ConverterState* state, uint64_t id)
     for (uint32_t i = 0; i < state->count; i++)
         if (state->resources[i].id == id)
             return state->resources[i].byte_size;
+    return 0;
+}
+
+
+
+/**
+ * Look up the semantic byte extent of the last upload to a resource.
+ *
+ * The allocation may be larger when an upload carried a capacity hint.
+ *
+ * @param state the converter state
+ * @param id the DRP2 resource id
+ * @return the logical byte size, or 0 when the id is unknown
+ */
+uint64_t _resource_logical_byte_size(const ConverterState* state, uint64_t id)
+{
+    for (uint32_t i = 0; i < state->count; i++)
+        if (state->resources[i].id == id)
+            return state->resources[i].logical_byte_size;
     return 0;
 }
 
@@ -683,6 +766,98 @@ uint64_t _obj_id(DvzFramePlanEmitter* emitter, const char* key, bool* is_new)
 
 
 /**
+ * Mix the concrete texture facts of one emitter entry into a dependency hash.
+ *
+ * @param state converter state to search
+ * @param id resource id
+ * @param hash running hash
+ * @return whether the id was found in this state
+ */
+static bool _emitter_fingerprint_texture(const ConverterState* state, uint64_t id, uint64_t* hash)
+{
+    for (uint32_t i = 0; i < state->count; i++)
+    {
+        const ResourceId* resource = &state->resources[i];
+        if (resource->id != id)
+            continue;
+        if (resource->texture_width == 0)
+            return true;
+        const uint64_t facts[6] = {
+            resource->texture_generation, resource->texture_width,  resource->texture_height,
+            resource->texture_depth,      resource->texture_format,
+            resource->texture_sample_count,
+        };
+        for (uint32_t j = 0; j < 6; j++)
+            *hash = (*hash ^ facts[j]) * UINT64_C(1099511628211);
+        return true;
+    }
+    return false;
+}
+
+
+
+/**
+ * Return the dependency fingerprint of one sampled bind group.
+ *
+ * Runtime textures keep their id when they are created again at a new extent, format or sample
+ * count. The fingerprint therefore covers every bound id and, for textures, their creation
+ * generation and concrete facts.
+ *
+ * @param emitter the persistent emitter
+ * @param ids bound resource ids, zero entries allowed
+ * @param count number of ids
+ * @return nonzero dependency fingerprint
+ */
+uint64_t _emitter_bind_group_fingerprint(
+    const DvzFramePlanEmitter* emitter, const uint64_t* ids, uint32_t count)
+{
+    ANN(emitter);
+    ANN(ids);
+    uint64_t hash = UINT64_C(1469598103934665603);
+    for (uint32_t i = 0; i < count; i++)
+    {
+        hash = (hash ^ ids[i]) * UINT64_C(1099511628211);
+        if (ids[i] != 0 && !_emitter_fingerprint_texture(&emitter->resources, ids[i], &hash))
+            (void)_emitter_fingerprint_texture(&emitter->objects, ids[i], &hash);
+    }
+    return hash != 0 ? hash : UINT64_C(1);
+}
+
+
+
+/**
+ * Return a persistent bind group id and whether it must be created again.
+ *
+ * The group keeps its id across dependency changes. A new fingerprint replaces the group in
+ * place, so stale groups never accumulate under fresh keys.
+ *
+ * @param emitter the persistent emitter
+ * @param key bind group cache key
+ * @param fingerprint dependency fingerprint from _emitter_bind_group_fingerprint()
+ * @param needs_create output whether CreateBindGroup must be emitted
+ * @return bind group id, or zero on failure
+ */
+uint64_t _emitter_bind_group_id(
+    DvzFramePlanEmitter* emitter, const char* key, uint64_t fingerprint, bool* needs_create)
+{
+    ANN(emitter);
+    ANN(key);
+    ANN(needs_create);
+    *needs_create = false;
+    if (key[0] == '\0')
+        return 0;
+    bool is_new = false;
+    ResourceId* entry = _resource_entry(&emitter->objects, key, &is_new);
+    if (entry == NULL || entry->id == 0)
+        return 0;
+    *needs_create = is_new || entry->byte_size != fingerprint;
+    entry->byte_size = fingerprint;
+    return entry->id;
+}
+
+
+
+/**
  * Return a persistent runtime object id for a buffer with at least the requested size.
  *
  * @param emitter the persistent emitter
@@ -744,6 +919,7 @@ void dvz_frame_plan_emitter_destroy(DvzFramePlanEmitter* emitter)
 {
     if (emitter == NULL)
         return;
+    _emitter_window_bg_release(emitter);
     _state_destroy(&emitter->resources);
     _state_destroy(&emitter->objects);
     dvz_free(emitter);

@@ -315,6 +315,60 @@ typedef enum
 } DvzPathJoin;
 
 
+/** Line representation requested for a path visual. */
+typedef enum
+{
+    /** Default. Anti-aliased stroke with `line_width`, otherwise the primitive line strip. */
+    DVZ_PATH_LINE_STROKED = 0,
+    /** Every finite authored segment as a one-physical-pixel line list. */
+    DVZ_PATH_LINE_THIN = 1,
+    /** Reserved for the series envelope. The setter rejects it in this release. */
+    DVZ_PATH_LINE_ENVELOPE = 2,
+    /** Reserved for the calibrated automatic choice. The setter rejects it in this release. */
+    DVZ_PATH_LINE_AUTO = 3,
+} DvzPathLineMode;
+
+
+/** Why a path attachment draws its effective line mode. */
+typedef enum
+{
+    DVZ_PATH_LINE_REASON_NONE = 0,
+    DVZ_PATH_LINE_REASON_NOT_EMITTED,
+    DVZ_PATH_LINE_REASON_UNSUPPORTED_VISUAL_STATE,
+    DVZ_PATH_LINE_REASON_NOT_OPAQUE,
+    DVZ_PATH_LINE_REASON_UNSUPPORTED_BLEND,
+    DVZ_PATH_LINE_REASON_DEPTH_CUE,
+    DVZ_PATH_LINE_REASON_NON_UNIFORM_STYLE,
+    DVZ_PATH_LINE_REASON_CLOSED_SUBPATH,
+    DVZ_PATH_LINE_REASON_ENDPOINT_GAPS,
+    DVZ_PATH_LINE_REASON_NON_PLANAR_Z,
+    DVZ_PATH_LINE_REASON_NON_MONOTONE_X,
+    DVZ_PATH_LINE_REASON_NO_FINITE_RUNS,
+    DVZ_PATH_LINE_REASON_SINGLETON_RUNS,
+    DVZ_PATH_LINE_REASON_UNSUPPORTED_TRANSFORM,
+    DVZ_PATH_LINE_REASON_UNSUPPORTED_VIEW,
+    DVZ_PATH_LINE_REASON_PRECISION_LIMIT,
+    DVZ_PATH_LINE_REASON_RESOURCE_LIMIT,
+    DVZ_PATH_LINE_REASON_UNCALIBRATED,
+    DVZ_PATH_LINE_REASON_OUTPUT_NOT_SMALLER,
+    DVZ_PATH_LINE_REASON_BELOW_THRESHOLD,
+} DvzPathLineReason;
+
+
+/** Flags reported in `DvzPathLineStatus.status_flags`. */
+typedef enum
+{
+    /** `span_samples` and `span_runs` describe an eligible series. */
+    DVZ_PATH_LINE_STATUS_SPAN_KNOWN = 1u << 0,
+    /** The requested mode could not be drawn; `reason` says why. */
+    DVZ_PATH_LINE_STATUS_REQUEST_FAILED = 1u << 1,
+    /** The once-per-visual density warning has been logged. */
+    DVZ_PATH_LINE_STATUS_DENSITY_WARNED = 1u << 2,
+    /** The runtime emitter was reset after this status was committed. */
+    DVZ_PATH_LINE_STATUS_GPU_STATE_DROPPED = 1u << 3,
+} DvzPathLineStatusFlags;
+
+
 /** Polygon overlap composition order within one composite view. */
 typedef enum
 {

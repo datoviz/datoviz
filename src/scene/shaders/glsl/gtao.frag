@@ -21,11 +21,18 @@ const float PI = 3.14159265358979323846;
 const int MAX_DIRECTIONS = 6;
 const int MAX_STEPS = 8;
 
-bool reconstructViewPosition(ivec2 texel, ivec2 size, float depth, out vec3 position)
+// gtao.viewport is the geometry viewport in product-local pixels. The product may be a padded
+// allocation, so NDC comes from that viewport, never from the full product extent.
+vec2 geometryViewportExtent()
+{
+    return max(gtao.viewport.zw, vec2(1.0));
+}
+
+bool reconstructViewPosition(ivec2 texel, float depth, out vec3 position)
 {
     if (!(depth > 0.0) || isnan(depth) || isinf(depth))
         return false;
-    vec2 uv = (vec2(texel) + vec2(0.5)) / max(vec2(size), vec2(1.0));
+    vec2 uv = (vec2(texel) + vec2(0.5) - gtao.viewport.xy) / geometryViewportExtent();
     vec2 ndc = uv * 2.0 - 1.0;
     vec4 a4 = gtao.invProj * vec4(ndc.x, -ndc.y, -1.0, 1.0);
     vec4 b4 = gtao.invProj * vec4(ndc.x, -ndc.y, 1.0, 1.0);
@@ -42,7 +49,8 @@ bool reconstructViewPosition(ivec2 texel, ivec2 size, float depth, out vec3 posi
 
 float projectedRadiusPixels(float radius, float depth, ivec2 size)
 {
-    vec2 projected = 0.5 * radius * abs(vec2(gtao.proj[0][0], gtao.proj[1][1])) * vec2(size);
+    vec2 projected =
+        0.5 * radius * abs(vec2(gtao.proj[0][0], gtao.proj[1][1])) * geometryViewportExtent();
     if (abs(gtao.proj[3][3]) < 0.5)
         projected /= max(depth, 1e-4);
     return clamp(max(projected.x, projected.y), 1.0, float(max(size.x, size.y)));
@@ -62,7 +70,7 @@ void main()
     vec3 centerPosition = vec3(0.0);
     vec3 centerNormal = texelFetch(sampler2D(normalTex, samp), p, 0).xyz;
     if (centerCoverage <= 0.0 || dot(centerNormal, centerNormal) <= 1e-8 ||
-        !reconstructViewPosition(p, size, centerDepth, centerPosition))
+        !reconstructViewPosition(p, centerDepth, centerPosition))
     {
         outVisibility = 1.0;
         return;
@@ -102,7 +110,7 @@ void main()
                 float sampleDepth = texelFetch(sampler2D(depthTex, samp), q, 0).r;
                 vec3 samplePosition = vec3(0.0);
                 if (sampleCoverage <= 0.0 ||
-                    !reconstructViewPosition(q, size, sampleDepth, samplePosition))
+                    !reconstructViewPosition(q, sampleDepth, samplePosition))
                     continue;
                 vec3 delta = samplePosition - centerPosition;
                 float distanceToSample = length(delta);

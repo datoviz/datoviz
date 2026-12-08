@@ -205,6 +205,9 @@ bool _runtime_associated_shader_validate(
  * @param depth_peel_sampled_bgl_id sampled bind-group layout for peel iteration bounds.
  * @param depth_peel_sampled_bg_id sampled bind group for this peel iteration, or zero.
  * @param depth_peel_dummy_bg_id dummy bind group for unused peel iteration set slots.
+ * @param pass_sample_count effective render-pass sample count.
+ * @param pass_alpha_to_coverage whether the render pass enables alpha to coverage.
+ * @param sampled_origins sampled-texture origins in consumer attachment pixels, or NULL for zero.
  * @param report diagnostic report receiving recoverable emission errors.
  * @param draws output draw descriptors filled from prepared visuals.
  * @param draw_count_out output number of prepared draw descriptors.
@@ -219,7 +222,8 @@ bool _emitter_prepare_render_multi(
     uint64_t ambient_visibility_bgl_id, uint64_t ambient_visibility_bg_id,
     uint64_t depth_peel_sampled_bgl_id, uint64_t depth_peel_sampled_bg_id,
     uint64_t depth_peel_dummy_bg_id, uint32_t pass_sample_count, bool pass_alpha_to_coverage,
-    DvzDiagnosticReport* report, SceneDrawPacket* draws, uint32_t* draw_count_out)
+    const SceneSampledOrigins* sampled_origins, DvzDiagnosticReport* report,
+    SceneDrawPacket* draws, uint32_t* draw_count_out)
 {
     ANN(emitter);
     ANN(stream);
@@ -227,11 +231,13 @@ bool _emitter_prepare_render_multi(
     ANN(draws);
     ANN(draw_count_out);
 
-    if (raster_target.width == 0 || raster_target.height == 0)
+    if (!_scene_raster_target_supported(raster_target))
     {
         _diagnostic(report, "invalid raster attachment extent");
         return false;
     }
+    const SceneSampledOrigins origins =
+        sampled_origins != NULL ? *sampled_origins : (SceneSampledOrigins){0};
 
     bool ok = true;
     bool is_new = false;
@@ -295,6 +301,8 @@ bool _emitter_prepare_render_multi(
         uint64_t vis_bg_set1 = 0;
         uint64_t vis_bg_set2 = 0;
         uint64_t vis_bg_set3 = 0;
+        const uint64_t* storage_window_bgs = NULL;
+        uint32_t storage_window_count = 0;
         DvzFramePlanViewportRect viewport_rect =
             render->u.render.visual_metadata[i].has_metadata
                 ? render->u.render.visual_metadata[i].viewport_rect
@@ -308,17 +316,13 @@ bool _emitter_prepare_render_multi(
         _scene_visual_bind_desc_apply_pass_policy(
             &bind, provider, sampled_depth_id, sampled_depth_is_volume_occlusion,
             scene_occlusion_depth_id);
-        const bool attachment_local = provider == DVZ_SCENE_WORK_PROVIDER_SURFACE_CAPTURE ||
-                                      provider == DVZ_SCENE_WORK_PROVIDER_VOLUME_OCCLUSION ||
-                                      provider == DVZ_SCENE_WORK_PROVIDER_SCENE_OCCLUSION ||
-                                      provider == DVZ_SCENE_WORK_PROVIDER_WBOIT_ACCUMULATION ||
-                                      provider == DVZ_SCENE_WORK_PROVIDER_DEPTH_PEEL_INIT ||
-                                      provider == DVZ_SCENE_WORK_PROVIDER_DEPTH_PEEL_ITERATION;
-        if (!attachment_local && render->u.render.has_viewport)
-        {
-            bind.sampled_panel_origin[0] = render->u.render.viewport.x;
-            bind.sampled_panel_origin[1] = render->u.render.viewport.y;
-        }
+        // Sampled origins come from the actual producer and consumer placements, never from the
+        // provider family: an OPAQUE pass may itself draw into an owned intermediate.
+        bind.sampled_panel_origin[0] = origins.depth[0];
+        bind.sampled_panel_origin[1] = origins.depth[1];
+        bind.scene_occlusion_origin[0] = origins.scene_occlusion[0];
+        bind.scene_occlusion_origin[1] = origins.scene_occlusion[1];
+        bind.sampled_consumer_key = origins.consumer_key;
         if (bind.uses_common_set0)
         {
             ok = _scene_common_bindings_resolve_visual_set(
@@ -570,7 +574,14 @@ bool _emitter_prepare_render_multi(
             }
             else if (pipeline.needs_material_layout)
             {
-                if (!_resolve_material_bind_group_layout(emitter, stream, &material_bgl_id))
+                // Pulled visuals read their storage inputs from the extended material set.
+                bool resolved = pipeline.storage_input_count > 0
+                                    ? _resolve_material_storage_bind_group_layout(
+                                          emitter, stream, pipeline.storage_input_count,
+                                          &material_bgl_id)
+                                    : _resolve_material_bind_group_layout(
+                                          emitter, stream, &material_bgl_id);
+                if (!resolved)
                 {
                     ok = false;
                     break;
@@ -806,6 +817,34 @@ bool _emitter_prepare_render_multi(
                            bind.panel_light_buffer_id, bind.item_state_style_buffer_id,
                            bind.item_state_words_buffer_id, &item_state_style_bg_id);
             vis_bg_set1 = item_state_style_bg_id;
+        }
+        else if (bind.uses_material_set1 && desc.storage_input_count > 0)
+        {
+            // One material bind group per storage window, each binding its rows.
+            uint64_t storage_bgl_id = 0;
+            const char* storage_error = NULL;
+            if (pipeline.storage_input_count != desc.storage_input_count ||
+                !_resolve_material_storage_bind_group_layout(
+                    emitter, stream, desc.storage_input_count, &storage_bgl_id))
+            {
+                _diagnostic(report, "storage material bind group layout resolution failed");
+                ok = false;
+                break;
+            }
+            if (!_resolve_material_storage_bind_groups(
+                    emitter, stream, storage_bgl_id, bind.material_buffer_id,
+                    bind.panel_light_buffer_id, &desc, &storage_window_bgs,
+                    &storage_window_count, &storage_error))
+            {
+                char message[DVZ_SCENE_DIAGNOSTIC_SIZE];
+                dvz_snprintf(
+                    message, sizeof(message), "scene draw storage validation failed: %s",
+                    storage_error != NULL ? storage_error : "window bind groups");
+                _diagnostic(report, message);
+                ok = false;
+                break;
+            }
+            vis_bg_set1 = storage_window_bgs[0];
         }
         else if (bind.uses_material_set1)
         {
@@ -1097,9 +1136,21 @@ bool _emitter_prepare_render_multi(
         DvzFramePlanClipRect clip_rect = render->u.render.visual_metadata[i].has_metadata
                                              ? render->u.render.visual_metadata[i].clip_rect
                                              : DVZ_FRAME_PLAN_CLIP_RECT_PANEL;
+        // A pulled visual's set 1 must stay its window bind groups.
+        if (desc.storage_input_count > 0 &&
+            (storage_window_count == 0 || vis_bg_set1 != storage_window_bgs[0]))
+        {
+            _diagnostic(report, "scene draw storage validation failed: set 1 is not the storage "
+                                "material bind group");
+            ok = false;
+            break;
+        }
         ok = _scene_draw_packet_init(
             &emitter->resources, &desc, &pipeline, pipe_id, vis_bg_set0, vis_bg_set1, vis_bg_set2,
             vis_bg_set3, clip_rect, viewport_rect, shader_format, report, &draws[draw_count]);
+        if (ok && desc.storage_input_count > 0)
+            ok = _scene_draw_packet_set_storage_windows(
+                &draws[draw_count], storage_window_bgs, storage_window_count, report);
         if (!ok)
             break;
         draws[draw_count].visual_slot = i;

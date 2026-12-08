@@ -14,10 +14,13 @@ layout(set = 1, binding = 0) uniform SceneMaterial {
     vec4 depthCueExtra;
 } material;
 
-layout(location = 0) in vec3 inPositionStart;
-layout(location = 1) in vec3 inPositionEnd;
-layout(location = 2) in vec4 inColor;
-layout(location = 3) in float inLineWidth;
+// Storage-pulled rows (see _storage_window.h): set 1 binds one storage window of every input at
+// an aligned offset, and the window-local index list gives item vertex_index >> 2, corner & 3.
+// vec3 rows are read as packed floats: std430 would pad vec3 arrays to 16 bytes.
+layout(std430, set = 1, binding = 5) readonly buffer SegmentStartRows { float startRows[]; };
+layout(std430, set = 1, binding = 6) readonly buffer SegmentEndRows { float endRows[]; };
+layout(std430, set = 1, binding = 7) readonly buffer SegmentColorRows { uint colorRows[]; };
+layout(std430, set = 1, binding = 8) readonly buffer SegmentWidthRows { float widthRows[]; };
 
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec2 fragCoord;
@@ -26,6 +29,14 @@ layout(location = 3) out float fragLineWidth;
 
 void main()
 {
+    uint item = uint(gl_VertexIndex) >> 2;
+    vec3 inPositionStart =
+        vec3(startRows[3u * item], startRows[3u * item + 1u], startRows[3u * item + 2u]);
+    vec3 inPositionEnd = vec3(endRows[3u * item], endRows[3u * item + 1u], endRows[3u * item + 2u]);
+    // Packed RGBA8 rows, matching the former R8G8B8A8_UNORM vertex attribute.
+    vec4 inColor = unpackUnorm4x8(colorRows[item]);
+    float inLineWidth = widthRows[item];
+
     vec4 startClip = transform(inPositionStart);
     vec4 endClip = transform(inPositionEnd);
     float strokeWidth = max(inLineWidth, 0.0);

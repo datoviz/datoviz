@@ -1665,17 +1665,57 @@ struct DvzSceneMaterialState
 
 typedef struct DvzStrokeQuadGpuCache DvzStrokeQuadGpuCache;
 
+/* Payloads of one storage-pulled stroke-quad bundle, in upload order. */
+typedef enum
+{
+    DVZ_STROKE_PULL_PAYLOAD_POSITION_START = 0,
+    DVZ_STROKE_PULL_PAYLOAD_POSITION_END,
+    DVZ_STROKE_PULL_PAYLOAD_COLOR,
+    DVZ_STROKE_PULL_PAYLOAD_LINE_WIDTH,
+    DVZ_STROKE_PULL_PAYLOAD_INDEX,
+    DVZ_STROKE_PULL_PAYLOAD_COUNT,
+} DvzStrokePullPayload;
+
 struct DvzStrokeQuadGpuCache
 {
+    /* One row per logical item, read by the vertex stage from storage windows. */
     float* position_start;
     float* position_end;
     DvzColor* color;
     float* line_width;
+    /* Window-local quad indices shared by every window: 6 * min(items, window_items). */
     uint32_t* indices;
-    uint64_t item_count;
-    uint64_t vertex_count;
-    uint64_t index_count;
-    bool dirty;
+    uint64_t item_count;     /* logical items N */
+    uint64_t vertex_count;   /* rows per payload, equal to item_count */
+    uint64_t index_count;    /* indices of the window-local index payload */
+    uint64_t item_capacity;  /* rows allocated per row array (bucketed) */
+    uint64_t index_capacity; /* indices allocated */
+    uint64_t window_items;   /* items per storage window the index payload was built for */
+    bool dirty;              /* every CPU payload must be rebuilt; keeps the visual pending */
+    bool stale_rows;         /* rows missed skipped source changes; rebuild without pending */
+    /*
+     * The last update found the retained attributes unusable and the visual was skipped. Upload
+     * state that only a usable source can resolve (uncommitted payloads, a foreign resource
+     * generation) then stops making the visual pending; an attribute edit or a dirty cache
+     * retries. Allocation failures never set it.
+     */
+    bool invalid_skip;
+    /*
+     * GPU upload of each payload, tracked apart from CPU validity: a rebuild gives the payload a
+     * new content serial, an attempt that appended every pending payload stages them, and only a
+     * successful emission of that attempt commits them.
+     */
+    uint64_t next_serial;
+    uint64_t content_serial[DVZ_STROKE_PULL_PAYLOAD_COUNT];
+    uint64_t staged_serial[DVZ_STROKE_PULL_PAYLOAD_COUNT];
+    uint64_t committed_serial[DVZ_STROKE_PULL_PAYLOAD_COUNT];
+    uint64_t staged_attempt; /* scene emission attempt that staged them, 0 when none */
+    /*
+     * Vector resource generation recorded by this bundle's last commit. A different current
+     * generation means the curved-vector path bundle, which shares the resource labels, committed
+     * since: every row is rebuilt and every payload uploads again.
+     */
+    uint64_t resident_generation;
 };
 
 
@@ -1710,11 +1750,104 @@ struct DvzPathStrokeGpuCache
     uint64_t segment_count;
     uint64_t vertex_count;
     uint64_t index_count;
-    bool dirty;
+    bool dirty; /* CPU bundle must be rebuilt; also set by an allocation failure to retry */
+    /*
+     * The last rebuild found the retained attributes unusable and the visual was skipped. The
+     * bundle is rebuilt at every emission until it succeeds, but uncommitted content and a
+     * foreign resource generation stop making the visual pending; an attribute edit or a dirty
+     * cache retries. Allocation failures never set it.
+     */
+    bool invalid_skip;
+    /*
+     * GPU upload of the bundle, tracked apart from CPU validity like the thin index: a rebuild
+     * gives the bundle a new content serial, an attempt that appended every payload stages it,
+     * and only a successful emission of that attempt commits it.
+     */
+    uint64_t content_serial;   /* bumped by every successful rebuild, 0 before the first */
+    uint64_t staged_serial;    /* content carried by the attempt below */
+    uint64_t staged_attempt;   /* scene emission attempt that staged it, 0 when none */
+    uint64_t committed_serial; /* content uploaded by a successful emission, 0 when none */
+    /* Curved vectors only: vector resource generation recorded by the last commit. */
+    uint64_t resident_generation;
 };
 
 
 typedef DvzPathStrokeGpuCache DvzPathGpuCache;
+
+
+typedef struct DvzPathThinGpuCache DvzPathThinGpuCache;
+
+/*
+ * Derived LINE_LIST index of a thin path: one index pair per finite authored segment.
+ *
+ * CPU validity and GPU upload are tracked separately. A rebuild gives the indices a new
+ * content serial. An emission attempt that appended them to its plan stages that serial; only a
+ * successful emission of that same attempt commits it. A failed attempt leaves the upload
+ * pending, and an emitter reset drops the committed serial.
+ */
+struct DvzPathThinGpuCache
+{
+    uint32_t* indices;
+    uint64_t index_count;   /* indices, at least 2 (one inert pair when empty); 0 when invalid */
+    uint64_t segment_count; /* finite authored segments drawn */
+    uint64_t run_count;     /* finite runs with at least two rows */
+    uint64_t point_count;
+    uint64_t position_version; /* position attr version the indices were built from */
+    uint64_t subpaths_version;
+    bool dirty;                /* CPU indices must be rebuilt */
+    uint64_t content_serial;   /* bumped by every successful rebuild, 0 before the first */
+    uint64_t staged_serial;    /* content carried by the attempt below */
+    uint64_t staged_attempt;   /* scene emission attempt that staged it, 0 when none */
+    uint64_t committed_serial; /* content uploaded by a successful emission, 0 when none */
+};
+
+
+typedef struct DvzPathLineCounts DvzPathLineCounts;
+
+/* Versioned finite-run counts shared by line-mode status reports. */
+struct DvzPathLineCounts
+{
+    bool valid;
+    uint64_t position_version;
+    uint64_t subpaths_version;
+    uint64_t point_count;
+    uint64_t finite_segment_count;
+    uint64_t run_count;
+};
+
+
+typedef struct DvzPathLineAttachStatus DvzPathLineAttachStatus;
+
+/*
+ * Status of one (panel, path visual) attachment.
+ *
+ * Draw facts are staged while an emission attempt plans the attachment's draw and committed
+ * only when that same attempt succeeds.
+ */
+struct DvzPathLineAttachStatus
+{
+    DvzId panel_id;
+    uint64_t attach_serial;
+    bool has_committed;
+    DvzPathLineStatus committed;
+    uint64_t staged_attempt; /* scene emission attempt that planned the draw, 0 when none */
+    uint64_t staged_columns; /* physical columns of the planned viewport and scissor */
+};
+
+
+typedef struct DvzPathLineState DvzPathLineState;
+
+/* Path line-mode request, thin geometry and per-attachment committed status. */
+struct DvzPathLineState
+{
+    DvzPathLineMode mode;
+    uint64_t subpaths_version;
+    DvzPathThinGpuCache thin;
+    DvzPathLineCounts counts;
+    DvzPathLineAttachStatus* statuses; /* owned */
+    uint32_t status_count;
+    uint32_t status_capacity;
+};
 
 
 typedef struct DvzPathState DvzPathState;
@@ -1730,6 +1863,7 @@ struct DvzPathState
     float gap_start_px;
     float gap_end_px;
     DvzPathGpuCache gpu;
+    DvzPathLineState line;
 };
 
 
@@ -1756,6 +1890,12 @@ struct DvzVectorState
     uint32_t subpath_count;
     DvzStrokeQuadGpuCache stroke_gpu;
     DvzPathStrokeGpuCache path_gpu;
+    /*
+     * Straight (stroke_gpu) and curved (path_gpu) bundles upload under the same resource labels.
+     * Each successful commit of either bundle advances this generation and records it in the
+     * committing cache; a cache holding an older value no longer owns the resources.
+     */
+    uint64_t resource_generation;
 };
 
 
@@ -1794,6 +1934,7 @@ struct DvzImageGpuCache
     uint64_t vertex_count;
     bool pixel_space;
     bool dirty;
+    uint64_t staged_attempt; // emission attempt whose plan holds the current payloads
 };
 
 
@@ -1855,6 +1996,8 @@ struct DvzVisualFamilyState
     char             scale_slot[32];
     DvzSceneMaterialParams material_params;
     bool                   material_params_dirty;
+    /* Emission attempt that appended the material params upload, 0 when none. */
+    uint64_t               material_params_staged_attempt;
     DvzSymbolSet*          symbol_set;
     DvzSymbolSourceKind    symbol_source_kind;
     DvzSceneItemStateStyleParams item_state_style_params;
@@ -2120,6 +2263,7 @@ struct DvzPanelAttach
     bool              has_generated_role;
     DvzGeneratedVisualRole generated_role;
     uint32_t          insertion_index; /* used as stable tie-breaker when z_layer ties */
+    uint64_t          attach_serial;   /* scene-unique per dvz_panel_add_visual call, else 0 */
     bool has_parent_order;
     uint32_t parent_insertion_index;
     uint32_t role_order;
@@ -2313,12 +2457,21 @@ struct DvzFigure
     char* last_frame_plan_trace;
     bool has_last_frame_plan_trace;
     bool emit_timing_enabled;
+    uint64_t emit_serial; /* successful emissions of this figure */
     DvzSceneEmitTiming last_emit_timing;
     uint64_t typed_attr_consumed[DVZ_SCENE_MAX_VISUALS][2];
     DvzId typed_attr_visual_ids[DVZ_SCENE_MAX_VISUALS];
     bool panel_diagnostics_enabled;
     uint64_t panel_diagnostics_generation;
     DvzScenePanelDiagnostic panel_diagnostics[DVZ_SCENE_MAX_PANELS];
+
+    /* Physical target of the emission attempt in progress. Inactive outside that attempt. */
+    bool emit_target_active;
+    uint32_t emit_target_width;
+    uint32_t emit_target_height;
+    /* Physical target of the last successful emission, committed only on success. */
+    uint32_t committed_target_width;
+    uint32_t committed_target_height;
 };
 
 
@@ -2469,6 +2622,8 @@ struct DvzScene
     uint32_t query_result_head;
     DvzQueuedQueryResult query_results[DVZ_SCENE_MAX_QUERY_RESULTS];
     uint64_t next_request_serial;
+    uint64_t next_attach_serial;
+    uint64_t emit_attempt_serial; /* figure emission attempts, successful or not */
     uint32_t query_scope_count;
     DvzRequestFreshnessScope query_scopes[DVZ_SCENE_MAX_REQUEST_SCOPES];
     uint64_t query_content_generation;  /* explicit content invalidations (destroy, capabilities) */
@@ -2480,6 +2635,11 @@ struct DvzScene
     struct
     {
         bool force_readback_download_failure;
+        /* Fail one derived payload append: the (skip + 1)th payload named `name`, once. */
+        char fail_payload_name[32];
+        uint32_t fail_payload_skip;
+        /* Items per storage window of pulled stroke quads; 0 keeps the portable default. */
+        uint32_t storage_window_items;
     } test;
 };
 

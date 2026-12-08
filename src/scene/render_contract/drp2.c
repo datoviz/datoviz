@@ -25,6 +25,8 @@
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_compat.h"
+#include "_storage_window.h"
+#include "frame_plan/emit.h"
 
 
 
@@ -492,6 +494,8 @@ static bool _contract_pipeline_has_material_layout(
 {
     return _contract_pipeline_has_layout_label(
                stream, command, "_bgl_material_params_lights_v1") ||
+           _contract_pipeline_has_layout_label(
+               stream, command, "_bgl_material_params_lights_vstorage4_v1") ||
            _contract_pipeline_has_layout_label(
                stream, command, "_bgl_mesh_textured_lights_v1") ||
            _contract_pipeline_has_layout_label(
@@ -1138,8 +1142,43 @@ _contract_validate_graph_topology(const DvzFramePlan* plan, DvzDiagnosticReport*
 /*  Functions                                                                                    */
 /*************************************************************************************************/
 
-bool _scene_frame_plan_drp2_contracts_validate(
-    const DvzFramePlan* plan, const DvzDrp2CommandStream* stream, DvzDiagnosticReport* report)
+/**
+ * Advance past planned work whose canonical viewport/scissor intersection has no pixels.
+ *
+ * @param plan source frame plan
+ * @param render active render node
+ * @param cfg actual emission configuration, NULL when raster facts are unavailable
+ * @param index in/out ordered work index
+ */
+static void _contract_skip_empty_raster_work(
+    const DvzFramePlan* plan, const DvzFramePlanNode* render,
+    const DvzFramePlanEmitConfig* cfg, uint32_t* index)
+{
+    if (cfg == NULL || render == NULL)
+        return;
+    const uint32_t count = render->u.render.draw_span_count > 0
+                               ? render->u.render.draw_span_count : render->u.render.visual_count;
+    while (*index < count)
+    {
+        uint32_t visual = *index;
+        if (render->u.render.draw_span_count > 0)
+        {
+            if (render->u.render.draw_spans == NULL)
+                return;
+            visual = render->u.render.draw_spans[*index].visual_slot;
+        }
+        uint64_t columns = 0;
+        if (!_scene_frame_plan_draw_columns(plan, render, visual, cfg, &columns) || columns > 0)
+            return;
+        (*index)++;
+    }
+}
+
+
+
+bool _scene_frame_plan_drp2_contracts_validate_ex(
+    const DvzFramePlan* plan, const DvzDrp2CommandStream* stream,
+    const DvzFramePlanEmitConfig* cfg, DvzDiagnosticReport* report)
 {
     ANN(plan);
     ANN(stream);
@@ -1149,6 +1188,7 @@ bool _scene_frame_plan_drp2_contracts_validate(
     const DvzFrameGraphPass* active_graph_pass = NULL;
     ContractDrp2PassState active_pass_state = {0};
     uint32_t active_draw_index = 0;
+    uint32_t active_window_index = 0; /* storage window of the current pulled work item */
     const DvzDrp2Command* active_pipeline = NULL;
     uint64_t active_bind_groups[DVZ_DRP2_MAX_BIND_GROUPS] = {0};
 
@@ -1165,6 +1205,7 @@ bool _scene_frame_plan_drp2_contracts_validate(
                 &active_pass_state, sizeof(ContractDrp2PassState), 0,
                 sizeof(ContractDrp2PassState));
             active_draw_index = 0;
+            active_window_index = 0;
             active_pipeline = NULL;
             dvz_memset(
                 active_bind_groups, sizeof(active_bind_groups), 0, sizeof(active_bind_groups));
@@ -1226,6 +1267,8 @@ bool _scene_frame_plan_drp2_contracts_validate(
                     ok = false;
                 break;
             }
+            if (active_window_index == 0)
+                _contract_skip_empty_raster_work(plan, active_render, cfg, &active_draw_index);
             if (active_draw_index >= work_count)
             {
                 _contract_report(report, "DRP2 render pass has more draws than its contract");
@@ -1271,6 +1314,38 @@ bool _scene_frame_plan_drp2_contracts_validate(
                     ok = false;
                 }
             }
+            // A pulled visual draws one indexed window at a time: every window starts at index
+            // zero with the window's item count, and the work item ends with its last window.
+            uint32_t window_count = 1;
+            if (meta->storage_item_count > 0)
+            {
+                window_count =
+                    _scene_storage_window_count(meta->storage_item_count, meta->storage_window_items);
+                uint64_t window_first = 0;
+                uint64_t window_items = 0;
+                if (window_count == 0 ||
+                    !_scene_storage_window_range(
+                        meta->storage_item_count, meta->storage_window_items, active_window_index,
+                        &window_first, &window_items))
+                {
+                    _contract_report(report, "FramePlan storage draw has an invalid window");
+                    ok = false;
+                    window_count = 1;
+                }
+                else if (
+                    (span != NULL && span->indexed_range) ||
+                    command->type != DVZ_DRP2_COMMAND_DRAW_INDEXED ||
+                    command->u.draw_indexed.first_index != 0 ||
+                    command->u.draw_indexed.base_vertex != 0 ||
+                    command->u.draw_indexed.first_instance != 0 ||
+                    command->u.draw_indexed.instance_count != 1 ||
+                    (uint64_t)command->u.draw_indexed.index_count !=
+                        window_items * DVZ_SCENE_STORAGE_QUAD_INDICES)
+                {
+                    _contract_report(report, "DRP2 storage window draw does not match its window");
+                    ok = false;
+                }
+            }
             if (meta->has_draw_contract && !_contract_validate_drp2_draw_occlusion_bindings(
                                                stream, active_bind_groups, meta, report))
                 ok = false;
@@ -1282,19 +1357,26 @@ bool _scene_frame_plan_drp2_contracts_validate(
                         active_render->u.render.pass_role, &active_pass_state, report))
                     ok = false;
             }
-            active_draw_index++;
+            if (++active_window_index >= window_count)
+            {
+                active_window_index = 0;
+                active_draw_index++;
+            }
             break;
         }
         case DVZ_DRP2_COMMAND_END_RENDER_PASS:
+            if (active_window_index == 0)
+                _contract_skip_empty_raster_work(plan, active_render, cfg, &active_draw_index);
             if (!_contract_validate_drp2_sampled_reads(
                     active_graph_pass, &active_pass_state, report))
                 ok = false;
             if (active_render != NULL &&
                 (active_render->u.render.visual_count > 0 ||
                  active_render->u.render.draw_span_count > 0) &&
-                active_draw_index != (active_render->u.render.draw_span_count > 0 ?
-                                          active_render->u.render.draw_span_count :
-                                          active_render->u.render.visual_count))
+                (active_window_index != 0 ||
+                 active_draw_index != (active_render->u.render.draw_span_count > 0 ?
+                                           active_render->u.render.draw_span_count :
+                                           active_render->u.render.visual_count)))
             {
                 _contract_report(report, "DRP2 render pass draw count does not match contract");
                 ok = false;
@@ -1305,6 +1387,7 @@ bool _scene_frame_plan_drp2_contracts_validate(
                 &active_pass_state, sizeof(ContractDrp2PassState), 0,
                 sizeof(ContractDrp2PassState));
             active_draw_index = 0;
+            active_window_index = 0;
             active_pipeline = NULL;
             dvz_memset(
                 active_bind_groups, sizeof(active_bind_groups), 0, sizeof(active_bind_groups));
@@ -1314,4 +1397,20 @@ bool _scene_frame_plan_drp2_contracts_validate(
         }
     }
     return ok;
+}
+
+
+
+/**
+ * Validate a stream without authorizing raster omission when no emission target is supplied.
+ *
+ * @param plan source frame plan
+ * @param stream recorded commands
+ * @param report optional diagnostics
+ * @return whether the stream satisfies every known plan contract
+ */
+bool _scene_frame_plan_drp2_contracts_validate(
+    const DvzFramePlan* plan, const DvzDrp2CommandStream* stream, DvzDiagnosticReport* report)
+{
+    return _scene_frame_plan_drp2_contracts_validate_ex(plan, stream, NULL, report);
 }

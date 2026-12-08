@@ -111,6 +111,7 @@ struct ResourceId
     uint32_t texture_depth;              /* allocated texture depth, when this is a texture   */
     uint32_t texture_format;             /* texture format, when this is a texture            */
     uint32_t texture_sample_count;       /* texture sample count, defaulting to one           */
+    uint64_t texture_generation;         /* bumped whenever the texture is created again      */
     DvzFramePlanResourceKind kind;        /* typed resource kind, when supplied by FramePlan   */
     DvzFramePlanResourceRole role;        /* typed resource role, when supplied by FramePlan   */
     DvzColorRole color_role;              /* texture color role, when supplied by FramePlan    */
@@ -156,6 +157,15 @@ struct DvzFramePlanEmitter
     char labels_ids[DVZ_SCENE_LABELS_CACHE_CAPACITY][DVZ_SCENE_LABEL_SIZE];
     DvzSceneLabelsUniform labels_cache[DVZ_SCENE_LABELS_CACHE_CAPACITY];
     uint32_t labels_count;
+
+    /* Device buffer-size limit of the emission in progress, 0 when unknown. */
+    uint64_t max_buffer_size;
+    /* Per-emission scratch: the storage-window bind-group ids that prepared draw packets
+     * reference. Never cloned or committed; released when the emission ends, after which no
+     * packet of that emission is used. */
+    uint64_t** window_bg_blocks;
+    uint32_t window_bg_block_count;
+    uint32_t window_bg_block_capacity;
 };
 
 
@@ -176,6 +186,10 @@ void _emitter_state_commit(
 
 void _emitter_state_discard(DvzFramePlanEmitter* candidate);
 
+uint64_t* _emitter_window_bg_alloc(DvzFramePlanEmitter* emitter, uint32_t count);
+
+void _emitter_window_bg_release(DvzFramePlanEmitter* emitter);
+
 uint64_t _emitter_next_transient_id(DvzFramePlanEmitter* emitter);
 
 DvzSceneVolumeUniform*
@@ -194,6 +208,12 @@ ResourceId* _resource_entry(ConverterState* state, const char* key, bool* is_new
 
 bool _resource_remove(ConverterState* state, const char* key);
 
+uint64_t _emitter_bind_group_fingerprint(
+    const DvzFramePlanEmitter* emitter, const uint64_t* ids, uint32_t count);
+
+uint64_t _emitter_bind_group_id(
+    DvzFramePlanEmitter* emitter, const char* key, uint64_t fingerprint, bool* needs_create);
+
 bool _resource_ensure_byte_size(
     ConverterState* state, ResourceId* resource, uint64_t required_size, bool* needs_create);
 
@@ -210,6 +230,7 @@ const char* _resource_data_tag(const ConverterState* state, uint64_t id);
 DvzFramePlanResourceRole _resource_role(const ConverterState* state, uint64_t id);
 
 uint64_t _resource_byte_size(const ConverterState* state, uint64_t id);
+uint64_t _resource_logical_byte_size(const ConverterState* state, uint64_t id);
 
 uint32_t _resource_usage(const ConverterState* state, uint64_t id);
 
@@ -250,6 +271,23 @@ bool _validate_capabilities(
 uint64_t _color_target_id(const DvzFramePlanEmitConfig* cfg);
 
 /* Shared attachment facts for rendering and successful-emission diagnostics. */
+DvzPanelDesc _render_viewport_rect(
+    const DvzFramePlanNode* render, DvzFramePlanViewportRect selection,
+    const DvzFramePlanEmitConfig* cfg, DvzSceneRasterTarget raster_target);
 DvzSceneRasterTarget _scene_frame_plan_raster_target(
     const DvzFramePlan* plan, const DvzFrameGraphPass* graph_pass, const DvzFramePlanNode* render,
     const DvzFramePlanEmitConfig* cfg);
+
+/**
+ * Resolve physical columns using the same attachment, viewport and scissor as draw emission.
+ *
+ * @param plan finalized frame plan
+ * @param render render node
+ * @param visual_index visual metadata index in the render node
+ * @param cfg physical emission configuration
+ * @param out_columns covered columns, including zero for an empty draw
+ * @return whether the draw domain could be resolved
+ */
+bool _scene_frame_plan_draw_columns(
+    const DvzFramePlan* plan, const DvzFramePlanNode* render, uint32_t visual_index,
+    const DvzFramePlanEmitConfig* cfg, uint64_t* out_columns);

@@ -46,9 +46,11 @@ void main()
     int axisIndex = DVZ_GTAO_DENOISE_AXIS != 0 ? DVZ_GTAO_DENOISE_AXIS : gtao.mode.z;
     ivec2 axis = axisIndex == 2 ? ivec2(0, 1) : ivec2(1, 0);
     float radius = max(gtao.appearance.x, 1e-4);
+    // Projection scale follows the product-local geometry viewport, not the padded product.
+    vec2 viewportExtent = max(gtao.viewport.zw, vec2(1.0));
     float projected = 0.5 * radius *
-                      max(abs(gtao.proj[0][0]) * float(size.x),
-                          abs(gtao.proj[1][1]) * float(size.y));
+                      max(abs(gtao.proj[0][0]) * viewportExtent.x,
+                          abs(gtao.proj[1][1]) * viewportExtent.y);
     if (abs(gtao.proj[3][3]) < 0.5)
         projected /= max(centerDepth, 1e-4);
     int filterRadius = int(clamp(ceil(projected * 0.08), 1.0, 4.0));

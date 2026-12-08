@@ -323,6 +323,10 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
      .expected_attrs = "position, color, stroke_width_px",
      .attr_alias_public = "stroke_width_px", .attr_alias_storage = "line_width",
      .init_state = _scene_path_visual_init_state, .sync_material_params = _path_sync_params,
+     .reset_state = _scene_path_visual_reset_state,
+     .commit_attach = _scene_path_visual_commit_attach,
+     .stage_attach = _scene_path_visual_stage_attach,
+     .derived_upload_pending = _scene_path_visual_derived_upload_pending,
      .after_attr_set = _scene_stroke_visual_after_attr_set,
      .upload_position_topology = true},
     {VISUAL_OPS(
@@ -454,6 +458,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
      .expected_attrs = "position, optional vector, color, stroke_width_px",
      .attr_alias_public = "stroke_width_px", .attr_alias_storage = "line_width",
      .init_state = _scene_vector_visual_init_state, .sync_material_params = _vector_sync_params,
+     .derived_upload_pending = _scene_vector_visual_derived_upload_pending,
      .after_attr_set = _scene_stroke_visual_after_attr_set},
 };
 

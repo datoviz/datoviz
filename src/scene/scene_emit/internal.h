@@ -81,22 +81,36 @@ bool _scene_emit_sampled_field_texture_upload(
 bool _scene_marker_symbol_atlas_page(
     DvzVisual* visual, const DvzSymbolAtlasPage** out_page, DvzSymbolSourceKind* out_kind);
 
-void _scene_emit_visual_dense_attr_uploads(
+bool _scene_emit_visual_dense_attr_uploads(
     const DvzFigure* figure, DvzFramePlan* plan, const DvzVisual* visual, uint32_t visual_index,
     bool upload_position_topology, bool* emitted_buffers);
 
-void _scene_emit_visual_index_buffer_upload(
+bool _scene_emit_visual_index_buffer_upload(
     const DvzFigure* figure, DvzFramePlan* plan, const DvzVisual* visual, uint32_t visual_index,
     bool* emitted_buffers);
 
-bool _scene_emit_visual_family_derived_uploads(
+bool _scene_emit_payload_fault(const DvzFigure* figure, const char* name);
+
+// Outcome of one visual's family-derived uploads.
+typedef enum
+{
+    DVZ_SCENE_DERIVED_UPLOAD_OK = 0,
+    // The current retained source cannot be lowered; the caller skips the visual, which is not
+    // drawn either.
+    DVZ_SCENE_DERIVED_UPLOAD_SKIP_VISUAL,
+    // A required payload of a usable source could not be built or appended; the whole
+    // emission must fail.
+    DVZ_SCENE_DERIVED_UPLOAD_FAILED,
+} DvzSceneDerivedUploadResult;
+
+DvzSceneDerivedUploadResult _scene_emit_visual_family_derived_uploads(
     const DvzFigure* figure, DvzFramePlan* plan, DvzVisual* visual, uint32_t visual_index,
     bool* out_skip_dense_attrs, bool* out_finished_visual);
 
 bool _scene_emit_visual_family_texture_uploads(
     const DvzFigure* figure, DvzFramePlan* plan, DvzVisual* visual, uint32_t visual_index);
 
-void _scene_emit_visual_buffer_payloads(
+bool _scene_emit_visual_buffer_payloads(
     const DvzFigure* figure, DvzFramePlan* plan, const DvzVisual* visual, uint32_t visual_index,
     const DvzVisualUploadPayload* payloads, uint32_t payload_count, uint32_t position_topology);
 

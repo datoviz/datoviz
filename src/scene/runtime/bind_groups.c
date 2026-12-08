@@ -14,6 +14,7 @@
 /*************************************************************************************************/
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -157,6 +158,270 @@ bool _resolve_material_bind_group_layout(
             return false;
     }
     *out_id = id;
+    return true;
+}
+
+
+
+/**
+ * Resolve the material bind group layout extended with read-only vertex storage inputs.
+ *
+ * The material params and panel lights keep their bindings; storage input i is bound at
+ * DVZ_SCENE_SHADER_BINDING_STORAGE_INPUT_0 + i. Pulled visuals keep four bind groups this way.
+ *
+ * @param emitter frame-plan emitter carrying persistent object ids
+ * @param stream destination DRP2 command stream
+ * @param storage_input_count number of storage inputs, 1 to DVZ_SCENE_STORAGE_INPUT_MAX
+ * @param out_id resolved bind group layout id
+ * @return whether the layout exists or was appended
+ */
+bool _resolve_material_storage_bind_group_layout(
+    DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, uint32_t storage_input_count,
+    uint64_t* out_id)
+{
+    ANN(emitter);
+    ANN(stream);
+    ANN(out_id);
+    if (storage_input_count == 0 || storage_input_count > DVZ_SCENE_STORAGE_INPUT_MAX)
+        return false;
+
+    char key[64];
+    dvz_snprintf(
+        key, sizeof(key), "_bgl_material_params_lights_vstorage%u_v1", storage_input_count);
+    bool is_new = false;
+    uint64_t id = _obj_id(emitter, key, &is_new);
+    if (id == 0)
+        return false;
+    if (is_new)
+    {
+        DvzDrp2BindGroupLayoutEntry entries[2 + DVZ_SCENE_STORAGE_INPUT_MAX] = {
+            {
+                .binding = DVZ_SCENE_SHADER_BINDING_MATERIAL_PARAMS,
+                .binding_type = DVZ_DRP2_BINDING_TYPE_UNIFORM_BUFFER,
+                .visibility = DVZ_DRP2_SHADER_STAGE_VERTEX | DVZ_DRP2_SHADER_STAGE_FRAGMENT,
+                .access = DVZ_DRP2_BINDING_ACCESS_READ,
+            },
+            {
+                .binding = DVZ_SCENE_SHADER_BINDING_PANEL_LIGHTS,
+                .binding_type = DVZ_DRP2_BINDING_TYPE_UNIFORM_BUFFER,
+                .visibility = DVZ_DRP2_SHADER_STAGE_VERTEX | DVZ_DRP2_SHADER_STAGE_FRAGMENT,
+                .access = DVZ_DRP2_BINDING_ACCESS_READ,
+            },
+        };
+        for (uint32_t i = 0; i < storage_input_count; i++)
+        {
+            entries[2 + i] = (DvzDrp2BindGroupLayoutEntry){
+                .binding = DVZ_SCENE_SHADER_BINDING_STORAGE_INPUT_0 + i,
+                .binding_type = DVZ_DRP2_BINDING_TYPE_STORAGE_BUFFER,
+                .visibility = DVZ_DRP2_SHADER_STAGE_VERTEX,
+                .access = DVZ_DRP2_BINDING_ACCESS_READ,
+            };
+        }
+        if (!dvz_drp2_stream_create_bind_group_layout_entries(
+                stream, id, 2 + storage_input_count, entries))
+            return false;
+    }
+    *out_id = id;
+    return true;
+}
+
+
+
+/**
+ * Validate the storage inputs of one pulled visual and return the rows every input holds.
+ *
+ * Each input must be a known buffer with storage usage and the declared row stride, its last
+ * upload must cover every logical item, and its allocation bounds the rows a window may bind.
+ *
+ * @param emitter the emitter
+ * @param desc the pulled visual descriptor
+ * @param out_capacity_items rows allocated in every input
+ * @param out_error diagnostic on failure
+ * @return whether the inputs are valid
+ */
+static bool _storage_inputs_validate(
+    const DvzFramePlanEmitter* emitter, const DvzSceneVisualDesc* desc,
+    uint64_t* out_capacity_items, const char** out_error)
+{
+    ANN(emitter);
+    ANN(desc);
+    ANN(out_capacity_items);
+    ANN(out_error);
+    *out_capacity_items = 0;
+    uint64_t capacity = UINT64_MAX;
+    for (uint32_t i = 0; i < desc->storage_input_count; i++)
+    {
+        uint64_t id = desc->storage_buffer_ids[i];
+        uint32_t stride = desc->storage_strides[i];
+        if (id == 0 || stride == 0 || stride % 4u != 0)
+        {
+            *out_error = "storage input has no buffer or an invalid row stride";
+            return false;
+        }
+        if ((_resource_usage(&emitter->resources, id) & DVZ_DRP2_BUFFER_USAGE_STORAGE) == 0)
+        {
+            *out_error = "storage input buffer lacks storage usage";
+            return false;
+        }
+        uint32_t item_stride = _resource_item_stride(&emitter->resources, id);
+        if (item_stride != 0 && item_stride != stride)
+        {
+            *out_error = "storage input buffer row stride does not match the descriptor";
+            return false;
+        }
+        uint64_t logical_rows = _resource_logical_byte_size(&emitter->resources, id) / stride;
+        uint64_t rows = _resource_byte_size(&emitter->resources, id) / stride;
+        if (logical_rows < desc->storage_item_count || rows < desc->storage_item_count)
+        {
+            *out_error = "storage input buffer does not cover the logical item count";
+            return false;
+        }
+        if (rows < capacity)
+            capacity = rows;
+    }
+    *out_capacity_items = capacity;
+    return true;
+}
+
+
+
+/**
+ * Resolve one material bind group per storage window of a pulled visual.
+ *
+ * Window w binds rows [w * window_items, w * window_items + bound) of every input at a static,
+ * aligned offset, where bound extends to the allocated capacity in the tail window. Bind groups
+ * are keyed by their resources and exact row range, so they persist across frames and appends
+ * within one capacity bucket, and only the tail window changes when the capacity grows.
+ *
+ * @param emitter the emitter
+ * @param stream destination DRP2 command stream
+ * @param layout_id the storage material bind group layout
+ * @param material_buffer_id the material params buffer
+ * @param panel_light_buffer_id the panel lights buffer
+ * @param desc the pulled visual descriptor
+ * @param out_window_bgs output bind group ids, one per window, owned by the emission scratch
+ * @param out_window_count output window count
+ * @param out_error diagnostic on failure
+ * @return whether every window bind group was resolved
+ */
+bool _resolve_material_storage_bind_groups(
+    DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, uint64_t layout_id,
+    uint64_t material_buffer_id, uint64_t panel_light_buffer_id, const DvzSceneVisualDesc* desc,
+    const uint64_t** out_window_bgs, uint32_t* out_window_count, const char** out_error)
+{
+    ANN(emitter);
+    ANN(stream);
+    ANN(desc);
+    ANN(out_window_bgs);
+    ANN(out_window_count);
+    ANN(out_error);
+    *out_window_bgs = NULL;
+    *out_window_count = 0;
+    *out_error = NULL;
+
+    uint32_t input_count = desc->storage_input_count;
+    if (input_count == 0 || input_count > DVZ_SCENE_STORAGE_INPUT_MAX || layout_id == 0 ||
+        material_buffer_id == 0 || panel_light_buffer_id == 0)
+    {
+        *out_error = "storage material bind group misses its layout, inputs or material";
+        return false;
+    }
+    uint64_t item_count = desc->storage_item_count;
+    uint64_t window_items = desc->storage_window_items;
+    uint32_t window_count = _scene_storage_window_count(item_count, window_items);
+    if (window_count == 0)
+    {
+        *out_error = "storage visual has no item or an invalid window size";
+        return false;
+    }
+    uint64_t capacity = 0;
+    if (!_storage_inputs_validate(emitter, desc, &capacity, out_error))
+        return false;
+
+    uint64_t* window_bgs = _emitter_window_bg_alloc(emitter, window_count);
+    if (window_bgs == NULL)
+    {
+        *out_error = "storage window bind group allocation failed";
+        return false;
+    }
+    for (uint32_t w = 0; w < window_count; w++)
+    {
+        uint64_t first = 0;
+        uint64_t count = 0;
+        if (!_scene_storage_window_range(item_count, window_items, w, &first, &count))
+        {
+            *out_error = "storage window range is invalid";
+            return false;
+        }
+        uint64_t bound = _scene_storage_window_bound_items(capacity, first, window_items);
+        char key[DVZ_SCENE_LABEL_SIZE];
+        if (bound < count ||
+            !_scene_storage_bind_group_key(
+                key, sizeof(key), layout_id, material_buffer_id, panel_light_buffer_id,
+                desc->storage_buffer_ids, input_count, first, bound))
+        {
+            *out_error = "storage window bind group key is invalid";
+            return false;
+        }
+        bool is_new = false;
+        uint64_t bg_id = _obj_id(emitter, key, &is_new);
+        if (bg_id == 0)
+        {
+            *out_error = "storage window bind group id allocation failed";
+            return false;
+        }
+        if (is_new)
+        {
+            DvzDrp2BindGroupEntry entries[2 + DVZ_SCENE_STORAGE_INPUT_MAX] = {
+                {
+                    .binding = DVZ_SCENE_SHADER_BINDING_MATERIAL_PARAMS,
+                    .binding_type = DVZ_DRP2_BINDING_TYPE_UNIFORM_BUFFER,
+                    .resource_kind = DVZ_DRP2_BINDING_RESOURCE_BUFFER,
+                    .resource_id = material_buffer_id,
+                    .offset = 0,
+                    .size = sizeof(DvzSceneMaterialParams),
+                },
+                {
+                    .binding = DVZ_SCENE_SHADER_BINDING_PANEL_LIGHTS,
+                    .binding_type = DVZ_DRP2_BINDING_TYPE_UNIFORM_BUFFER,
+                    .resource_kind = DVZ_DRP2_BINDING_RESOURCE_BUFFER,
+                    .resource_id = panel_light_buffer_id,
+                    .offset = 0,
+                    .size = sizeof(DvzScenePanelLightsGpu),
+                },
+            };
+            for (uint32_t i = 0; i < input_count; i++)
+            {
+                uint64_t id = desc->storage_buffer_ids[i];
+                uint64_t offset = 0;
+                uint64_t size = 0;
+                if (!_scene_storage_window_binding(
+                        first, bound, desc->storage_strides[i],
+                        _resource_byte_size(&emitter->resources, id), &offset, &size))
+                {
+                    *out_error = "storage window binding exceeds the portable limits";
+                    return false;
+                }
+                entries[2 + i] = (DvzDrp2BindGroupEntry){
+                    .binding = DVZ_SCENE_SHADER_BINDING_STORAGE_INPUT_0 + i,
+                    .binding_type = DVZ_DRP2_BINDING_TYPE_STORAGE_BUFFER,
+                    .resource_kind = DVZ_DRP2_BINDING_RESOURCE_BUFFER,
+                    .resource_id = id,
+                    .offset = offset,
+                    .size = size,
+                };
+            }
+            if (!dvz_drp2_stream_create_bind_group_entries(
+                    stream, bg_id, layout_id, 2 + input_count, entries))
+            {
+                *out_error = "storage window bind group creation failed";
+                return false;
+            }
+        }
+        window_bgs[w] = bg_id;
+    }
+    *out_window_bgs = window_bgs;
+    *out_window_count = window_count;
     return true;
 }
 
@@ -672,12 +937,34 @@ bool _resolve_scene_occlusion_bind_group(
 
     bool is_new = false;
     char params_buf_key[96], bg_key[128];
-    dvz_snprintf(
-        params_buf_key, sizeof(params_buf_key), "_buf_scene_occ_params_%" PRIu64,
-        bind->scene_occlusion_depth_texture_id);
-    dvz_snprintf(
-        bg_key, sizeof(bg_key), "_bg_scene_occ_depth_%" PRIu64,
-        bind->scene_occlusion_depth_texture_id);
+    // The origin is uniform data rewritten every frame. Consumers in different attachment grids
+    // sample the same product with different origins, so the parameters are keyed by the
+    // consumer attachment rather than by an origin value.
+    const double limit = 2.0 * DVZ_SCENE_RASTER_MAX_EXTENT;
+    const double raw_x = bind->scene_occlusion_origin[0];
+    const double raw_y = bind->scene_occlusion_origin[1];
+    if (!(fabs(raw_x) <= limit) || !(fabs(raw_y) <= limit) || raw_x != floor(raw_x) ||
+        raw_y != floor(raw_y))
+        return false;
+    if (bind->sampled_consumer_key == 0)
+    {
+        dvz_snprintf(
+            params_buf_key, sizeof(params_buf_key), "_buf_scene_occ_params_%" PRIu64,
+            bind->scene_occlusion_depth_texture_id);
+        dvz_snprintf(
+            bg_key, sizeof(bg_key), "_bg_scene_occ_depth_%" PRIu64,
+            bind->scene_occlusion_depth_texture_id);
+    }
+    else
+    {
+        dvz_snprintf(
+            params_buf_key, sizeof(params_buf_key),
+            "_buf_scene_occ_params_%" PRIu64 "_c%016" PRIx64,
+            bind->scene_occlusion_depth_texture_id, bind->sampled_consumer_key);
+        dvz_snprintf(
+            bg_key, sizeof(bg_key), "_bg_scene_occ_depth_%" PRIu64 "_c%016" PRIx64,
+            bind->scene_occlusion_depth_texture_id, bind->sampled_consumer_key);
+    }
 
     uint32_t usage = DVZ_DRP2_BUFFER_USAGE_UNIFORM | DVZ_DRP2_BUFFER_USAGE_MAP_WRITE |
                      DVZ_DRP2_BUFFER_USAGE_COPY_DST;
@@ -688,7 +975,11 @@ bool _resolve_scene_occlusion_bind_group(
                       stream, params_buf_id, sizeof(DvzSceneOcclusionUniform), usage))
         return false;
 
-    uint64_t bg_id = _obj_id(emitter, bg_key, &is_new);
+    // The product keeps its texture id across resize; the fingerprint sees its new generation.
+    const uint64_t bound_ids[3] = {
+        bind->scene_occlusion_depth_texture_id, sampler_id, params_buf_id};
+    uint64_t bg_id = _emitter_bind_group_id(
+        emitter, bg_key, _emitter_bind_group_fingerprint(emitter, bound_ids, 3), &is_new);
     if (bg_id == 0)
         return false;
     if (is_new)
@@ -721,8 +1012,8 @@ bool _resolve_scene_occlusion_bind_group(
 
     DvzSceneOcclusionUniform uniform = {0};
     _scene_occlusion_uniform_from_desc(&bind->scene_occlusion, &uniform);
-    uniform.viewport[0] = bind->sampled_panel_origin[0];
-    uniform.viewport[1] = bind->sampled_panel_origin[1];
+    uniform.viewport[0] = bind->scene_occlusion_origin[0];
+    uniform.viewport[1] = bind->scene_occlusion_origin[1];
     if (!dvz_drp2_stream_write_buffer_bytes(
             stream, params_buf_id, 0, sizeof(DvzSceneOcclusionUniform), &uniform))
         return false;
@@ -954,20 +1245,31 @@ bool _resolve_volume_bind_group(
         label_lookup_buffer_size = 4 * sizeof(uint32_t);
 
     bool is_new = false;
-    char params_buf_key[96], params_slot_key[96], bg_key[128];
+    char params_buf_key[DVZ_SCENE_LABEL_SIZE], bg_key[DVZ_SCENE_LABEL_SIZE];
+    char consumer_tag[64] = {0}, consumer_suffix[24] = {0};
+    // The sampled-depth origin O - C is per attachment: one visual attached to several panels
+    // samples a different depth product, and possibly from a different consumer grid, in each.
+    // Key the parameters by the sampled depth texture and the owned consumer attachment so
+    // simultaneous consumers never share a uniform buffer.
+    if (bind->volume_depth_texture_id != 0)
+    {
+        if (bind->sampled_consumer_key != 0)
+            dvz_snprintf(
+                consumer_suffix, sizeof(consumer_suffix), "_c%016" PRIx64,
+                bind->sampled_consumer_key);
+        dvz_snprintf(
+            consumer_tag, sizeof(consumer_tag), "_depth_%" PRIu64 "%s",
+            bind->volume_depth_texture_id, consumer_suffix);
+    }
     dvz_snprintf(
-        params_buf_key, sizeof(params_buf_key), "_buf_volume_params_%u_%u_%" PRIu64 "_tf_%" PRIu64,
-        bind->volume_visual_index, bind->volume_bind_variant, bind->volume_texture_id,
-        transfer_texture_id);
-    dvz_snprintf(
-        params_slot_key, sizeof(params_slot_key),
-        "_slot_volume_params_%u_%u_%" PRIu64 "_tf_%" PRIu64, bind->volume_visual_index,
-        bind->volume_bind_variant, bind->volume_texture_id, transfer_texture_id);
+        params_buf_key, sizeof(params_buf_key),
+        "_buf_volume_params_%u_%u_%" PRIu64 "_tf_%" PRIu64 "%s", bind->volume_visual_index,
+        bind->volume_bind_variant, bind->volume_texture_id, transfer_texture_id, consumer_tag);
     dvz_snprintf(
         bg_key, sizeof(bg_key),
-        "_bg_volume_%u_%u_%" PRIu64 "_tf_%" PRIu64 "_depth_%" PRIu64 "_lut_%" PRIu64,
+        "_bg_volume_%u_%u_%" PRIu64 "_tf_%" PRIu64 "_depth_%" PRIu64 "_lut_%" PRIu64 "%s",
         bind->volume_visual_index, bind->volume_bind_variant, bind->volume_texture_id,
-        transfer_texture_id, depth_texture_id, label_lookup_buffer_id);
+        transfer_texture_id, depth_texture_id, label_lookup_buffer_id, consumer_suffix);
 
     uint32_t usage = DVZ_DRP2_BUFFER_USAGE_UNIFORM | DVZ_DRP2_BUFFER_USAGE_MAP_WRITE |
                      DVZ_DRP2_BUFFER_USAGE_COPY_DST;
@@ -978,7 +1280,13 @@ bool _resolve_volume_bind_group(
                       stream, params_buf_id, sizeof(DvzSceneVolumeUniform), usage))
         return false;
 
-    uint64_t bg_id = _obj_id(emitter, bg_key, &is_new);
+    // Owned depth products keep their texture id across resize; the fingerprint sees it.
+    const uint64_t bound_ids[6] = {
+        bind->volume_texture_id, sampler_id,           params_buf_id,
+        depth_texture_id,        transfer_texture_id, label_lookup_buffer_id,
+    };
+    uint64_t bg_id = _emitter_bind_group_id(
+        emitter, bg_key, _emitter_bind_group_fingerprint(emitter, bound_ids, 6), &is_new);
     if (bg_id == 0)
         return false;
     if (is_new)
@@ -1029,16 +1337,15 @@ bool _resolve_volume_bind_group(
             return false;
     }
 
-    DvzSceneVolumeUniform* slot = _emitter_volume_slot(emitter, params_slot_key);
-    if (slot == NULL)
-        return false;
+    // The uniform is fully rebuilt from retained state every frame, so it needs no shared slot.
+    DvzSceneVolumeUniform uniform;
     _volume_uniform_from_state(
         &bind->volume_state, bind->volume_transfer_rgba, bind->volume_color_role,
-        &bind->volume_occlusion, slot);
-    slot->texture_params[1] = bind->sampled_panel_origin[0];
-    slot->texture_params[2] = bind->sampled_panel_origin[1];
+        &bind->volume_occlusion, &uniform);
+    uniform.texture_params[1] = bind->sampled_panel_origin[0];
+    uniform.texture_params[2] = bind->sampled_panel_origin[1];
     if (!dvz_drp2_stream_write_buffer_bytes(
-            stream, params_buf_id, 0, sizeof(DvzSceneVolumeUniform), slot))
+            stream, params_buf_id, 0, sizeof(DvzSceneVolumeUniform), &uniform))
         return false;
 
     *out_bg_id = bg_id;

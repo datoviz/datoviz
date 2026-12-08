@@ -58,9 +58,10 @@ static bool _emit_typed_attr(DvzFigure* figure, DvzFramePlan* plan, DvzVisual* v
     if (!dvz_frame_plan_upload_bytes(
             plan, key, offset, bytes, name, (const uint8_t*)attr->data + offset))
         return false;
-    _scene_attach_upload_metadata(
-        plan, visual, visual_index, DVZ_FRAME_PLAN_RESOURCE_ROLE_ITEM_STATE,
-        DVZ_FRAME_PLAN_RESOURCE_KIND_BUFFER, UINT32_MAX, attr->item_count);
+    if (!_scene_attach_upload_metadata(
+            plan, visual, visual_index, DVZ_FRAME_PLAN_RESOURCE_ROLE_ITEM_STATE,
+            DVZ_FRAME_PLAN_RESOURCE_KIND_BUFFER, UINT32_MAX, attr->item_count))
+        return false;
     plan->nodes[plan->count - 1].u.upload.item_stride = stride;
     return true;
 }
@@ -169,9 +170,18 @@ bool _scene_emit_visual_uploads(
             bool clipped = _scene_visual_has_dense_attr(visual, "fragment_clip");
             bool skip_dense_attrs = false;
             bool finished_visual = false;
-            if (!_scene_emit_visual_family_derived_uploads(
-                    figure, plan, visual, vidx, &skip_dense_attrs, &finished_visual))
+            DvzSceneDerivedUploadResult derived = _scene_emit_visual_family_derived_uploads(
+                figure, plan, visual, vidx, &skip_dense_attrs, &finished_visual);
+            if (derived == DVZ_SCENE_DERIVED_UPLOAD_FAILED)
             {
+                // A required derived buffer is missing from the plan: drawing would use a
+                // stale or absent buffer, so the whole emission fails.
+                (void)dvz_diagnostic_report_add(report, "derived upload emission failed");
+                return false;
+            }
+            if (derived == DVZ_SCENE_DERIVED_UPLOAD_SKIP_VISUAL)
+            {
+                // The current source is unusable: the draw predicate does not draw it either.
                 if (bank != NULL || clipped)
                     return false;
                 continue;
@@ -182,19 +192,27 @@ bool _scene_emit_visual_uploads(
             bool upload_position_topology = ops != NULL && ops->upload_position_topology;
             bool upload_material_params = ops != NULL && ops->upload_material_params;
 
-            if (!skip_dense_attrs)
-                _scene_emit_visual_dense_attr_uploads(
-                    figure, plan, visual, vidx, upload_position_topology, emitted_buffers);
+            // Every upload below is required by the draw of a visual whose derived decision
+            // succeeded: skipping one would draw stale or missing data, so the emission fails.
+            if (!skip_dense_attrs &&
+                !_scene_emit_visual_dense_attr_uploads(
+                    figure, plan, visual, vidx, upload_position_topology, emitted_buffers))
+            {
+                (void)dvz_diagnostic_report_add(report, "dense attribute upload emission failed");
+                return false;
+            }
             if (!_scene_emit_visual_material_upload_if_needed(
                     figure, plan, visual, vidx, upload_material_params))
             {
-                if (bank != NULL || clipped)
-                    return false;
-                continue;
+                (void)dvz_diagnostic_report_add(report, "material upload emission failed");
+                return false;
             }
             if (bank == NULL && !clipped &&
                 !_scene_emit_visual_item_state_style_upload(figure, plan, visual, vidx))
-                continue;
+            {
+                (void)dvz_diagnostic_report_add(report, "item-state style upload emission failed");
+                return false;
+            }
             if (clipped &&
                 !_emit_typed_attr(figure, plan, visual, vidx, "fragment_clip", sizeof(vec2)))
                 return false;
@@ -209,7 +227,12 @@ bool _scene_emit_visual_uploads(
                     return false;
                 }
             }
-            _scene_emit_visual_index_buffer_upload(figure, plan, visual, vidx, emitted_buffers);
+            if (!_scene_emit_visual_index_buffer_upload(
+                    figure, plan, visual, vidx, emitted_buffers))
+            {
+                (void)dvz_diagnostic_report_add(report, "index buffer upload emission failed");
+                return false;
+            }
             if (!_scene_emit_visual_family_texture_uploads(figure, plan, visual, vidx))
                 return false;
         }

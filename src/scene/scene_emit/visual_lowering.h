@@ -75,6 +75,11 @@ typedef struct DvzVisualLowering
     const char* draw_position_attr;
     const DvzStrokeQuadGpuCache* stroke_quad_cache;
     const DvzPathStrokeGpuCache* path_stroke_cache;
+    // Derived LINE_LIST index drawn over the retained dense positions (thin paths).
+    const DvzPathThinGpuCache* path_thin_cache;
+    // Topology stamped on dense position uploads instead of the family topology.
+    bool has_position_topology;
+    uint32_t position_topology;
 } DvzVisualLowering;
 
 
@@ -85,6 +90,8 @@ typedef struct DvzVisualLowering
 
 bool _scene_visual_lowering_resolve(const DvzVisual* visual, DvzVisualLowering* out);
 
+bool _scene_visual_source_usable(const DvzVisual* visual);
+
 DvzRenderableKind _scene_visual_lowering_renderable_kind(const DvzVisual* visual);
 
 DvzSceneVisualDescKind _scene_visual_lowering_desc_kind(const DvzVisual* visual);
@@ -93,3 +100,5 @@ bool _scene_visual_lowering_fill_metadata(
     const DvzVisual* visual, DvzFramePlanVisualMeta* metadata);
 
 bool _scene_visual_lowering_volume_occluded(const DvzVisual* visual);
+
+uint32_t _scene_visual_lowering_position_topology(const DvzVisual* visual);

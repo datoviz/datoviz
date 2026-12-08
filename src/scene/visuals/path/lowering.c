@@ -40,6 +40,17 @@ bool _scene_path_visual_lowering(const DvzVisual* visual, DvzVisualLowering* out
 
     dvz_memset(out, sizeof(DvzVisualLowering), 0, sizeof(DvzVisualLowering));
     out->draw_position_attr = "position";
+    if (_visual_family_state(visual)->path.line.mode == DVZ_PATH_LINE_THIN)
+    {
+        // Thin: the retained positions drawn through a derived LINE_LIST index, whatever the
+        // stroke attributes are.
+        out->renderable_kind = DVZ_RENDERABLE_INDEXED_MESH;
+        out->desc_kind = _scene_visual_family_desc_kind(DVZ_VISUAL_TYPE_PRIMITIVE);
+        out->path_thin_cache = &_visual_family_state(visual)->path.line.thin;
+        out->has_position_topology = true;
+        out->position_topology = DVZ_PRIMITIVE_TOPOLOGY_LINE_LIST;
+        return true;
+    }
     out->renderable_kind = _scene_visual_has_dense_attr(visual, "line_width")
                                ? DVZ_RENDERABLE_PATH_STROKE
                                : DVZ_RENDERABLE_INDEXED_MESH;

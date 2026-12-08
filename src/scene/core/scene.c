@@ -231,6 +231,25 @@ static void _scene_mark_visual_runtime_dirty(DvzVisual* visual)
     state->path.gpu.dirty |= state->path.gpu.vertex_count > 0;
     state->vector.stroke_gpu.dirty |= state->vector.stroke_gpu.vertex_count > 0;
     state->vector.path_gpu.dirty |= state->vector.path_gpu.vertex_count > 0;
+    // The new emitter holds no derived path buffers: keep the CPU caches and upload again.
+    state->path.gpu.committed_serial = 0;
+    state->path.gpu.staged_attempt = 0;
+    state->vector.path_gpu.committed_serial = 0;
+    state->vector.path_gpu.staged_attempt = 0;
+    state->path.line.thin.committed_serial = 0;
+    state->path.line.thin.staged_attempt = 0;
+    // Nor pulled stroke-quad buffers: every payload uploads again.
+    DvzStrokeQuadGpuCache* quads[2] = {&state->segment.gpu, &state->vector.stroke_gpu};
+    for (uint32_t qi = 0; qi < 2; qi++)
+    {
+        for (uint32_t pi = 0; pi < DVZ_STROKE_PULL_PAYLOAD_COUNT; pi++)
+            quads[qi]->committed_serial[pi] = 0;
+        quads[qi]->staged_attempt = 0;
+    }
+    // Line-mode statuses survive a reset; the flag clears at the next successful commit.
+    for (uint32_t si = 0; si < state->path.line.status_count; si++)
+        state->path.line.statuses[si].committed.status_flags |=
+            DVZ_PATH_LINE_STATUS_GPU_STATE_DROPPED;
     state->image_gpu.dirty |= state->image_gpu.vertex_count > 0;
     state->labels_realized_version = 0;
     state->volume_realized_version = 0;

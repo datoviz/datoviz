@@ -344,6 +344,7 @@ static DvzDrp2CommandStream* _frame_plan_emitter_emit_drp2_candidate(
     ANN(plan);
     if (!_runtime_emit_config_validate(cfg, report))
         return NULL;
+    emitter->max_buffer_size = caps != NULL ? caps->max_buffer_size : 0;
 
     const DvzFramePlanNode* upload = _first_node_of_type(plan, DVZ_FRAME_PLAN_NODE_UPLOAD);
     const DvzFramePlanNode* compute = _first_node_of_type(plan, DVZ_FRAME_PLAN_NODE_COMPUTE);
@@ -486,7 +487,7 @@ static DvzDrp2CommandStream* _frame_plan_emitter_emit_drp2_candidate(
         return NULL;
     }
     _emitter_label_stream_ids(emitter, stream, cfg);
-    if (!_scene_frame_plan_drp2_contracts_validate(plan, stream, report))
+    if (!_scene_frame_plan_drp2_contracts_validate_ex(plan, stream, cfg, report))
     {
         _diagnostic(report, "emitted runtime DRP2 stream failed scene contract validation");
         dvz_drp2_stream_destroy(stream);

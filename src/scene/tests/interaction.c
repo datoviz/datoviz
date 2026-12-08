@@ -3979,7 +3979,10 @@ static int test_scene_scalebar_minimal_stream(TstContext* suite, const TstCase* 
         }
         else if (cmd->type == DVZ_DRP2_COMMAND_DRAW_INDEXED)
         {
-            if (!saw_segment_draw && cmd->u.draw_indexed.index_count >= 18)
+            // At least three pulled segment quads in one window draw (6 indices per item).
+            uint64_t quad_indices =
+                (uint64_t)cmd->u.draw_indexed.index_count * cmd->u.draw_indexed.instance_count;
+            if (!saw_segment_draw && quad_indices >= 18)
             {
                 saw_segment_draw = true;
                 segment_draw_index = i;

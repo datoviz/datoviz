@@ -22,6 +22,7 @@
 #include "_log.h"
 #include "_visual_internal.h"
 #include "_visual_pipeline.h"
+#include "core/raster_rect.h"
 #include "datoviz/common/functions.h"
 #include "registry/registry.h"
 #include "render_contract/render_contract.h"
@@ -55,7 +56,13 @@ const char* _scene_panel_render_visual_draw_position_attr(const DvzVisual* visua
  * Return whether one panel visual is visible and drawable.
  *
  * @param visual the visual
- * @return whether the visual has position data
+ * A derived representation whose current retained source is unusable is not drawable: its
+ * upload decision skips it, so drawing it would read stale rows, or the rows of the other vector
+ * representation that shares its resources. Usability is checked fresh from the source, so draw
+ * planning, paint queries and private planning agree before and after the next upload decision.
+ *
+ * @param visual the visual
+ * @return whether the visual has position data and a usable derived source
  */
 bool _scene_panel_render_visual_is_visible_drawable(const DvzVisual* visual)
 {
@@ -68,7 +75,8 @@ bool _scene_panel_render_visual_is_visible_drawable(const DvzVisual* visual)
         index->desc.byte_size == 0)
         return false;
     int pos_idx = _attr_index(visual, _scene_panel_render_visual_draw_position_attr(visual));
-    return pos_idx >= 0 && visual->attrs[pos_idx].item_count > 0;
+    return pos_idx >= 0 && visual->attrs[pos_idx].item_count > 0 &&
+           _scene_visual_source_usable(visual);
 }
 
 
@@ -414,6 +422,152 @@ static void _scene_panel_render_plan_order_phases(DvzPanelRenderPlan* plan)
 
 
 /**
+ * Resolve one panel's physical rectangle and the global grid used to snap it.
+ *
+ * During an emission attempt, the effective physical target is authoritative and the arithmetic
+ * matches the runtime raster rectangle exactly. Private planning outside an attempt keeps the
+ * logical size times device and render scale, with checked bounds.
+ *
+ * @param figure the parent figure
+ * @param panel the panel
+ * @param out output physical rectangle
+ * @param out_global_width output global grid width, zero when unknown
+ * @param out_global_height output global grid height, zero when unknown
+ * @return whether the rectangle is finite and its grid is supported
+ */
+static bool _scene_panel_physical_rect(
+    const DvzFigure* figure, const DvzPanel* panel, DvzPanelDesc* out, uint32_t* out_global_width,
+    uint32_t* out_global_height)
+{
+    ANN(figure);
+    ANN(panel);
+    ANN(out);
+    ANN(out_global_width);
+    ANN(out_global_height);
+    *out = (DvzPanelDesc){0};
+    *out_global_width = *out_global_height = 0;
+    if (figure->emit_target_active)
+    {
+        const uint32_t target_width = figure->emit_target_width;
+        const uint32_t target_height = figure->emit_target_height;
+        if (target_width == 0 || target_height == 0 ||
+            target_width > DVZ_SCENE_RASTER_MAX_EXTENT ||
+            target_height > DVZ_SCENE_RASTER_MAX_EXTENT)
+            return false;
+        // Same float products as the runtime framebuffer rectangle of the render node.
+        const float width = (float)target_width;
+        const float height = (float)target_height;
+        out->x = panel->desc.x * width;
+        out->y = panel->desc.y * height;
+        out->width = panel->desc.width * width;
+        out->height = panel->desc.height * height;
+        *out_global_width = target_width;
+        *out_global_height = target_height;
+        return true;
+    }
+
+    float panel_x = 0.0f;
+    float panel_y = 0.0f;
+    float panel_width = 0.0f;
+    float panel_height = 0.0f;
+    _scene_panel_pixel_rect(panel, &panel_x, &panel_y, &panel_width, &panel_height);
+    const float scale_x =
+        figure->device_scale_x > 0.0f ? figure->device_scale_x * figure->render_scale : 1.0f;
+    const float scale_y =
+        figure->device_scale_y > 0.0f ? figure->device_scale_y * figure->render_scale : 1.0f;
+    if (!isfinite(scale_x) || !isfinite(scale_y) || !(scale_x > 0.0f) || !(scale_y > 0.0f))
+        return false;
+    out->x = panel_x * scale_x;
+    out->y = panel_y * scale_y;
+    out->width = panel_width * scale_x;
+    out->height = panel_height * scale_y;
+    const double global_width = ceil((double)figure->width * scale_x);
+    const double global_height = ceil((double)figure->height * scale_y);
+    const double limit = DVZ_SCENE_RASTER_MAX_EXTENT;
+    if (global_width > 0 && global_width <= limit)
+        *out_global_width = (uint32_t)global_width;
+    if (global_height > 0 && global_height <= limit)
+        *out_global_height = (uint32_t)global_height;
+    return true;
+}
+
+
+
+/**
+ * Resolve the retained panel allocation and its authoritative global raster grid.
+ *
+ * @param figure parent figure
+ * @param panel panel owning the allocation
+ * @param plan retained panel allocation facts
+ * @param out output raster target
+ * @return whether the allocation and global grid are supported
+ */
+bool _scene_panel_render_plan_raster_target(
+    const DvzFigure* figure, const DvzPanel* panel, const DvzPanelRenderPlan* plan,
+    DvzSceneRasterTarget* out)
+{
+    ANN(figure);
+    ANN(panel);
+    ANN(plan);
+    ANN(out);
+    *out = (DvzSceneRasterTarget){0};
+    DvzPanelDesc physical = {0};
+    uint32_t global_width = 0, global_height = 0;
+    if (!_scene_panel_physical_rect(figure, panel, &physical, &global_width, &global_height))
+        return false;
+    *out = (DvzSceneRasterTarget){
+        .width = plan->width, .height = plan->height, .panel_local = true,
+        .origin_x = plan->origin_x, .origin_y = plan->origin_y,
+        .global_width = global_width, .global_height = global_height};
+    return global_width > 0 && global_height > 0 && _scene_raster_target_supported(*out);
+}
+
+
+
+/**
+ * Resolve the PANEL content rectangle in the panel's own allocation pixels.
+ *
+ * This is the viewport the runtime gives a PANEL draw into an owned product of this panel: the
+ * PANEL rectangle snapped in the global grid, translated by the allocation origin and clamped to
+ * its extent. Products sampled in allocation pixels, such as GTAO inputs, use it to map texels
+ * back to the geometry viewport.
+ *
+ * @param figure the parent figure
+ * @param panel the panel
+ * @param plan the panel render plan carrying the allocation
+ * @param out output content rectangle, zero when empty
+ * @return whether the physical panel rectangle could be resolved
+ */
+bool _scene_panel_render_plan_content_rect(
+    const DvzFigure* figure, const DvzPanel* panel, const DvzPanelRenderPlan* plan,
+    DvzPanelDesc* out)
+{
+    ANN(figure);
+    ANN(panel);
+    ANN(plan);
+    ANN(out);
+    *out = (DvzPanelDesc){0};
+    DvzPanelDesc physical = {0};
+    uint32_t global_width = 0;
+    uint32_t global_height = 0;
+    if (!_scene_panel_physical_rect(figure, panel, &physical, &global_width, &global_height))
+        return false;
+    const DvzSceneRasterTarget allocation = {
+        .width = plan->width,
+        .height = plan->height,
+        .panel_local = true,
+        .origin_x = plan->origin_x,
+        .origin_y = plan->origin_y,
+        .global_width = global_width,
+        .global_height = global_height,
+    };
+    *out = _scene_raster_domain_rect(physical, allocation);
+    return true;
+}
+
+
+
+/**
  * Build the render-policy plan consumed by panel emission.
  *
  * @param figure the parent figure
@@ -431,25 +585,15 @@ static bool _scene_panel_render_plan_build_mutable(
     ASSERT(panel_index < figure->panel_count);
     DvzPanel* panel = &figure->panels[panel_index];
     dvz_snprintf(out->panel_id, sizeof(out->panel_id), "%s_p%u", figure_id, panel_index);
-    float panel_x = 0.0f;
-    float panel_y = 0.0f;
-    float panel_width = 0.0f;
-    float panel_height = 0.0f;
-    _scene_panel_pixel_rect(panel, &panel_x, &panel_y, &panel_width, &panel_height);
-    const float scale_x =
-        figure->device_scale_x > 0.0f ? figure->device_scale_x * figure->render_scale : 1.0f;
-    const float scale_y =
-        figure->device_scale_y > 0.0f ? figure->device_scale_y * figure->render_scale : 1.0f;
-    const float x0 = panel_x * scale_x;
-    const float y0 = panel_y * scale_y;
-    const float x1 = (panel_x + panel_width) * scale_x;
-    const float y1 = (panel_y + panel_height) * scale_y;
-    out->origin_x = (int32_t)floorf(x0);
-    out->origin_y = (int32_t)floorf(y0);
-    const int32_t outer_x = (int32_t)ceilf(x1);
-    const int32_t outer_y = (int32_t)ceilf(y1);
-    out->width = outer_x > out->origin_x ? (uint32_t)(outer_x - out->origin_x) : 0;
-    out->height = outer_y > out->origin_y ? (uint32_t)(outer_y - out->origin_y) : 0;
+    DvzPanelDesc physical = {0};
+    uint32_t global_width = 0;
+    uint32_t global_height = 0;
+    if (!_scene_panel_physical_rect(figure, panel, &physical, &global_width, &global_height) ||
+        !_scene_raster_allocation_interval(
+            physical.x, physical.width, global_width, &out->origin_x, &out->width) ||
+        !_scene_raster_allocation_interval(
+            physical.y, physical.height, global_height, &out->origin_y, &out->height))
+        return false;
     out->render_scale = figure->render_scale > 0.0f ? figure->render_scale : 1.0f;
     out->local_to_target[0] = 1.0f;
     out->local_to_target[1] = 1.0f;

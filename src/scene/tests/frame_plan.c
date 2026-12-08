@@ -264,6 +264,252 @@ static int test_scene_raster_rect(TstContext* suite, const TstCase* item)
 
 
 
+/**
+ * Check owned-allocation raster domains against authored pixel expectations.
+ *
+ * PANEL and PLOT are snapped in the global framebuffer grid, translated by the retained floor
+ * allocation origin, and bounded by the actual allocation. TARGET is the whole attachment.
+ *
+ * @param suite active test context
+ * @param item active case
+ * @return zero on success
+ */
+static int test_scene_raster_owned_domain(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+#define RECT_IS(r, X, Y, W, H)                                                                     \
+    ((r).x == (X) && (r).y == (Y) && (r).width == (W) && (r).height == (H))
+    // Raw global interval, retained floor/ceil allocation, and expected owned local content.
+    const struct
+    {
+        float start, size;
+        int32_t origin;
+        uint32_t extent;
+        float local_start, local_width;
+    } cases[] = {
+        {.49f, 10.02f, 0, 11, 0, 11}, // [.49, 10.51): 11 source columns for 11 destination ones
+        {.5f, 10.2f, 0, 11, 1, 10},   // [.5, 10.7): allocation column zero is padding
+        {10.5f, 10.2f, 10, 11, 1, 10}, // [10.5, 20.7): global [11, 21) minus origin 10
+    };
+    for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(cases); i++)
+    {
+        // The same rule applies independently to both axes.
+        DvzSceneRasterTarget owned = {
+            .width = cases[i].extent, .height = cases[i].extent, .panel_local = true,
+            .origin_x = cases[i].origin, .origin_y = cases[i].origin, .global_width = 100,
+            .global_height = 100};
+        DvzPanelDesc raw = {cases[i].start, cases[i].start, cases[i].size, cases[i].size};
+        DvzPanelDesc local = _scene_raster_domain_rect(raw, owned);
+        AT(RECT_IS(
+            local, cases[i].local_start, cases[i].local_start, cases[i].local_width,
+            cases[i].local_width));
+
+        // The direct borrowed route draws the same number of columns at the same global pixels.
+        DvzSceneRasterTarget borrowed = {.width = 100, .height = 100};
+        DvzPanelDesc direct = _scene_raster_domain_rect(raw, borrowed);
+        AT(direct.width == local.width && direct.height == local.height);
+        AT(direct.x == local.x + (float)cases[i].origin);
+        AT(_scene_raster_columns(direct, direct) == _scene_raster_columns(local, local));
+        // A borrowed figure target keeps the previous attachment-space helper exactly.
+        DvzPanelDesc previous = _scene_raster_rect(raw, borrowed);
+        AT(RECT_IS(direct, previous.x, previous.y, previous.width, previous.height));
+
+        // Presentation crops allocation padding with explicit source and destination rectangles.
+        DvzSceneRasterPlacement source = {
+            .width = cases[i].extent, .height = cases[i].extent, .origin_x = cases[i].origin,
+            .origin_y = cases[i].origin, .scale_x = 1, .scale_y = 1};
+        float src[4] = {0}, dst[4] = {0};
+        DvzSceneRasterTarget destination = {
+            .width = 100, .height = 100, .global_width = 100, .global_height = 100};
+        AT(_scene_raster_presentation_mapping(raw, source, destination, src, dst));
+        AT(src[0] == local.x && src[1] == local.y && src[2] == local.width &&
+           src[3] == local.height);
+        AT(dst[0] == direct.x && dst[1] == direct.y && dst[2] == direct.width &&
+           dst[3] == direct.height);
+    }
+
+    // [10.5, 20.7) with an independent PLOT [12.4, 18.6): global [12, 19), local [2, 9).
+    DvzSceneRasterTarget owned = {
+        .width = 11, .height = 11, .panel_local = true, .origin_x = 10, .origin_y = 10,
+        .global_width = 100, .global_height = 100};
+    DvzPanelDesc plot = _scene_raster_domain_rect((DvzPanelDesc){12.4f, 12.4f, 6.2f, 6.2f}, owned);
+    AT(RECT_IS(plot, 2, 2, 7, 7));
+    // Mixed TARGET and PANEL: a TARGET view covers the whole allocation while PANEL clipping
+    // keeps the global PANEL edges.
+    DvzPanelDesc panel =
+        _scene_raster_domain_rect((DvzPanelDesc){10.5f, 10.5f, 10.2f, 10.2f}, owned);
+    DvzPanelDesc target = {0, 0, (float)owned.width, (float)owned.height};
+    AT(RECT_IS(panel, 1, 1, 10, 10));
+    AT(_scene_raster_columns(target, panel) == 10);
+    AT(_scene_raster_columns(target, target) == 11);
+
+    // Fractional DPI and render scale: logical 7 + 6.8 at scale 1.5 is [10.5, 20.7).
+    const float scale = 1.5f;
+    DvzPanelDesc scaled = _scene_raster_domain_rect(
+        (DvzPanelDesc){7 * scale, 7 * scale, 6.8f * scale, 6.8f * scale}, owned);
+    AT(RECT_IS(scaled, 1, 1, 10, 10));
+
+    // Resize: the global grid bounds the PANEL before translation. [95.5, 105) in a 100-pixel
+    // figure is global [96, 100), local [1, 5) in an allocation at origin 95.
+    DvzSceneRasterTarget clipped = {
+        .width = 10, .height = 10, .panel_local = true, .origin_x = 95, .origin_y = 95,
+        .global_width = 100, .global_height = 100};
+    AT(RECT_IS(
+        _scene_raster_domain_rect((DvzPanelDesc){95.5f, 95.5f, 9.5f, 9.5f}, clipped), 1, 1, 4,
+        4));
+    // A negative allocation origin: [-2.5, 6.5) is global [0, 7), local [3, 10) at origin -3.
+    DvzSceneRasterTarget negative = {
+        .width = 10, .height = 10, .panel_local = true, .origin_x = -3, .origin_y = -3,
+        .global_width = 100, .global_height = 100};
+    AT(RECT_IS(
+        _scene_raster_domain_rect((DvzPanelDesc){-2.5f, -2.5f, 9, 9}, negative), 3, 3, 7, 7));
+    // A positive subpixel panel keeps the native forced pixel on the owned route too: the
+    // allocation keeps its floor origin and grows right or down to include that pixel. Expected
+    // values come from the direct route's global interval, not from the allocation helper.
+    const struct
+    {
+        float start, size;
+        int32_t origin;
+        uint32_t extent;
+        float global_start, global_width;
+    } forced[] = {
+        {10.875f, .0625f, 10, 2, 11, 1}, // outward [10, 11) but snapped [11, 12): grows to 12
+        {10.2f, .1f, 10, 1, 10, 1},      // forced pixel already inside the outward footprint
+        {.2f, .1f, 0, 1, 0, 1},          // first figure column
+        {99.9f, .05f, 99, 1, 0, 0},      // snapped pixel past the figure: nothing is invented
+        {5.f, 0.f, 5, 0, 0, 0},          // empty panel: no allocation, no forced pixel
+    };
+    DvzSceneRasterTarget figure = {
+        .width = 100, .height = 100, .global_width = 100, .global_height = 100};
+    float src[4] = {1}, dst[4] = {1};
+    for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(forced); i++)
+    {
+        int32_t alloc_origin = -1;
+        uint32_t alloc_extent = 99;
+        AT(_scene_raster_allocation_interval(
+            forced[i].start, forced[i].size, 100, &alloc_origin, &alloc_extent));
+        AT(alloc_origin == forced[i].origin && alloc_extent == forced[i].extent);
+        // Both axes follow the same rule.
+        DvzPanelDesc raw = {forced[i].start, forced[i].start, forced[i].size, forced[i].size};
+        DvzSceneRasterTarget allocation = {
+            .width = alloc_extent, .height = alloc_extent, .panel_local = true,
+            .origin_x = alloc_origin, .origin_y = alloc_origin, .global_width = 100,
+            .global_height = 100};
+        DvzPanelDesc direct = _scene_raster_domain_rect(raw, figure);
+        DvzPanelDesc local = _scene_raster_domain_rect(raw, allocation);
+        AT(RECT_IS(
+            direct, forced[i].global_start, forced[i].global_start, forced[i].global_width,
+            forced[i].global_width));
+        AT(local.width == direct.width && local.height == direct.height);
+        DvzSceneRasterPlacement source = {
+            .width = alloc_extent, .height = alloc_extent, .origin_x = alloc_origin,
+            .origin_y = alloc_origin, .scale_x = 1, .scale_y = 1};
+        const bool drawn = forced[i].global_width > 0;
+        AT(_scene_raster_presentation_mapping(raw, source, figure, src, dst) == drawn);
+        if (!drawn)
+            continue;
+        AT(local.x + (float)alloc_origin == direct.x && local.y + (float)alloc_origin == direct.y);
+        AT(src[0] == local.x && src[2] == local.width && dst[0] == direct.x &&
+           dst[2] == direct.width);
+    }
+    // Mixed axes: only X needs the extra pixel.
+    {
+        int32_t ox = 0, oy = 0;
+        uint32_t ex = 0, ey = 0;
+        AT(_scene_raster_allocation_interval(10.875, .0625, 128, &ox, &ex) && ox == 10 && ex == 2);
+        AT(_scene_raster_allocation_interval(3.25, 4.5, 128, &oy, &ey) && oy == 3 && ey == 5);
+        DvzSceneRasterTarget mixed = {
+            .width = ex, .height = ey, .panel_local = true, .origin_x = ox, .origin_y = oy,
+            .global_width = 128, .global_height = 128};
+        AT(RECT_IS(
+            _scene_raster_domain_rect((DvzPanelDesc){10.875f, 3.25f, .0625f, 4.5f}, mixed), 1, 0,
+            1, 5));
+    }
+    // Allocation arithmetic is checked before any integer conversion.
+    {
+        int32_t o = 7;
+        uint32_t e = 7;
+        AT(!_scene_raster_allocation_interval(NAN, 1, 100, &o, &e) && o == 0 && e == 0);
+        AT(!_scene_raster_allocation_interval(0, INFINITY, 100, &o, &e));
+        AT(!_scene_raster_allocation_interval(-3e7, 1, 100, &o, &e));
+        AT(!_scene_raster_allocation_interval(0, 3e7, 100, &o, &e));
+        // Private planning without a known global grid keeps the plain outward footprint.
+        AT(_scene_raster_allocation_interval(10.875, .0625, 0, &o, &e) && o == 10 && e == 1);
+    }
+    // One fallback target extent for planning, raster commands and column status.
+    {
+        uint32_t w = 0, h = 0;
+        _scene_raster_emit_extent(NULL, &w, &h);
+        AT(w == 4 && h == 4);
+        DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+        cfg.target_width = 96;
+        cfg.target_height = 0;
+        _scene_raster_emit_extent(&cfg, &w, &h);
+        AT(w == 96 && h == 4);
+    }
+
+    // Scaled presentation sources never produce fractional destination edges. Half-pixel texels
+    // from origin 0: 21 texels cover [0, 10.5). The .5 edge snaps like a PANEL edge to 11, and
+    // the source crop is the exact preimage [0, 22), clamped to the texture by the shader.
+    DvzSceneRasterPlacement halfscale = {
+        .width = 21, .height = 21, .scale_x = .5f, .scale_y = .5f};
+    AT(_scene_raster_presentation_mapping(
+        (DvzPanelDesc){0, 0, 20, 20}, halfscale, figure, src, dst));
+    for (uint32_t k = 0; k < 4; k++)
+        AT(dst[k] == floorf(dst[k]));
+    AT(dst[0] == 0 && dst[2] == 11 && src[0] == 0 && src[2] == 22);
+    // 20.5 texels cover [0, 10.25), which snaps to 10 pixels, preimage [0, 20).
+    halfscale.width = 41;
+    halfscale.scale_x = .25f;
+    AT(_scene_raster_presentation_mapping(
+        (DvzPanelDesc){0, 0, 20, 20}, halfscale, figure, src, dst));
+    AT(dst[0] == 0 && dst[2] == 10 && src[0] == 0 && src[2] == 40);
+    AT(dst[3] == 11 && src[3] == 22);
+
+    // An owned destination receives the same global PANEL in its own coordinates.
+    DvzSceneRasterPlacement wide = {
+        .width = 11, .height = 11, .origin_x = 10, .origin_y = 10, .scale_x = 1, .scale_y = 1};
+    AT(_scene_raster_presentation_mapping(
+        (DvzPanelDesc){10.5f, 10.5f, 10.2f, 10.2f}, wide, owned, src, dst));
+    AT(src[0] == 1 && src[2] == 10 && dst[0] == 1 && dst[2] == 10);
+    // A declared non-unit product scale maps through its transform, not a guessed identity:
+    // six texels of two pixels from origin 10 cover [10, 22); PANEL [11, 21) is texels [.5, 5.5).
+    DvzSceneRasterPlacement half = {
+        .width = 6, .height = 6, .origin_x = 10, .origin_y = 10, .scale_x = 2, .scale_y = 2};
+    AT(_scene_raster_presentation_mapping(
+        (DvzPanelDesc){10.5f, 10.5f, 10.2f, 10.2f}, half, figure, src, dst));
+    AT(src[0] == .5f && src[2] == 5 && dst[0] == 11 && dst[2] == 10);
+
+    // Sampled origins are producer minus consumer allocation origins.
+    float origin[2] = {7, 7};
+    AT(_scene_raster_sampled_origin(wide, figure, origin) && origin[0] == 10 && origin[1] == 10);
+    AT(_scene_raster_sampled_origin(wide, owned, origin) && origin[0] == 0 && origin[1] == 0);
+    DvzSceneRasterPlacement figure_product = {
+        .width = 100, .height = 100, .scale_x = 1, .scale_y = 1, .borrowed = true};
+    AT(_scene_raster_sampled_origin(figure_product, owned, origin) && origin[0] == -10);
+    AT(!_scene_raster_sampled_origin(half, figure, origin) && origin[0] == 0);
+
+    // Unsupported internal extents are rejected before any float or unsigned conversion.
+    DvzSceneRasterTarget huge = figure;
+    huge.width = DVZ_SCENE_RASTER_MAX_EXTENT + 1;
+    AT(!_scene_raster_target_supported(huge));
+    AT(RECT_IS(_scene_raster_domain_rect((DvzPanelDesc){0, 0, 1, 1}, huge), 0, 0, 0, 0));
+    DvzSceneRasterTarget implicit = {.width = 10, .height = 10, .origin_x = 1};
+    AT(!_scene_raster_target_supported(implicit));
+    uint32_t edge = 7;
+    AT(_scene_raster_edge_u32(16777216.0f, &edge) && edge == 16777216u);
+    AT(!_scene_raster_edge_u32(16777218.0f, &edge) && edge == 0);
+    AT(!_scene_raster_edge_u32(4294967296.0f, &edge));
+    AT(!_scene_raster_edge_u32(-1.0f, &edge));
+    AT(!_scene_raster_edge_u32(NAN, &edge));
+    AT(!_scene_raster_edge_u32(INFINITY, &edge));
+#undef RECT_IS
+    return 0;
+}
+
+
+
 int test_frame_plan_clear(TstContext* suite, const TstCase* item)
 {
     ANN(suite);
@@ -3271,6 +3517,7 @@ int test_scene_frame_plan(TstSuite* suite)
     TST_CASE(test_frame_plan_static_render);
     TST_CASE(test_frame_plan_render_pass_roles);
     TST_CASE(test_scene_raster_rect);
+    TST_CASE(test_scene_raster_owned_domain);
     TST_CASE(test_frame_plan_clear);
     TST_CASE(test_frame_plan_growth_json);
     TST_CASE(test_frame_plan_render_visual_growth);
