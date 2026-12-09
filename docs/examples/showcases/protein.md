@@ -26,13 +26,8 @@ This example renders a prepared PDB structure as colored sphere impostors.
 === "Live WebGPU"
 
     <div class="dvz-webgpu-live" markdown="1">
-    <iframe src="../../webgpu/live.html?id=showcases_protein&embedded=1" title="Protein WebGPU live example" loading="lazy" allow="fullscreen; webgpu"></iframe>
+    <iframe src="../../webgpu/live.html?id=showcases_protein" title="Protein WebGPU live example" loading="lazy" allow="fullscreen; webgpu"></iframe>
     </div>
-
-    <aside class="dvz-webgpu-unavailable" role="note">
-    <strong>WebGPU rendering difference</strong>
-    <span><code>AO</code>: The desktop example enables ambient occlusion; the WebGPU route currently omits this post-processing effect, so molecular creases and contacts have less ambient-occlusion shading.</span>
-    </aside>
 
     <a href="../../webgpu/live.html?id=showcases_protein">Open the live WebGPU example</a>.
 
@@ -109,7 +104,7 @@ The full interactive GUI workbench lives in examples/c/lab/protein_viewer.c.
     - Browser support: Live in browser
     - WebGPU live route: <a href="../../webgpu/live.html?id=showcases_protein"><code>examples/webgpu/live.html?id=showcases_protein</code></a>
     - Browser capability tags: `sphere`, `arcball`, `material`, `real-data`
-    - Browser rendering effects: `ao` (unavailable)
+    - Browser rendering effects: `ao` (supported)
     - Validation: `smoke+screenshot+manual`
 
     **Tags**

@@ -915,7 +915,6 @@ static bool _scenario_init(DvzScenarioContext* ctx, void** out_user)
         _setup_visuals(ctx, panel, state, &spheres, &selection, &crosshair),
         "visual setup failed");
 
-#ifndef DVZ_EXAMPLE_NO_MAIN
     state->ao = (DvzExampleGuiAoControls){
         .enabled = true,
         .radius = 1.296f,
@@ -925,7 +924,17 @@ static bool _scenario_init(DvzScenarioContext* ctx, void** out_user)
         .quality = (float)DVZ_AO_QUALITY_ULTRA,
         .debug_mode = DVZ_AO_DEBUG_NONE,
     };
+#ifndef DVZ_EXAMPLE_NO_MAIN
     example_tuner_ao(&state->tuner, "Ambient occlusion", panel, &state->ao);
+#else
+    // Without the tuner, apply the same ambient occlusion settings directly.
+    DvzAoDesc ao_desc = dvz_ao_desc();
+    ao_desc.radius = state->ao.radius;
+    ao_desc.intensity = state->ao.intensity;
+    ao_desc.thickness = state->ao.thickness;
+    ao_desc.min_visibility = state->ao.min_visibility;
+    ao_desc.quality = DVZ_AO_QUALITY_ULTRA;
+    EXAMPLE_CHECK(dvz_panel_set_ao(panel, &ao_desc) == DVZ_OK, "failed to enable protein AO");
 #endif
 
     DvzController* arcball_controller = dvz_arcball(ctx->scene, NULL);

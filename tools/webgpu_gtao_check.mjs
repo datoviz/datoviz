@@ -17,7 +17,7 @@ import {
 } from './webgpu_browser_smoke.mjs';
 
 const argument = (name) =>
-  process.argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
+  process.argv.findLast((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
 const casesDir = resolve(argument('cases') ?? 'build/webgpu-gtao-cases');
 const output = resolve(argument('output') ?? 'build/webgpu-gtao-check');
 

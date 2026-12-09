@@ -65,6 +65,13 @@ webgpu-gtao-check *args='':
     node tools/webgpu_gtao_check.mjs --cases="$cases" --output=build/webgpu-gtao-check {{args}}
 #
 
+# WebGPU paint picking (R07): hover the live composites_polygon route and check polygon IDs.
+# Needs a current WASM build; args go to the browser tool (e.g. --gpu-backend=vulkan --output=DIR).
+[positional-arguments]
+webgpu-paint-query-check *args:
+    @node tools/webgpu_paint_query_check.mjs "$@"
+#
+
 webgpu-check: webgpu-gallery-check
 #
 

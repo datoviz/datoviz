@@ -1895,10 +1895,7 @@ async function main() {
           { label: 'McHenrys Peak Terrain Relief', limitations: ['MSAA', '4x sample count'] },
         ],
         ['showcases_svg_tiger', { label: 'SVG Tiger', limitations: ['MSAA', 'single-sampled'] }],
-        [
-          'showcases_protein',
-          { label: 'Protein', limitations: ['ambient occlusion', 'ambient-occlusion'] },
-        ],
+        ['showcases_protein', { label: 'Protein' }],
         ['visuals_sphere', { label: 'Sphere', limitations: ['MSAA', 'alpha-to-coverage'] }],
         ['showcases_point_cloud', { label: 'Point Cloud' }],
         ['showcases_galaxy', { label: 'Density-Wave Galaxy', kind: 'animated' }],
@@ -2385,7 +2382,6 @@ async function main() {
         'Protein',
         'webgpu_live_protein.png',
         'protein',
-        ['ambient occlusion', 'ambient-occlusion'],
       ],
     ];
     for (const [id, label, filename, shortLabel, limitations] of promotedLiveRoutes) {
