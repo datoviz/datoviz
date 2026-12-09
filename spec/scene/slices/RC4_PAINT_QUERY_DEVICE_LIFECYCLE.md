@@ -1,6 +1,6 @@
 # RC4 Composed Paint Queries And WebGPU Device Lifecycle
 
-Status: approved RC4 implementation allocation, 2026-11-17. This implementation slice preserves the normative [polygon paint contract](../semantics/POLYGON_PAINT.md) and [GPU query architecture](../interaction/GPU_QUERY_SYSTEM.md); it does not claim either work item is implemented. The two issue drafts below are exact proposed GitHub title/body text, prepared for maintainer review and not published.
+Status: approved RC4 implementation allocation, 2026-11-17. This implementation slice preserves the normative [polygon paint contract](../semantics/POLYGON_PAINT.md) and [GPU query architecture](../interaction/GPU_QUERY_SYSTEM.md); [Implementation Status](#implementation-status) records paint picking progress; it does not claim either work item is complete. The two issue drafts below are exact proposed GitHub title/body text, prepared for maintainer review and not published.
 
 ## Current Boundary
 
@@ -11,6 +11,24 @@ Native scientific query composition landed on `rc4/integration` in `7f7a3dcc162b
 `web/wasm/scene.js` currently implements `recoverRuntime()` by destroying the DRP2 runtime, resetting WASM runtime emission, and calling `renderInitial()` with the existing `this.gpu.device`. `web/wasm/session.js` serializes rendering and invokes this recovery after render errors. Recreating a runtime on the same device is not replacement of a lost `GPUDevice`.
 
 The bounded RC3 browser investigation isolated a default canvas-presentation backing failure in the tested Chrome/Linux configuration; explicit ANGLE/Vulkan passes the focused routes. This is configuration-specific rendering proof, not an implementation of device-loss replacement or a complete diagnosis of Chromium internals. Keep that RC3 harness/provider fix separate from RC4 lifecycle work. If persistent provider failure prevents browser proof, only the maintainer-approved narrowly scoped RC3 browser-validation exclusion applies: record exact affected routes, command/environment, diagnostic, and unproven behavior. It is not passing evidence, does not remove native/Python or exact-artifact checks, and does not retrospectively change older evidence.
+
+## Implementation Status
+
+Recorded 2026-12-09 on `rc4/renderer-correctness-performance`. This is Linux-only progress evidence, not frozen-release or cross-platform acceptance.
+
+Composed paint picking from Issue Draft 1 is partly implemented:
+
+- Native: `src/scene/query/paint.c` answers a request from the panel's ordered paint before world content. It renders one `r32uint` pass without depth testing, reuses the composed query orchestration, and follows the visible draw spans, parent/item/role order, attachment viewport, clip rectangle, and pixel-edge snapping. Frame-scoped tokens resolve to semantic region IDs, including 64-bit user IDs. A covered role that the pass cannot compose answers an explicit unsupported status. A paint miss continues to the world routes and reports `DVZ_QUERY_STATUS_MISS` when no world visual answers.
+- Native tests in `src/scene/tests/paint_queries.c` compare query results with visible pixels for transformed data-space paint in a clipped plot viewport under two views, after a view change, and along antialiased stroke edges. They also cover item and collection order, parent order, alpha and material gates, hidden regions and spans, runtime reordering, and unsupported blockers. Temporary source mutations of the ordering, ID, viewport, clip, and snapping logic each fail these tests.
+- WebGPU: `src/wasm/scene_api_query.c` runs the same paint pass through the WGSL emitter. A paint miss defers the request to a world-only pass. There is no CPU fallback. `tools/webgpu_paint_query_check.mjs` checks hover IDs and GPU readback tokens on the live `composites_polygon` route.
+- Example: `composites_polygon` reports the polygon ID under the cursor in C, Python, and WebGPU.
+
+Remaining gates:
+
+- Admitted image paint is not composed. A panel with visible admitted image paint returns `DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY` for paint queries. Support needs per-texel positive-alpha coverage and a defined image identity in the query pass.
+- Browser evidence covers Chrome with ANGLE/Vulkan on Linux only. macOS, Windows, and other browsers are unproven.
+- Public documentation still describes the RC3 unsupported boundary.
+- Release evidence must be rerun on the exact frozen release source.
 
 ## Issue Draft 1: Composed GPU Paint Picking
 
