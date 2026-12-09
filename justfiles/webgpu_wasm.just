@@ -50,6 +50,21 @@ webgpu-browser-smoke *args='': wasm-scene-build
 webgpu-gallery-check: wasm-scene-smoke webgpu-browser-smoke
 #
 
+# Fake-device checks for WebGPU device generations and loss replacement (R08).
+webgpu-device-lifecycle-check:
+    @node tools/webgpu_device_lifecycle_smoke.mjs
+#
+
+# WebGPU GTAO parity (R06): export native cases and replay them in Chrome; args go to the browser tool.
+webgpu-gtao-check *args='':
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cases="$PWD/build/webgpu-gtao-cases"
+    mkdir -p "$cases"
+    DVZ_GTAO_WGSL_EXPORT_DIR="$cases" just test gtao_wgsl_parity
+    node tools/webgpu_gtao_check.mjs --cases="$cases" --output=build/webgpu-gtao-check {{args}}
+#
+
 webgpu-check: webgpu-gallery-check
 #
 
