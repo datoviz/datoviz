@@ -57,6 +57,14 @@ void _clear_query(DvzWasmApiScene* scene)
         _scene_query_scratch_destroy(&scene->query_plan.scratch);
     _dvz_scene_query_identity_pass_destroy(&scene->query_identity);
     scene->query_composed = false;
+    _dvz_scene_query_paint_pass_destroy(&scene->query_paint);
+    scene->query_painting = false;
+    if (scene->query_deferred_held && scene->scene != NULL)
+        _scene_query_release_taken(scene->scene, &scene->query_deferred);
+    scene->query_deferred = (DvzPendingQueryRequest){0};
+    scene->query_deferred_stamp = (DvzSceneQueryStamp){0};
+    scene->query_deferred_active = false;
+    scene->query_deferred_held = false;
     if (scene->frame_artifact != NULL)
         dvz_scene_frame_artifact_destroy(scene->frame_artifact);
     scene->frame_artifact = NULL;

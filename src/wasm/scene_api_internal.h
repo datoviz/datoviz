@@ -163,6 +163,12 @@ struct DvzWasmApiScene
     DvzSceneQueryStamp query_stamp; /* scene state the in-flight query was emitted against */
     DvzSceneQueryIdentityPass query_identity; /* multi-visual identity pass, when composed */
     bool query_composed;
+    DvzSceneQueryPaintPass query_paint; /* ordered paint pass, answered before world content */
+    bool query_painting;
+    DvzPendingQueryRequest query_deferred;   /* paint miss awaiting its world-only pass */
+    DvzSceneQueryStamp query_deferred_stamp; /* scene state the paint miss was read against */
+    bool query_deferred_active;
+    bool query_deferred_held; /* query_deferred holds its freshness scope */
     bool query_active;
     bool query_scope_held; /* query_pending holds its freshness scope until resolved or cleared */
     DvzQueryResult observed_query; /* delivery snapshot of the last result pushed to the queue */

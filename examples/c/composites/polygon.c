@@ -15,7 +15,8 @@
  * source-over transparency without scene depth; each region paints its fill then its stroke,
  * in append order. Use dvz_polygon_composite_set_order(..., DVZ_POLYGON_ORDER_COLLECTION) to
  * draw every fill before every stroke when all map boundaries should stay visible.
- * Visible polygon paint currently makes panel picking report unsupported composition.
+ * Hovering reports the semantic polygon ID under the cursor: the paint on top wins, so a
+ * stroke covering a neighbouring fill reports its own region.
  *
  * Scenario: composites_polygon
  * Style: feature composite, graphite_cyan, 1280x720 window target
@@ -31,9 +32,12 @@
 /*  Includes                                                                                     */
 /*************************************************************************************************/
 
-#include <stdint.h>
+#include <inttypes.h>
 #include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
 
+#include "_alloc.h"
 #include "_assertions.h"
 #include "datoviz/controller/panzoom.h"
 #include "datoviz/scene.h"
@@ -55,8 +59,22 @@ DvzScenarioSpec dvz_composite_polygon_scenario(void);
 /*  Constants                                                                                    */
 /*************************************************************************************************/
 
-#define WIDTH  EXAMPLE_WINDOW_WIDTH
-#define HEIGHT EXAMPLE_WINDOW_HEIGHT
+#define WIDTH          EXAMPLE_WINDOW_WIDTH
+#define HEIGHT         EXAMPLE_WINDOW_HEIGHT
+#define QUERY_HOVER_ID 1u
+
+
+
+/*************************************************************************************************/
+/*  Types                                                                                        */
+/*************************************************************************************************/
+
+typedef struct
+{
+    DvzScene* scene;
+    DvzPanel* panel;
+    uint64_t hover_id; /* polygon ID under the cursor, 0 when none */
+} PolygonState;
 
 
 
@@ -81,6 +99,25 @@ static bool _configure_panel(DvzPanel* panel)
     return example_configure_equal_aspect_panel(
         panel, (DvzDataDomain){.min = -2.18, .max = +3.06},
         (DvzDataDomain){.min = -0.88, .max = +0.88}, 0.05);
+}
+
+
+
+/**
+ * Let the fill and stroke paint of one polygon composite answer item queries.
+ *
+ * @param composite polygon composite
+ * @return true on success
+ */
+static bool _enable_picking(DvzComposite* composite)
+{
+    DvzVisual* fill = dvz_composite_visual(composite, "fill");
+    DvzVisual* stroke = dvz_composite_visual(composite, "stroke");
+    if (fill == NULL || stroke == NULL)
+        return false;
+    dvz_visual_set_query_capabilities(fill, DVZ_QUERY_CAPABILITY_ITEM);
+    dvz_visual_set_query_capabilities(stroke, DVZ_QUERY_CAPABILITY_ITEM);
+    return true;
 }
 
 
@@ -140,7 +177,7 @@ static bool _add_holed_polygon(DvzScene* scene, DvzPanel* panel)
     DvzVisualAttachDesc attach = dvz_visual_attach_desc();
     attach.coord_space = DVZ_VISUAL_COORD_DATA;
     rc = dvz_panel_add_composite(panel, composite, &attach);
-    return rc == 0;
+    return rc == 0 && _enable_picking(composite);
 }
 
 
@@ -227,7 +264,77 @@ static bool _add_polygon_set(DvzScene* scene, DvzPanel* panel)
     attach.z_layer = 2;
     attach.coord_space = DVZ_VISUAL_COORD_DATA;
     rc = dvz_panel_add_composite(panel, composite, &attach);
-    return rc == 0;
+    return rc == 0 && _enable_picking(composite);
+}
+
+
+
+/**
+ * Queue a hover query at the cursor.
+ *
+ * @param ctx scenario context
+ * @param event portable event
+ * @param user scenario state
+ */
+static void _scenario_event(DvzScenarioContext* ctx, const DvzScenarioEvent* event, void* user)
+{
+    (void)ctx;
+    PolygonState* state = (PolygonState*)user;
+    if (state == NULL || event == NULL || event->kind != DVZ_SCENARIO_EVENT_POINTER ||
+        event->content.pointer.type != DVZ_SCENARIO_POINTER_MOVE)
+        return;
+
+    double pos[2] = {0};
+    if (!dvz_panel_transform_point(
+            state->panel, DVZ_PANEL_COORD_FIGURE_PX, DVZ_PANEL_COORD_PANEL_PX,
+            (const double[2]){event->content.pointer.x, event->content.pointer.y}, pos))
+        return;
+    DvzQueryRequest request = dvz_query_request();
+    request.request_id = QUERY_HOVER_ID;
+    request.target = DVZ_SCENE_TARGET_ITEM;
+    request.hit_policy = DVZ_QUERY_HIT_FRONTMOST;
+    if (dvz_panel_query_px(state->panel, pos[0], pos[1], &request) != 0)
+        fprintf(stderr, "dvz_panel_query_px() failed\n");
+}
+
+
+
+/**
+ * Report the polygon ID under the cursor when it changes.
+ *
+ * @param ctx scenario context
+ * @param user scenario state
+ */
+static void _scenario_post_frame(DvzScenarioContext* ctx, void* user)
+{
+    (void)ctx;
+    PolygonState* state = (PolygonState*)user;
+    if (state == NULL)
+        return;
+    DvzQueryResult query = {0};
+    while (dvz_scene_poll_query(state->scene, &query))
+    {
+        if (query.request_id != QUERY_HOVER_ID)
+            continue;
+        const bool hit = query.status == DVZ_QUERY_STATUS_HIT && query.hit &&
+                         query.resolved_target == DVZ_SCENE_TARGET_ITEM;
+        const uint64_t id = hit ? query.resolved_id : 0;
+        if (id == state->hover_id)
+            continue;
+        state->hover_id = id;
+        if (hit)
+            fprintf(stdout, "hover polygon id=%" PRIu64 "\n", id);
+        else
+            fprintf(stdout, "hover polygon none\n");
+    }
+}
+
+
+
+static void _scenario_destroy(DvzScenarioContext* ctx, void* user)
+{
+    (void)ctx;
+    dvz_free(user);
 }
 
 
@@ -240,11 +347,17 @@ static bool _scenario_init(DvzScenarioContext* ctx, void** out_user)
         *out_user = NULL;
 
     bool ok = false;
+    PolygonState* state = (PolygonState*)dvz_calloc(1, sizeof(*state));
+    EXAMPLE_CHECK(state != NULL, "state allocation failed");
+    if (out_user != NULL)
+        *out_user = state;
     ctx->figure = dvz_figure(ctx->scene, ctx->width, ctx->height, 0);
     EXAMPLE_CHECK(ctx->figure != NULL, "dvz_figure() failed");
 
     DvzPanel* panel = dvz_panel(ctx->figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
     EXAMPLE_CHECK(panel != NULL, "dvz_panel() failed");
+    state->scene = ctx->scene;
+    state->panel = panel;
     EXAMPLE_CHECK(_configure_panel(panel), "panel configuration failed");
     EXAMPLE_CHECK(_add_holed_polygon(ctx->scene, panel), "holed polygon setup failed");
     EXAMPLE_CHECK(_add_polygon_set(ctx->scene, panel), "polygon set setup failed");
@@ -270,8 +383,12 @@ DvzScenarioSpec dvz_composite_polygon_scenario(void)
         .width = WIDTH,
         .height = HEIGHT,
         .fps = 60.0,
-        .requirements = DVZ_SCENARIO_REQ_CONTROLLER | DVZ_SCENARIO_REQ_PANZOOM,
+        .requirements = DVZ_SCENARIO_REQ_QUERY_READBACK | DVZ_SCENARIO_REQ_CONTROLLER |
+                        DVZ_SCENARIO_REQ_PANZOOM | DVZ_SCENARIO_REQ_FRAME_CALLBACKS,
         .init = _scenario_init,
+        .event = _scenario_event,
+        .post_frame = _scenario_post_frame,
+        .destroy = _scenario_destroy,
     };
 }
 
