@@ -4,6 +4,7 @@ import {
   initWebGPU,
   resizeWebGpuCanvas,
 } from "../drp2/webgpu.js";
+import { WebGpuDeviceController, WebGpuDeviceError } from "../drp2/device.js";
 import { mountDataBundles, prepareDataBundles } from "./data_loader.js";
 import { NetworkProgress, validateWasmAssetManifest, withTrackedFetch } from "./network.js";
 
@@ -1283,7 +1284,13 @@ export class DatovizWasmScene {
       }
 
       const packetSet = this._releaseCurrentArtifact(this._currentPacketSet());
+      const runtime = this.runtime;
       const result = await this._executePacketSet("query", packetSet);
+      // A readback from a replaced runtime or device must not resolve queries; the replacement's
+      // initial render drains them again on the current device.
+      if (this.scene === 0 || this.runtime !== runtime) {
+        return processed;
+      }
       const readback = result.readbacks?.[0] ?? null;
       const expectedSize = Module._dvz_wasm_api_query_readback_size(this.scene);
       if (readback === null || expectedSize === 0) {
@@ -1359,6 +1366,50 @@ export class DatovizWasmScene {
         this.runtime.destroy();
         this.runtime = null;
       }
+      this._requireStatus(
+        this.Module._dvz_wasm_api_runtime_reset(this.scene),
+        "dvz_wasm_api_runtime_reset failed",
+      );
+    });
+    return await this.renderInitial();
+  }
+
+  // Internal: why `next` cannot replace `current` for an existing WASM scene, or null. The WASM
+  // scene keeps the capabilities it was created with.
+  static replacementMismatch(current, next) {
+    const before = JSON.stringify(browserCapabilityArgs(current?.capabilities));
+    const after = JSON.stringify(browserCapabilityArgs(next?.capabilities));
+    return before === after
+      ? null
+      : `replacement WebGPU device capabilities differ from the original: ${before} -> ${after}`;
+  }
+
+  // Internal to WasmSceneSession. Move this scene to a replacement device. Retained WASM scene
+  // state is kept; every device-bound resource is rebuilt from a full packet emission.
+  async _replaceDevice(gpu) {
+    await this._queueRuntimeExecution(() => {
+      this._requireAlive();
+      requireOk(
+        typeof this.Module._dvz_wasm_api_runtime_reset === "function",
+        "WASM module is stale or missing runtime reset export; rebuild and redeploy the WebGPU assets",
+      );
+      const invalid = WebGpuDeviceController.validateReplacement(gpu, this.gpu);
+      if (invalid !== null) {
+        throw new WebGpuDeviceError(invalid, "incompatible", { terminal: true });
+      }
+      const mismatch = DatovizWasmScene.replacementMismatch(this.gpu, gpu);
+      if (mismatch !== null) {
+        throw new WebGpuDeviceError(mismatch, "incompatible", { terminal: true });
+      }
+      if (this.runtime !== null) {
+        this.runtime.destroy();
+        this.runtime = null;
+      }
+      this.gpu = gpu;
+      // Configure the canvas for the new device and send the current size to the WASM scene: the
+      // canvas may have been resized while the lost device dropped render requests.
+      this._lastResize = null;
+      this.resize();
       this._requireStatus(
         this.Module._dvz_wasm_api_runtime_reset(this.scene),
         "dvz_wasm_api_runtime_reset failed",

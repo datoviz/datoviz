@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -45,6 +46,19 @@ const headed = process.argv.includes('--headed');
 const requireRendering = process.argv.includes('--require-render');
 const gpuBackendArgument = process.argv.find((argument) => argument.startsWith('--gpu-backend='));
 const gpuBackend = gpuBackendArgument?.slice('--gpu-backend='.length) ?? 'default';
+// --device-loss destroys the session's owned GPUDevice after the first frame and requires a
+// replacement device; --device-loss-gpu-crash crashes the browser GPU process instead (CDP
+// Browser.crashGpuProcess); --device-loss-control swaps in the legacy same-device runtime rebuild
+// and requires the same checks to fail. All apply to filtered static and query routes only.
+const deviceLossMode = process.argv.includes('--device-loss-control') ? 'control'
+  : process.argv.includes('--device-loss-gpu-crash') ? 'gpu-crash'
+    : process.argv.includes('--device-loss') ? 'replace' : null;
+// --device-loss-scenario= adds a combined case to --device-loss or --device-loss-gpu-crash:
+// "animated" (animated route: one animation loop resumes on the replacement), "stress" (resize,
+// pointer input and concurrent render requests during recovery), or "borrowed" (a caller-owned
+// device with a replaceDevice callback; Datoviz must never destroy it).
+const deviceLossScenarioArgument = process.argv.find((argument) => argument.startsWith('--device-loss-scenario='));
+const deviceLossScenario = deviceLossScenarioArgument?.slice('--device-loss-scenario='.length) ?? null;
 
 function useColor() {
   if (process.env.FORCE_COLOR !== undefined && process.env.FORCE_COLOR !== '0') return true;
@@ -466,6 +480,70 @@ function unfilterScanline(filter, current, previous, bytesPerPixel) {
   }
 }
 
+// Decode an 8-bit RGB/RGBA PNG into rows of unfiltered bytes.
+function decodePng(buffer, label) {
+  requireOk(buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])), `${label}: not a PNG`);
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let colorType = 0;
+  const idat = [];
+  while (offset < buffer.length) {
+    const length = buffer.readUInt32BE(offset);
+    const type = buffer.subarray(offset + 4, offset + 8).toString('ascii');
+    const data = buffer.subarray(offset + 8, offset + 8 + length);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      requireOk(data[8] === 8, `${label}: unsupported PNG bit depth ${data[8]}`);
+      colorType = data[9];
+      requireOk(colorType === 2 || colorType === 6, `${label}: unsupported PNG color type ${colorType}`);
+    } else if (type === 'IDAT') {
+      idat.push(data);
+    } else if (type === 'IEND') {
+      break;
+    }
+    offset += 12 + length;
+  }
+  const channels = colorType === 6 ? 4 : 3;
+  const stride = width * channels;
+  const raw = inflateSync(Buffer.concat(idat));
+  const rows = [];
+  let previous = null;
+  for (let y = 0, rawOffset = 0; y < height; y++) {
+    const filter = raw[rawOffset++];
+    const row = Buffer.from(raw.subarray(rawOffset, rawOffset + stride));
+    rawOffset += stride;
+    unfilterScanline(filter, row, previous, channels);
+    rows.push(row);
+    previous = row;
+  }
+  return { width, height, channels, rows };
+}
+
+// Fraction of sampled pixels whose RGB channels all differ by at most `tolerance`.
+function pngMatchFraction(a, b, tolerance = 8) {
+  if (a.width !== b.width || a.height !== b.height) return 0;
+  const step = Math.max(1, Math.floor(a.width / 160));
+  let total = 0;
+  let matching = 0;
+  for (let y = 0; y < a.height; y += step) {
+    for (let x = 0; x < a.width; x += step) {
+      const i = x * a.channels;
+      const j = x * b.channels;
+      total++;
+      if (
+        Math.abs(a.rows[y][i] - b.rows[y][j]) <= tolerance &&
+        Math.abs(a.rows[y][i + 1] - b.rows[y][j + 1]) <= tolerance &&
+        Math.abs(a.rows[y][i + 2] - b.rows[y][j + 2]) <= tolerance
+      ) {
+        matching++;
+      }
+    }
+  }
+  return total === 0 ? 0 : matching / total;
+}
+
 function assertPngNonblank(buffer, label) {
   requireOk(buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])), `${label}: not a PNG`);
   let offset = 8;
@@ -669,6 +747,433 @@ async function assertWasmPageDisposed(page, path) {
   requireOk(destroyed, `${path}: WASM scene did not finish disposal after pagehide`);
 }
 
+// Destroy the live session's owned GPUDevice from outside Datoviz and check that the session moved
+// to a distinct device: scene, runtime and canvas use it, a fresh frame is visible and matches the
+// pre-loss frame, a fresh readback is nonblank, and a late failure from the old generation does not
+// recover again. In control mode the legacy same-device rebuild replaces the recovery transaction,
+// and the same checks must fail.
+async function crashGpuProcess(debugPort) {
+  const response = await fetch(`http://127.0.0.1:${debugPort}/json/version`);
+  const { webSocketDebuggerUrl } = await response.json();
+  const ws = new WebSocket(webSocketDebuggerUrl);
+  try {
+    await new Promise((accept, reject) => {
+      ws.addEventListener('open', accept, { once: true });
+      ws.addEventListener('error', reject, { once: true });
+    });
+    const reply = new Promise((accept) => ws.addEventListener('message', (event) => accept(JSON.parse(event.data)), { once: true }));
+    ws.send(JSON.stringify({ id: 1, method: 'Browser.crashGpuProcess' }));
+    const message = await Promise.race([reply, new Promise((accept) => setTimeout(() => accept(null), 5000))]);
+    requireOk(message !== null && message.error === undefined, `Browser.crashGpuProcess failed: ${JSON.stringify(message)}`);
+  } finally {
+    ws.close();
+  }
+}
+
+async function smokeDeviceLoss(page, path, screenshotPath, mode, debugPort = null) {
+  const beforePath = screenshotPath.replace('.png', '-before-loss.png');
+  const afterPath = screenshotPath.replace('.png', `-after-loss-${mode}.png`);
+  await page.screenshotCanvas(beforePath);
+  const before = decodePng(await readFile(beforePath), beforePath);
+  const probeSetup = await page.evaluate(`(async () => {
+    const session = window.__datovizWasmSession;
+    const controller = session?._device ?? null;
+    if (!session || controller === null || controller.gpu === null || !window.__datovizWasmScene) {
+      return { error: "missing live session device controller" };
+    }
+    await session.renderQueue;
+    const old = controller.gpu.device;
+    const oldGeneration = controller.generation;
+    const ownedBefore = controller.owned;
+    if (${JSON.stringify(mode)} === "control") {
+      // Legacy behaviour: rebuild the DRP2 runtime on the same device.
+      session._recoverDevice = function () {
+        return this._enqueue(() => this.scene.recoverRuntime());
+      };
+    }
+    window.__datovizDeviceLossSetup = {
+      old, oldGeneration, ownedBefore, started: performance.now(),
+      lost: old.lost.then((info) => ({ reason: info.reason, message: info.message })),
+    };
+    return {};
+  })()`);
+  requireOk(probeSetup?.error === undefined, `${path}: device-loss probe failed: ${probeSetup?.error}`);
+  if (mode === 'gpu-crash') {
+    requireOk(debugPort !== null, `${path}: GPU crash injection needs the Chrome debug port`);
+    await crashGpuProcess(debugPort);
+  } else {
+    await page.evaluate(`(() => { window.__datovizDeviceLossSetup.old.destroy(); return true; })()`);
+  }
+  const probe = await page.evaluate(`(async () => {
+    const session = window.__datovizWasmSession;
+    const controller = session._device;
+    const { old, oldGeneration, ownedBefore, started } = window.__datovizDeviceLossSetup;
+    const lossInfo = await window.__datovizDeviceLossSetup.lost;
+    const deadline = performance.now() + 20000;
+    let settledMs = null;
+    while (performance.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await session.renderQueue;
+      const idle = session._deviceRecovery === null && !session.recovering;
+      const done = controller.generation > oldGeneration || session.deviceFailure !== null ||
+        (${JSON.stringify(mode)} === "control" && performance.now() - started > 1500);
+      if (idle && done) {
+        settledMs = Math.round(performance.now() - started);
+        break;
+      }
+    }
+    const scene = window.__datovizWasmScene;
+    const current = controller.gpu?.device ?? null;
+    const statusNode = document.querySelector("#status");
+    const status = statusNode?.textContent ?? "";
+    const checks = {
+      settled: settledMs !== null,
+      generationAdvanced: controller.generation === oldGeneration + 1,
+      distinctDevice: current !== null && current !== old,
+      ownedPreserved: controller.owned === ownedBefore,
+      sceneOnCurrent: scene?.gpu?.device === current,
+      runtimeOnCurrent: scene?.runtime?.device === current,
+      runtimeNotOnLostDevice: scene?.runtime !== null && scene?.runtime?.device !== old,
+      noDeviceFailure: session.deviceFailure === null,
+      statusRendered: status.startsWith("Rendered") && !statusNode?.classList.contains("error"),
+    };
+    let readback = null;
+    try {
+      const rgba = await scene.captureRgba();
+      const data = rgba.data;
+      const colors = new Set();
+      let foreground = 0;
+      const step = Math.max(1, Math.floor(rgba.width / 160));
+      for (let y = 0; y < rgba.height; y += step) {
+        for (let x = 0; x < rgba.width; x += step) {
+          const i = 4 * (y * rgba.width + x);
+          colors.add(data[i] + "," + data[i + 1] + "," + data[i + 2]);
+          if (Math.abs(data[i] - data[0]) + Math.abs(data[i + 1] - data[1]) + Math.abs(data[i + 2] - data[2]) > 24) {
+            foreground++;
+          }
+        }
+      }
+      readback = { width: rgba.width, height: rgba.height, sampledColors: colors.size, foreground };
+    } catch (error) {
+      readback = { error: error instanceof Error ? error.message : String(error) };
+    }
+    checks.freshReadback = readback.error === undefined && readback.sampledColors > 1 && readback.foreground > 16;
+    const generationAfter = controller.generation;
+    try {
+      await session.recoverAfterRenderError(new Error("late obsolete failure"), { generation: oldGeneration });
+    } catch (error) {
+      // The legacy control path may reject here; the generation check below decides.
+    }
+    await session.renderQueue;
+    checks.lateFailureIgnored = controller.generation === generationAfter;
+    window.__datovizDeviceLossProbe = { old, replacement: current, generation: controller.generation };
+    return {
+      lossInfo, oldGeneration, generation: controller.generation, owned: controller.owned,
+      settledMs, status, readback, checks,
+      deviceFailure: session.deviceFailure?.message ?? null,
+    };
+  })()`);
+  requireOk(probe?.error === undefined, `${path}: device-loss probe failed: ${probe?.error}`);
+  let visible = null;
+  let visibleError = null;
+  try {
+    visible = await page.screenshotCanvas(afterPath);
+  } catch (error) {
+    visibleError = error.message;
+  }
+  let matchFraction = 0;
+  if (visible !== null) {
+    matchFraction = pngMatchFraction(before, decodePng(await readFile(afterPath), afterPath));
+  }
+  probe.checks.visibleAfterReplacement = visible !== null;
+  probe.checks.matchesPreLossFrame = matchFraction >= 0.95;
+  const failed = Object.entries(probe.checks).filter(([, ok]) => !ok).map(([name]) => name);
+  const result = { mode, ...probe, visible, visibleError, matchFraction, failed };
+  if (mode !== 'control') {
+    requireOk(failed.length === 0, `${path}: device-loss replacement failed ${failed.join(', ')}: ${JSON.stringify(result)}`);
+  } else {
+    // The control must fail on device identity, not only on incidental checks.
+    requireOk(
+      failed.includes('distinctDevice') && failed.includes('generationAdvanced'),
+      `${path}: legacy same-device rebuild was not rejected: ${JSON.stringify(result)}`,
+    );
+  }
+  return result;
+}
+
+// Check that later work ran on the replacement device recorded by smokeDeviceLoss().
+async function assertDeviceLossReplacementInUse(page, path) {
+  const state = await page.evaluate(`(() => {
+    const probe = window.__datovizDeviceLossProbe;
+    const session = window.__datovizWasmSession;
+    const scene = window.__datovizWasmScene;
+    if (!probe || !session || !scene) return { ok: false, reason: "missing probe state" };
+    return {
+      ok: scene.runtime?.device === probe.replacement && session._device?.generation === probe.generation &&
+        session.deviceFailure === null,
+      generation: session._device?.generation ?? null,
+    };
+  })()`);
+  requireOk(state.ok, `${path}: later work did not stay on the replacement device: ${JSON.stringify(state)}`);
+}
+
+// Page-side helpers shared by the device-loss scenarios.
+const DEVICE_LOSS_PAGE_HELPERS = `
+  const lossSettle = async (session, oldGeneration, started) => {
+    const deadline = performance.now() + 20000;
+    while (performance.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await session.renderQueue;
+      const controller = session._device;
+      if (session._deviceRecovery === null && !session.recovering &&
+          (controller.generation > oldGeneration || session.deviceFailure !== null)) {
+        return Math.round(performance.now() - started);
+      }
+    }
+    return null;
+  };
+  const lossReadback = async (scene) => {
+    try {
+      const rgba = await scene.captureRgba();
+      const data = rgba.data;
+      const colors = new Set();
+      let foreground = 0;
+      const step = Math.max(1, Math.floor(rgba.width / 160));
+      for (let y = 0; y < rgba.height; y += step) {
+        for (let x = 0; x < rgba.width; x += step) {
+          const i = 4 * (y * rgba.width + x);
+          colors.add(data[i] + "," + data[i + 1] + "," + data[i + 2]);
+          if (Math.abs(data[i] - data[0]) + Math.abs(data[i + 1] - data[1]) + Math.abs(data[i + 2] - data[2]) > 24) {
+            foreground++;
+          }
+        }
+      }
+      return { ok: colors.size > 1 && foreground > 16, sampledColors: colors.size, foreground };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  };
+  const lossStatusRendered = () => {
+    const node = document.querySelector("#status");
+    return (node?.textContent ?? "").startsWith("Rendered") && !node?.classList.contains("error");
+  };
+`;
+
+// Combined device-loss cases on a live route: animated, stress (resize/input/concurrent renders)
+// and borrowed. `mode` is "replace" (external GPUDevice.destroy()) or "gpu-crash".
+async function smokeDeviceLossScenario(page, baseUrl, path, scenario, mode, screenshotPath, debugPort) {
+  requireOk(['animated', 'stress', 'borrowed'].includes(scenario), `unknown device-loss scenario ${scenario}`);
+  requireOk(mode === 'replace' || mode === 'gpu-crash', `--device-loss-scenario needs --device-loss or --device-loss-gpu-crash`);
+  await page.navigate(`${baseUrl}${path}`);
+  const initialStatus = await page.waitFor(`(() => {
+    const status = document.querySelector("#status");
+    const text = status?.textContent ?? "";
+    if (status?.classList.contains("error")) return "ERROR: " + text;
+    return text.startsWith("Rendered ") && text;
+  })()`, 45000);
+  requireOk(!String(initialStatus).startsWith('ERROR:'), initialStatus);
+  if (scenario === 'animated') {
+    const animating = await page.waitFor(`(() => {
+      const scene = window.__datovizWasmScene;
+      const session = window.__datovizWasmSession;
+      return session?.demo?.animate === true && session.animationFrame !== 0 &&
+        (scene?.runtime?.packetFrameIndex ?? 0) > 3;
+    })()`, 15000);
+    requireOk(animating, `${path}: animated route did not animate before loss`);
+  }
+  if (scenario === 'borrowed') {
+    // Replace the page's owned session by a session on a caller-owned device. The caller wraps
+    // its own GPUDevice.destroy() to observe whether Datoviz ever calls it.
+    const setup = await page.evaluate(`(async () => {
+      const { WasmSceneSession } = await import("/web/wasm/session.js");
+      const { initWebGPU } = await import("/web/drp2/webgpu.js");
+      const live = window.__datovizWasmSession;
+      const demo = live.demo;
+      const logicalWidth = live.logicalWidth;
+      const logicalHeight = live.logicalHeight;
+      await live.destroy();
+      const canvas = document.querySelector("#viewport");
+      const statusNode = document.querySelector("#status");
+      const callerAcquire = async () => {
+        const gpu = Object.freeze(await initWebGPU(canvas, {}));
+        const device = gpu.device;
+        const externalDestroy = device.destroy.bind(device);
+        const record = { gpu, datovizDestroyCalls: 0, externalDestroy };
+        device.destroy = () => { record.datovizDestroyCalls++; externalDestroy(); };
+        return record;
+      };
+      const records = [await callerAcquire()];
+      const calls = [];
+      const session = new WasmSceneSession({
+        canvas, logicalWidth, logicalHeight, gpu: records[0].gpu,
+        status: (message, error) => {
+          statusNode.textContent = message;
+          statusNode.classList.toggle("error", error === true);
+        },
+        onScene: (scene) => { window.__datovizWasmScene = scene; },
+        replaceDevice: async (info) => {
+          calls.push({ generation: info.generation, reason: info.reason, signal: info.signal instanceof AbortSignal });
+          const record = await callerAcquire();
+          records.push(record);
+          return record.gpu;
+        },
+      });
+      window.__datovizWasmSession = session;
+      window.__datovizBorrowed = { records, calls };
+      await session.load(demo);
+      return { owned: session._device.owned, generation: session._device.generation };
+    })()`);
+    requireOk(setup.owned === false && setup.generation === 1, `${path}: borrowed session setup failed: ${JSON.stringify(setup)}`);
+  }
+  const beforePath = screenshotPath.replace('.png', `-before-${scenario}.png`);
+  const afterPath = screenshotPath.replace('.png', `-after-${scenario}-${mode}.png`);
+  let before = null;
+  if (scenario !== 'animated') {
+    await page.screenshotCanvas(beforePath);
+    before = decodePng(await readFile(beforePath), beforePath);
+  }
+  await page.evaluate(`(async () => {
+    const session = window.__datovizWasmSession;
+    await session.renderQueue;
+    const old = session._device.gpu.device;
+    window.__datovizLossErrors = [];
+    window.addEventListener("error", (event) => window.__datovizLossErrors.push(String(event.message)));
+    window.addEventListener("unhandledrejection", (event) => window.__datovizLossErrors.push(String(event.reason?.message ?? event.reason)));
+    window.__datovizScenarioSetup = {
+      old, oldGeneration: session._device.generation, started: performance.now(),
+      lost: old.lost.then((info) => ({ reason: info.reason, message: info.message })),
+    };
+    return true;
+  })()`);
+  if (mode === 'gpu-crash') {
+    await crashGpuProcess(debugPort);
+  } else if (scenario === 'borrowed') {
+    await page.evaluate(`(() => { window.__datovizBorrowed.records[0].externalDestroy(); return true; })()`);
+  } else {
+    await page.evaluate(`(() => { window.__datovizScenarioSetup.old.destroy(); return true; })()`);
+  }
+  const probe = await page.evaluate(`(async () => {
+    ${DEVICE_LOSS_PAGE_HELPERS}
+    const session = window.__datovizWasmSession;
+    const { old, oldGeneration, started } = window.__datovizScenarioSetup;
+    const canvas = document.querySelector("#viewport");
+    const scenario = ${JSON.stringify(scenario)};
+    let burst = null;
+    if (scenario === "stress") {
+      // Resize, pointer input and concurrent render requests while the loss is being handled.
+      const width = canvas.style.width;
+      const rect = canvas.getBoundingClientRect();
+      const rejected = [];
+      canvas.style.width = Math.round(rect.width * 0.8) + "px";
+      for (let i = 0; i < 3; i++) {
+        canvas.dispatchEvent(new PointerEvent("pointermove", {
+          clientX: rect.left + (0.3 + 0.1 * i) * rect.width, clientY: rect.top + 0.5 * rect.height,
+          pointerId: 1, bubbles: true,
+        }));
+        session.requestRender();
+        void session.render().catch((error) => rejected.push(error?.message ?? String(error)));
+      }
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      canvas.style.width = width;
+      session.requestRender();
+      burst = { rejected };
+    }
+    const lossInfo = await window.__datovizScenarioSetup.lost;
+    const settledMs = await lossSettle(session, oldGeneration, started);
+    const controller = session._device;
+    // Let resize-observer and render requests issued during recovery finish.
+    for (let i = 0; i < 10; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+    await session.renderQueue;
+    const scene = window.__datovizWasmScene;
+    const current = controller.gpu?.device ?? null;
+    const checks = {
+      settled: settledMs !== null,
+      generationAdvancedOnce: controller.generation === oldGeneration + 1,
+      distinctDevice: current !== null && current !== old,
+      sceneOnCurrent: scene?.gpu?.device === current,
+      runtimeOnCurrent: scene?.runtime?.device === current,
+      noDeviceFailure: session.deviceFailure === null,
+      statusRendered: lossStatusRendered(),
+    };
+    let animation = null;
+    if (scenario === "animated") {
+      // Exactly one animation loop: about one render per animation frame on the new device.
+      const render = session.render;
+      let renders = 0;
+      session.render = function (...args) { renders++; return render.apply(this, args); };
+      const frame0 = scene.runtime?.packetFrameIndex ?? 0;
+      for (let i = 0; i < 60; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+      const frame1 = scene.runtime?.packetFrameIndex ?? 0;
+      session.render = render;
+      animation = { renders, frames: frame1 - frame0, animationFrame: session.animationFrame };
+      checks.animationResumed = session.animationFrame !== 0 && frame1 - frame0 >= 20;
+      checks.singleAnimationLoop = renders >= 20 && renders <= 75;
+      checks.runtimeStillOnCurrent = scene.runtime?.device === current;
+    }
+    let borrowed = null;
+    if (scenario === "borrowed") {
+      const { records, calls } = window.__datovizBorrowed;
+      borrowed = {
+        calls,
+        datovizDestroyCalls: records.map((record) => record.datovizDestroyCalls),
+        owned: controller.owned,
+      };
+      checks.stillBorrowed = controller.owned === false;
+      checks.callbackOnce = calls.length === 1 && calls[0].generation === oldGeneration && calls[0].signal;
+      checks.replacementIsCallerDevice = records.length === 2 && current === records[1].gpu.device;
+      checks.datovizNeverDestroyed = records.every((record) => record.datovizDestroyCalls === 0);
+    }
+    const readback = await lossReadback(scene);
+    checks.freshReadback = readback.ok;
+    checks.noUnhandledErrors = window.__datovizLossErrors.length === 0;
+    window.__datovizScenarioState = { generation: controller.generation };
+    return {
+      scenario, lossInfo, oldGeneration, generation: controller.generation, settledMs, checks,
+      animation, borrowed, burst, readback, errors: window.__datovizLossErrors,
+      deviceFailure: session.deviceFailure?.message ?? null,
+    };
+  })()`);
+  let matchFraction = null;
+  if (before !== null) {
+    try {
+      await page.screenshotCanvas(afterPath);
+      matchFraction = pngMatchFraction(before, decodePng(await readFile(afterPath), afterPath));
+      probe.visibleError = null;
+    } catch (error) {
+      matchFraction = 0;
+      probe.visibleError = error.message;
+    }
+    probe.checks.visibleAfterReplacement = probe.visibleError === null;
+    probe.checks.matchesPreLossFrame = matchFraction >= 0.95;
+  }
+  if (scenario === 'borrowed') {
+    // Disposal detaches a borrowed device without destroying it.
+    const disposed = await page.evaluate(`(async () => {
+      const session = window.__datovizWasmSession;
+      await session.destroy();
+      return window.__datovizBorrowed.records.map((record) => record.datovizDestroyCalls);
+    })()`);
+    probe.borrowed.destroyCallsAfterDispose = disposed;
+    probe.checks.disposeKeepsBorrowed = disposed.every((count) => count === 0);
+  }
+  const failed = Object.entries(probe.checks).filter(([, ok]) => !ok).map(([name]) => name);
+  const result = { mode, ...probe, matchFraction, failed };
+  requireOk(failed.length === 0, `${path}: device-loss ${scenario} failed ${failed.join(', ')}: ${JSON.stringify(result)}`);
+  return { initialStatus, deviceLoss: result };
+}
+
+// Content identity of the prebuilt WASM payload the browser loaded.
+async function wasmPayloadIdentity() {
+  const identity = {};
+  for (const name of ['datoviz_wasm_scene.mjs', 'datoviz_wasm_scene.wasm', 'datoviz_wasm_scene.data']) {
+    const file = resolve(root, 'build-wasm-scene/wasm', name);
+    if (existsSync(file)) {
+      identity[name] = createHash('sha256').update(await readFile(file)).digest('hex');
+    }
+  }
+  return identity;
+}
+
 async function smokeWasmPage(
   page,
   baseUrl,
@@ -676,6 +1181,7 @@ async function smokeWasmPage(
   expectedStatus,
   screenshotPath,
   expectedLimitations = [],
+  options = {},
 ) {
   await page.navigate(`${baseUrl}${path}`);
   requireOk(
@@ -695,6 +1201,14 @@ async function smokeWasmPage(
     width: CAPTURE_CANVAS_WIDTH,
     height: CAPTURE_CANVAS_HEIGHT,
   });
+  let deviceLoss = null;
+  if (options.deviceLoss) {
+    deviceLoss = await smokeDeviceLoss(page, path, screenshotPath, options.deviceLoss, options.debugPort ?? null);
+    if (options.deviceLoss === 'control') {
+      await assertWasmPageDisposed(page, path);
+      return { initialStatus, deviceLoss };
+    }
+  }
   const usesPacketRuntime = await page.evaluate(`(() => {
     const scene = window.__datovizWasmScene;
     return scene?.runtime?.stream?.name === "drp2_packet_set";
@@ -705,6 +1219,11 @@ async function smokeWasmPage(
     if (scene === undefined || scene === null || scene.scene === 0 || scene.runtime === null) {
       return "missing live scene";
     }
+    // This probe drives the runtime directly, so the session must not execute concurrently.
+    const session = window.__datovizWasmSession;
+    session?.stopAnimationLoop();
+    await session?.renderQueue;
+    await scene._runtimeExecution;
     const cloneSpan = (span) => ({
       packet: new Uint8Array(span.packet),
       arena: new Uint8Array(span.arena),
@@ -869,9 +1388,12 @@ async function smokeWasmPage(
   })()`, 15000);
   requireOk(!String(interactiveStatus).startsWith('ERROR:'), interactiveStatus);
   await page.screenshotCanvas(screenshotPath.replace('.png', '-interactive.png'));
+  if (deviceLoss !== null) {
+    await assertDeviceLossReplacementInUse(page, path);
+  }
   await assertWasmPageDisposed(page, path);
   assertNoBrowserErrors(page, path);
-  return { initialStatus, interactiveStatus };
+  return { initialStatus, interactiveStatus, ...(deviceLoss !== null ? { deviceLoss } : {}) };
 }
 
 async function smokeAnimatedWasmPage(
@@ -950,7 +1472,9 @@ async function smokeAnimatedWasmPage(
         const device = scene.gpu.device;
         const present = scene.runtime.state.browserPresent;
         const record = present.current;
-        const resources = present.resources;
+        // Presentation resources are keyed by canvas format, target and transparency.
+        const resources = present.resources.get(
+          scene.gpu.format + ":page:" + (scene.runtime.state.transparentOutput === true));
         const width = record.width, height = record.height;
         const bytesPerRow = Math.ceil(width * 4 / 256) * 256;
         const target = device.createTexture({size: [width, height], format: scene.gpu.format,
@@ -1016,7 +1540,7 @@ async function smokeAnimatedWasmPage(
   return { initialStatus, initialFrame };
 }
 
-async function smokeQueryWasmPage(page, baseUrl, scenario, screenshotPath) {
+async function smokeQueryWasmPage(page, baseUrl, scenario, screenshotPath, options = {}) {
   const path = scenario.path ?? `/examples/webgpu/examples.html?demo=${scenario.demo}`;
   await page.navigate(`${baseUrl}${path}`);
   requireOk(
@@ -1032,6 +1556,14 @@ async function smokeQueryWasmPage(page, baseUrl, scenario, screenshotPath) {
   requireOk(!String(initialStatus).startsWith('ERROR:'), initialStatus);
   await assertWasmAssetLoading(page, path);
   await page.screenshotCanvas(screenshotPath);
+  let deviceLoss = null;
+  if (options.deviceLoss) {
+    deviceLoss = await smokeDeviceLoss(page, path, screenshotPath, options.deviceLoss, options.debugPort ?? null);
+    if (options.deviceLoss === 'control') {
+      await assertWasmPageDisposed(page, path);
+      return { initialStatus, deviceLoss };
+    }
+  }
 
   const queryDelivery = await page.waitFor(`(async () => {
     let stage = "start";
@@ -1226,9 +1758,13 @@ async function smokeQueryWasmPage(page, baseUrl, scenario, screenshotPath) {
       `${path}: arcball drag emitted a scenario click (${pointerTypes.join(',')})`,
     );
   }
+  if (deviceLoss !== null) {
+    // The hover query, its readback and the resolved frame all ran after replacement.
+    await assertDeviceLossReplacementInUse(page, path);
+  }
   await assertWasmPageDisposed(page, path);
   assertNoBrowserErrors(page, path);
-  return { initialStatus, queryDelivery };
+  return { initialStatus, queryDelivery, ...(deviceLoss !== null ? { deviceLoss } : {}) };
 }
 
 async function smokeWasmDashboard(page, baseUrl) {
@@ -1381,14 +1917,29 @@ async function main() {
       requireOk(route !== undefined, `unknown filtered WebGPU route: ${routeFilter}`);
       const path = `/examples/webgpu/live.html?id=${routeFilter}`;
       const screenshot = join(artifactsDir, `webgpu_live_${routeFilter}.png`);
+      requireOk(
+        deviceLossMode === null || route.kind !== 'animated' || deviceLossScenario === 'animated',
+        `--device-loss covers static and query routes; use --device-loss-scenario=animated for ${routeFilter}`,
+      );
+      requireOk(
+        deviceLossScenario === null || (deviceLossScenario === 'animated') === (route.kind === 'animated'),
+        `--device-loss-scenario=${deviceLossScenario} does not match the ${route.kind ?? 'static'} route ${routeFilter}`,
+      );
+      const smokeOptions = deviceLossMode !== null
+        ? { deviceLoss: deviceLossMode, debugPort: chrome.debugPort } : {};
       let result = null;
       try {
-        if (route.kind === 'query') {
+        if (deviceLossScenario !== null) {
+          result = await smokeDeviceLossScenario(
+            page, baseUrl, path, deviceLossScenario, deviceLossMode, screenshot, chrome.debugPort,
+          );
+        } else if (route.kind === 'query') {
           result = await smokeQueryWasmPage(
             page,
             baseUrl,
             { path, scenarioId: routeFilter, ...route },
             screenshot,
+            smokeOptions,
           );
         } else if (route.kind === 'animated') {
           result = await smokeAnimatedWasmPage(
@@ -1408,10 +1959,12 @@ async function main() {
             `Rendered ${route.label}`,
             screenshot,
             route.limitations,
+            smokeOptions,
           );
         }
       } catch (error) {
-        if (!isSkippableWebGpuInstanceLoss(error.message)) {
+        // A skipped route is never device-loss evidence.
+        if (deviceLossMode !== null || !isSkippableWebGpuInstanceLoss(error.message)) {
           throw error;
         }
         console.log(
@@ -1422,6 +1975,14 @@ async function main() {
         return;
       }
       console.log(passLine(`filtered live ${routeFilter}: ${result.initialStatus}`));
+      if (result.deviceLoss) {
+        const loss = result.deviceLoss;
+        console.log(passLine(
+          `device loss ${loss.mode}${loss.scenario ? ` ${loss.scenario}` : ''} ${routeFilter}: ` +
+            `generation ${loss.oldGeneration}->${loss.generation}, ` +
+            `match=${loss.matchFraction === null ? 'n/a' : loss.matchFraction.toFixed(3)}, failed=[${loss.failed.join(', ')}]`,
+        ));
+      }
       for (const item of result.queryDelivery?.observed ?? []) {
         console.log(
           `  ${item.label}: request=${item.requestId} status=${item.status} visual=${item.visualId} ` +
@@ -1434,6 +1995,20 @@ async function main() {
           ? (route.kind === 'animated' ? 'rendering, animation advancement, pointer continuity and teardown' : 'rendering, packet lifecycle, resize, drag/wheel and teardown; route-specific semantics not asserted')
           : 'existing named route assertions',
         result,
+        ...(deviceLossMode !== null ? {
+          deviceLoss: {
+            mode: deviceLossMode,
+            scenario: deviceLossScenario,
+            browser: { version: chrome.version, args: chrome.args, gpuBackend, gpu: chrome.systemInfo?.gpu ?? null },
+            adapter: await page.evaluate(`(async () => {
+              const adapter = await navigator.gpu.requestAdapter();
+              const info = adapter?.info ?? {};
+              return { vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description };
+            })()`),
+            wasmPayloadSha256: await wasmPayloadIdentity(),
+            wasmPayloadNote: 'prebuilt build-wasm-scene payload loaded from disk; not built by this run',
+          },
+        } : {}),
       }, null, 2));
       return;
     }
