@@ -154,11 +154,9 @@ try {
         device.addEventListener('uncapturederror', (event) => uncaptured.push(event.error.message));
         let lost = null;
         device.lost.then((info) => { lost = info.message || info.reason || 'lost'; });
-        // Production capabilities, plus core r32float when context.js does not list it yet
-        // (GTAO surface depth and visibility products; see the R06 context.js handoff).
+        // Unmodified production capabilities: GTAO must pass the real r32float preflight.
         const capabilities = runtimeCapabilities(device, format, adapter);
-        const r32floatAdded = !capabilities.supported_texture_formats.includes('r32float');
-        if (r32floatAdded) capabilities.supported_texture_formats.push('r32float');
+        const r32floatListed = capabilities.supported_texture_formats.includes('r32float');
         const runtime = new Drp2WebGpuRuntime(device, context, format, {
           canvas, capabilities, browserPresentFormat: 'rgba16float',
         });
@@ -182,12 +180,13 @@ try {
         }
         const validation = [...uncaptured, ...(lost ? [lost] : [])].join('; ') || null;
         runtime.destroy();
-        return { width, height, data, failure, validation, r32floatAdded,
+        return { width, height, data, failure, validation, r32floatListed,
           adapter: adapter.info ? { vendor: adapter.info.vendor, architecture: adapter.info.architecture,
             description: adapter.info.description } : null };
       })()`);
       result.cases[name].adapter = capture.adapter;
-      result.cases[name].r32floatCapabilityAdded = capture.r32floatAdded;
+      result.cases[name].r32floatListedByProduction = capture.r32floatListed;
+      if (!capture.r32floatListed) throw new Error(`${name}: production capabilities omit r32float`);
       if (capture.failure || capture.validation) {
         throw new Error(`${name}: ${capture.failure ?? ''} ${capture.validation ?? ''}`);
       }
@@ -210,6 +209,41 @@ try {
     result.checks.push({ id, status: pass ? 'PASS' : 'FAIL', ...detail });
     console.log(`${pass ? 'PASS' : 'FAIL'} ${id} ${JSON.stringify(detail)}`);
   };
+  // Negative control: the same GTAO stream must fail the preflight without r32float, so the
+  // passing cases above depend on the production capability declaration.
+  {
+    const page = await createPage(chrome.debugPort);
+    try {
+      await page.navigate(`${baseUrl}/testing/browser/blank.html`);
+      const rejection = await page.evaluate(`(async () => {
+        const { Drp2WebGpuRuntime } = await import('/web/drp2/webgpu.js');
+        const { runtimeCapabilities } = await import('/web/drp2/context.js');
+        const adapter = await navigator.gpu.requestAdapter();
+        const device = await adapter.requestDevice();
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = ${size};
+        const context = canvas.getContext('webgpu');
+        const format = navigator.gpu.getPreferredCanvasFormat();
+        context.configure({ device, format, alphaMode: 'opaque' });
+        const capabilities = runtimeCapabilities(device, format, adapter);
+        capabilities.supported_texture_formats =
+          capabilities.supported_texture_formats.filter((value) => value !== 'r32float');
+        const runtime = new Drp2WebGpuRuntime(device, context, format, {
+          canvas, capabilities, browserPresentFormat: 'rgba16float',
+        });
+        let message = null;
+        try { await runtime.load(JSON.parse(${JSON.stringify(streams.ambient_on)})); }
+        catch (error) { message = String(error?.message ?? error); }
+        runtime.destroy();
+        device.destroy();
+        return message;
+      })()`);
+      check('capability-r32float-required',
+        typeof rejection === 'string' && rejection.includes('r32float'), { rejection });
+    } finally {
+      page.close();
+    }
+  }
   const magenta = [255, 0, 255], cyan = [0, 255, 255];
   const w = webgpu;
   // Slice test 1: ambient-only lighting changes with GTAO.
