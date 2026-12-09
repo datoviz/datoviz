@@ -260,6 +260,19 @@ uint64_t _scene_panel_public_id(const DvzFigure* figure, const DvzPanel* panel);
 
 void _scene_request_apply_mvp(const DvzPanel* panel, const vec2 request_ndc, DvzMVP* out);
 
+bool _scene_query_frame_rect(
+    const DvzFigure* figure, const DvzPanel* panel, bool plot, DvzPanelDesc* out);
+
+bool _scene_query_rect_ndc(
+    const DvzFigure* figure, const DvzPanel* panel, DvzPanelDesc rect, const vec2 panel_ndc,
+    vec2 out_ndc);
+
+const DvzPanelAttach* _scene_query_visual_attach(const DvzPanel* panel, const DvzVisual* visual);
+
+void _scene_query_attachment_frame(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach,
+    const vec2 request_ndc, DvzMVP* mvp);
+
 void _scene_request_visual_mvp(
     const DvzPanel* panel, const DvzVisual* visual, const vec2 request_ndc, DvzMVP* out);
 
@@ -365,7 +378,8 @@ void _dvz_scene_query_apply_render_state(
 
 void _dvz_scene_query_apply_identity_state(
     DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual, uint32_t slot,
-    const vec2 request_ndc, uint32_t target_width, uint32_t target_height, uint32_t token_flags);
+    const vec2 request_ndc, bool panel_frame, uint32_t target_width, uint32_t target_height,
+    uint32_t token_flags);
 
 void _dvz_scene_query_resource_id(
     const DvzSceneQueryBuildContext* ctx, const char* suffix, char* out, size_t out_size);

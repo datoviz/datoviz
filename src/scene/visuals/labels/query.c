@@ -225,19 +225,12 @@ static bool _labels_query_visual_uv(
         return false;
     const float* position = (const float*)pos_attr->data;
 
-    const DvzPanelAttach* attach = NULL;
-    for (uint32_t i = 0; i < panel->visual_count; i++)
-    {
-        if (panel->visuals[i].visual == visual)
-        {
-            attach = &panel->visuals[i];
-            break;
-        }
-    }
-
+    const DvzPanelAttach* attach = _scene_query_visual_attach(panel, visual);
     DvzMVP mvp = {0};
     if (attach == NULL || !_scene_panel_attachment_mvp(panel, visual, attach, NULL, &mvp))
         _scene_panel_apply_mvp(panel, &mvp);
+    // Project into the panel frame of the request, through the attachment viewport and clip.
+    _scene_query_attachment_frame(panel, visual, attach, request_ndc, &mvp);
 
     const DvzVisualAttr* extent_attr = NULL;
     if (_labels_query_attr(visual, "extent", sizeof(vec2), &extent_attr))

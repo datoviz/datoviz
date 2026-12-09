@@ -700,8 +700,8 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
                           (slot->blocker ? DVZ_SCENE_QUERY_TOKEN_BLOCKER_BIT : 0u);
         }
         _dvz_scene_query_apply_identity_state(
-            plan, pending->panel, slot->visual, slot->node_slot, request_ndc, pass->target_width,
-            pass->target_height, token_flags);
+            plan, pending->panel, slot->visual, slot->node_slot, request_ndc, true,
+            pass->target_width, pass->target_height, token_flags);
     }
     ok = ok && _dvz_scene_query_plan_append_readback_format(
                    plan, pending->request.request_id, pass->payload_format);
