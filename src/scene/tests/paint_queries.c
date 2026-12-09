@@ -904,12 +904,13 @@ typedef struct
 
 
 /**
- * Create a scene with one padded sub-panel; paint uses data coordinates.
+ * Create a sub-panel fixture with optional padding around its plot rectangle.
  *
  * @param fx output fixture
+ * @param reserve padding in pixels, or NULL for none
  * @return 0 on success
  */
-static int _pq_scene_sub(PqFixture* fx)
+static int _pq_scene_sub_reserve(PqFixture* fx, const DvzPanelReserve* reserve)
 {
     *fx = (PqFixture){0};
     fx->scene = dvz_scene();
@@ -918,13 +919,26 @@ static int _pq_scene_sub(PqFixture* fx)
     ANN(fx->figure);
     fx->panel = dvz_panel(fx->figure, &PQ_SUBPANEL);
     ANN(fx->panel);
-    AT(dvz_panel_set_padding(
-           fx->panel, &(DvzPanelReserve){
-                          .left_px = 6.0f, .right_px = 9.0f, .bottom_px = 5.0f, .top_px = 7.0f}) ==
-       DVZ_OK);
+    if (reserve != NULL)
+        AT(dvz_panel_set_padding(fx->panel, reserve) == DVZ_OK);
     AT(dvz_panel_set_background_color(fx->panel, (DvzColor){12, 14, 16, 255}) == DVZ_OK);
     fx->request_id = 1;
     return 0;
+}
+
+
+
+/**
+ * Create a scene with one padded sub-panel; paint uses data coordinates.
+ *
+ * @param fx output fixture
+ * @return 0 on success
+ */
+static int _pq_scene_sub(PqFixture* fx)
+{
+    const DvzPanelReserve reserve = {
+        .left_px = 6.0f, .right_px = 9.0f, .bottom_px = 5.0f, .top_px = 7.0f};
+    return _pq_scene_sub_reserve(fx, &reserve);
 }
 
 
@@ -996,6 +1010,66 @@ static int _pq_build_data(PqFixture* fx, PqRoles* roles)
         .blend_role = -1,
     };
     return 0;
+}
+
+
+
+/* World (non-paint) points in data coordinates; colors are distinct from the background. */
+static const DvzColor PQ_POINT_COLORS[4] = {
+    {230, 40, 40, 255}, {40, 230, 40, 255}, {40, 40, 230, 255}, {230, 230, 40, 255}};
+
+
+
+/**
+ * Four data-space points with item queries, in a sub-panel with or without padding.
+ *
+ * In the zoomed view, points 0 and 2 straddle the plot boundary: their visible part is clipped
+ * at the plot rectangle, so requests in the padding beside them must miss.
+ *
+ * @param fx fixture
+ * @param roles output roles
+ * @param padded whether the panel reserves a large asymmetric padding
+ * @return 0 on success
+ */
+static int _pq_build_points(PqFixture* fx, PqRoles* roles, bool padded)
+{
+    const DvzPanelReserve reserve = {
+        .left_px = 22.0f, .right_px = 7.0f, .bottom_px = 17.0f, .top_px = 5.0f};
+    AT(_pq_scene_sub_reserve(fx, padded ? &reserve : NULL) == 0);
+    DvzVisual* point = dvz_point(fx->scene, 0);
+    ANN(point);
+    const vec3 positions[4] = {
+        {2.55f, 3.6f, 0.0f}, {5.0f, 5.5f, 0.0f}, {7.45f, 8.4f, 0.0f}, {3.5f, 7.0f, 0.0f}};
+    const float sizes[4] = {16.0f, 14.0f, 16.0f, 12.0f};
+    AT(dvz_visual_set_data(point, "position", positions, 4) == 0);
+    AT(dvz_visual_set_data(point, "color", PQ_POINT_COLORS, 4) == 0);
+    AT(dvz_visual_set_data(point, "diameter_px", sizes, 4) == 0);
+    DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+    attach.coord_space = DVZ_VISUAL_COORD_DATA;
+    AT(dvz_panel_add_visual(fx->panel, point, &attach) == DVZ_OK);
+    dvz_visual_set_query_capabilities(point, DVZ_QUERY_CAPABILITY_ITEM);
+    *roles = (PqRoles){.count = 4, .blend_role = -1};
+    for (uint32_t k = 0; k < 4; k++)
+    {
+        roles->color[k] = PQ_POINT_COLORS[k];
+        roles->visual[k] = point;
+        roles->region[k] = k;
+        roles->id[k] = k;
+        roles->aa[k] = true;
+    }
+    return 0;
+}
+
+/** Padded points scene (see `_pq_build_points`). */
+static int _pq_build_points_padded(PqFixture* fx, PqRoles* roles)
+{
+    return _pq_build_points(fx, roles, true);
+}
+
+/** Unpadded points scene (see `_pq_build_points`). */
+static int _pq_build_points_unpadded(PqFixture* fx, PqRoles* roles)
+{
+    return _pq_build_points(fx, roles, false);
 }
 
 
@@ -1208,6 +1282,47 @@ static int test_paint_queries_data_space_clipped(TstContext* suite, const TstCas
 
 
 /**
+ * World item queries agree with the visible frame in padded and unpadded panels.
+ *
+ * Data-space points render in the plot rectangle inside the padding. Each view (full domain,
+ * then a pan and zoom clipping two points at the plot edge) must answer the visible point at
+ * every sampled pixel, and miss on the background, the padding and clipped parts.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return 0 on success
+ */
+static int test_world_queries_padded_viewport(TstContext* suite, const TstCase* item)
+{
+    ANN(item);
+    const PqBuild builds[2] = {_pq_build_points_unpadded, _pq_build_points_padded};
+    for (uint32_t b = 0; b < 2; b++)
+    {
+        for (uint32_t variant = 0; variant < 2; variant++)
+        {
+            PqStats s = {0};
+            bool skipped = false;
+            AT(_pq_agree(suite, builds[b], _pq_view_domain, variant, variant, 2, &s, &skipped) ==
+               0);
+            if (skipped)
+                return 0;
+            log_info(
+                "world padded-viewport agreement (padded %u, view %u): points=%u/%u/%u/%u "
+                "bg=%u bg_hits=%u",
+                b, variant, s.role[0], s.role[1], s.role[2], s.role[3], s.background,
+                s.background_hit);
+            for (uint32_t k = 0; k < 4; k++)
+                AT(s.role[k] > 0);
+            AT(s.background > 0);
+            AT(s.background_hit * 10 < s.role[0] + s.role[1] + s.role[2] + s.role[3]);
+        }
+    }
+    return 0;
+}
+
+
+
+/**
  * A view change right before the query is answered from the new view.
  *
  * @param suite test context
@@ -1296,6 +1411,8 @@ void _test_paint_queries_register(TstSuite* suite, const char* tags)
         suite, "paint_queries_view_freshness", test_paint_queries_view_freshness, tags);
     _test_scientific_add_gpu_case(
         suite, "paint_queries_aa_boundary", test_paint_queries_aa_boundary, tags);
+    _test_scientific_add_gpu_case(
+        suite, "world_queries_padded_viewport", test_world_queries_padded_viewport, tags);
 #else
     (void)tags;
 #endif

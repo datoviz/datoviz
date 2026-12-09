@@ -472,56 +472,6 @@ static bool _paint_collect(
 
 
 /**
- * Return the pixel rectangle of one panel frame, snapped like the renderer's viewport and
- * scissor (nearest integer edges on the figure grid).
- *
- * @param figure the figure
- * @param panel the panel
- * @param plot whether the plot rectangle (inside padding) is requested
- * @param out output rectangle in figure pixels, top-left origin
- * @return whether the rectangle is non-empty
- */
-static bool _paint_rect(const DvzFigure* figure, const DvzPanel* panel, bool plot, DvzPanelDesc* out)
-{
-    const DvzPanelDesc f = plot ? _scene_panel_plot_desc(panel) : panel->desc;
-    const double w = (double)figure->width, h = (double)figure->height;
-    const double x0 = floor(f.x * w + 0.5), x1 = floor((f.x + f.width) * w + 0.5);
-    const double y0 = floor(f.y * h + 0.5), y1 = floor((f.y + f.height) * h + 0.5);
-    *out = (DvzPanelDesc){
-        .x = (float)x0, .y = (float)y0, .width = (float)(x1 - x0), .height = (float)(y1 - y0)};
-    return out->width > 0 && out->height > 0;
-}
-
-
-
-/**
- * Map a panel-NDC request into one pixel rectangle's NDC.
- *
- * @param figure the figure
- * @param panel the panel
- * @param rect target rectangle in figure pixels
- * @param panel_ndc request in panel NDC
- * @param out_ndc output request in rectangle NDC
- * @return whether the request lies inside the rectangle
- */
-static bool _paint_rect_ndc(
-    const DvzFigure* figure, const DvzPanel* panel, DvzPanelDesc rect, const vec2 panel_ndc,
-    vec2 out_ndc)
-{
-    const double fx =
-        (panel->desc.x + 0.5 * (panel_ndc[0] + 1.0) * panel->desc.width) * figure->width;
-    const double fy =
-        (panel->desc.y + 0.5 * (1.0 - panel_ndc[1]) * panel->desc.height) * figure->height;
-    const double u = (fx - rect.x) / rect.width;
-    const double v = (fy - rect.y) / rect.height;
-    out_ndc[0] = (float)(2.0 * u - 1.0);
-    out_ndc[1] = (float)(1.0 - 2.0 * v);
-    return u >= 0.0 && u < 1.0 && v >= 0.0 && v < 1.0;
-}
-
-
-
-/**
  * Resolve the shared viewport of the selected paint and drop roles clipped at the request.
  *
  * Paint renders in its attachment viewport (the plot rectangle for data and view coordinates)
@@ -542,9 +492,9 @@ static DvzSceneQueryIdentityStep _paint_frame(
     {
         DvzPanelDesc clip = {0};
         vec2 ndc = {0};
-        if (!_paint_rect(
+        if (!_scene_query_frame_rect(
                 pass->figure, panel, slots[i].clip_rect == DVZ_FRAME_PLAN_CLIP_RECT_PLOT, &clip) ||
-            !_paint_rect_ndc(pass->figure, panel, clip, panel_ndc, ndc))
+            !_scene_query_rect_ndc(pass->figure, panel, clip, panel_ndc, ndc))
             continue;
         slots[kept++] = slots[i];
     }
@@ -564,9 +514,10 @@ static DvzSceneQueryIdentityStep _paint_frame(
         }
     }
     DvzPanelDesc rect = {0};
-    if (!_paint_rect(pass->figure, panel, viewport == DVZ_FRAME_PLAN_VIEWPORT_PLOT, &rect))
+    if (!_scene_query_frame_rect(
+            pass->figure, panel, viewport == DVZ_FRAME_PLAN_VIEWPORT_PLOT, &rect))
         return DVZ_SCENE_QUERY_IDENTITY_DECLINED;
-    (void)_paint_rect_ndc(pass->figure, panel, rect, panel_ndc, pass->request_ndc);
+    (void)_scene_query_rect_ndc(pass->figure, panel, rect, panel_ndc, pass->request_ndc);
     pass->target_width = (uint32_t)rect.width;
     pass->target_height = (uint32_t)rect.height;
     return DVZ_SCENE_QUERY_IDENTITY_READY;
@@ -761,7 +712,7 @@ DvzSceneQueryIdentityStep _dvz_scene_query_paint_build(
         if (ok)
             _dvz_scene_query_apply_identity_state(
                 plan, pending->panel, slots[i].visual, slots[i].node_slot, pass->request_ndc,
-                pass->target_width, pass->target_height, 0);
+                false, pass->target_width, pass->target_height, 0);
     }
     DvzFramePlanNode* node = ok ? dvz_frame_plan_last_render_node(plan) : NULL;
     ok = ok && node != NULL && _paint_node_spans(node, slots, count) &&

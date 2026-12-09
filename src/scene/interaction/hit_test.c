@@ -14,12 +14,14 @@
 /*  Includes                                                                                     */
 /*************************************************************************************************/
 
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 
 #include "datoviz/math/_cglm.h"
 #include "_assertions.h"
 #include "_scene.h"
+#include "frame_plan/emit.h"
 #include "query/internal.h"
 
 
@@ -131,6 +133,155 @@ void _scene_request_apply_mvp(const DvzPanel* panel, const vec2 request_ndc, Dvz
 
 
 /**
+ * Return the pixel rectangle of one panel frame, snapped like the renderer's viewport and
+ * scissor (nearest integer edges on the figure grid).
+ *
+ * @param figure the figure
+ * @param panel the panel
+ * @param plot whether the plot rectangle (inside padding) is requested
+ * @param out output rectangle in figure pixels, top-left origin
+ * @return whether the rectangle is non-empty
+ */
+bool _scene_query_frame_rect(
+    const DvzFigure* figure, const DvzPanel* panel, bool plot, DvzPanelDesc* out)
+{
+    ANN(figure);
+    ANN(panel);
+    ANN(out);
+    const DvzPanelDesc f = plot ? _scene_panel_plot_desc(panel) : panel->desc;
+    const double w = (double)figure->width, h = (double)figure->height;
+    const double x0 = floor(f.x * w + 0.5), x1 = floor((f.x + f.width) * w + 0.5);
+    const double y0 = floor(f.y * h + 0.5), y1 = floor((f.y + f.height) * h + 0.5);
+    *out = (DvzPanelDesc){
+        .x = (float)x0, .y = (float)y0, .width = (float)(x1 - x0), .height = (float)(y1 - y0)};
+    return out->width > 0 && out->height > 0;
+}
+
+
+
+/**
+ * Map a panel-NDC request into one pixel rectangle's NDC.
+ *
+ * @param figure the figure
+ * @param panel the panel
+ * @param rect target rectangle in figure pixels
+ * @param panel_ndc request in panel NDC
+ * @param out_ndc output request in rectangle NDC, or NULL
+ * @return whether the request lies inside the rectangle
+ */
+bool _scene_query_rect_ndc(
+    const DvzFigure* figure, const DvzPanel* panel, DvzPanelDesc rect, const vec2 panel_ndc,
+    vec2 out_ndc)
+{
+    ANN(figure);
+    ANN(panel);
+    ANN(panel_ndc);
+    if (!(rect.width > 0) || !(rect.height > 0))
+        return false;
+    const double fx =
+        (panel->desc.x + 0.5 * (panel_ndc[0] + 1.0) * panel->desc.width) * figure->width;
+    const double fy =
+        (panel->desc.y + 0.5 * (1.0 - panel_ndc[1]) * panel->desc.height) * figure->height;
+    const double u = (fx - rect.x) / rect.width;
+    const double v = (fy - rect.y) / rect.height;
+    if (out_ndc != NULL)
+    {
+        out_ndc[0] = (float)(2.0 * u - 1.0);
+        out_ndc[1] = (float)(1.0 - 2.0 * v);
+    }
+    return u >= 0.0 && u < 1.0 && v >= 0.0 && v < 1.0;
+}
+
+
+
+/**
+ * Return the attachment of one visual in a panel.
+ *
+ * @param panel the panel
+ * @param visual the visual, or NULL
+ * @return the attachment, or NULL when the visual is absent
+ */
+const DvzPanelAttach* _scene_query_visual_attach(const DvzPanel* panel, const DvzVisual* visual)
+{
+    ANN(panel);
+    if (visual == NULL)
+        return NULL;
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+    {
+        if (panel->visuals[i].visual == visual)
+            return &panel->visuals[i];
+    }
+    return NULL;
+}
+
+
+
+/**
+ * Express one attachment's clip space in the panel query frame.
+ *
+ * The renderer draws each attachment in its own viewport (the plot rectangle inside the padding
+ * for data and view coordinates) and scissors it to its clip rectangle. Queries rasterize in a
+ * panel-sized frame, so this maps the attachment viewport onto the panel and pushes the whole
+ * attachment outside the frame when its clip rectangle excludes the request.
+ *
+ * @param panel the panel receiving the query
+ * @param visual the queried visual
+ * @param attach the visual attachment
+ * @param request_ndc request coordinate in panel-local NDC
+ * @param mvp attachment MVP, updated in place
+ */
+void _scene_query_attachment_frame(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach,
+    const vec2 request_ndc, DvzMVP* mvp)
+{
+    ANN(panel);
+    ANN(request_ndc);
+    ANN(mvp);
+    const DvzFigure* figure = panel->figure;
+    if (figure == NULL || visual == NULL || attach == NULL || figure->width == 0 ||
+        figure->height == 0)
+        return;
+
+    DvzPanelDesc clip = {0};
+    const bool plot_clip =
+        _scene_visual_clip_rect(panel, visual, attach) == DVZ_FRAME_PLAN_CLIP_RECT_PLOT;
+    if (!_scene_query_frame_rect(figure, panel, plot_clip, &clip) ||
+        !_scene_query_rect_ndc(figure, panel, clip, request_ndc, NULL))
+    {
+        // Scissored at the request: every vertex lands far right of the frame and is clipped.
+        for (uint32_t col = 0; col < 4; col++)
+            mvp->proj[col][0] = 64.0f * mvp->proj[col][3];
+        return;
+    }
+
+    const DvzFramePlanViewportRect selection = _scene_visual_viewport_rect(panel, visual, attach);
+    if (selection == DVZ_FRAME_PLAN_VIEWPORT_PANEL)
+        return;
+    DvzPanelDesc viewport = {.width = (float)figure->width, .height = (float)figure->height};
+    if (selection == DVZ_FRAME_PLAN_VIEWPORT_PLOT &&
+        !_scene_query_frame_rect(figure, panel, true, &viewport))
+        return;
+
+    // Affine map from viewport NDC to panel NDC, applied to the clip coordinates.
+    const double pw = panel->desc.width * (double)figure->width;
+    const double ph = panel->desc.height * (double)figure->height;
+    if (!(pw > 0.0) || !(ph > 0.0))
+        return;
+    const double sx = viewport.width / pw;
+    const double sy = viewport.height / ph;
+    const double ox = sx + 2.0 * (viewport.x - panel->desc.x * (double)figure->width) / pw - 1.0;
+    const double oy = 1.0 - 2.0 * (viewport.y - panel->desc.y * (double)figure->height) / ph - sy;
+    for (uint32_t col = 0; col < 4; col++)
+    {
+        const double x = mvp->proj[col][0], y = mvp->proj[col][1], w = mvp->proj[col][3];
+        mvp->proj[col][0] = (float)(sx * x + ox * w);
+        mvp->proj[col][1] = (float)(sy * y + oy * w);
+    }
+}
+
+
+
+/**
  * Build a request MVP including a visual-local model transform.
  *
  * @param panel panel receiving the query
@@ -144,20 +295,10 @@ void _scene_request_visual_mvp(
     ANN(panel);
     ANN(request_ndc);
     ANN(out);
-    const DvzPanelAttach* attach = NULL;
-    if (visual != NULL)
-    {
-        for (uint32_t i = 0; i < panel->visual_count; i++)
-        {
-            if (panel->visuals[i].visual == visual)
-            {
-                attach = &panel->visuals[i];
-                break;
-            }
-        }
-    }
+    const DvzPanelAttach* attach = _scene_query_visual_attach(panel, visual);
     if (attach == NULL || !_scene_panel_attachment_mvp(panel, visual, attach, NULL, out))
         _scene_panel_apply_mvp(panel, out);
+    _scene_query_attachment_frame(panel, visual, attach, request_ndc, out);
 
     vec2 target_ndc = {0.0f, 0.0f};
     vec2 delta = {request_ndc[0] - target_ndc[0], request_ndc[1] - target_ndc[1]};
