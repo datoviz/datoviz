@@ -1112,6 +1112,40 @@ int test_scene_sphere_gtao_glsl_executes(TstContext* suite, const TstCase* item)
 
 int test_scene_gtao_ignores_ineligible_visuals(TstContext* suite, const TstCase* item);
 
+/* WebGPU GTAO semantic parity (gtao_wgsl.c, tools/webgpu_gtao_check.mjs). */
+#define DVZ_GTAO_PARITY_SIZE 128
+
+typedef enum
+{
+    DVZ_GTAO_PARITY_LIGHTS_AMBIENT,
+    DVZ_GTAO_PARITY_LIGHTS_DIRECTIONAL,
+    DVZ_GTAO_PARITY_LIGHTS_MIXED,
+} DvzGtaoParityLights;
+
+typedef enum
+{
+    DVZ_GTAO_PARITY_AO_OFF,
+    DVZ_GTAO_PARITY_AO_ON,
+    DVZ_GTAO_PARITY_AO_DEBUG,
+    DVZ_GTAO_PARITY_AO_DISABLED,
+} DvzGtaoParityAo;
+
+typedef struct
+{
+    const char* name;
+    DvzGtaoParityLights lights;
+    DvzGtaoParityAo left_ao;
+    int right_ao; /* -1 for a single panel, otherwise the right panel's DvzGtaoParityAo */
+} DvzGtaoParityCase;
+
+uint32_t _test_gtao_parity_case_count(void);
+const DvzGtaoParityCase* _test_gtao_parity_case(uint32_t index);
+DvzFigure* _test_gtao_parity_figure(DvzScene* scene, const DvzGtaoParityCase* item);
+char* _test_gtao_parity_wgsl_json(DvzFigure* figure, const char* name);
+int test_scene_gtao_wgsl_emission(TstContext* suite, const TstCase* item);
+int test_scene_gtao_wgsl_consumer_variant(TstContext* suite, const TstCase* item);
+int test_scene_gtao_wgsl_parity(TstContext* suite, const TstCase* item);
+
 int test_scene_visual_alpha_mode_standard_blend(TstContext* suite, const TstCase* item);
 
 int test_scene_visual_additive_blend(TstContext* suite, const TstCase* item);

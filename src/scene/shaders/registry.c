@@ -567,6 +567,108 @@ static char* _shader_wgsl_variant(const char* wgsl, bool legacy_srgb_blend, bool
 
 
 /**
+ * Create an owned WGSL source with local includes resolved and an optional prefix prepended.
+ *
+ * WGSL has no preprocessor defines; module-scope constants are order-independent, so a variant
+ * prepends declarations such as `const DVZ_GTAO_DENOISE_AXIS: i32 = 1;`.
+ *
+ * @param wgsl input WGSL source
+ * @param prefix WGSL text prepended to the resolved source, or NULL
+ * @return owned resolved source, or NULL on failure
+ */
+char* _shader_wgsl_source_variant(const char* wgsl, const char* prefix)
+{
+    if (wgsl == NULL)
+        return NULL;
+    char* out = NULL;
+    size_t len = 0;
+    size_t cap = 0;
+    if ((prefix != NULL && !_shader_builder_append(&out, &len, &cap, prefix, strlen(prefix))) ||
+        !_shader_wgsl_preprocess_into(&out, &len, &cap, wgsl, 0))
+    {
+        dvz_free(out);
+        return NULL;
+    }
+    return out;
+}
+
+
+
+#define DVZ_AMBIENT_VISIBILITY_WGSL_BEGIN "// dvz-ambient-visibility-default-begin\n"
+#define DVZ_AMBIENT_VISIBILITY_WGSL_END   "// dvz-ambient-visibility-default-end\n"
+
+/* The WGSL form of the GLSL DVZ_AMBIENT_VISIBILITY block in scene_material.glsl: the r32float
+ * product is read through the explicit O - C origin with textureLoad(). */
+static const char* DVZ_AMBIENT_VISIBILITY_WGSL =
+    "alias dvz_unfilterable_texture_2d = texture_2d<f32>;\n"
+    "struct DvzAmbientVisibilityMapping {\n"
+    "    origin: vec4f,\n"
+    "}\n"
+    "@group(3) @binding(0) var dvz_ambient_visibility_tex: dvz_unfilterable_texture_2d;\n"
+    "// origin.xy is O - C: the visibility product origin minus this attachment's origin.\n"
+    "@group(3) @binding(2) var<uniform> dvz_ambient_visibility_mapping: "
+    "DvzAmbientVisibilityMapping;\n"
+    "fn scene_ambient_visibility() -> f32 {\n"
+    "    let extent = vec2i(textureDimensions(dvz_ambient_visibility_tex));\n"
+    "    let texel = clamp(\n"
+    "        vec2i(floor(dvz_scene_fragment_position.xy -\n"
+    "                    dvz_ambient_visibility_mapping.origin.xy)),\n"
+    "        vec2i(0), max(extent - vec2i(1), vec2i(0)));\n"
+    "    return clamp(textureLoad(dvz_ambient_visibility_tex, texel, 0).r, 0.0, 1.0);\n"
+    "}\n";
+
+
+
+/**
+ * Create the owned WGSL ambient-visibility variant of a material consumer.
+ *
+ * Shaders without the scene_material.wgsl default block are returned resolved and unchanged,
+ * exactly as the GLSL define has no effect on them. A shader with the block must record
+ * @builtin(position) into dvz_scene_fragment_position, otherwise the variant fails closed.
+ *
+ * @param wgsl input WGSL source
+ * @param out_applied set to whether the lookup replaced the default block
+ * @return owned resolved source, or NULL on failure
+ */
+char* _shader_wgsl_ambient_visibility_variant(const char* wgsl, bool* out_applied)
+{
+    ANN(out_applied);
+    *out_applied = false;
+    char* resolved = _shader_wgsl_source_variant(wgsl, NULL);
+    if (resolved == NULL)
+        return NULL;
+    char* begin = strstr(resolved, DVZ_AMBIENT_VISIBILITY_WGSL_BEGIN);
+    if (begin == NULL)
+        return resolved;
+    char* end = strstr(begin, DVZ_AMBIENT_VISIBILITY_WGSL_END);
+    if (end == NULL || strstr(end, DVZ_AMBIENT_VISIBILITY_WGSL_BEGIN) != NULL ||
+        strstr(resolved, "dvz_scene_fragment_position = ") == NULL)
+    {
+        dvz_free(resolved);
+        return NULL;
+    }
+    end += strlen(DVZ_AMBIENT_VISIBILITY_WGSL_END);
+
+    char* out = NULL;
+    size_t len = 0;
+    size_t cap = 0;
+    bool ok =
+        _shader_builder_append(&out, &len, &cap, resolved, (size_t)(begin - resolved)) &&
+        _shader_builder_append(
+            &out, &len, &cap, DVZ_AMBIENT_VISIBILITY_WGSL, strlen(DVZ_AMBIENT_VISIBILITY_WGSL)) &&
+        _shader_builder_append(&out, &len, &cap, end, strlen(end));
+    dvz_free(resolved);
+    if (!ok)
+    {
+        dvz_free(out);
+        return NULL;
+    }
+    *out_applied = true;
+    return out;
+}
+
+
+/**
  * Destroy an owned GLSL variant returned by _shader_glsl_variant().
  *
  * @param glsl owned GLSL source

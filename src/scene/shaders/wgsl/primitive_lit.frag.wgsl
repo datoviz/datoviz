@@ -11,7 +11,8 @@ struct FragmentIn {
 }
 
 @fragment
-fn main(input: FragmentIn) -> @location(0) vec4f {
+fn main(input: FragmentIn, @builtin(position) frag_position: vec4f) -> @location(0) vec4f {
+    dvz_scene_fragment_position = frag_position;
     let color = evaluate_scene_material(
         input.color, input.normal, input.world_position, input.camera_position);
     return vec4f(color.rgb, scene_opaque_alpha(color.a));

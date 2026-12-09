@@ -334,6 +334,8 @@ bool _emitter_prepare_render_multi(
 
         DvzSceneVisualShaderDesc shader = {0};
         char* scene_occlusion_fragment_glsl = NULL;
+        char* ambient_fragment_wgsl = NULL;
+        bool ambient_visibility_draw = false;
         bool special_pass_handled = false;
         bool special_pass_skip = false;
         ok = _scene_visual_shader_desc_for_pass(
@@ -393,28 +395,57 @@ bool _emitter_prepare_render_multi(
         }
         if (ambient_visibility_pass && !render->u.render.picking && desc.material_buffer_id != 0)
         {
-            char* ambient_variant = _shader_glsl_variant(
-                shader.fragment_glsl, "#define DVZ_AMBIENT_VISIBILITY 1\n");
-            if (ambient_variant == NULL)
+            if (shader_format == DVZ_SCENE_SHADER_FORMAT_GLSL)
             {
+                char* ambient_variant = _shader_glsl_variant(
+                    shader.fragment_glsl, "#define DVZ_AMBIENT_VISIBILITY 1\n");
+                if (ambient_variant == NULL)
+                {
+                    _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
+                    ok = false;
+                    break;
+                }
                 _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
-                ok = false;
-                break;
+                scene_occlusion_fragment_glsl = ambient_variant;
+                shader.fragment_glsl = ambient_variant;
+                shader.fragment_spirv_key = NULL;
+                ambient_visibility_draw = true;
             }
-            _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
-            scene_occlusion_fragment_glsl = ambient_variant;
-            shader.fragment_glsl = ambient_variant;
-            shader.fragment_spirv_key = NULL;
+            else if (shader.fragment_wgsl != NULL)
+            {
+                // WGSL has no defines: replace the scene_material.wgsl default lookup. Shaders
+                // without a material evaluator ignore visibility and keep their layout.
+                ambient_fragment_wgsl = _shader_wgsl_ambient_visibility_variant(
+                    shader.fragment_wgsl, &ambient_visibility_draw);
+                if (ambient_fragment_wgsl == NULL)
+                {
+                    _diagnostic(
+                        report, "WGSL ambient-visibility consumer variant failed: the material "
+                                "shader must record its fragment position");
+                    _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
+                    ok = false;
+                    break;
+                }
+                shader.fragment_wgsl = ambient_fragment_wgsl;
+            }
             ok = _runtime_key_appendf(
                 shader.fragment_key, sizeof(shader.fragment_key), report,
                 "_ambient_visibility");
             if (!ok)
+            {
+                _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
+                _shader_glsl_variant_destroy(ambient_fragment_wgsl);
                 break;
+            }
             ok = _runtime_key_appendf(
                 shader.pipeline_key, sizeof(shader.pipeline_key), report,
                 "_ambient_visibility");
             if (!ok)
+            {
+                _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
+                _shader_glsl_variant_destroy(ambient_fragment_wgsl);
                 break;
+            }
         }
         // The draw contract already selected an associated policy, which replaces segment
         // coverage. ASSOCIATED_OPAQUE (transparent output) needs the alpha-one fragment variant;
@@ -443,12 +474,14 @@ bool _emitter_prepare_render_multi(
                                   "color draw"
                                 : "associated volume draw contract requires a color draw");
                 _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
+                _shader_glsl_variant_destroy(ambient_fragment_wgsl);
                 ok = false;
                 break;
             }
             if (!_runtime_associated_shader_validate(&shader, blend_policy, report))
             {
                 _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
+                _shader_glsl_variant_destroy(ambient_fragment_wgsl);
                 ok = false;
                 break;
             }
@@ -462,6 +495,7 @@ bool _emitter_prepare_render_multi(
                     shader.pipeline_key, sizeof(shader.pipeline_key), report, "_alpha1"))
             {
                 _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
+                _shader_glsl_variant_destroy(ambient_fragment_wgsl);
                 ok = false;
                 break;
             }
@@ -472,6 +506,7 @@ bool _emitter_prepare_render_multi(
                 &shader, &desc, provider, shader_format, &resolved_shader, report))
         {
             _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
+            _shader_glsl_variant_destroy(ambient_fragment_wgsl);
             ok = false;
             break;
         }
@@ -482,10 +517,12 @@ bool _emitter_prepare_render_multi(
         if (!_scene_runtime_shader_emit(emitter, stream, &resolved_shader, cfg, &vs_id, &fs_id))
         {
             _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
+            _shader_glsl_variant_destroy(ambient_fragment_wgsl);
             ok = false;
             break;
         }
         _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
+        _shader_glsl_variant_destroy(ambient_fragment_wgsl);
 
         for (uint32_t target_idx = 0; ok && target_idx < color_target_count; target_idx++)
         {
@@ -528,8 +565,7 @@ bool _emitter_prepare_render_multi(
             ok = false;
             break;
         }
-        pipeline.needs_ambient_visibility_layout =
-            ambient_visibility_pass && !render->u.render.picking && desc.material_buffer_id != 0;
+        pipeline.needs_ambient_visibility_layout = ambient_visibility_draw;
         if (!pipeline.needs_item_state_style_layout)
             bind.uses_item_state_style_set1 = false;
         if (!pipeline.needs_material_layout)

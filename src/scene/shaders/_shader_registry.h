@@ -167,6 +167,10 @@ char* _shader_glsl_variant(const char* glsl, const char* defines);
 
 void _shader_glsl_variant_destroy(char* glsl);
 
+char* _shader_wgsl_source_variant(const char* wgsl, const char* prefix);
+
+char* _shader_wgsl_ambient_visibility_variant(const char* wgsl, bool* out_applied);
+
 const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bool fragment);
 
 const char* _builtin_shader_glsl(DvzSceneBuiltinShader shader, bool fragment);

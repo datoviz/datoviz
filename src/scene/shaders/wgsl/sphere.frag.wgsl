@@ -32,6 +32,7 @@ fn view_to_world_direction(view_direction: vec3f) -> vec3f {
 
 @fragment
 fn main(input: FragmentIn, @builtin(position) frag_position: vec4f) -> FragmentOut {
+    dvz_scene_fragment_position = frag_position;
     let hit = sphere_intersect(input.center_view, input.radius, input.ndc);
     if (!hit.valid || hit.coverage <= coverage_threshold(frag_position)) { discard; }
     let surface_view = hit.position_view;

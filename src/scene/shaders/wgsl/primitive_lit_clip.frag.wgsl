@@ -14,7 +14,8 @@ struct FragmentIn {
 }
 
 @fragment
-fn main(input: FragmentIn) -> @location(0) vec4f {
+fn main(input: FragmentIn, @builtin(position) frag_position: vec4f) -> @location(0) vec4f {
+    dvz_scene_fragment_position = frag_position;
     if (!mesh_fragment_covered(input.clip_distance, input.clip_include_zero)) { discard; }
     let color = evaluate_scene_material(
         input.color, input.normal, input.world_position, input.camera_position);
