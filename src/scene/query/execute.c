@@ -264,7 +264,9 @@ static bool _query_process_pending_scoped(
         ? navigation_visual : _dvz_scene_query_candidate_visual(pending->panel, capability);
     if (visual == NULL)
     {
-        out_result->status = DVZ_QUERY_STATUS_NO_CAPABLE_VISUAL;
+        out_result->status = _dvz_scene_query_paint_capable(pending->panel, capability)
+                                 ? DVZ_QUERY_STATUS_MISS
+                                 : DVZ_QUERY_STATUS_NO_CAPABLE_VISUAL;
         return true;
     }
 

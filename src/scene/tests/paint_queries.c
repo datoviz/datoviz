@@ -343,8 +343,7 @@ static int _pq_expect_hit(
 static int _pq_expect_miss(const DvzQueryResult* result)
 {
     AT(!result->hit);
-    AT(result->status == DVZ_QUERY_STATUS_MISS ||
-       result->status == DVZ_QUERY_STATUS_NO_CAPABLE_VISUAL);
+    AT(result->status == DVZ_QUERY_STATUS_MISS);
     AT(result->resolved_id == 0 && result->item_id == 0);
     return 0;
 }

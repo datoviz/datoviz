@@ -429,6 +429,8 @@ void _dvz_scene_query_identity_pass_destroy(DvzSceneQueryIdentityPass* pass);
 
 bool _dvz_scene_query_paint_contributes(const DvzVisual* visual);
 
+bool _dvz_scene_query_paint_capable(const DvzPanel* panel, uint32_t capability);
+
 /* One ordered paint pass, from selection to decode. Backend-neutral like the identity pass:
  * `request_ndc` and the target extent are in the frame of the paint viewport. */
 typedef struct DvzSceneQueryPaintPass

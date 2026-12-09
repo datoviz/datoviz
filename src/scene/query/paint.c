@@ -96,6 +96,33 @@ bool _dvz_scene_query_paint_contributes(const DvzVisual* visual)
 
 
 /**
+ * Return whether a panel has visible, contributing paint able to answer a query capability.
+ *
+ * A request that reaches the world routes with no capable world visual then missed this paint,
+ * which is a miss rather than a panel without capable content. Provably transparent paint
+ * counts as absent.
+ *
+ * @param panel the panel
+ * @param capability query capability bit of the requested target
+ * @return whether some visible, contributing paint has the capability
+ */
+bool _dvz_scene_query_paint_capable(const DvzPanel* panel, uint32_t capability)
+{
+    ANN(panel);
+    for (uint32_t i = 0; capability != 0 && i < panel->visual_count; i++)
+    {
+        const DvzVisual* visual = panel->visuals[i].visual;
+        if (visual != NULL && visual->visible && visual->paint &&
+            (visual->query_capabilities & capability) != 0 &&
+            _dvz_scene_query_paint_contributes(visual))
+            return true;
+    }
+    return false;
+}
+
+
+
+/**
  * Release per-slot storage.
  *
  * @param slots paint slots
