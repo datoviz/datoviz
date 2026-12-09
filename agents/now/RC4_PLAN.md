@@ -54,6 +54,17 @@ Development identity is consistent across the native version header, Python meta
 | R55 | before final v0.4 | Final font-role, atlas, custom-source, DPI and license acceptance. | [FONT_ARCHITECTURE.md](../../spec/data/FONT_ARCHITECTURE.md) — Acceptance; line 153 |
 | R63 | Final v0.4.0 | Final physical validation or approved exceptions. Record exact candidate/platform evidence or explicit maintainer-approved exceptions. | [RELEASE.md](../../agents/now/RELEASE.md) — 4. Final `v0.4.0`; line 102 |
 
+## Local Implementation Status, 2026-12-09
+
+R06, R07, R08 and R16 have local implementations on `rc4/renderer-correctness-performance`, with Linux evidence only. A local implementation is not approval or acceptance: each row stays open until its exact combined candidate, platform and maintainer gates pass.
+
+| Row | Local implementation | Open acceptance |
+| --- | --- | --- |
+| R06 | WGSL GTAO with indirect-only semantics; the protein live route uses it. See [lighting slice status](../../spec/scene/slices/RC3_LIGHTING_FOUNDATION_SLICE.md). | WebGPU MSAA and alpha-to-coverage GTAO stay unsupported; other platforms and browsers; frozen candidate. |
+| R07 | Native and WebGPU polygon paint picking with semantic region IDs. See [slice status](../../spec/scene/slices/RC4_PAINT_QUERY_DEVICE_LIFECYCLE.md#implementation-status). | Admitted image paint is unsupported; other platforms and browsers; frozen candidate. |
+| R08 | Owned WebGPU device generations with bounded loss replacement. See [slice status](../../spec/scene/slices/RC4_PAINT_QUERY_DEVICE_LIFECYCLE.md#implementation-status). | Maintainer review of the session contract; other platforms and browsers; frozen candidate. |
+| R16 | Release-communication approval gate in `tools/release_automation.py`. See [contract status](../../spec/release/RELEASE_AUTOMATION.md#release-communication-approval-rc4). | Use on the real RC4 candidate with an exact approval manifest and maintainer approval. |
+
 ## Optional Planned Work
 
 | ID | Target | Work and admission condition | Main contract |

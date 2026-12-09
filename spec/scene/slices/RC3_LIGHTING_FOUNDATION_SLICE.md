@@ -4,7 +4,15 @@ Status: native foundation validated at `8fd98715e`; full WebGPU GTAO parity allo
 
 This slice makes the smallest pre-final lighting correction that prevents a later PBR rearchitecture. It separates panel lighting from visual materials and separates direct from indirect illumination in the shared shader contract. It does not implement full PBR, image-based lighting, or the optional multi-light showcase.
 
-The requirements and sequence below retain the intended lighting contract and earlier implementation evidence. RC3 includes native GTAO and baseline WebGPU lighting; current browser routes explicitly omit ambient occlusion. Full WebGPU GTAO parity and its browser semantic matrix are RC4 acceptance work.
+The requirements and sequence below retain the intended lighting contract and earlier implementation evidence. RC3 includes native GTAO and baseline WebGPU lighting; its browser routes explicitly omit ambient occlusion. Full WebGPU GTAO parity and its browser semantic matrix are RC4 acceptance work.
+
+RC4 WebGPU GTAO status, recorded 2026-12-09 on `rc4/renderer-correctness-performance` (Linux local evidence, not acceptance):
+
+- `2ae95b4f9` lowers the existing GTAO frame plan to WGSL. Visibility multiplies only indirect diffuse, as in the native renderer, and a consumer without its fragment position fails closed. `ce040df3c` declares the core `r32float` format in the production browser capabilities.
+- The protein live route now requests GTAO through its scenario, and its browser AO limitation notice is removed.
+- `just webgpu-gtao-check` replays native control scenes in Chrome. It covers Required Tests 1–4, 6, 9 and 10, with native and WebGPU frames within one 8-bit level. Tests 5, 7 and 8 rely on native evidence.
+- WebGPU MSAA and alpha-to-coverage GTAO remain unsupported and fail closed; routes that need them keep their limitation notices.
+- macOS, Windows, other browsers and the exact frozen RC4 candidate are still unproven.
 
 The semantic sources of truth remain [LIGHTING.md](../semantics/LIGHTING.md), [MATERIAL_LIGHTING_API.md](../proposals/active/MATERIAL_LIGHTING_API.md), and [OCCLUSION_EFFECTS.md](../implementation/OCCLUSION_EFFECTS.md).
 

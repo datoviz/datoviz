@@ -46,7 +46,7 @@ differences, known skips, and remaining approval gates.
 
 ### Release Communication Approval (RC4)
 
-Status: required RC4 process work; this contract does not claim the gate is implemented.
+Status: required RC4 process work. A local implementation in `tools/release_automation.py` (`cf6c8046c`) passes `testing/test_release_automation.py`. GitHub behavior is exercised only through a fake `gh`. Approval records check consistency; they are not authenticated human approval. No RC4 approval manifest, approval or release acceptance exists yet.
 
 Before requesting tag, draft-release, or publication approval, the report must show a dedicated release-communication section near the top with three separately reviewable items:
 

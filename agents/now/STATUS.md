@@ -28,7 +28,7 @@ The complete 16-chapter course ships in RC3; RC4 resolves reader feedback, regen
 
 RC4 also owns the official conda Qt/PyQt provider: use the published Vulkan-enabled Qt/PyQt runtime, build the exact split `libdatoviz`, `datoviz`, and `datoviz-qtbridge` artifacts against the managed runtime, and complete clean-prefix hosted provider validation. Upstream publication is complete. Exact split-provider package acceptance remains open. RC3 source-hosting and base-wheel success do not establish this package proof.
 
-RC4 owns [composed GPU paint picking and WebGPU device ownership/loss replacement](../../spec/scene/slices/RC4_PAINT_QUERY_DEVICE_LIFECYCLE.md). Reuse existing query composition and shared rendered coverage/order; keep optional bars/bands migration separate. These capabilities were outside the published RC3 scope.
+RC4 owns [composed GPU paint picking and WebGPU device ownership/loss replacement](../../spec/scene/slices/RC4_PAINT_QUERY_DEVICE_LIFECYCLE.md). Reuse existing query composition and shared rendered coverage/order; keep optional bars/bands migration separate. These capabilities were outside the published RC3 scope. Local Linux implementations of both now exist; see [their status](../../spec/scene/slices/RC4_PAINT_QUERY_DEVICE_LIFECYCLE.md#implementation-status). Admitted image paint, other platforms and the exact candidate remain open.
 
 RC4 also delivers non-volume scientific 3D composition and integration acceptance required by the [scientific 3D profile](../../spec/scene/slices/V04_SCIENTIFIC_3D_PROFILE.md), alongside its existing course and provider gates. Preserve the existing bounded volume behavior; advanced volume work remains deferrable. Broader OIT, full native/WebGPU parity, image-based lighting and PBR expansion remain later work. The scoped WebGPU GTAO semantic-parity requirement remains an RC4 gate under the [candidate policy](../../spec/release/RC_PROCESS.md).
 
@@ -55,7 +55,7 @@ Complete the pass with before/after timings and unchanged supported-platform cov
 
 ## RC4 Release Editorial Follow-up, 2026-12-06
 
-The release-tooling owner must add the three-part editorial approval view to existing release automation: repository changelog disposition/diff, user-facing changes since the previous RC, and exact GitHub release metadata, body and assets. The RC3 local review is complete; automated enforcement remains open. Preserve the maintainer's RC3 decision to leave `CHANGELOG.md` unchanged. The local design and patch are under `build/rc3-preparation/2026-12-05-8508abfe4-validation/rc4-editorial-process/`.
+The release-tooling lane has implemented the three-part editorial approval view locally in `tools/release_automation.py` (`cf6c8046c`): repository changelog disposition/diff, user-facing changes since the previous RC, and exact GitHub release metadata, body and assets. Its tests pass with a fake `gh`. The RC3 local review is complete; using the gate on the real RC4 candidate remains open. Preserve the maintainer's RC3 decision to leave `CHANGELOG.md` unchanged. The local design and patch are under `build/rc3-preparation/2026-12-05-8508abfe4-validation/rc4-editorial-process/`.
 
 ## Final Gate
 
