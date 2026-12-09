@@ -23,6 +23,7 @@
  */
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -34,6 +35,7 @@
 #include "_log.h"
 #include "_time_utils.h"
 #include "domain/polygon_internal.h"
+#include "frame_plan/emit.h"
 #include "internal.h"
 #include "registry/registry.h"
 #include "scene_emit/panel_render_plan.h"
@@ -52,6 +54,8 @@ typedef struct
     const DvzComposite* composite;
     bool stroke;
     bool blocker; /* covers without the requested capability */
+    DvzFramePlanViewportRect viewport_rect;
+    DvzFramePlanClipRect clip_rect;
     uint32_t region_count;
     uint64_t* user_ids;     /* frame-scoped region lookup table */
     uint32_t* index_buffer; /* fill: identity indices over the draw-ordered expansion */
@@ -431,10 +435,115 @@ static bool _paint_collect(
             .stroke = stroke,
             .blocker = (visual->query_capabilities & DVZ_QUERY_CAPABILITY_ITEM) == 0,
             .region_count = region_count,
+            .viewport_rect = _scene_visual_viewport_rect(panel, visual, attach),
+            .clip_rect = _scene_visual_clip_rect(panel, visual, attach),
         };
     }
     *out_count = count;
     return false;
+}
+
+
+
+/**
+ * Return the pixel rectangle of one panel frame, snapped like the renderer's viewport and
+ * scissor (nearest integer edges on the figure grid).
+ *
+ * @param figure the figure
+ * @param panel the panel
+ * @param plot whether the plot rectangle (inside padding) is requested
+ * @param out output rectangle in figure pixels, top-left origin
+ * @return whether the rectangle is non-empty
+ */
+static bool _paint_rect(const DvzFigure* figure, const DvzPanel* panel, bool plot, DvzPanelDesc* out)
+{
+    const DvzPanelDesc f = plot ? _scene_panel_plot_desc(panel) : panel->desc;
+    const double w = (double)figure->width, h = (double)figure->height;
+    const double x0 = floor(f.x * w + 0.5), x1 = floor((f.x + f.width) * w + 0.5);
+    const double y0 = floor(f.y * h + 0.5), y1 = floor((f.y + f.height) * h + 0.5);
+    *out = (DvzPanelDesc){
+        .x = (float)x0, .y = (float)y0, .width = (float)(x1 - x0), .height = (float)(y1 - y0)};
+    return out->width > 0 && out->height > 0;
+}
+
+
+
+/**
+ * Map a panel-NDC request into one pixel rectangle's NDC.
+ *
+ * @param figure the figure
+ * @param panel the panel
+ * @param rect target rectangle in figure pixels
+ * @param panel_ndc request in panel NDC
+ * @param out_ndc output request in rectangle NDC
+ * @return whether the request lies inside the rectangle
+ */
+static bool _paint_rect_ndc(
+    const DvzFigure* figure, const DvzPanel* panel, DvzPanelDesc rect, const vec2 panel_ndc,
+    vec2 out_ndc)
+{
+    const double fx =
+        (panel->desc.x + 0.5 * (panel_ndc[0] + 1.0) * panel->desc.width) * figure->width;
+    const double fy =
+        (panel->desc.y + 0.5 * (1.0 - panel_ndc[1]) * panel->desc.height) * figure->height;
+    const double u = (fx - rect.x) / rect.width;
+    const double v = (fy - rect.y) / rect.height;
+    out_ndc[0] = (float)(2.0 * u - 1.0);
+    out_ndc[1] = (float)(1.0 - 2.0 * v);
+    return u >= 0.0 && u < 1.0 && v >= 0.0 && v < 1.0;
+}
+
+
+
+/**
+ * Resolve the shared viewport of the selected paint and drop roles clipped at the request.
+ *
+ * Paint renders in its attachment viewport (the plot rectangle for data and view coordinates)
+ * and is scissored to its clip rectangle; the query reproduces both.
+ *
+ * @param pass selected pass
+ * @param panel_ndc request in panel NDC
+ * @param out_result terminal result for mixed viewports
+ * @return DECLINED when no role covers the request, ANSWERED, or READY
+ */
+static DvzSceneQueryIdentityStep _paint_frame(
+    DvzSceneQueryPaintPass* pass, const vec2 panel_ndc, DvzQueryResult* out_result)
+{
+    const DvzPanel* panel = pass->pending.panel;
+    DvzPaintQuerySlot* slots = pass->slots;
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < pass->count; i++)
+    {
+        DvzPanelDesc clip = {0};
+        vec2 ndc = {0};
+        if (!_paint_rect(
+                pass->figure, panel, slots[i].clip_rect == DVZ_FRAME_PLAN_CLIP_RECT_PLOT, &clip) ||
+            !_paint_rect_ndc(pass->figure, panel, clip, panel_ndc, ndc))
+            continue;
+        slots[kept++] = slots[i];
+    }
+    pass->count = kept;
+    if (kept == 0)
+        return DVZ_SCENE_QUERY_IDENTITY_DECLINED;
+    const DvzFramePlanViewportRect viewport = slots[0].viewport_rect;
+    for (uint32_t i = 0; i < kept; i++)
+    {
+        if (slots[i].viewport_rect != viewport ||
+            (viewport != DVZ_FRAME_PLAN_VIEWPORT_PLOT && viewport != DVZ_FRAME_PLAN_VIEWPORT_PANEL))
+        {
+            _paint_unsupported(
+                pass->figure, slots[i].visual, DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY,
+                "paint roles with different viewports are not composed", out_result);
+            return DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
+        }
+    }
+    DvzPanelDesc rect = {0};
+    if (!_paint_rect(pass->figure, panel, viewport == DVZ_FRAME_PLAN_VIEWPORT_PLOT, &rect))
+        return DVZ_SCENE_QUERY_IDENTITY_DECLINED;
+    (void)_paint_rect_ndc(pass->figure, panel, rect, panel_ndc, pass->request_ndc);
+    pass->target_width = (uint32_t)rect.width;
+    pass->target_height = (uint32_t)rect.height;
+    return DVZ_SCENE_QUERY_IDENTITY_READY;
 }
 
 
@@ -444,39 +553,34 @@ static bool _paint_collect(
 /*************************************************************************************************/
 
 /**
- * Answer a request from the ordered paint of its panel.
+ * Select the paint covering one request.
  *
  * @param figure parent figure
- * @param runtime native DRP2 runtime
- * @param executor request executor owning retained query objects
- * @param caps capability snapshot
- * @param pending pending request
- * @param request_ndc request position in panel NDC
+ * @param pending pending request, copied into the pass
  * @param profile selected query profile
- * @param layouts request-scoped panel layouts
- * @param out_result output result
- * @return false when no paint covers the request, so world content must answer
+ * @param panel_ndc request position in panel NDC
+ * @param out_result terminal result when the selection answers
+ * @param out_pass pass receiving the selected roles
+ * @return DECLINED when no paint can cover the request, ANSWERED, or READY to build
  */
-bool _dvz_scene_query_paint_process(
-    DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
-    const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
-    const vec2 request_ndc, DvzQueryProfile profile, DvzPathEnvelopeLayoutScope* layouts,
-    DvzQueryResult* out_result)
+DvzSceneQueryIdentityStep _dvz_scene_query_paint_select(
+    DvzFigure* figure, const DvzPendingQueryRequest* pending, DvzQueryProfile profile,
+    const vec2 panel_ndc, DvzQueryResult* out_result, DvzSceneQueryPaintPass* out_pass)
 {
     ANN(figure);
-    ANN(executor);
-    ANN(caps);
     ANN(pending);
     ANN(pending->panel);
-    ANN(request_ndc);
+    ANN(panel_ndc);
     ANN(out_result);
+    ANN(out_pass);
+    *out_pass = (DvzSceneQueryPaintPass){0};
     const DvzPanel* panel = pending->panel;
 
     bool has_paint = false;
     for (uint32_t i = 0; i < panel->visual_count && !has_paint; i++)
         has_paint = panel->visuals[i].visual != NULL && panel->visuals[i].visual->paint;
     if (!has_paint)
-        return false;
+        return DVZ_SCENE_QUERY_IDENTITY_DECLINED;
 
     // Answer the current semantic state: realize pending polygon edits, as the next frame will.
     _scene_prepare_composite_visuals(figure);
@@ -486,38 +590,70 @@ bool _dvz_scene_query_paint_process(
             "paint", (void**)&slots, panel->visual_count, sizeof(DvzPaintQuerySlot)))
     {
         out_result->status = DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
-        return true;
+        return DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
     }
     uint32_t count = 0;
     if (_paint_collect(figure, pending, profile, slots, &count, out_result))
     {
         dvz_free(slots);
-        return true;
+        return DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
     }
     if (count == 0)
     {
         dvz_free(slots);
-        return false;
+        return DVZ_SCENE_QUERY_IDENTITY_DECLINED;
     }
-    if (runtime == NULL)
-    {
-        const DvzVisual* first = slots[0].visual;
-        _paint_slots_destroy(slots, count);
-        return _paint_unsupported(
-            figure, first, DVZ_QUERY_STATUS_GPU_EXEC_FAILED,
-            "paint queries require a GPU runtime", out_result);
-    }
+    *out_pass = (DvzSceneQueryPaintPass){
+        .figure = figure,
+        .pending = *pending,
+        .profile = profile,
+        .slots = slots,
+        .count = count,
+    };
+    DvzSceneQueryIdentityStep step = _paint_frame(out_pass, panel_ndc, out_result);
+    if (step != DVZ_SCENE_QUERY_IDENTITY_READY)
+        _dvz_scene_query_paint_pass_destroy(out_pass);
+    return step;
+}
 
-    uint32_t target_width = 0;
-    uint32_t target_height = 0;
-    DvzFramePlan* plan = NULL;
-    if (!_dvz_scene_query_target_extent(figure, panel, &target_width, &target_height) ||
-        (plan = dvz_frame_plan("figure.query.paint", pending->request.request_id)) == NULL)
+
+
+/**
+ * Build the ordered paint plan of a selected pass.
+ *
+ * On ANSWERED the pass is destroyed. On READY `pass->plan` holds one render node, one identity
+ * target and the readback of its one-texel payload.
+ *
+ * @param pass selected pass
+ * @param executor request executor providing timing counters
+ * @param caps capability snapshot used by family builds
+ * @param layouts request-scoped panel layouts, borrowed for this call only
+ * @param out_result terminal result when the build ends the request
+ * @return ANSWERED or READY
+ */
+DvzSceneQueryIdentityStep _dvz_scene_query_paint_build(
+    DvzSceneQueryPaintPass* pass, DvzSceneRequestExecutor* executor,
+    const DvzCapabilitySnapshot* caps, DvzPathEnvelopeLayoutScope* layouts,
+    DvzQueryResult* out_result)
+{
+    ANN(pass);
+    ANN(pass->figure);
+    ANN(pass->slots);
+    ANN(executor);
+    ANN(caps);
+    ANN(out_result);
+    DvzFigure* figure = pass->figure;
+    const DvzPendingQueryRequest* pending = &pass->pending;
+    DvzPaintQuerySlot* slots = pass->slots;
+    const uint32_t count = pass->count;
+    DvzFramePlan* plan = dvz_frame_plan("figure.query.paint", pending->request.request_id);
+    if (plan == NULL)
     {
-        _paint_slots_destroy(slots, count);
+        _dvz_scene_query_paint_pass_destroy(pass);
         out_result->status = DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
-        return true;
+        return DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
     }
+    pass->plan = plan;
 
     /* Build every role with a compact, frame-scoped token range. */
     uint64_t phase_start = executor->timing_enabled ? dvz_time_monotonic_ns() : 0;
@@ -548,12 +684,12 @@ bool _dvz_scene_query_paint_process(
             .executor = executor,
             .pending = &slot->pending,
             .caps = caps,
-            .profile = profile,
+            .profile = pass->profile,
             .identity = &slot->identity,
             .layouts = layouts,
         };
-        slot->build.request_ndc[0] = request_ndc[0];
-        slot->build.request_ndc[1] = request_ndc[1];
+        slot->build.request_ndc[0] = pass->request_ndc[0];
+        slot->build.request_ndc[1] = pass->request_ndc[1];
         bool built = slot->ops->build(&slot->build, &slot->plan) && slot->identity.contributed &&
                      !slot->identity.overflow && _paint_rewrite_tokens(slot) &&
                      (slot->stroke || _paint_fill_index(slot, plan));
@@ -575,16 +711,17 @@ bool _dvz_scene_query_paint_process(
         executor->last_timing.retained_resource_bytes += slot->plan.retained_resource_bytes;
         executor->last_timing.static_upload_count++;
     }
+    for (uint32_t i = 0; i < count; i++)
+        slots[i].build.layouts = NULL;
     if (executor->timing_enabled)
         executor->last_timing.build_ns += dvz_time_monotonic_ns() - phase_start;
     if (failure != DVZ_QUERY_STATUS_UNKNOWN)
     {
-        dvz_frame_plan_destroy(plan);
         _paint_unsupported(
             figure, failed_visual, failure, "a paint role could not build its query contribution",
             out_result);
-        _paint_slots_destroy(slots, count);
-        return true;
+        _dvz_scene_query_paint_pass_destroy(pass);
+        return DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
     }
 
     /* One render node in paint order, without depth testing: the last covering token wins. */
@@ -597,8 +734,8 @@ bool _dvz_scene_query_paint_process(
              dvz_frame_plan_render_visual_metadata(plan, &slots[i].metadata);
         if (ok)
             _dvz_scene_query_apply_identity_state(
-                plan, pending->panel, slots[i].visual, slots[i].node_slot, request_ndc,
-                target_width, target_height, 0);
+                plan, pending->panel, slots[i].visual, slots[i].node_slot, pass->request_ndc,
+                pass->target_width, pass->target_height, 0);
     }
     DvzFramePlanNode* node = ok ? dvz_frame_plan_last_render_node(plan) : NULL;
     ok = ok && node != NULL && _paint_node_spans(node, slots, count) &&
@@ -610,19 +747,102 @@ bool _dvz_scene_query_paint_process(
         log_error(
             "scene query request %" PRIu64 " failed to assemble the paint readback plan",
             pending->request.request_id);
-        dvz_frame_plan_destroy(plan);
-        _paint_slots_destroy(slots, count);
+        _dvz_scene_query_paint_pass_destroy(pass);
         out_result->status = DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
-        return true;
+        return DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
     }
+    return DVZ_SCENE_QUERY_IDENTITY_READY;
+}
+
+
+
+/**
+ * Decode the read-back token of a built pass, then destroy the pass.
+ *
+ * @param pass built pass
+ * @param token read-back token
+ * @param out_result output result
+ * @return false on a paint miss, so world content must answer
+ */
+bool _dvz_scene_query_paint_finish(
+    DvzSceneQueryPaintPass* pass, uint32_t token, DvzQueryResult* out_result)
+{
+    ANN(pass);
+    ANN(out_result);
+    bool answered = _paint_decode(pass->figure, pass->slots, pass->count, token, out_result);
+    _dvz_scene_query_paint_pass_destroy(pass);
+    return answered;
+}
+
+
+
+/**
+ * Release the plan and per-role storage of a paint pass.
+ *
+ * @param pass pass, reset to empty
+ */
+void _dvz_scene_query_paint_pass_destroy(DvzSceneQueryPaintPass* pass)
+{
+    if (pass == NULL)
+        return;
+    if (pass->plan != NULL)
+        dvz_frame_plan_destroy(pass->plan);
+    _paint_slots_destroy(pass->slots, pass->count);
+    *pass = (DvzSceneQueryPaintPass){0};
+}
+
+
+
+/**
+ * Answer a request from the ordered paint of its panel with the native runtime.
+ *
+ * @param figure parent figure
+ * @param runtime native DRP2 runtime
+ * @param executor request executor owning retained query objects
+ * @param caps capability snapshot
+ * @param pending pending request
+ * @param request_ndc request position in panel NDC
+ * @param profile selected query profile
+ * @param layouts request-scoped panel layouts
+ * @param out_result output result
+ * @return false when no paint covers the request, so world content must answer
+ */
+bool _dvz_scene_query_paint_process(
+    DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
+    const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
+    const vec2 request_ndc, DvzQueryProfile profile, DvzPathEnvelopeLayoutScope* layouts,
+    DvzQueryResult* out_result)
+{
+    ANN(figure);
+    ANN(executor);
+    ANN(caps);
+    ANN(pending);
+    ANN(request_ndc);
+    ANN(out_result);
+
+    DvzSceneQueryPaintPass pass = {0};
+    DvzSceneQueryIdentityStep step =
+        _dvz_scene_query_paint_select(figure, pending, profile, request_ndc, out_result, &pass);
+    if (step != DVZ_SCENE_QUERY_IDENTITY_READY)
+        return step == DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
+    if (runtime == NULL)
+    {
+        const DvzVisual* first = ((DvzPaintQuerySlot*)pass.slots)[0].visual;
+        _dvz_scene_query_paint_pass_destroy(&pass);
+        return _paint_unsupported(
+            figure, first, DVZ_QUERY_STATUS_GPU_EXEC_FAILED,
+            "paint queries require a GPU runtime", out_result);
+    }
+    step = _dvz_scene_query_paint_build(&pass, executor, caps, layouts, out_result);
+    if (step != DVZ_SCENE_QUERY_IDENTITY_READY)
+        return true;
 
     /* Retained DRP2 objects of another plan shape or payload are rebuilt for this pass. */
     if (!executor->active_query_composed || executor->active_query_profile != profile)
         _scene_request_executor_destroy(executor);
     if (!_scene_request_executor_prepare(executor, runtime))
     {
-        dvz_frame_plan_destroy(plan);
-        _paint_slots_destroy(slots, count);
+        _dvz_scene_query_paint_pass_destroy(&pass);
         out_result->status = DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
         return true;
     }
@@ -633,21 +853,19 @@ bool _dvz_scene_query_paint_process(
 
     uint32_t token = 0;
     bool executed = false;
-    ok = _dvz_scene_query_execute_readback(
-        figure->scene, executor, caps, plan, target_width, target_height, DVZ_FORMAT_R32_UINT,
-        (uint8_t*)&token, sizeof(token), &executed);
-    dvz_frame_plan_destroy(plan);
+    bool ok = _dvz_scene_query_execute_readback(
+        figure->scene, executor, caps, pass.plan, pass.target_width, pass.target_height,
+        DVZ_FORMAT_R32_UINT, (uint8_t*)&token, sizeof(token), &executed);
     if (!ok)
     {
         out_result->status =
             executed ? DVZ_QUERY_STATUS_READBACK_FAILED : DVZ_QUERY_STATUS_GPU_EXEC_FAILED;
-        _paint_slots_destroy(slots, count);
+        _dvz_scene_query_paint_pass_destroy(&pass);
         return true;
     }
-    phase_start = executor->timing_enabled ? dvz_time_monotonic_ns() : 0;
-    bool answered = _paint_decode(figure, slots, count, token, out_result);
+    uint64_t phase_start = executor->timing_enabled ? dvz_time_monotonic_ns() : 0;
+    bool answered = _dvz_scene_query_paint_finish(&pass, token, out_result);
     if (executor->timing_enabled)
         executor->last_timing.decode_ns += dvz_time_monotonic_ns() - phase_start;
-    _paint_slots_destroy(slots, count);
     return answered;
 }

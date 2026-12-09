@@ -715,7 +715,8 @@ static int test_paint_queries_incremental(TstContext* suite, const TstCase* item
     AT(_pq_expect_hit(&fx, &r, fill, 1, PQ_ID_C) == 0);
 
     /* Move B away: the overlap now belongs to A, and B answers at its new place. */
-    dvec2 moved[4];
+    dvec2 moved[4], b_ring[4];
+    _pq_ring_b(b_ring);
     _pq_square(0.3, -0.9, 0.9, -0.6, moved);
     AT(dvz_polygons_set_region_geometry(
            set, 1, &(DvzPolygonDesc){DVZ_STRUCT_INIT_FIELDS(DvzPolygonDesc),
@@ -724,6 +725,38 @@ static int test_paint_queries_incremental(TstContext* suite, const TstCase* item
     AT(_pq_expect_hit(&fx, &r, fill, 0, PQ_ID_A) == 0);
     AT(_pq_query(&fx, 0.6, -0.75, &r) == 0);
     AT(_pq_expect_hit(&fx, &r, fill, 1, PQ_ID_C) == 0);
+
+    /* Switching to collection order at runtime lifts every stroke over every fill. */
+    AT(dvz_polygons_set_region_geometry(
+           set, 1, &(DvzPolygonDesc){DVZ_STRUCT_INIT_FIELDS(DvzPolygonDesc),
+                                     .outer = {PQ_RING(b_ring), 4}}) == DVZ_OK);
+    AT(_pq_query(&fx, 0.2, 0.0, &r) == 0);
+    AT(_pq_expect_hit(&fx, &r, fill, 1, PQ_ID_C) == 0);
+    AT(dvz_polygon_composite_set_order(composite, DVZ_POLYGON_ORDER_COLLECTION) == DVZ_OK);
+    AT(_pq_query(&fx, 0.2, 0.0, &r) == 0);
+    AT(_pq_expect_hit(&fx, &r, dvz_composite_visual(composite, "stroke"), 0, PQ_ID_A) == 0);
+    AT(dvz_polygon_composite_set_order(composite, DVZ_POLYGON_ORDER_ITEMS) == DVZ_OK);
+
+    /* A hidden set region has no coverage; zero base-color alpha removes the whole role. */
+    const bool hidden[1] = {false}, shown[1] = {true};
+    AT(dvz_polygons_set_region_visibilities(set, 1, 1, hidden) == DVZ_OK);
+    AT(_pq_query(&fx, 0.0, 0.0, &r) == 0);
+    AT(_pq_expect_hit(&fx, &r, fill, 0, PQ_ID_A) == 0);
+    AT(dvz_polygons_set_region_visibilities(set, 1, 1, shown) == DVZ_OK);
+    DvzMaterialDesc material = dvz_material_desc();
+    material.model = DVZ_MATERIAL_MODEL_UNLIT;
+    material.alpha_mode = DVZ_ALPHA_BLENDED;
+    material.base_color_factor[3] = 0;
+    AT(dvz_visual_set_material(fill, &material) == DVZ_OK);
+    AT(_pq_query(&fx, 0.0, 0.0, &r) == 0);
+    AT(_pq_expect_miss(&r) == 0);
+    material.base_color_factor[3] = 1;
+    AT(dvz_visual_set_material(fill, &material) == DVZ_OK);
+    AT(_pq_query(&fx, 0.0, 0.0, &r) == 0);
+    AT(_pq_expect_hit(&fx, &r, fill, 1, PQ_ID_C) == 0);
+    AT(dvz_polygons_set_region_geometry(
+           set, 1, &(DvzPolygonDesc){DVZ_STRUCT_INIT_FIELDS(DvzPolygonDesc),
+                                     .outer = {PQ_RING(moved), 4}}) == DVZ_OK);
 
     /* A new region appended on top answers with its own ID. */
     dvec2 extra[4];
@@ -835,6 +868,396 @@ static int test_paint_queries_match_pixels(TstContext* suite, const TstCase* ite
     return 0;
 }
 
+/*************************************************************************************************/
+/*  Visible-frame agreement on transformed, clipped and anti-aliased paint                      */
+/*************************************************************************************************/
+
+#define PQ_MAX_ROLES 6
+
+/* The panel rectangle of agreement scenes, in figure fractions. */
+static const DvzPanelDesc PQ_SUBPANEL = {0.12f, 0.08f, 0.76f, 0.80f};
+
+typedef struct
+{
+    uint32_t count;
+    DvzColor color[PQ_MAX_ROLES];
+    DvzVisual* visual[PQ_MAX_ROLES];
+    uint64_t region[PQ_MAX_ROLES];
+    uint64_t id[PQ_MAX_ROLES];
+    /* Anti-aliased roles: their sub-quantum coverage may hit on a background-colored pixel. */
+    bool aa[PQ_MAX_ROLES];
+    /* Role expected at non-background pixels whose color matches no role (AA blends), or -1. */
+    int blend_role;
+} PqRoles;
+
+typedef int (*PqBuild)(PqFixture* fx, PqRoles* roles);
+typedef int (*PqView)(PqFixture* fx, uint32_t variant);
+
+typedef struct
+{
+    uint32_t role[PQ_MAX_ROLES];
+    uint32_t blend;
+    uint32_t background;
+    uint32_t background_hit;
+    uint32_t clipped;
+} PqStats;
+
+
+
+/**
+ * Create a scene with one padded sub-panel; paint uses data coordinates.
+ *
+ * @param fx output fixture
+ * @return 0 on success
+ */
+static int _pq_scene_sub(PqFixture* fx)
+{
+    *fx = (PqFixture){0};
+    fx->scene = dvz_scene();
+    ANN(fx->scene);
+    fx->figure = dvz_figure(fx->scene, PQ_SIZE, PQ_SIZE, 0);
+    ANN(fx->figure);
+    fx->panel = dvz_panel(fx->figure, &PQ_SUBPANEL);
+    ANN(fx->panel);
+    AT(dvz_panel_set_padding(
+           fx->panel, &(DvzPanelReserve){
+                          .left_px = 6.0f, .right_px = 9.0f, .bottom_px = 5.0f, .top_px = 7.0f}) ==
+       DVZ_OK);
+    AT(dvz_panel_set_background_color(fx->panel, (DvzColor){12, 14, 16, 255}) == DVZ_OK);
+    fx->request_id = 1;
+    return 0;
+}
+
+
+
+/**
+ * Apply one data domain: variant 0 shows [0, 10]^2, variant 1 pans and zooms to an anisotropic
+ * window that clips both regions at the plot boundary.
+ *
+ * @param fx fixture
+ * @param variant view variant
+ * @return 0 on success
+ */
+static int _pq_view_domain(PqFixture* fx, uint32_t variant)
+{
+    const double x0 = variant == 0 ? 0.0 : 2.5, x1 = variant == 0 ? 10.0 : 7.5;
+    const double y0 = variant == 0 ? 0.0 : 3.0, y1 = variant == 0 ? 10.0 : 9.0;
+    AT(dvz_panel_set_domain(fx->panel, DVZ_DIM_X, x0, x1) == DVZ_OK);
+    AT(dvz_panel_set_domain(fx->panel, DVZ_DIM_Y, y0, y1) == DVZ_OK);
+    return 0;
+}
+
+
+
+/**
+ * Two overlapping data-space regions with 64-bit IDs; B extends beyond the data domain.
+ *
+ * @param fx fixture
+ * @param roles output roles
+ * @return 0 on success
+ */
+static int _pq_build_data(PqFixture* fx, PqRoles* roles)
+{
+    AT(_pq_scene_sub(fx) == 0);
+    DvzPolygons* set = dvz_polygons(fx->scene, 0);
+    ANN(set);
+    dvec2 a[4], b[4];
+    _pq_square(1.0, 1.5, 6.0, 7.0, a);
+    _pq_square(4.0, 3.0, 12.0, 11.5, b);
+    AT(dvz_polygons_add_region(
+           set, &(DvzPolygonDesc){DVZ_STRUCT_INIT_FIELDS(DvzPolygonDesc),
+                                  .outer = {PQ_RING(a), 4}}) == 0);
+    AT(dvz_polygons_add_region(
+           set, &(DvzPolygonDesc){DVZ_STRUCT_INIT_FIELDS(DvzPolygonDesc),
+                                  .outer = {PQ_RING(b), 4}}) == 1);
+    const uint64_t ids[2] = {PQ_ID_A, PQ_ID_B};
+    const DvzColor fills[2] = {PQ_FILL_A, PQ_FILL_B};
+    const DvzColor strokes[2] = {PQ_STROKE_A, PQ_STROKE_B};
+    AT(dvz_polygons_set_region_ids(set, 0, 2, ids) == DVZ_OK);
+    AT(dvz_polygons_set_region_fill_colors(set, 0, 2, fills) == DVZ_OK);
+    AT(dvz_polygons_set_region_stroke_colors(set, 0, 2, strokes) == DVZ_OK);
+    AT(dvz_polygons_set_region_stroke_width_px(set, 0, 6.0f) == DVZ_OK);
+    AT(dvz_polygons_set_region_stroke_width_px(set, 1, 6.0f) == DVZ_OK);
+    DvzComposite* composite = dvz_polygons_composite(set, 0);
+    ANN(composite);
+    DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+    attach.coord_space = DVZ_VISUAL_COORD_DATA;
+    AT(dvz_panel_add_composite(fx->panel, composite, &attach) == DVZ_OK);
+    DvzVisual* fill = dvz_composite_visual(composite, "fill");
+    DvzVisual* stroke = dvz_composite_visual(composite, "stroke");
+    dvz_visual_set_query_capabilities(fill, DVZ_QUERY_CAPABILITY_ITEM);
+    dvz_visual_set_query_capabilities(stroke, DVZ_QUERY_CAPABILITY_ITEM);
+    *roles = (PqRoles){
+        .count = 4,
+        .color = {PQ_FILL_A, PQ_STROKE_A, PQ_FILL_B, PQ_STROKE_B},
+        .visual = {fill, stroke, fill, stroke},
+        .region = {0, 0, 1, 1},
+        .id = {PQ_ID_A, PQ_ID_A, PQ_ID_B, PQ_ID_B},
+        .aa = {false, true, false, true},
+        .blend_role = -1,
+    };
+    return 0;
+}
+
+
+
+/**
+ * A stroke-only region (alpha-0 fill) whose anti-aliased boundary blends with the background.
+ *
+ * @param fx fixture
+ * @param roles output roles
+ * @return 0 on success
+ */
+static int _pq_build_aa(PqFixture* fx, PqRoles* roles)
+{
+    AT(_pq_scene_sub(fx) == 0);
+    /* A rotated, non-axis-aligned ring maximises partially covered boundary pixels. */
+    const dvec2 ring[5] = {{1.3, 2.1}, {8.7, 1.2}, {7.9, 8.4}, {4.6, 9.1}, {1.9, 6.2}};
+    DvzPolygon* polygon = dvz_polygon(fx->scene, 0);
+    ANN(polygon);
+    AT(dvz_polygon_set_geometry(
+           polygon, &(DvzPolygonDesc){DVZ_STRUCT_INIT_FIELDS(DvzPolygonDesc),
+                                      .outer = {ring, 5}}) == DVZ_OK);
+    AT(dvz_polygon_set_id(polygon, PQ_ID_C) == DVZ_OK);
+    AT(dvz_polygon_set_fill_color(polygon, (DvzColor){255, 255, 255, 0}) == DVZ_OK);
+    AT(dvz_polygon_set_stroke_color(polygon, PQ_STROKE_B) == DVZ_OK);
+    AT(dvz_polygon_set_stroke_width_px(polygon, 3.0f) == DVZ_OK);
+    DvzComposite* composite = dvz_polygon_composite(polygon, 0);
+    ANN(composite);
+    DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+    attach.coord_space = DVZ_VISUAL_COORD_DATA;
+    AT(dvz_panel_add_composite(fx->panel, composite, &attach) == DVZ_OK);
+    DvzVisual* stroke = dvz_composite_visual(composite, "stroke");
+    dvz_visual_set_query_capabilities(stroke, DVZ_QUERY_CAPABILITY_ITEM);
+    dvz_visual_set_query_capabilities(
+        dvz_composite_visual(composite, "fill"), DVZ_QUERY_CAPABILITY_ITEM);
+    *roles = (PqRoles){
+        .count = 1,
+        .color = {PQ_STROKE_B},
+        .visual = {stroke},
+        .region = {0},
+        .id = {PQ_ID_C},
+        .aa = {true},
+        .blend_role = 0,
+    };
+    return 0;
+}
+
+
+
+/**
+ * Compare queries with the visible frame of an identical scene at every sampled plot pixel.
+ *
+ * The query scene opens with `initial` and switches to `shown` right before querying, so every
+ * answer must describe the current view rather than the previously rendered one.
+ *
+ * @param suite test context
+ * @param build scene builder
+ * @param view view setter
+ * @param shown view variant of the captured frame
+ * @param initial view variant rendered before switching, or `shown`
+ * @param stride sampling stride in pixels
+ * @param stats output counts
+ * @param out_skipped output: GPU fixture unavailable
+ * @return 0 on success
+ */
+static int _pq_agree(
+    TstContext* suite, PqBuild build, PqView view, uint32_t shown, uint32_t initial,
+    uint32_t stride, PqStats* stats, bool* out_skipped)
+{
+    *stats = (PqStats){0};
+    *out_skipped = false;
+    PqFixture cap = {0};
+    PqRoles cap_roles = {0};
+    AT(build(&cap, &cap_roles) == 0);
+    AT(view(&cap, shown) == 0);
+    TstScientificCapture capture =
+        _test_scientific_capture(suite, cap.scene, cap.figure, PQ_SIZE, PQ_SIZE, 1);
+    _pq_close(&cap);
+    if (capture.skipped)
+    {
+        *out_skipped = true;
+        return 0;
+    }
+    ANN(capture.rgba);
+
+    PqFixture fx = {0};
+    PqRoles roles = {0};
+    AT(build(&fx, &roles) == 0);
+    AT(view(&fx, initial) == 0);
+    bool opened = false;
+    AT(_pq_open(suite, &fx, &opened) == 0);
+    AT(opened);
+    if (initial != shown)
+        AT(view(&fx, shown) == 0);
+
+    const uint32_t px0 = (uint32_t)(PQ_SUBPANEL.x * PQ_SIZE + 0.5f);
+    const uint32_t py0 = (uint32_t)(PQ_SUBPANEL.y * PQ_SIZE + 0.5f);
+    const uint32_t pw = (uint32_t)(PQ_SUBPANEL.width * PQ_SIZE + 0.5f);
+    const uint32_t ph = (uint32_t)(PQ_SUBPANEL.height * PQ_SIZE + 0.5f);
+    /* The plot background: a padded panel pixel close to the top-left corner of the plot. */
+    const uint8_t* bg = _test_scientific_pixel(&capture, px0 + 1, py0 + 1);
+    for (uint32_t y = py0 + 1; y + 1 < py0 + ph; y += stride)
+    {
+        for (uint32_t x = px0 + 1; x + 1 < px0 + pw; x += stride)
+        {
+            const uint8_t* rgba = _test_scientific_pixel(&capture, x, y);
+            int role = -2;
+            for (uint32_t k = 0; k < roles.count; k++)
+            {
+                if (abs((int)rgba[0] - roles.color[k].r) <= 2 &&
+                    abs((int)rgba[1] - roles.color[k].g) <= 2 &&
+                    abs((int)rgba[2] - roles.color[k].b) <= 2)
+                    role = (int)k;
+            }
+            const bool is_bg = rgba[0] == bg[0] && rgba[1] == bg[1] && rgba[2] == bg[2];
+            if (role == -2 && !is_bg)
+            {
+                if (roles.blend_role < 0)
+                    continue;
+                role = roles.blend_role;
+                stats->blend++;
+            }
+            // Panel-local coordinates start at the exact (fractional) panel origin.
+            const double px[2] = {
+                (double)x + 0.5 - (double)PQ_SUBPANEL.x * PQ_SIZE,
+                (double)y + 0.5 - (double)PQ_SUBPANEL.y * PQ_SIZE};
+            DvzQueryResult r = {0};
+            AT(_pq_query_px(&fx, px, DVZ_SCENE_TARGET_ITEM, &r) == 0);
+            if (role != -2 && !r.hit && getenv("DVZ_PAINT_QUERY_DEBUG") != NULL)
+            {
+                log_warn(
+                    "paint agreement pixel (%u,%u) rgba=%u,%u,%u role=%d status=%u visual=%" PRIu64
+                    " item=%" PRIu64,
+                    x, y, rgba[0], rgba[1], rgba[2], role, r.status, r.visual_id, r.item_id);
+                continue;
+            }
+            if (role != -2 && !r.hit)
+            {
+                log_warn(
+                    "paint agreement pixel (%u,%u) rgba=%u,%u,%u role=%d status=%u visual=%" PRIu64
+                    " item=%" PRIu64,
+                    x, y, rgba[0], rgba[1], rgba[2], role, r.status, r.visual_id, r.item_id);
+            }
+            if (role == -2)
+            {
+                // Background pixels: no paint answers. A sub-8-bit anti-aliased coverage may
+                // round to the background color while still covering, so count those apart.
+                if (r.hit)
+                {
+                    bool edge = false;
+                    for (uint32_t k = 0; k < roles.count; k++)
+                    {
+                        edge = edge ||
+                               (roles.aa[k] &&
+                                r.visual_id == _scene_visual_public_id(fx.scene, roles.visual[k]) &&
+                                r.item_id == roles.region[k] && r.resolved_id == roles.id[k]);
+                    }
+                    AT(edge);
+                    stats->background_hit++;
+                }
+                else
+                {
+                    AT(_pq_expect_miss(&r) == 0);
+                }
+                stats->background++;
+                continue;
+            }
+            AT(_pq_expect_hit(&fx, &r, roles.visual[role], roles.region[role], roles.id[role]) ==
+               0);
+            if (role < (int)roles.count)
+                stats->role[role]++;
+        }
+    }
+    _test_scientific_capture_release(&capture);
+    _pq_close(&fx);
+    return 0;
+}
+
+
+
+/**
+ * Data-space paint in a padded sub-panel matches the visible frame, including clipped edges.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return 0 on success
+ */
+static int test_paint_queries_data_space_clipped(TstContext* suite, const TstCase* item)
+{
+    ANN(item);
+    for (uint32_t variant = 0; variant < 2; variant++)
+    {
+        PqStats s = {0};
+        bool skipped = false;
+        AT(_pq_agree(suite, _pq_build_data, _pq_view_domain, variant, variant, 3, &s, &skipped) ==
+           0);
+        if (skipped)
+            return 0;
+        log_info(
+            "paint data-space agreement (view %u): fillA=%u strokeA=%u fillB=%u strokeB=%u "
+            "bg=%u",
+            variant, s.role[0], s.role[1], s.role[2], s.role[3], s.background);
+        for (uint32_t k = 0; k < 4; k++)
+            AT(s.role[k] > 0);
+        AT(s.background > 0);
+        AT(s.background_hit * 20 < s.role[1] + s.role[3]);
+    }
+    return 0;
+}
+
+
+
+/**
+ * A view change right before the query is answered from the new view.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return 0 on success
+ */
+static int test_paint_queries_view_freshness(TstContext* suite, const TstCase* item)
+{
+    ANN(item);
+    PqStats s = {0};
+    bool skipped = false;
+    AT(_pq_agree(suite, _pq_build_data, _pq_view_domain, 1, 0, 4, &s, &skipped) == 0);
+    if (skipped)
+        return 0;
+    log_info(
+        "paint freshness agreement: fillA=%u strokeA=%u fillB=%u strokeB=%u bg=%u", s.role[0],
+        s.role[1], s.role[2], s.role[3], s.background);
+    for (uint32_t k = 0; k < 4; k++)
+        AT(s.role[k] > 0);
+    return 0;
+}
+
+
+
+/**
+ * Every visibly covered anti-aliased stroke pixel answers the stroke region.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return 0 on success
+ */
+static int test_paint_queries_aa_boundary(TstContext* suite, const TstCase* item)
+{
+    ANN(item);
+    PqStats s = {0};
+    bool skipped = false;
+    AT(_pq_agree(suite, _pq_build_aa, _pq_view_domain, 0, 0, 1, &s, &skipped) == 0);
+    if (skipped)
+        return 0;
+    log_info(
+        "paint AA agreement: exact=%u blended=%u background=%u background_hits=%u", s.role[0],
+        s.blend, s.background, s.background_hit);
+    AT(s.blend > 50);
+    AT(s.role[0] > 0);
+    /* Sub-quantum coverage may hit on a background-colored pixel, but only along the edge. */
+    AT(s.background_hit * 10 < s.blend);
+    return 0;
+}
+
 #endif
 
 
@@ -868,6 +1291,12 @@ void _test_paint_queries_register(TstSuite* suite, const char* tags)
         suite, "paint_queries_incremental", test_paint_queries_incremental, tags);
     _test_scientific_add_gpu_case(
         suite, "paint_queries_match_pixels", test_paint_queries_match_pixels, tags);
+    _test_scientific_add_gpu_case(
+        suite, "paint_queries_data_space_clipped", test_paint_queries_data_space_clipped, tags);
+    _test_scientific_add_gpu_case(
+        suite, "paint_queries_view_freshness", test_paint_queries_view_freshness, tags);
+    _test_scientific_add_gpu_case(
+        suite, "paint_queries_aa_boundary", test_paint_queries_aa_boundary, tags);
 #else
     (void)tags;
 #endif

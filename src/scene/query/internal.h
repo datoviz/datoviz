@@ -429,6 +429,35 @@ void _dvz_scene_query_identity_pass_destroy(DvzSceneQueryIdentityPass* pass);
 
 bool _dvz_scene_query_paint_contributes(const DvzVisual* visual);
 
+/* One ordered paint pass, from selection to decode. Backend-neutral like the identity pass:
+ * `request_ndc` and the target extent are in the frame of the paint viewport. */
+typedef struct DvzSceneQueryPaintPass
+{
+    DvzFigure* figure;
+    DvzPendingQueryRequest pending;
+    DvzQueryProfile profile;
+    void* slots;
+    uint32_t count;
+    vec2 request_ndc;
+    uint32_t target_width;
+    uint32_t target_height;
+    DvzFramePlan* plan;
+} DvzSceneQueryPaintPass;
+
+DvzSceneQueryIdentityStep _dvz_scene_query_paint_select(
+    DvzFigure* figure, const DvzPendingQueryRequest* pending, DvzQueryProfile profile,
+    const vec2 panel_ndc, DvzQueryResult* out_result, DvzSceneQueryPaintPass* out_pass);
+
+DvzSceneQueryIdentityStep _dvz_scene_query_paint_build(
+    DvzSceneQueryPaintPass* pass, DvzSceneRequestExecutor* executor,
+    const DvzCapabilitySnapshot* caps, DvzPathEnvelopeLayoutScope* layouts,
+    DvzQueryResult* out_result);
+
+bool _dvz_scene_query_paint_finish(
+    DvzSceneQueryPaintPass* pass, uint32_t token, DvzQueryResult* out_result);
+
+void _dvz_scene_query_paint_pass_destroy(DvzSceneQueryPaintPass* pass);
+
 /* Answer a request from the ordered paint of its panel; false when no paint covers it. */
 bool _dvz_scene_query_paint_process(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
