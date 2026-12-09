@@ -1145,7 +1145,8 @@ void _scene_prepare_composite_visuals(DvzFigure* figure)
  * @param scene scene owning the composites
  * @param visual candidate fill or stroke role
  * @param out_stroke output: whether the role is the stroke role
- * @return the owning active polygon view, or NULL
+ * @return the owning active polygon view, or NULL when the visual is not its mesh fill or path
+ *     stroke role
  */
 const DvzComposite* _scene_polygon_paint_owner(
     const DvzScene* scene, const DvzVisual* visual, bool* out_stroke)
@@ -1164,6 +1165,9 @@ const DvzComposite* _scene_polygon_paint_owner(
                 continue;
             bool stroke = strcmp(composite->visuals[j].role, DVZ_POLYGON_COMPOSITE_STROKE_ROLE) == 0;
             if (!stroke && strcmp(composite->visuals[j].role, DVZ_POLYGON_COMPOSITE_FILL_ROLE) != 0)
+                return NULL;
+            // The fill role is a mesh and the stroke role a path.
+            if (visual->type != (stroke ? DVZ_VISUAL_TYPE_PATH : DVZ_VISUAL_TYPE_MESH))
                 return NULL;
             if (out_stroke != NULL)
                 *out_stroke = stroke;

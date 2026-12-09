@@ -443,11 +443,10 @@ static bool _paint_collect(
             _scene_polygon_paint_owner(figure->scene, visual, &stroke);
         const DvzSceneQueryFamilyOps* ops =
             _dvz_scene_query_registry_find_visual_type(visual->type);
-        const DvzVisualType expected = stroke ? DVZ_VISUAL_TYPE_PATH : DVZ_VISUAL_TYPE_MESH;
         uint32_t region_count =
             composite != NULL ? _scene_polygon_paint_region_count(composite) : 0;
-        if (composite == NULL || visual->type != expected || ops == NULL || ops->build == NULL ||
-            region_count == 0 || visual->draw_span_count != region_count)
+        if (composite == NULL || ops == NULL || ops->build == NULL || region_count == 0 ||
+            visual->draw_span_count != region_count)
         {
             // An admitted image or another paint family has no ordered query contribution.
             return _paint_unsupported(
