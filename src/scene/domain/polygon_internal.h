@@ -60,3 +60,10 @@ int _polygon_set_item_set_geometry(DvzPolygonsItem* item, const DvzPolygonDesc* 
 void _scene_composite_reset(DvzComposite* composite);
 
 void _scene_prepare_composite_visuals(DvzFigure* figure);
+
+const DvzComposite* _scene_polygon_paint_owner(
+    const DvzScene* scene, const DvzVisual* visual, bool* out_stroke);
+
+uint32_t _scene_polygon_paint_region_count(const DvzComposite* composite);
+
+uint64_t _scene_polygon_paint_region_user_id(const DvzComposite* composite, uint32_t region);

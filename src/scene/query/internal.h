@@ -427,6 +427,15 @@ void _dvz_scene_query_identity_finish(
 
 void _dvz_scene_query_identity_pass_destroy(DvzSceneQueryIdentityPass* pass);
 
+bool _dvz_scene_query_paint_contributes(const DvzVisual* visual);
+
+/* Answer a request from the ordered paint of its panel; false when no paint covers it. */
+bool _dvz_scene_query_paint_process(
+    DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
+    const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
+    const vec2 request_ndc, DvzQueryProfile profile, DvzPathEnvelopeLayoutScope* layouts,
+    DvzQueryResult* out_result);
+
 bool _dvz_scene_query_identity_process(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
     const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,

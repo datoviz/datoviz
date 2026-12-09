@@ -34,28 +34,6 @@
 /*************************************************************************************************/
 
 /**
- * Return whether paint has any contribution that is not provably transparent.
- *
- * @param visual visible drawable paint visual
- * @return whether its spans and effective material alpha permit coverage
- */
-static bool _query_paint_contributes(const DvzVisual* visual)
-{
-    ANN(visual);
-    if (visual->draw_span_count > 0)
-    {
-        bool has_span = false;
-        for (uint32_t i = 0; i < visual->draw_span_count; i++)
-            has_span = has_span || visual->draw_spans[i].index_count > 0;
-        if (!has_span)
-            return false;
-    }
-    return _dvz_scene_query_material_contributes(visual);
-}
-
-
-
-/**
  * Mark retained static uploads after a successful command execution.
  *
  * @param executor retained query executor
@@ -190,24 +168,15 @@ static bool _query_process_pending_scoped(
         return true;
     }
 
-    /* Ordered paint is composited after world geometry, independently of ordinary
-     * visual attachment order and query capability bits. The current per-visual
-     * identity passes cannot reproduce its item/role composition or semantic
-     * identity. Conservatively reject the panel query until a combined GPU
-     * composition path exists; never return a background hit or triangle ID.
-     * Empty/hidden/zero-effective-alpha paint contributes no coverage and does not
-     * block querying. All paint is excluded from the ordinary family paths below. */
-    for (uint32_t i = 0; i < pending->panel->visual_count; i++)
+    /* Ordered paint is composited after world geometry, in its own item/role order and
+     * without scene depth. The paint pass answers a covered request with a semantic region,
+     * or an explicit status for paint it cannot compose; only a paint miss reaches the world
+     * routes below, which exclude all paint. */
+    if (_dvz_scene_query_paint_process(
+            figure, runtime, executor, caps, pending, request_ndc, out_result->profile, layouts,
+            out_result))
     {
-        DvzVisual* visual = pending->panel->visuals[i].visual;
-        if (visual == NULL || !visual->paint ||
-            !_scene_panel_render_visual_is_visible_drawable(visual) ||
-            !_query_paint_contributes(visual))
-        {
-            continue;
-        }
-        out_result->visual_id = _scene_visual_public_id(figure->scene, visual);
-        out_result->status = DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY;
+        out_result->freshness_serial = pending->freshness_serial;
         return true;
     }
 
