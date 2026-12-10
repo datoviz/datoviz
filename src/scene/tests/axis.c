@@ -1106,6 +1106,10 @@ static int test_axis_hidden_tick_labels(TstContext* suite, const TstCase* item)
     AT(labelled.bottom_px < shown.bottom_px - 1.0f);
     AT(labelled.bottom_px >= style.label_gap_px + style.label_size_px);
     AT(fabsf(labelled.left_px - shown.left_px) < 1e-3f);
+    // The along-axis end overhang is unchanged so shared-axis panels keep equal plot widths.
+    AT(shown.right_px > 0.0f);
+    AC(labelled.right_px, shown.right_px, 1e-3f);
+    AC(labelled.top_px, shown.top_px, 1e-3f);
 
     // Neither tick labels nor axis label: no text, reserve is spine plus tick length.
     AT(dvz_axis_set_label(x_axis, "") == DVZ_OK);
@@ -1117,6 +1121,7 @@ static int test_axis_hidden_tick_labels(TstContext* suite, const TstCase* item)
     float tick_length = fmaxf(style.major_tick_length, style.minor_tick_length);
     AC(bare.bottom_px, tick_length + style.spine_width, 1e-3f);
     AT(bare.bottom_px < labelled.bottom_px);
+    AC(bare.right_px, shown.right_px, 1e-3f);
     _scene_prepare_text_visuals(figure);
     AT(!_visual_family_state(x_axis->text_visual)->text.glyph_visual->visible);
 
@@ -1130,6 +1135,7 @@ static int test_axis_hidden_tick_labels(TstContext* suite, const TstCase* item)
     DvzPanelReserve restored = {0};
     AT(dvz_panel_get_reserve(panel, &restored));
     AC(restored.bottom_px, shown.bottom_px, 1e-3f);
+    AC(restored.right_px, shown.right_px, 1e-3f);
 
     dvz_scene_destroy(scene);
     return 0;

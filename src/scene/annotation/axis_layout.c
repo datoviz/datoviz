@@ -142,15 +142,16 @@ static float _axis_edge_reserve_px(const DvzAxis* axis)
 /**
  * Return the reserve for end tick labels overhanging the plot along one axis.
  *
+ * Kept independent of tick-label visibility so panels with hidden and shown tick labels keep
+ * identical plot extents along the axis (shared-axis grids stay aligned).
+ *
  * @param axis the axis
  * @return overhang reserve in logical pixels
  */
 static float _axis_overhang_reserve_px(const DvzAxis* axis)
 {
     ANN(axis);
-    if (_axis_has_explicit_reserve(axis) || !axis->style.show_tick_labels)
-        return 0.0f;
-    return AXIS_EDGE_RESERVE_PX;
+    return _axis_has_explicit_reserve(axis) ? 0.0f : AXIS_EDGE_RESERVE_PX;
 }
 
 
