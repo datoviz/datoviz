@@ -1260,10 +1260,12 @@ DVZ_FIELD_DIM_3D = DvzFieldDim.DVZ_FIELD_DIM_3D
 class DvzFieldFilter(CtypesEnum):
     DVZ_FIELD_FILTER_LINEAR = 0
     DVZ_FIELD_FILTER_NEAREST = 1
+    DVZ_FIELD_FILTER_HANNING = 2
 
 
 DVZ_FIELD_FILTER_LINEAR = DvzFieldFilter.DVZ_FIELD_FILTER_LINEAR
 DVZ_FIELD_FILTER_NEAREST = DvzFieldFilter.DVZ_FIELD_FILTER_NEAREST
+DVZ_FIELD_FILTER_HANNING = DvzFieldFilter.DVZ_FIELD_FILTER_HANNING
 
 
 class DvzFieldFormat(CtypesEnum):
@@ -1999,10 +2001,12 @@ DVZ_HOST_INPUT_CANCEL = DvzHostInputType.DVZ_HOST_INPUT_CANCEL
 class DvzImageSampling(CtypesEnum):
     DVZ_IMAGE_SAMPLING_LINEAR = 0
     DVZ_IMAGE_SAMPLING_NEAREST = 1
+    DVZ_IMAGE_SAMPLING_HANNING = 2
 
 
 DVZ_IMAGE_SAMPLING_LINEAR = DvzImageSampling.DVZ_IMAGE_SAMPLING_LINEAR
 DVZ_IMAGE_SAMPLING_NEAREST = DvzImageSampling.DVZ_IMAGE_SAMPLING_NEAREST
+DVZ_IMAGE_SAMPLING_HANNING = DvzImageSampling.DVZ_IMAGE_SAMPLING_HANNING
 
 
 class DvzInputEventType(CtypesEnum):
@@ -22031,7 +22035,11 @@ else:
  * Set the sampler filter mode for an image visual.
  *
  * `DVZ_IMAGE_SAMPLING_LINEAR` is the default. `DVZ_IMAGE_SAMPLING_NEAREST` emits a nearest
- * minification and magnification sampler for pixel-exact image rendering. This image-specific
+ * minification and magnification sampler for pixel-exact image rendering.
+ * `DVZ_IMAGE_SAMPLING_HANNING` resamples the texture like Matplotlib's Agg `hanning` filter:
+ * cosine interpolation between texel centres when upsampling, and a Hanning kernel whose radius is
+ * the screen footprint of one pixel in texels when downsampling. Colours are averaged with
+ * premultiplied alpha, like Matplotlib's RGBA interpolation stage. This image-specific
  * compatibility convenience delegates to `dvz_visual_set_field_sampling(image, "field", ...)`;
  * new slot-oriented code should prefer the general field-sampling API.
  *
@@ -34859,7 +34867,10 @@ else:
  * Passing NULL restores the visual-family default. The first implementation supports linear or
  * nearest filtering with matching minification and magnification filters, clamp-to-edge
  * addressing, and no mipmaps. Image `"field"` and mesh `"texture"` slots support linear or nearest
- * filtering. Labels `"field"` supports nearest filtering only.
+ * filtering. Image `"field"` also supports `DVZ_FIELD_FILTER_HANNING`, which resamples the texture
+ * with Agg's Hanning filter as Matplotlib does: cosine interpolation when upsampling and a Hanning
+ * kernel widened to the screen footprint when downsampling. Labels `"field"` supports nearest
+ * filtering only.
  *
  * @param visual the visual
  * @param slot_name the semantic slot name
