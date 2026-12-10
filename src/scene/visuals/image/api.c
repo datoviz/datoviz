@@ -66,6 +66,10 @@ DvzResult dvz_image_set_sampling(DvzVisual* visual, DvzImageSampling sampling)
         desc.min_filter = DVZ_FIELD_FILTER_NEAREST;
         desc.mag_filter = DVZ_FIELD_FILTER_NEAREST;
         break;
+    case DVZ_IMAGE_SAMPLING_HANNING:
+        desc.min_filter = DVZ_FIELD_FILTER_HANNING;
+        desc.mag_filter = DVZ_FIELD_FILTER_HANNING;
+        break;
     default:
         log_error("invalid image sampling mode");
         return -1;

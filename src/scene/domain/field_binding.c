@@ -87,9 +87,11 @@ static bool _field_sampling_desc_validate(
     }
     if (
         (desc->min_filter != DVZ_FIELD_FILTER_LINEAR &&
-         desc->min_filter != DVZ_FIELD_FILTER_NEAREST) ||
+         desc->min_filter != DVZ_FIELD_FILTER_NEAREST &&
+         desc->min_filter != DVZ_FIELD_FILTER_HANNING) ||
         (desc->mag_filter != DVZ_FIELD_FILTER_LINEAR &&
-         desc->mag_filter != DVZ_FIELD_FILTER_NEAREST))
+         desc->mag_filter != DVZ_FIELD_FILTER_NEAREST &&
+         desc->mag_filter != DVZ_FIELD_FILTER_HANNING))
     {
         log_error("invalid field sampling filter");
         return false;
@@ -110,6 +112,11 @@ static bool _field_sampling_desc_validate(
     if (desc->mipmap_mode != DVZ_FIELD_MIPMAP_NONE)
     {
         log_error("field sampling mipmaps are not supported in the first slice");
+        return false;
+    }
+    if (desc->min_filter == DVZ_FIELD_FILTER_HANNING && visual->type != DVZ_VISUAL_TYPE_IMAGE)
+    {
+        log_error("Hanning field sampling is only supported for image visuals");
         return false;
     }
     if (
@@ -364,6 +371,7 @@ DvzResult dvz_visual_set_field_sampling(
 
     DvzVisualFamilyState* state = _visual_family_state(visual);
     state->image_nearest_sampler = resolved.min_filter == DVZ_FIELD_FILTER_NEAREST;
+    state->image_hanning_sampler = resolved.min_filter == DVZ_FIELD_FILTER_HANNING;
     dvz_strlcpy(state->field_sampling_slot, slot_name, sizeof(state->field_sampling_slot));
     _visual_bump_version(&state->field_sampling_version);
     _scene_notify_visual_changed(visual);

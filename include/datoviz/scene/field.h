@@ -100,6 +100,7 @@ typedef enum
 {
     DVZ_FIELD_FILTER_LINEAR = 0,
     DVZ_FIELD_FILTER_NEAREST,
+    DVZ_FIELD_FILTER_HANNING, /* Image only: Agg-style Hanning resampling (Matplotlib). */
 } DvzFieldFilter;
 
 
@@ -396,7 +397,10 @@ DVZ_EXPORT DvzResult dvz_visual_set_field(
  * Passing NULL restores the visual-family default. The first implementation supports linear or
  * nearest filtering with matching minification and magnification filters, clamp-to-edge
  * addressing, and no mipmaps. Image `"field"` and mesh `"texture"` slots support linear or nearest
- * filtering. Labels `"field"` supports nearest filtering only.
+ * filtering. Image `"field"` also supports `DVZ_FIELD_FILTER_HANNING`, which resamples the texture
+ * with Agg's Hanning filter as Matplotlib does: cosine interpolation when upsampling and a Hanning
+ * kernel widened to the screen footprint when downsampling. Labels `"field"` supports nearest
+ * filtering only.
  *
  * @param visual the visual
  * @param slot_name the semantic slot name

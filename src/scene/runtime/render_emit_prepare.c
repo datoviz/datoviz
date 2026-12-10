@@ -974,7 +974,8 @@ bool _emitter_prepare_render_multi(
             uint64_t img_bg_id = 0;
             ok = ok && _resolve_image_bind_group(
                            emitter, stream, img_bgl_id, bind.image_texture_id, *img_sampler_id,
-                           bind.image_nearest_sampler, bind.image_color_role, &img_bg_id);
+                           bind.image_nearest_sampler, bind.image_hanning_sampler,
+                           bind.image_color_role, &img_bg_id);
             vis_bg_set1 = img_bg_id;
         }
         if (bind.uses_labels_set1)

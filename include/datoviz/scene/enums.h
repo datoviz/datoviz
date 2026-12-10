@@ -483,6 +483,7 @@ typedef enum
 {
     DVZ_IMAGE_SAMPLING_LINEAR = 0,
     DVZ_IMAGE_SAMPLING_NEAREST,
+    DVZ_IMAGE_SAMPLING_HANNING,
 } DvzImageSampling;
 
 

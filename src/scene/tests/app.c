@@ -11503,6 +11503,264 @@ int test_app_offscreen_gsp_image_nearest_point_no_stroke_smoke(
 
 
 
+/* Agg image_filter_hanning weight (radius 1). */
+static double _test_hanning_weight(double x)
+{
+    return fabs(x) < 1.0 ? 0.5 + 0.5 * cos(M_PI * x) : 0.0;
+}
+
+
+
+/**
+ * Build the normalized per-axis Hanning resampling weights of Agg's affine resampler.
+ *
+ * Display pixel p samples the texture at (p + 0.5) * scale texels with a kernel radius of
+ * max(scale, 1) texels and clamped edges, where scale is texels per display pixel.
+ *
+ * @param n_src source texel count
+ * @param n_dst display pixel count
+ * @return n_dst x n_src row-major weights, to be freed by the caller
+ */
+static double* _test_hanning_axis_weights(uint32_t n_src, uint32_t n_dst)
+{
+    double* weights = (double*)dvz_calloc((size_t)n_src * n_dst, sizeof(double));
+    ANN(weights);
+    const double scale = (double)n_src / (double)n_dst;
+    const double radius = scale > 1.0 ? scale : 1.0;
+    for (uint32_t p = 0; p < n_dst; p++)
+    {
+        const double center = (p + 0.5) * scale - 0.5;
+        const int lo = (int)ceil(center - radius);
+        const int hi = (int)floor(center + radius);
+        double total = 0.0;
+        for (int i = lo; i <= hi; i++)
+        {
+            const double w = _test_hanning_weight((i - center) / radius);
+            const int clamped = i < 0 ? 0 : (i >= (int)n_src ? (int)n_src - 1 : i);
+            weights[(size_t)p * n_src + (uint32_t)clamped] += w;
+            total += w;
+        }
+        for (uint32_t i = 0; i < n_src; i++)
+            weights[(size_t)p * n_src + i] /= total;
+    }
+    return weights;
+}
+
+
+
+/**
+ * Fill an opaque RGBA texture for one Hanning comparison case.
+ *
+ * @param pixels output texels, row 0 at the top of the image
+ * @param width texture width
+ * @param height texture height
+ * @param chirp whether to use a high-frequency radial chirp instead of seeded noise
+ */
+static void _test_hanning_texture(uint8_t* pixels, uint32_t width, uint32_t height, bool chirp)
+{
+    ANN(pixels);
+    uint32_t state = 0x9E3779B9u;
+    for (uint32_t y = 0; y < height; y++)
+    {
+        for (uint32_t x = 0; x < width; x++)
+        {
+            uint8_t* px = &pixels[4 * (y * width + x)];
+            if (chirp)
+            {
+                /* Radial chirp with alternating rows on the left third, like Matplotlib's
+                 * image_antialiasing example. */
+                const double fx = (double)x / width - 0.5, fy = (double)y / height - 0.5;
+                const double r = sqrt(fx * fx + fy * fy);
+                double a = sin(2.0 * M_PI * (5.0 * r + 50.0 * r * r));
+                if (x < width / 3)
+                    a = (y % 2 == 0) ? -1.0 : 1.0;
+                const uint8_t g = (uint8_t)((a + 1.0) * 0.5 * 255.0);
+                px[0] = g;
+                px[1] = (uint8_t)(255 - g);
+                px[2] = (uint8_t)(255.0 * (double)x / (width - 1));
+            }
+            else
+            {
+                for (uint32_t c = 0; c < 3; c++)
+                {
+                    state ^= state << 13;
+                    state ^= state >> 17;
+                    state ^= state << 5;
+                    px[c] = (uint8_t)(state >> 24);
+                }
+            }
+            px[3] = 255;
+        }
+    }
+}
+
+
+
+/**
+ * Render one Hanning-sampled image filling a figure and compare it with the CPU Agg model.
+ *
+ * @param suite the test suite
+ * @param tex_w texture width
+ * @param tex_h texture height
+ * @param fig_w figure width in pixels
+ * @param fig_h figure height in pixels
+ * @param chirp texture pattern selector
+ * @param out_max maximum absolute RGB channel difference
+ * @param out_mean mean absolute RGB channel difference
+ * @return 0 on success, 1 when the GPU is unavailable
+ */
+static int _test_hanning_image_case(
+    TstContext* suite, uint32_t tex_w, uint32_t tex_h, uint32_t fig_w, uint32_t fig_h, bool chirp,
+    int* out_max, double* out_mean)
+{
+    ANN(suite);
+    ANN(out_max);
+    ANN(out_mean);
+
+    DvzScene* scene = dvz_scene();
+    AT(scene != NULL);
+    DvzFigure* figure = dvz_figure(scene, fig_w, fig_h, 0);
+    AT(figure != NULL);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){.x = 0, .y = 0, .width = 1, .height = 1});
+    AT(panel != NULL);
+
+    DvzVisual* image = dvz_image(scene, 0);
+    AT(image != NULL);
+    AT(dvz_image_set_sampling(image, DVZ_IMAGE_SAMPLING_HANNING) == DVZ_OK);
+    vec3 image_pos[4] = {
+        {-1.0f, -1.0f, 0.0f},
+        {-1.0f, 1.0f, 0.0f},
+        {1.0f, -1.0f, 0.0f},
+        {1.0f, 1.0f, 0.0f},
+    };
+    /* Texture row 0 at the top of the figure. */
+    vec2 texcoords[4] = {
+        {0.0f, 1.0f},
+        {0.0f, 0.0f},
+        {1.0f, 1.0f},
+        {1.0f, 0.0f},
+    };
+    uint8_t* pixels = (uint8_t*)dvz_calloc((size_t)tex_w * tex_h, 4);
+    ANN(pixels);
+    _test_hanning_texture(pixels, tex_w, tex_h, chirp);
+    AT(dvz_visual_set_data(image, "position", image_pos, 4) == 0);
+    AT(dvz_visual_set_data(image, "texcoords", texcoords, 4) == 0);
+    AT(_scene_visual_set_texture_rgba8(image, pixels, tex_w, tex_h, 4u * tex_w * tex_h) == 0);
+    AT(dvz_panel_add_visual(panel, image, NULL) == 0);
+
+    DvzApp* app = _app_test_create(suite, scene);
+    if (app == NULL)
+    {
+        dvz_free(pixels);
+        dvz_scene_destroy(scene);
+        return 1;
+    }
+    DvzView* win = dvz_view_offscreen(app, figure, fig_w, fig_h);
+    AT(win != NULL);
+    AT(dvz_view_render_once(win) == DVZ_CANVAS_FRAME_READY);
+    DvzCanvas* canvas = dvz_view_canvas(win);
+    ANN(canvas);
+    uint32_t width = 0, height = 0;
+    uint8_t* rgba = NULL;
+    AT(dvz_canvas_capture_rgba(canvas, &width, &height, &rgba) == 0);
+    ANN(rgba);
+    AT(width == fig_w);
+    AT(height == fig_h);
+
+    double* wx = _test_hanning_axis_weights(tex_w, fig_w);
+    double* wy = _test_hanning_axis_weights(tex_h, fig_h);
+    double* rows = (double*)dvz_calloc((size_t)fig_h * tex_w * 3, sizeof(double));
+    ANN(rows);
+    for (uint32_t y = 0; y < fig_h; y++)
+        for (uint32_t j = 0; j < tex_h; j++)
+        {
+            const double w = wy[(size_t)y * tex_h + j];
+            if (w == 0.0)
+                continue;
+            for (uint32_t i = 0; i < tex_w; i++)
+                for (uint32_t c = 0; c < 3; c++)
+                    rows[((size_t)y * tex_w + i) * 3 + c] +=
+                        w * pixels[4 * ((size_t)j * tex_w + i) + c];
+        }
+    int max_diff = 0;
+    double sum_diff = 0.0;
+    for (uint32_t y = 0; y < fig_h; y++)
+        for (uint32_t x = 0; x < fig_w; x++)
+            for (uint32_t c = 0; c < 3; c++)
+            {
+                double ref = 0.0;
+                for (uint32_t i = 0; i < tex_w; i++)
+                    ref += wx[(size_t)x * tex_w + i] * rows[((size_t)y * tex_w + i) * 3 + c];
+                const int diff =
+                    abs((int)lround(ref) - (int)rgba[4 * ((size_t)y * fig_w + x) + c]);
+                max_diff = diff > max_diff ? diff : max_diff;
+                sum_diff += diff;
+            }
+    *out_max = max_diff;
+    *out_mean = sum_diff / ((double)fig_w * fig_h * 3);
+
+    dvz_free(rows);
+    dvz_free(wx);
+    dvz_free(wy);
+    dvz_free(rgba);
+    dvz_free(pixels);
+    dvz_app_destroy(app);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Render Hanning-sampled images and compare them with Agg's Hanning resampling model.
+ *
+ * Covers upsampling (2.3 display pixels per texel), downsampling (0.4 pixels per texel on a
+ * high-frequency chirp), and a non-square scale (upsampled in x, downsampled in y).
+ *
+ * @param suite the test suite
+ * @param item the test item
+ * @return 0 on success
+ */
+int test_app_offscreen_image_hanning_matches_agg_model(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    const struct
+    {
+        const char* name;
+        uint32_t tex_w, tex_h, fig_w, fig_h;
+        bool chirp;
+    } cases[] = {
+        {"upsample", 40, 30, 92, 69, false},
+        {"downsample", 250, 250, 100, 100, true},
+        {"non-square", 60, 40, 150, 24, false},
+    };
+    for (uint32_t k = 0; k < sizeof(cases) / sizeof(cases[0]); k++)
+    {
+        int max_diff = 0;
+        double mean_diff = 0.0;
+        if (_test_hanning_image_case(
+                suite, cases[k].tex_w, cases[k].tex_h, cases[k].fig_w, cases[k].fig_h,
+                cases[k].chirp, &max_diff, &mean_diff) != 0)
+        {
+            log_warn(
+                "test_app_offscreen_image_hanning_matches_agg_model skipped: GPU unavailable");
+            return 0;
+        }
+        log_info(
+            "Hanning %s (%ux%u -> %ux%u): max diff %d, mean diff %.3f", cases[k].name,
+            cases[k].tex_w, cases[k].tex_h, cases[k].fig_w, cases[k].fig_h, max_diff, mean_diff);
+        AT(max_diff <= 3);
+        AT(mean_diff < 0.75);
+    }
+    return 0;
+}
+
+
+
 int test_app_offscreen_two_panel_points_light_both_halves(TstContext* suite, const TstCase* item)
 {
     ANN(suite);
@@ -16043,6 +16301,7 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_query_observes_submitted_geometry_before_callback);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_gsp_first_slice_smoke);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_gsp_image_nearest_point_no_stroke_smoke);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_image_hanning_matches_agg_model);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_two_panel_points_light_both_halves);
     TST_SCENE_APP_SHARED_CASE(
         test_app_offscreen_marker_query_selection_preserves_vertical_orientation);

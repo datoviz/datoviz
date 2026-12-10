@@ -246,13 +246,14 @@ bool _resolve_textured_mesh_bind_group(
  * @param texture_id sampled texture id
  * @param sampler_id sampler id
  * @param nearest whether the sampler uses nearest filtering
+ * @param hanning whether the fragment shader resamples with the Agg Hanning filter
  * @param color_role sampled texture color role
  * @param out_id resolved bind group id
  * @return whether the bind group exists or was appended
  */
 bool _resolve_image_bind_group(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, uint64_t bind_group_layout_id,
-    uint64_t texture_id, uint64_t sampler_id, bool nearest, DvzColorRole color_role,
+    uint64_t texture_id, uint64_t sampler_id, bool nearest, bool hanning, DvzColorRole color_role,
     uint64_t* out_id)
 {
     ANN(emitter);
@@ -264,12 +265,12 @@ bool _resolve_image_bind_group(
     uint32_t role_key = (uint32_t)color_role;
     char params_buf_key[96], bg_key[128];
     dvz_snprintf(
-        params_buf_key, sizeof(params_buf_key), "_buf_img_texture_params_%" PRIu64 "_r%u",
-        texture_id, role_key);
+        params_buf_key, sizeof(params_buf_key), "_buf_img_texture_params_%" PRIu64 "_r%u%s",
+        texture_id, role_key, hanning ? "_hanning" : "");
     dvz_snprintf(
-        bg_key, sizeof(bg_key), nearest ? "_bg_img_nearest_%" PRIu64 "_r%u" :
-                                          "_bg_img_%" PRIu64 "_r%u",
-        texture_id, role_key);
+        bg_key, sizeof(bg_key),
+        nearest ? "_bg_img_nearest_%" PRIu64 "_r%u%s" : "_bg_img_%" PRIu64 "_r%u%s", texture_id,
+        role_key, hanning ? "_hanning" : "");
 
     bool is_new = false;
     uint64_t params_buf_id = _obj_id(emitter, params_buf_key, &is_new);
@@ -315,6 +316,8 @@ bool _resolve_image_bind_group(
 
     DvzSceneTextureUniform uniform = {0};
     _texture_uniform_from_color_role(color_role, &uniform);
+    // params.y selects the Agg Hanning resampling branch of the image fragment shaders.
+    uniform.params[1] = hanning ? 1.0f : 0.0f;
     if (!dvz_drp2_stream_write_buffer_bytes(
             stream, params_buf_id, 0, sizeof(DvzSceneTextureUniform), &uniform))
         return false;

@@ -72,6 +72,7 @@ bool _scene_image_visual_fill_metadata(
     if (lowering->desc_kind != DVZ_SCENE_VISUAL_DESC_IMAGE)
         return true;
     metadata->image_nearest_sampler = _visual_family_state(visual)->image_nearest_sampler;
+    metadata->image_hanning_sampler = _visual_family_state(visual)->image_hanning_sampler;
     if (!_image_uses_generated_quads(visual))
         return true;
     if (_visual_family_state(visual)->image_gpu.vertex_count > UINT32_MAX)
@@ -111,6 +112,7 @@ bool _scene_image_visual_bind_desc(
     out->uses_image_set1 = caps.uses_image_set;
     out->image_texture_id = visual->image_texture_id;
     out->image_nearest_sampler = visual->image_nearest_sampler;
+    out->image_hanning_sampler = visual->image_hanning_sampler;
     out->image_color_role = visual->image_color_role;
     return true;
 }

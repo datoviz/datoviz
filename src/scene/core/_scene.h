@@ -2092,6 +2092,7 @@ struct DvzVisualFamilyState
     float                  glyph_distance_range_px;
     DvzImageGpuCache       image_gpu;
     bool                   image_nearest_sampler;
+    bool                   image_hanning_sampler;
     char                   field_sampling_slot[32];
     uint64_t               field_sampling_version;
     uint64_t               field_sampling_realized_version;

@@ -1820,6 +1820,8 @@ int test_app_offscreen_gsp_first_slice_smoke(TstContext* suite, const TstCase* i
 int test_app_offscreen_gsp_image_nearest_point_no_stroke_smoke(
     TstContext* suite, const TstCase* item);
 
+int test_app_offscreen_image_hanning_matches_agg_model(TstContext* suite, const TstCase* item);
+
 int test_app_offscreen_two_panel_points_light_both_halves(TstContext* suite, const TstCase* item);
 
 int test_app_offscreen_marker_query_selection_preserves_vertical_orientation(

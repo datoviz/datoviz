@@ -134,6 +134,7 @@ typedef struct DvzSceneVisualDesc
     uint64_t image_texture_id;
     bool image_pixel_space;
     bool image_nearest_sampler;
+    bool image_hanning_sampler;
     DvzColorRole image_color_role;
     uint32_t labels_visual_index;
     DvzLabelsState labels_state;
@@ -293,6 +294,7 @@ typedef struct DvzSceneVisualBindDesc
     bool uses_image_set1;
     bool uses_textured_mesh_set1;
     bool image_nearest_sampler;
+    bool image_hanning_sampler;
     uint64_t image_texture_id;
     DvzColorRole image_color_role;
     bool uses_labels_set1;

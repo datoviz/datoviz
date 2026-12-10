@@ -265,7 +265,7 @@ bool _resolve_textured_mesh_bind_group(
     uint64_t sampler_id, DvzColorRole color_role, uint64_t* out_id);
 bool _resolve_image_bind_group(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, uint64_t bind_group_layout_id,
-    uint64_t texture_id, uint64_t sampler_id, bool nearest, DvzColorRole color_role,
+    uint64_t texture_id, uint64_t sampler_id, bool nearest, bool hanning, DvzColorRole color_role,
     uint64_t* out_id);
 bool _create_glyph_bind_group_layout(DvzDrp2CommandStream* stream, uint64_t id);
 bool _create_labels_bind_group_layout(DvzDrp2CommandStream* stream, uint64_t id);

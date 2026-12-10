@@ -3909,7 +3909,11 @@ DVZ_EXPORT DvzVisual* dvz_image(DvzScene* scene, uint32_t flags);
  * Set the sampler filter mode for an image visual.
  *
  * `DVZ_IMAGE_SAMPLING_LINEAR` is the default. `DVZ_IMAGE_SAMPLING_NEAREST` emits a nearest
- * minification and magnification sampler for pixel-exact image rendering. This image-specific
+ * minification and magnification sampler for pixel-exact image rendering.
+ * `DVZ_IMAGE_SAMPLING_HANNING` resamples the texture like Matplotlib's Agg `hanning` filter:
+ * cosine interpolation between texel centres when upsampling, and a Hanning kernel whose radius is
+ * the screen footprint of one pixel in texels when downsampling. Colours are averaged with
+ * premultiplied alpha, like Matplotlib's RGBA interpolation stage. This image-specific
  * compatibility convenience delegates to `dvz_visual_set_field_sampling(image, "field", ...)`;
  * new slot-oriented code should prefer the general field-sampling API.
  *

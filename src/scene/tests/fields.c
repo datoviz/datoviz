@@ -5280,6 +5280,26 @@ int test_scene_field_slot_sampling_state(TstContext* suite, const TstCase* item)
     AT(dvz_image_set_sampling(image, DVZ_IMAGE_SAMPLING_LINEAR) == DVZ_OK);
     AT(!_visual_family_state(image)->image_nearest_sampler);
 
+    DvzFieldSamplingDesc hanning = dvz_field_sampling_desc();
+    hanning.min_filter = DVZ_FIELD_FILTER_HANNING;
+    hanning.mag_filter = DVZ_FIELD_FILTER_HANNING;
+    AT(dvz_visual_set_field_sampling(image, "field", &hanning) == DVZ_OK);
+    AT(_visual_family_state(image)->image_hanning_sampler);
+    AT(!_visual_family_state(image)->image_nearest_sampler);
+    AT(dvz_image_set_sampling(image, DVZ_IMAGE_SAMPLING_NEAREST) == DVZ_OK);
+    AT(!_visual_family_state(image)->image_hanning_sampler);
+    AT(dvz_image_set_sampling(image, DVZ_IMAGE_SAMPLING_HANNING) == DVZ_OK);
+    AT(_visual_family_state(image)->image_hanning_sampler);
+    AT(dvz_visual_set_field_sampling(image, "field", NULL) == DVZ_OK);
+    AT(!_visual_family_state(image)->image_hanning_sampler);
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_visual_set_field_sampling(mesh, "texture", &hanning) == DVZ_ERROR);
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_visual_set_field_sampling(labels, "field", &hanning) == DVZ_ERROR);
+    hanning.mag_filter = DVZ_FIELD_FILTER_LINEAR;
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_visual_set_field_sampling(image, "field", &hanning) == DVZ_ERROR);
+
     AT(dvz_visual_set_field_sampling(labels, "field", NULL) == DVZ_OK);
     AT(_visual_family_state(labels)->image_nearest_sampler);
     DvzFieldSamplingDesc linear = dvz_field_sampling_desc();
