@@ -37,7 +37,7 @@
 /*************************************************************************************************/
 
 #define DVZ_TEXT_STYLE_KNOWN_FLAGS     0u
-#define DVZ_TEXT_PLACEMENT_KNOWN_FLAGS 0u
+#define DVZ_TEXT_PLACEMENT_KNOWN_FLAGS ((uint32_t)DVZ_TEXT_PLACEMENT_FLAGS_NO_PLOT_CLIP)
 #define DVZ_TEXT_LAYOUT_KNOWN_FLAGS    0u
 
 

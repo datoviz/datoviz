@@ -97,6 +97,9 @@ bool _scene_annotation_prepare_visual(DvzFigure* figure, DvzAnnotation* annotati
     proxy.visual_atlas_generation = annotation->visual_atlas_generation;
     proxy.visual_panel_rect = annotation->visual_panel_rect;
     proxy.visual_plot_rect = annotation->visual_plot_rect;
+    memcpy(
+        proxy.visual_data_probe, annotation->visual_data_probe, sizeof(proxy.visual_data_probe));
+    proxy.visual_data_probe_set = annotation->visual_data_probe_set;
     proxy.visual_panel_rect_set = annotation->visual_panel_rect_set;
 
     bool ok = _text_prepare_visual(figure, &proxy);
@@ -106,6 +109,9 @@ bool _scene_annotation_prepare_visual(DvzFigure* figure, DvzAnnotation* annotati
     annotation->visual_atlas_generation = proxy.visual_atlas_generation;
     annotation->visual_panel_rect = proxy.visual_panel_rect;
     annotation->visual_plot_rect = proxy.visual_plot_rect;
+    memcpy(
+        annotation->visual_data_probe, proxy.visual_data_probe, sizeof(proxy.visual_data_probe));
+    annotation->visual_data_probe_set = proxy.visual_data_probe_set;
     annotation->visual_panel_rect_set = proxy.visual_panel_rect_set;
     if (ok)
         annotation->dirty_flags = proxy.dirty_flags;

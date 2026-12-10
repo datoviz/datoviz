@@ -53,6 +53,12 @@ DVZ_EXPORT DvzTextStyle dvz_text_style(void);
  * corner, with y pointing up. The resolved position follows the plot rectangle when panel reserves
  * or the figure size change. Fractions outside [0, 1] are allowed; non-finite ones are rejected.
  *
+ * With `DVZ_TEXT_PLACEMENT_DATA`, setting `DVZ_TEXT_PLACEMENT_FLAGS_NO_PLOT_CLIP` in `flags` clips
+ * the glyphs to the panel rectangle instead of the plot rectangle, like Matplotlib text with
+ * `clip_on=False`. Anchors still follow the panel data domain, pan/zoom and layout changes, and
+ * may lie outside the plot rectangle. The flag is ignored by the other placement modes and on
+ * panels without a resolvable 2D data view, where DATA text keeps the plot clip.
+ *
  * @return default text placement
  */
 DVZ_EXPORT DvzTextPlacement dvz_text_placement(void);

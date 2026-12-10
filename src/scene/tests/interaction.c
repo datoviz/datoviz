@@ -496,7 +496,7 @@ int test_scene_text_annotation_descriptor_abi_rejects_invalid_structs(
     AT_EXPECTED_ERROR_STRICT(suite, (dvz_text_set_placement(text, &text_placement), true));
 
     text_placement = dvz_text_placement();
-    text_placement.flags = 1;
+    text_placement.flags = 0x80u;
     AT_EXPECTED_ERROR_STRICT(suite, (dvz_text_set_placement(text, &text_placement), true));
 
     DvzAnnotationDesc annotation_desc = dvz_annotation_desc();
@@ -523,7 +523,7 @@ int test_scene_text_annotation_descriptor_abi_rejects_invalid_structs(
     AT_EXPECTED_ERROR_STRICT(suite, dvz_annotation_set_style(annotation, &text_style) < 0);
 
     text_placement = dvz_text_placement();
-    text_placement.flags = 1;
+    text_placement.flags = 0x80u;
     AT_EXPECTED_ERROR_STRICT(
         suite, dvz_annotation_set_placement(annotation, &text_placement) < 0);
 
@@ -4894,6 +4894,345 @@ int test_scene_text_plot_anchor(TstContext* suite, const TstCase* item)
 }
 
 
+/**
+ * Check that resolved panel-pixel anchors match the panel DATA -> pixel mapping.
+ *
+ * @param panel owning panel
+ * @param positions resolved panel-pixel anchors, three floats per item
+ * @param data expected DATA anchors, two per item
+ * @param count item count
+ * @return whether every anchor matches
+ */
+static bool _test_data_anchor_matches(
+    DvzPanel* panel, const float* positions, const double (*data)[2], uint32_t count)
+{
+    float px = 0, py = 0, pw = 0, ph = 0;
+    _scene_panel_pixel_rect(panel, &px, &py, &pw, &ph);
+    for (uint32_t i = 0; i < count; i++)
+    {
+        double figure_px[2] = {0};
+        if (!dvz_panel_transform_point(
+                panel, DVZ_PANEL_COORD_DATA, DVZ_PANEL_COORD_FIGURE_PX, data[i], figure_px))
+            return false;
+        float ex = (float)figure_px[0] - px;
+        float ey = (float)figure_px[1] - py;
+        if (fabsf(positions[3 * i + 0] - ex) > 1e-3f || fabsf(positions[3 * i + 1] - ey) > 1e-3f)
+        {
+            log_error(
+                "data anchor %u: got (%g, %g), expected (%g, %g)", i, (double)positions[3 * i],
+                (double)positions[3 * i + 1], (double)ex, (double)ey);
+            return false;
+        }
+    }
+    return true;
+}
+
+
+
+/**
+ * Check the attachment of the glyph visual generated for one text visual.
+ *
+ * @param panel owning panel
+ * @param text_visual generated text visual
+ * @param controller_mode expected controller mode
+ * @param coord_space expected coordinate space
+ * @param clip_rect expected clip rectangle
+ * @return whether the glyph attachment matches
+ */
+static bool _test_text_glyph_attach_is(
+    DvzPanel* panel, DvzVisual* text_visual, DvzControllerMode controller_mode,
+    DvzVisualCoordSpace coord_space, DvzVisualClipRect clip_rect)
+{
+    DvzVisual* glyph = _visual_family_state(text_visual)->text.glyph_visual;
+    if (glyph == NULL)
+        return false;
+    const DvzPanelAttach* attach = _interaction_panel_attach(panel, glyph);
+    return attach != NULL && attach->controller_mode == controller_mode &&
+           attach->coord_space == coord_space && attach->clip_rect == clip_rect;
+}
+
+
+
+/**
+ * Check unclipped DATA text: panel clip, anchors following domain, panzoom and layout changes.
+ *
+ * @param suite test context
+ * @param item test metadata
+ * @return test status
+ */
+int test_scene_text_data_no_plot_clip(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    ANN(item);
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 800, 600, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    ANN(panel);
+    DvzPanelReserve axis = {.left_px = 50, .right_px = 120, .top_px = 10, .bottom_px = 20};
+    AT(dvz_panel_set_reserve(panel, &axis) == DVZ_OK);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 0.0, 10.0) == 0);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_Y, 0.0, 10.0) == 0);
+
+    DvzText* text = dvz_text(panel, 0);
+    ANN(text);
+    DvzTextPlacement placement = dvz_text_placement();
+    placement.mode = DVZ_TEXT_PLACEMENT_DATA;
+    AT(dvz_text_set_placement(text, &placement) == DVZ_OK);
+    // The first anchor sits on the plot's right edge, the second outside the plot.
+    const double data[2][2] = {{10.0, 5.0}, {11.0, 2.0}};
+    DvzTextItem items[2] = {0};
+    const char* strings[2] = {"edge", "outside"};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        items[i] = (DvzTextItem){DVZ_STRUCT_INIT_FIELDS(DvzTextItem), .string = strings[i]};
+        items[i].position[0] = data[i][0];
+        items[i].position[1] = data[i][1];
+        items[i].anchor[1] = 0.5f;
+        items[i].size_px = 14.0f;
+        items[i].color = (DvzColor){255, 255, 255, 255};
+    }
+    items[1].offset[0] = 3.0f;
+    AT(dvz_text_set_items(text, items, 2) == DVZ_OK);
+
+    // Without the flag, DATA text keeps the GPU DATA transform and the plot clip.
+    _scene_prepare_text_visuals(figure);
+    ANN(text->visual);
+    AT(_test_text_glyph_attach_is(
+        panel, text->visual, DVZ_CONTROLLER_APPLY, DVZ_VISUAL_COORD_DATA, DVZ_VISUAL_CLIP_AUTO));
+    DvzVisualDataView view = {0};
+    AT(dvz_visual_data(text->visual, "position", &view) == 0);
+    AC(((const float*)view.data)[0], 10.0f, 1e-6f);
+
+    // With the flag, anchors are projected to panel pixels and glyphs use the panel clip.
+    placement.flags = DVZ_TEXT_PLACEMENT_FLAGS_NO_PLOT_CLIP;
+    AT(dvz_text_set_placement(text, &placement) == DVZ_OK);
+    _scene_prepare_text_visuals(figure);
+    AT(_test_text_glyph_attach_is(
+        panel, text->visual, DVZ_CONTROLLER_FIXED, DVZ_VISUAL_COORD_PANEL_PIXEL,
+        DVZ_VISUAL_CLIP_PANEL));
+    DvzVisual* glyph = _visual_family_state(text->visual)->text.glyph_visual;
+    AT(_interaction_panel_attach(panel, glyph)->viewport_rect == DVZ_VISUAL_VIEWPORT_PANEL);
+    AT(dvz_visual_data(text->visual, "position", &view) == 0);
+    AT(_test_data_anchor_matches(panel, (const float*)view.data, data, 2));
+    DvzRect plot = {0};
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    AC(plot.x, 50.0f, 1e-3f);
+    AC(plot.x + plot.width, 680.0f, 1e-3f);
+    const float* positions = (const float*)view.data;
+    AC(positions[0], 680.0f, 1e-3f);
+    AC(positions[1], plot.y + 0.5f * plot.height, 1e-3f);
+    AT(positions[3] > plot.x + plot.width);
+    DvzVisualDataView offsets = {0};
+    AT(dvz_visual_data(text->visual, "offset", &offsets) == 0);
+    AC(((const float*)offsets.data)[2], 3.0f, 1e-6f);
+
+    // A domain change (pan) re-resolves the anchors without dirtying the text.
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 2.0, 12.0) == 0);
+    AT(text->dirty_flags == DVZ_TEXT_DIRTY_NONE);
+    _scene_prepare_text_visuals(figure);
+    AT(dvz_visual_data(text->visual, "position", &view) == 0);
+    AT(_test_data_anchor_matches(panel, (const float*)view.data, data, 2));
+    AC(((const float*)view.data)[0], plot.x + 0.8f * plot.width, 1e-3f);
+
+    // Panzoom navigation is followed too.
+    DvzController* controller = dvz_panzoom(scene, NULL);
+    ANN(controller);
+    AT(dvz_panel_bind_controller(panel, controller, DVZ_DIM_MASK_XY) == 0);
+    DvzPanzoom* pz = dvz_controller_panzoom(controller);
+    ANN(pz);
+    dvz_panzoom_zoom(pz, (vec2){2.0f, 2.0f});
+    dvz_panzoom_pan(pz, (vec2){0.3f, -0.1f});
+    _scene_prepare_text_visuals(figure);
+    AT(dvz_visual_data(text->visual, "position", &view) == 0);
+    AT(_test_data_anchor_matches(panel, (const float*)view.data, data, 2));
+
+    // Reserve changes and figure resizes move the plot rectangle.
+    axis.left_px = 90;
+    axis.bottom_px = 60;
+    AT(dvz_panel_set_reserve(panel, &axis) == DVZ_OK);
+    _scene_prepare_text_visuals(figure);
+    AT(dvz_visual_data(text->visual, "position", &view) == 0);
+    AT(_test_data_anchor_matches(panel, (const float*)view.data, data, 2));
+    AT(dvz_figure_resize(figure, 1000, 400) == DVZ_OK);
+    _scene_prepare_text_visuals(figure);
+    AT(dvz_visual_data(text->visual, "position", &view) == 0);
+    AT(_test_data_anchor_matches(panel, (const float*)view.data, data, 2));
+
+    // Clearing the flag restores the DATA transform and the default clip.
+    placement.flags = DVZ_TEXT_PLACEMENT_FLAGS_NONE;
+    AT(dvz_text_set_placement(text, &placement) == DVZ_OK);
+    _scene_prepare_text_visuals(figure);
+    AT(_test_text_glyph_attach_is(
+        panel, text->visual, DVZ_CONTROLLER_APPLY, DVZ_VISUAL_COORD_DATA, DVZ_VISUAL_CLIP_AUTO));
+    AT(dvz_visual_data(text->visual, "position", &view) == 0);
+    AC(((const float*)view.data)[3], 11.0f, 1e-6f);
+
+    // Unknown placement flags are rejected.
+    placement.flags = 0x80u;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_text_set_placement(text, &placement) != DVZ_OK);
+
+    // Single-string annotations resolve the flag through the legacy glyph path.
+    DvzLabelDesc label_desc = dvz_label_desc();
+    label_desc.text = "Note";
+    DvzAnnotation* label = dvz_annotation_label(panel, &label_desc);
+    ANN(label);
+    DvzTextPlacement label_placement = dvz_text_placement();
+    label_placement.mode = DVZ_TEXT_PLACEMENT_DATA;
+    label_placement.flags = DVZ_TEXT_PLACEMENT_FLAGS_NO_PLOT_CLIP;
+    label_placement.position[0] = 4.0;
+    label_placement.position[1] = 7.0;
+    AT(dvz_annotation_set_placement(label, &label_placement) == DVZ_OK);
+    _scene_prepare_text_visuals(figure);
+    ANN(label->visual);
+    const DvzPanelAttach* label_attach = _interaction_panel_attach(panel, label->visual);
+    ANN(label_attach);
+    AT(label_attach->controller_mode == DVZ_CONTROLLER_FIXED);
+    AT(label_attach->coord_space == DVZ_VISUAL_COORD_PANEL_PIXEL);
+    AT(dvz_visual_data(label->visual, "position", &view) == 0);
+    const double label_data[1][2] = {{4.0, 7.0}};
+    AT(_test_data_anchor_matches(panel, (const float*)view.data, label_data, 1));
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_Y, -10.0, 10.0) == 0);
+    _scene_prepare_text_visuals(figure);
+    AT(dvz_visual_data(label->visual, "position", &view) == 0);
+    AT(_test_data_anchor_matches(panel, (const float*)view.data, label_data, 1));
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+#if defined(DVZ_HAS_APP) && DVZ_HAS_APP
+/**
+ * Count captured pixels brighter than a threshold in a rectangle.
+ *
+ * @param capture the capture
+ * @param x0 first column
+ * @param y0 first row
+ * @param x1 column past the end
+ * @param y1 row past the end
+ * @return number of pixels with a channel above 128
+ */
+static uint32_t _test_bright_pixels(
+    const TstScientificCapture* capture, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
+{
+    uint32_t count = 0;
+    for (uint32_t y = y0; y < y1; y++)
+    {
+        for (uint32_t x = x0; x < x1; x++)
+        {
+            const uint8_t* px = _test_scientific_pixel(capture, x, y);
+            if (px[0] > 128 || px[1] > 128 || px[2] > 128)
+                count++;
+        }
+    }
+    return count;
+}
+
+
+
+/**
+ * Add one DATA text collection anchored on the plot's right edge, plus one label inside the plot.
+ *
+ * @param panel owning panel
+ * @param flags placement flags
+ * @return whether the text was created
+ */
+static bool _test_add_edge_data_text(DvzPanel* panel, uint32_t flags)
+{
+    DvzText* text = dvz_text(panel, 0);
+    if (text == NULL)
+        return false;
+    DvzTextPlacement placement = dvz_text_placement();
+    placement.mode = DVZ_TEXT_PLACEMENT_DATA;
+    placement.flags = flags;
+    DvzTextItem items[2] = {0};
+    const char* strings[2] = {"MMMMMM", "MM"};
+    const double xs[2] = {10.0, 1.0};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        items[i] = (DvzTextItem){DVZ_STRUCT_INIT_FIELDS(DvzTextItem), .string = strings[i]};
+        items[i].position[0] = xs[i];
+        items[i].position[1] = 5.0;
+        items[i].anchor[1] = 0.5f;
+        items[i].size_px = 32.0f;
+        items[i].color = (DvzColor){255, 255, 255, 255};
+    }
+    return dvz_text_set_placement(text, &placement) == DVZ_OK &&
+           dvz_text_set_items(text, items, 2) == DVZ_OK;
+}
+
+
+
+/**
+ * Rendered pixels: unclipped DATA text draws into the plot reserve, default DATA text does not.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return 0 on success
+ */
+static int test_scene_text_data_no_plot_clip_pixels(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    const uint32_t width = 400;
+    const uint32_t height = 200;
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, width, height, 0);
+    ANN(figure);
+    // Panel A (left) uses the flag; panel B (right) keeps the default plot clip.
+    DvzPanel* panels[2] = {
+        dvz_panel(figure, &(DvzPanelDesc){.x = 0.0f, .y = 0.0f, .width = 0.5f, .height = 1.0f}),
+        dvz_panel(figure, &(DvzPanelDesc){.x = 0.5f, .y = 0.0f, .width = 0.5f, .height = 1.0f}),
+    };
+    DvzPanelReserve reserve = {.left_px = 10, .right_px = 80, .top_px = 10, .bottom_px = 10};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        ANN(panels[i]);
+        dvz_panel_set_background_color(panels[i], dvz_color_rgb(0, 0, 0));
+        AT(dvz_panel_set_reserve(panels[i], &reserve) == DVZ_OK);
+        AT(dvz_panel_set_domain(panels[i], DVZ_DIM_X, 0.0, 10.0) == 0);
+        AT(dvz_panel_set_domain(panels[i], DVZ_DIM_Y, 0.0, 10.0) == 0);
+    }
+    AT(_test_add_edge_data_text(panels[0], DVZ_TEXT_PLACEMENT_FLAGS_NO_PLOT_CLIP));
+    AT(_test_add_edge_data_text(panels[1], DVZ_TEXT_PLACEMENT_FLAGS_NONE));
+
+    TstScientificCapture capture =
+        _test_scientific_capture(suite, scene, figure, width, height, 3);
+    if (capture.skipped)
+    {
+        dvz_scene_destroy(scene);
+        return 0;
+    }
+    ANN(capture.rgba);
+    AT(capture.width == width);
+    AT(capture.height == height);
+
+    // Each plot spans x in [10, 120) and y in [10, 190) of its panel; text rows are centred at
+    // 100.
+    const uint32_t half = width / 2;
+    uint32_t inside_a = _test_bright_pixels(&capture, 22, 90, 60, 110);
+    uint32_t inside_b = _test_bright_pixels(&capture, half + 22, 90, half + 60, 110);
+    uint32_t reserve_a = _test_bright_pixels(&capture, 124, 90, 196, 110);
+    uint32_t reserve_b = _test_bright_pixels(&capture, half + 124, 90, half + 196, 110);
+    log_debug(
+        "unclipped DATA text pixels: inside A %u B %u, reserve A %u B %u", inside_a, inside_b,
+        reserve_a, reserve_b);
+    AT(inside_a > 20);
+    AT(inside_b > 20);
+    AT(reserve_a > 20);
+    AT(reserve_b == 0);
+    // Panel A's text is cut at its own panel edge.
+    AT(_test_bright_pixels(&capture, half, 90, half + 8, 110) == 0);
+
+    _test_scientific_capture_release(&capture);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+#endif
+
+
 int test_scene_text_bitmap_visual_realization(TstContext* suite, const TstCase* item)
 {
     ANN(suite);
@@ -6346,6 +6685,9 @@ int test_scene_interaction(TstSuite* suite)
     _test_scientific_add_gpu_case(
         suite, "test_scene_selection_card_linked_panels_pixels",
         test_scene_selection_card_linked_panels_pixels, tags);
+    _test_scientific_add_gpu_case(
+        suite, "test_scene_text_data_no_plot_clip_pixels",
+        test_scene_text_data_no_plot_clip_pixels, tags);
 #endif
     TST_CASE(test_scene_overlay_card_public_api);
     TST_CASE(test_scene_overlay_card_desc_defaults);
@@ -6373,6 +6715,7 @@ int test_scene_interaction(TstSuite* suite)
     TST_CASE(test_scene_text_batched_collection_items);
     TST_CASE(test_scene_text_batched_layout_spacing);
     TST_CASE(test_scene_text_plot_anchor);
+    TST_CASE(test_scene_text_data_no_plot_clip);
     TST_CASE(test_scene_text_bitmap_visual_realization);
     TST_CASE(test_scene_text_sdf_visual_realization);
     TST_CASE(test_scene_text_auto_renderer_selection);

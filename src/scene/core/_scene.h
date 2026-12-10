@@ -1259,6 +1259,8 @@ struct DvzText
     uint64_t visual_atlas_generation;
     DvzRect visual_panel_rect;
     DvzRect visual_plot_rect;
+    double visual_data_probe[4];
+    bool visual_data_probe_set;
     bool visual_panel_rect_set;
 };
 
@@ -1353,6 +1355,8 @@ struct DvzAnnotation
     uint64_t visual_atlas_generation;
     DvzRect visual_panel_rect;
     DvzRect visual_plot_rect;
+    double visual_data_probe[4];
+    bool visual_data_probe_set;
     bool visual_panel_rect_set;
     float title_reserve_px;
     float title_gap_px;

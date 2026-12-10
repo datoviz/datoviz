@@ -775,6 +775,16 @@ typedef enum
 
 
 
+/* Flags for `DvzTextPlacement::flags`. */
+typedef enum
+{
+    DVZ_TEXT_PLACEMENT_FLAGS_NONE = 0x0000,
+    /* DATA placement only: clip glyphs to the panel instead of the plot rectangle. */
+    DVZ_TEXT_PLACEMENT_FLAGS_NO_PLOT_CLIP = 0x0001,
+} DvzTextPlacementFlags;
+
+
+
 typedef enum
 {
     DVZ_TEXT_RENDERER_AUTO = 0,
