@@ -15,22 +15,25 @@
 /*************************************************************************************************/
 
 #include <math.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../drp2/_stream.h"
 #include "_alloc.h"
 #include "_assertions.h"
-#include "../../drp2/_stream.h"
+#include "_log.h"
 #include "_scene.h"
 #include "annotation/axis_internal.h"
-#include "core/generated_visual_policy.h"
 #include "annotation/prepare_internal.h"
+#include "annotation/text_internal.h"
 #include "controller_internal.h"
 #include "core/figure_emit_internal.h"
-#include "scene_emit/scene_emit.h"
+#include "core/generated_visual_policy.h"
 #include "datoviz/drp2/stream.h"
 #include "datoviz/math/_cglm.h"
 #include "datoviz/scene.h"
+#include "scene_emit/scene_emit.h"
 #include "test_scene.h"
 #include "testing.h"
 
@@ -1136,6 +1139,294 @@ static int test_axis_hidden_tick_labels(TstContext* suite, const TstCase* item)
     AT(dvz_panel_get_reserve(panel, &restored));
     AC(restored.bottom_px, shown.bottom_px, 1e-3f);
     AC(restored.right_px, shown.right_px, 1e-3f);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+/**
+ * Compute the rendered rotated layout-box bounds of one axis text item.
+ *
+ * Mirrors the glyph shader: local y-down offsets (lx, ly) map to panel pixels by
+ * (cos a * lx + sin a * ly, -sin a * lx + cos a * ly), i.e. positive angles rotate
+ * counter-clockwise on screen.
+ *
+ * @param axis the axis
+ * @param index text item index
+ * @param out_box output bounding box as x0, y0, x1, y1 in panel pixels
+ * @return whether the item could be measured
+ */
+static bool _axis_test_rotated_item_box(DvzAxis* axis, uint32_t index, float out_box[4])
+{
+    ANN(axis);
+    if (index >= axis->text_count)
+        return false;
+    float sizes_max = 0.0f;
+    for (uint32_t i = 0; i < axis->text_count; i++)
+        sizes_max = fmaxf(sizes_max, axis->text_sizes[i]);
+    float w = 0.0f;
+    float h = 0.0f;
+    if (!_text_visual_measure(
+            axis->panel->figure, axis->text_visual, axis->text_labels[index],
+            axis->text_sizes[index], sizes_max, &w, &h))
+        return false;
+    float a = axis->text_angles[index];
+    float c = cosf(a);
+    float s = sinf(a);
+    float ax = axis->text_anchors[index][0];
+    float ay = axis->text_anchors[index][1];
+    float lx[2] = {-ax * w, (1.0f - ax) * w};
+    float ly[2] = {-ay * h, (1.0f - ay) * h};
+    out_box[0] = out_box[1] = +INFINITY;
+    out_box[2] = out_box[3] = -INFINITY;
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        for (uint32_t j = 0; j < 2; j++)
+        {
+            float x = axis->text_positions[index][0] + c * lx[i] + s * ly[j];
+            float y = axis->text_positions[index][1] - s * lx[i] + c * ly[j];
+            out_box[0] = fminf(out_box[0], x);
+            out_box[1] = fminf(out_box[1], y);
+            out_box[2] = fmaxf(out_box[2], x);
+            out_box[3] = fmaxf(out_box[3], y);
+        }
+    }
+    return true;
+}
+
+
+/**
+ * Check Matplotlib-style rotated X tick-label placement for all tick labels.
+ *
+ * @param panel the panel
+ * @param axis the X axis
+ * @param values tick values
+ * @param count tick count
+ * @param edge horizontal box fraction on the tick (0 left, 0.5 centre, 1 right)
+ * @param out_max_height output tallest rotated box height
+ * @return whether every label matches within 0.5 px
+ */
+static bool _axis_test_rotated_labels_match(
+    DvzPanel* panel, DvzAxis* axis, const double* values, uint32_t count, float edge,
+    float* out_max_height)
+{
+    DvzRect plot = {0};
+    double x_min = 0.0;
+    double x_max = 0.0;
+    if (!dvz_panel_plot_rect_px(panel, &plot) ||
+        !dvz_panel_visible_domain(panel, DVZ_DIM_X, &x_min, &x_max))
+        return false;
+    float line_y = plot.y + plot.height + axis->style.tick_gap_px;
+    float max_height = 0.0f;
+    if (axis->text_count < count)
+        return false;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        float box[4] = {0};
+        if (!_axis_test_rotated_item_box(axis, i, box))
+            return false;
+        float tick_x = plot.x + (float)((values[i] - x_min) / (x_max - x_min)) * plot.width;
+        float anchor_x = box[0] + edge * (box[2] - box[0]);
+        if (fabsf(anchor_x - tick_x) > 0.5f || fabsf(box[1] - line_y) > 0.5f)
+        {
+            log_error(
+                "rotated label %u: anchor x %.2f tick %.2f top %.2f line %.2f", i, anchor_x,
+                tick_x, box[1], line_y);
+            return false;
+        }
+        // The recorded guide box matches the rendered rotated box.
+        if (!axis->text_box_valid[i] || fabsf(axis->text_boxes[i][0] - box[0]) > 0.5f ||
+            fabsf(axis->text_boxes[i][1] - box[1]) > 0.5f ||
+            fabsf(axis->text_boxes[i][0] + axis->text_boxes[i][2] - box[2]) > 0.5f ||
+            fabsf(axis->text_boxes[i][1] + axis->text_boxes[i][3] - box[3]) > 0.5f)
+            return false;
+        max_height = fmaxf(max_height, box[3] - box[1]);
+    }
+    if (out_max_height != NULL)
+        *out_max_height = max_height;
+    return true;
+}
+
+
+static int test_axis_rotated_tick_labels(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+
+    DvzAxisStyle defaults = dvz_axis_style();
+    AT(defaults.tick_label_angle == 0.0f);
+    AT(defaults.tick_label_anchor == DVZ_AXIS_TICK_LABEL_ANCHOR_CENTER);
+    AT(DVZ_AXIS_TICK_LABEL_ANCHOR_CENTER == 0);
+
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 800, 600, 0);
+    ANN(figure);
+    DvzPanel* panel = dvz_panel_full(figure);
+    ANN(panel);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 0.0, 10.0) == 0);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_Y, -1.0, 1.0) == 0);
+    DvzAxis* x_axis = dvz_panel_axis(panel, DVZ_DIM_X);
+    DvzAxis* y_axis = dvz_panel_axis(panel, DVZ_DIM_Y);
+    ANN(x_axis);
+    ANN(y_axis);
+    AT(dvz_axis_set_label(x_axis, "Category") == DVZ_OK);
+
+    const double values[] = {0.0, 2.5, 5.0, 7.5, 10.0};
+    const char* labels[] = {"January", "Feb", "March 2026", "Apr", "Sept."};
+    const uint32_t n = 5;
+    AT(dvz_axis_set_ticks(
+           x_axis, &(DvzAxisTicks){
+                       DVZ_STRUCT_INIT_FIELDS(DvzAxisTicks), .count = n, .values = values,
+                       .labels = labels}) == DVZ_OK);
+
+    // Baseline: unrotated, centred labels (unchanged default path).
+    _scene_prepare_axis_visuals(figure);
+    _scene_prepare_axis_visuals(figure);
+    AT(x_axis->text_count == n + 1);
+    AT(!x_axis->rotated_extent_valid);
+    for (uint32_t i = 0; i < x_axis->text_count; i++)
+        AT(!x_axis->text_box_valid[i] && x_axis->text_angles[i] == 0.0f);
+    AC(x_axis->text_anchors[0][0], 0.5f, 1e-6f);
+    AC(x_axis->text_anchors[0][1], 0.0f, 1e-6f);
+    DvzPanelReserve flat = {0};
+    AT(dvz_panel_get_reserve(panel, &flat));
+    float flat_label_y = x_axis->text_positions[n][1];
+    DvzRect flat_plot = {0};
+    AT(dvz_panel_plot_rect_px(panel, &flat_plot));
+
+    // 45 degrees, right anchor: right edge on the tick, top edge on the label line.
+    DvzAxisStyle style = x_axis->style;
+    style.tick_label_angle = (float)(M_PI / 4.0);
+    style.tick_label_anchor = DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT;
+    AT(dvz_axis_set_style(x_axis, &style) == DVZ_OK);
+    for (uint32_t k = 0; k < 3; k++)
+        _scene_prepare_axis_visuals(figure);
+    AT(x_axis->rotated_extent_valid);
+    float height45 = 0.0f;
+    AT(_axis_test_rotated_labels_match(panel, x_axis, values, n, 1.0f, &height45));
+    AC(height45, x_axis->rotated_label_height_px, 1e-3f);
+    // The axis label is not a rotated tick label.
+    AT(!x_axis->text_box_valid[n]);
+    AT(x_axis->text_angles[n] == 0.0f);
+    DvzPanelReserve r45 = {0};
+    AT(dvz_panel_get_reserve(panel, &r45));
+    // The reserve grows by exactly (rotated height - unrotated height).
+    AC(r45.bottom_px - flat.bottom_px, height45 - style.tick_size_px, 1e-3f);
+    AT(r45.bottom_px > flat.bottom_px + 10.0f);
+    // The axis label moves down with the reserve.
+    DvzRect plot45 = {0};
+    AT(dvz_panel_plot_rect_px(panel, &plot45));
+    AT(plot45.height < flat_plot.height - 10.0f);
+    AC(x_axis->text_positions[n][1] - (plot45.y + plot45.height),
+       flat_label_y - (flat_plot.y + flat_plot.height) + height45 - style.tick_size_px, 1e-3f);
+    // "January" at x = 0 extends left of the plot: the left reserve covers it.
+    AT(x_axis->rotated_overhang_lo_px > 0.0f);
+    AT(r45.left_px >= x_axis->rotated_overhang_lo_px);
+    AT(x_axis->text_boxes[0][0] >= -1e-3f);
+    AT(fabsf(x_axis->rotated_overhang_hi_px) < 1e-3f);
+
+    // Guide/hit-test boxes follow the rotated boxes.
+    DvzPanelFrameSnapshot* frame = dvz_panel_resolve_frame(panel);
+    ANN(frame);
+    uint32_t matched = 0;
+    for (uint32_t g = 0; g < dvz_panel_frame_guide_count(frame); g++)
+    {
+        DvzGuideLayout layout = {0};
+        AT(dvz_panel_frame_guide_layout(frame, g, &layout));
+        if (layout.role != DVZ_GUIDE_ROLE_AXIS_TICK_LABEL || layout.item_index >= n ||
+            strcmp(layout.label, labels[layout.item_index]) != 0)
+            continue;
+        const float* box = x_axis->text_boxes[layout.item_index];
+        AC(layout.box_px.x, box[0], 1e-3f);
+        AC(layout.box_px.y, box[1], 1e-3f);
+        AC(layout.box_px.width, box[2], 1e-3f);
+        AC(layout.box_px.height, box[3], 1e-3f);
+        matched++;
+    }
+    AT(matched == n);
+    dvz_panel_frame_unref(frame);
+
+    // 90 degrees, centre anchor: the box centre is on the tick.
+    style.tick_label_angle = (float)(M_PI / 2.0);
+    style.tick_label_anchor = DVZ_AXIS_TICK_LABEL_ANCHOR_CENTER;
+    AT(dvz_axis_set_style(x_axis, &style) == DVZ_OK);
+    for (uint32_t k = 0; k < 3; k++)
+        _scene_prepare_axis_visuals(figure);
+    float height90 = 0.0f;
+    AT(_axis_test_rotated_labels_match(panel, x_axis, values, n, 0.5f, &height90));
+    AT(height90 > height45);
+    DvzPanelReserve r90 = {0};
+    AT(dvz_panel_get_reserve(panel, &r90));
+    AC(r90.bottom_px - flat.bottom_px, height90 - style.tick_size_px, 1e-3f);
+
+    // -30 degrees, left anchor: the left edge is on the tick; the last label overhangs right.
+    style.tick_label_angle = (float)(-M_PI / 6.0);
+    style.tick_label_anchor = DVZ_AXIS_TICK_LABEL_ANCHOR_LEFT;
+    AT(dvz_axis_set_style(x_axis, &style) == DVZ_OK);
+    for (uint32_t k = 0; k < 3; k++)
+        _scene_prepare_axis_visuals(figure);
+    float height30 = 0.0f;
+    AT(_axis_test_rotated_labels_match(panel, x_axis, values, n, 0.0f, &height30));
+    DvzPanelReserve r30 = {0};
+    AT(dvz_panel_get_reserve(panel, &r30));
+    AC(r30.bottom_px - flat.bottom_px, height30 - style.tick_size_px, 1e-3f);
+    AT(x_axis->rotated_overhang_hi_px > 0.0f);
+    AT(r30.right_px >= x_axis->rotated_overhang_hi_px);
+    AT(x_axis->text_boxes[n - 1][0] + x_axis->text_boxes[n - 1][2] <= 800.0f + 1e-3f);
+
+    // Back to 0 degrees: the reserve and the placement return to the baseline.
+    style.tick_label_angle = 0.0f;
+    style.tick_label_anchor = DVZ_AXIS_TICK_LABEL_ANCHOR_CENTER;
+    AT(dvz_axis_set_style(x_axis, &style) == DVZ_OK);
+    _scene_prepare_axis_visuals(figure);
+    _scene_prepare_axis_visuals(figure);
+    DvzPanelReserve restored = {0};
+    AT(dvz_panel_get_reserve(panel, &restored));
+    AC(restored.bottom_px, flat.bottom_px, 1e-3f);
+    AC(restored.left_px, flat.left_px, 1e-3f);
+    AC(restored.right_px, flat.right_px, 1e-3f);
+    AT(!x_axis->rotated_extent_valid);
+    AC(x_axis->text_positions[n][1], flat_label_y, 1e-3f);
+
+    // Unrotated left/right anchors put the label box edge on the tick.
+    style.tick_label_anchor = DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT;
+    AT(dvz_axis_set_style(x_axis, &style) == DVZ_OK);
+    _scene_prepare_axis_visuals(figure);
+    AC(x_axis->text_anchors[0][0], 1.0f, 1e-6f);
+    AC(x_axis->text_anchors[0][1], 0.0f, 1e-6f);
+    AT(x_axis->text_angles[0] == 0.0f);
+
+    // Invalid values and the Y axis are refused; the previous style is kept.
+    DvzAxisStyle bad = style;
+    bad.tick_label_angle = NAN;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_set_style(x_axis, &bad) == DVZ_ERROR);
+    bad = style;
+    bad.tick_label_anchor = (DvzAxisTickLabelAnchor)7;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_set_style(x_axis, &bad) == DVZ_ERROR);
+    AT(x_axis->style.tick_label_anchor == DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT);
+    DvzAxisStyle y_style = y_axis->style;
+    y_style.tick_label_angle = 0.5f;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_set_style(y_axis, &y_style) == DVZ_ERROR);
+    y_style.tick_label_angle = 0.0f;
+    y_style.tick_label_anchor = DVZ_AXIS_TICK_LABEL_ANCHOR_LEFT;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_set_style(y_axis, &y_style) == DVZ_ERROR);
+    AT(y_axis->style.tick_label_anchor == DVZ_AXIS_TICK_LABEL_ANCHOR_CENTER);
+
+    // A style built for the previous ABI (without the rotation fields) gets the defaults.
+    DvzAxisStyle legacy = dvz_axis_style();
+    legacy.tick_label_angle = 1.0f;
+    legacy.tick_label_anchor = DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT;
+    legacy.struct_size = (uint32_t)offsetof(DvzAxisStyle, tick_label_angle);
+    legacy.spine_width = 3.0f;
+    AT(dvz_axis_set_style(x_axis, &legacy) == DVZ_OK);
+    AT(x_axis->style.struct_size == DVZ_STRUCT_SIZE(DvzAxisStyle));
+    AC(x_axis->style.spine_width, 3.0f, 1e-6f);
+    AT(x_axis->style.tick_label_angle == 0.0f);
+    AT(x_axis->style.tick_label_anchor == DVZ_AXIS_TICK_LABEL_ANCHOR_CENTER);
+    legacy.struct_size = (uint32_t)offsetof(DvzAxisStyle, tick_label_anchor);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_set_style(x_axis, &legacy) == DVZ_ERROR);
 
     dvz_scene_destroy(scene);
     return 0;
@@ -3774,6 +4065,7 @@ int test_scene_axis(TstSuite* suite)
     TST_CASE(test_axis_tick_density_tracks_panel_size);
     TST_CASE(test_axis_text_labels);
     TST_CASE(test_axis_hidden_tick_labels);
+    TST_CASE(test_axis_rotated_tick_labels);
     TST_CASE(test_axis_explicit_ticks_and_labels);
     TST_CASE(test_axis_explicit_reversed_ticks_grid_alignment);
     TST_CASE(test_axis_numeric_unit_labels);

@@ -25,6 +25,7 @@
 /*************************************************************************************************/
 
 #define AXIS_EDGE_RESERVE_PX 18.0f
+#define AXIS_ROTATED_OVERHANG_PAD_PX 4.0f
 
 
 
@@ -61,6 +62,21 @@ static bool _axis_has_text(const DvzAxis* axis)
 
 
 /**
+ * Return whether one X axis has measured rotated tick-label extents.
+ *
+ * @param axis the axis
+ * @return whether the rotated extents from the last text layout apply
+ */
+static bool _axis_rotated_extent(const DvzAxis* axis)
+{
+    ANN(axis);
+    return axis->dim == DVZ_DIM_X && axis->style.show_tick_labels &&
+           axis->style.tick_label_angle != 0.0f && axis->rotated_extent_valid;
+}
+
+
+
+/**
  * Return one axis reserve contribution in logical pixels.
  *
  * @param axis the axis
@@ -88,7 +104,13 @@ static float _axis_reserve_px(const DvzAxis* axis)
     if (axis->style.show_tick_labels)
     {
         if (axis->dim == DVZ_DIM_X)
-            tick_extent = fmaxf(tick_extent, tick_gap + tick_size);
+        {
+            // Rotated tick labels reserve their tallest measured rotated bounding box.
+            float label_height = tick_size;
+            if (_axis_rotated_extent(axis))
+                label_height = axis->rotated_label_height_px;
+            tick_extent = fmaxf(tick_extent, tick_gap + label_height);
+        }
         else
             tick_extent = fmaxf(tick_extent, tick_gap + 2.25f * tick_size);
     }
@@ -183,6 +205,18 @@ void _scene_panel_refresh_axis_reserve(DvzPanel* panel)
         float edge = _axis_edge_reserve_px(y_axis);
         reserve.left_px = _axis_reserve_px(y_axis) + edge;
         reserve.top_px = fmaxf(reserve.top_px, _axis_overhang_reserve_px(y_axis));
+    }
+    // Rotated X tick labels can overhang the plot ends (e.g. right-anchored labels extend left
+    // of the first tick); widen the side reserves to keep them inside the panel.
+    if (x_axis->panel == panel && x_axis->enabled && !_axis_has_explicit_reserve(x_axis) &&
+        _axis_rotated_extent(x_axis))
+    {
+        if (x_axis->rotated_overhang_lo_px > 0.0f)
+            reserve.left_px = fmaxf(
+                reserve.left_px, x_axis->rotated_overhang_lo_px + AXIS_ROTATED_OVERHANG_PAD_PX);
+        if (x_axis->rotated_overhang_hi_px > 0.0f)
+            reserve.right_px = fmaxf(
+                reserve.right_px, x_axis->rotated_overhang_hi_px + AXIS_ROTATED_OVERHANG_PAD_PX);
     }
     _scene_panel_set_axis_reserve(panel, &reserve);
 }

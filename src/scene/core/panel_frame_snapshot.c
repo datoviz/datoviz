@@ -474,6 +474,12 @@ static void _snapshot_collect_axis(
         DvzRect box = _snapshot_text_box(
             &snapshot->info, axis->text_positions[i], axis->text_anchors[i],
             axis->text_sizes[i], label);
+        // Rotated tick labels record their measured rotated bounding box.
+        if (axis->text_box_valid[i])
+            box = (DvzRect){
+                snapshot->info.panel_rect_px.x + axis->text_boxes[i][0],
+                snapshot->info.panel_rect_px.y + axis->text_boxes[i][1], axis->text_boxes[i][2],
+                axis->text_boxes[i][3]};
         DvzGuideLayout* text = _snapshot_push_guide(
             snapshot, axis_id, DVZ_GUIDE_KIND_AXIS, role, DVZ_GUIDE_PART_TEXT, box, label);
         if (text == NULL)

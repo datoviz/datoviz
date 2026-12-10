@@ -2281,6 +2281,14 @@ struct DvzAxis
     float text_sizes[DVZ_SCENE_MAX_AXIS_TEXTS];
     uint8_t text_colors[DVZ_SCENE_MAX_AXIS_TEXTS][4];
     float text_angles[DVZ_SCENE_MAX_AXIS_TEXTS];
+    // Measured rotated tick-label boxes (panel logical pixels, x, y, width, height).
+    bool text_box_valid[DVZ_SCENE_MAX_AXIS_TEXTS];
+    float text_boxes[DVZ_SCENE_MAX_AXIS_TEXTS][4];
+    // Rotated tick-label extents measured by the last text layout, used by the axis reserve.
+    bool rotated_extent_valid;
+    float rotated_label_height_px;
+    float rotated_overhang_lo_px;
+    float rotated_overhang_hi_px;
 };
 
 

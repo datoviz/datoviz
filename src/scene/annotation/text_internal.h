@@ -68,6 +68,10 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text);
 bool _text_visual_prepare(
     DvzFigure* figure, DvzPanel* panel, const DvzPanelAttach* attach, DvzVisual* visual);
 
+bool _text_visual_measure(
+    const DvzFigure* figure, DvzVisual* visual, const char* string, float size_px,
+    float spec_size_px, float* out_width, float* out_height);
+
 bool _scalebar_prepare_visual(DvzFigure* figure, DvzAnnotation* annotation);
 
 DvzFont* _text_sdf_font(DvzScene* scene, const DvzTextStyle* style);

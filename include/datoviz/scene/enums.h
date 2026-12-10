@@ -722,6 +722,21 @@ typedef enum
 
 
 
+/**
+ * Horizontal anchor of a rotated X-axis tick-label box on its tick.
+ *
+ * The rotated label's axis-aligned bounding box puts this edge on the tick position.
+ * Zero is the centre so zero-initialised styles keep centred labels.
+ */
+typedef enum
+{
+    DVZ_AXIS_TICK_LABEL_ANCHOR_CENTER = 0,
+    DVZ_AXIS_TICK_LABEL_ANCHOR_LEFT,
+    DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT,
+} DvzAxisTickLabelAnchor;
+
+
+
 typedef enum
 {
     DVZ_SCENE_ANCHOR_NONE = 0,

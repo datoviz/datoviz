@@ -1039,6 +1039,97 @@ static bool _text_visual_update_glyph_positions(
  * @param visual the batched text visual
  * @return whether preparation succeeded
  */
+/**
+ * Measure one string's layout box exactly as `_text_visual_prepare()` lays it out.
+ *
+ * The box is the one the per-item `anchor` attribute refers to (layout width by line height),
+ * in the same logical pixels as the item `position` and `size` attributes.
+ *
+ * @param figure the figure owning the visual (selects the screen scale), or NULL
+ * @param visual the text visual
+ * @param string the string
+ * @param size_px the item text size in logical pixels
+ * @param spec_size_px the largest item size of the visual (selects the SDF atlas)
+ * @param out_width output layout width in logical pixels
+ * @param out_height output layout height in logical pixels
+ * @return whether the string could be measured
+ */
+bool _text_visual_measure(
+    const DvzFigure* figure, DvzVisual* visual, const char* string, float size_px,
+    float spec_size_px, float* out_width, float* out_height)
+{
+    ANN(out_width);
+    ANN(out_height);
+    *out_width = 0.0f;
+    *out_height = 0.0f;
+    if (visual == NULL || visual->type != DVZ_VISUAL_TYPE_TEXT || visual->scene == NULL ||
+        string == NULL)
+        return false;
+    float screen_scale = figure != NULL ? _scene_screen_scale(figure) : 1.0f;
+    if (!(screen_scale > 0.0f) || !isfinite(screen_scale))
+        screen_scale = 1.0f;
+    if (spec_size_px <= 0.0f)
+        spec_size_px = visual->scene->font_defaults.text_size_px;
+    spec_size_px *= screen_scale;
+
+    DvzTextRenderer renderer = _visual_family_state(visual)->text.renderer;
+    DvzTextStyle backend_style = {
+        DVZ_STRUCT_INIT_FIELDS(DvzTextStyle),
+        .font = _visual_family_state(visual)->text.font,
+        .size_px = spec_size_px,
+        .renderer = renderer,
+    };
+    DvzTextAtlasBackend backend = _text_renderer_backend(
+        renderer, &backend_style, visual->scene->font_defaults.text_size_px);
+    DvzTextStyle style = {
+        DVZ_STRUCT_INIT_FIELDS(DvzTextStyle),
+        .font = _visual_family_state(visual)->text.font,
+        .size_px = size_px * screen_scale,
+        .renderer = renderer,
+    };
+    const DvzTextLayout* layout = &_visual_family_state(visual)->text.layout;
+    uint32_t columns = 0;
+    uint32_t lines = 0;
+    uint32_t visible = 0;
+    _text_measure_cells(string, &columns, &lines, &visible);
+    float width = 0.0f;
+    float height = 0.0f;
+    if (backend != DVZ_TEXT_ATLAS_BACKEND_BUILTIN_BITMAP)
+    {
+        DvzFont* font = _text_sdf_font(visual->scene, &backend_style);
+        DvzTextAtlasSpec spec = _scene_text_atlas_spec(backend, spec_size_px);
+        const char* strings[1] = {string};
+        if (font == NULL || !_scene_text_atlas_ensure_strings(font, &spec, strings, 1))
+            return false;
+        DvzTextAtlas* font_atlas = _text_font_atlas(font, &spec);
+        if (font_atlas == NULL)
+            return false;
+        float scale = _text_sdf_layout_scale(&style, font_atlas);
+        _text_sdf_measure(string, font_atlas, scale, &width, &height, &visible);
+        float natural_line_h = font_atlas->line_height * scale;
+        float line_h = _text_layout_line_advance(layout, natural_line_h);
+        if (lines > 1u)
+            height += (float)(lines - 1u) * (line_h - natural_line_h);
+    }
+    else
+    {
+        float scale = _text_bitmap_layout_scale(&style);
+        float glyph_w = (float)DVZ_TEXT_BITMAP_GLYPH_WIDTH * scale;
+        float glyph_h = (float)DVZ_TEXT_BITMAP_GLYPH_HEIGHT * scale;
+        float line_h =
+            _text_layout_line_advance(layout, (float)DVZ_TEXT_BITMAP_LINE_HEIGHT * scale);
+        width = (float)columns * glyph_w;
+        height = (float)(lines - 1u) * line_h + glyph_h;
+    }
+    if (visible == 0 || width <= 0.0f || height <= 0.0f)
+        return false;
+    *out_width = width / screen_scale;
+    *out_height = height / screen_scale;
+    return true;
+}
+
+
+
 bool _text_visual_prepare(
     DvzFigure* figure, DvzPanel* panel, const DvzPanelAttach* attach, DvzVisual* visual)
 {

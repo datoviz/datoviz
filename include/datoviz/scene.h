@@ -1730,6 +1730,14 @@ DVZ_EXPORT DvzResult dvz_axis_clear_ticks(DvzAxis* axis);
 /**
  * Set the line and text style for one panel-owned axis.
  *
+ * `tick_label_angle` (radians, counter-clockwise positive) rotates X-axis tick labels the way
+ * Matplotlib does: the rotated label's axis-aligned box has its top edge on the tick-label line
+ * and its `tick_label_anchor` edge (left, centre or right) on the tick position. The bottom
+ * reserve grows to the tallest rotated box and the side reserves cover rotated end labels.
+ * The Y axis does not support rotated tick labels: a nonzero angle or a non-centre anchor on a
+ * Y axis is refused. Styles built for the previous ABI (struct_size without the rotation fields)
+ * are accepted and get the default unrotated, centred labels.
+ *
  * @param axis the axis
  * @param style axis style, or NULL for defaults
  * @return DVZ_OK if the axis was updated, DVZ_ERROR otherwise

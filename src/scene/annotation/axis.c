@@ -16,7 +16,9 @@
 
 #include <math.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "_alloc.h"
 #include "_assertions.h"
@@ -75,15 +77,49 @@ static bool _axis_ticks_validate(const DvzAxisTicks* ticks)
 }
 
 
-static bool _axis_style_validate(const DvzAxisStyle* style)
+// DvzAxisStyle size before the tick-label rotation fields were appended.
+#define AXIS_STYLE_SIZE_V1 ((uint32_t)offsetof(DvzAxisStyle, tick_label_angle))
+
+
+/**
+ * Resolve a caller axis style, accepting the previous ABI size with default rotation fields.
+ *
+ * @param style caller style, or NULL for defaults
+ * @param axis_dim the axis dimension
+ * @param out resolved style
+ * @return whether the style is valid for this axis
+ */
+static bool _axis_style_resolve(const DvzAxisStyle* style, DvzDim axis_dim, DvzAxisStyle* out)
 {
+    ANN(out);
+    *out = _axis_default_style();
     if (style == NULL)
         return true;
+    if (style->struct_size == AXIS_STYLE_SIZE_V1 &&
+        !DVZ_STRUCT_UNKNOWN_FLAGS(style, DVZ_AXIS_STYLE_KNOWN_FLAGS))
+    {
+        memcpy(out, style, AXIS_STYLE_SIZE_V1);
+        out->struct_size = DVZ_STRUCT_SIZE(DvzAxisStyle);
+        return true;
+    }
     if (!DVZ_STRUCT_VALID(style, DvzAxisStyle, DVZ_AXIS_STYLE_KNOWN_FLAGS))
     {
         log_error("invalid axis style ABI");
         return false;
     }
+    if (!isfinite(style->tick_label_angle) ||
+        (uint32_t)style->tick_label_anchor > (uint32_t)DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT)
+    {
+        log_error("invalid axis tick-label angle or anchor");
+        return false;
+    }
+    if (axis_dim != DVZ_DIM_X && (style->tick_label_angle != 0.0f ||
+                                  style->tick_label_anchor != DVZ_AXIS_TICK_LABEL_ANCHOR_CENTER))
+    {
+        log_error("rotated tick labels are only supported on the X axis");
+        return false;
+    }
+    *out = *style;
     return true;
 }
 
@@ -153,6 +189,8 @@ DvzAxisStyle _axis_default_style(void)
         .show_minor_ticks = true,
         .show_grid = false,
         .show_tick_labels = true,
+        .tick_label_angle = 0.0f,
+        .tick_label_anchor = DVZ_AXIS_TICK_LABEL_ANCHOR_CENTER,
     };
 }
 
@@ -637,9 +675,10 @@ DvzResult dvz_axis_set_style(DvzAxis* axis, const DvzAxisStyle* style)
 {
     if (axis == NULL)
         return DVZ_ERROR;
-    if (!_axis_style_validate(style))
+    DvzAxisStyle resolved = {0};
+    if (!_axis_style_resolve(style, axis->dim, &resolved))
         return DVZ_ERROR;
-    axis->style = style != NULL ? *style : _axis_default_style();
+    axis->style = resolved;
     _axis_mark_dirty(axis);
     return DVZ_OK;
 }

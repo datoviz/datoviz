@@ -821,6 +821,8 @@ struct DvzAxisStyle
     bool show_minor_ticks;
     bool show_grid;
     bool show_tick_labels;
+    float tick_label_angle;
+    DvzAxisTickLabelAnchor tick_label_anchor;
 };
 typedef struct DvzAxisStyle DvzAxisStyle;
 

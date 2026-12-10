@@ -23,11 +23,12 @@
 #include "_assertions.h"
 #include "_compat.h"
 #include "_scene.h"
+#include "annotation/text_internal.h"
+#include "annotation/text_visual_bridge.h"
 #include "axis_internal.h"
 #include "axis_labels_internal.h"
-#include "datoviz/scene.h"
 #include "core/generated_visual_policy.h"
-#include "annotation/text_visual_bridge.h"
+#include "datoviz/scene.h"
 
 
 
@@ -175,6 +176,8 @@ void _axis_hide_text(DvzAxis* axis)
 {
     ANN(axis);
     axis->text_count = 0;
+    memset(axis->text_box_valid, 0, sizeof(axis->text_box_valid));
+    axis->rotated_extent_valid = false;
     if (axis->text_visual != NULL)
     {
         if (axis->text_visual->visible)
@@ -313,6 +316,20 @@ static float _axis_text_label_gap(const DvzAxis* axis)
 }
 
 
+/**
+ * Return whether one axis lays out rotated tick labels.
+ *
+ * @param axis the axis
+ * @return whether the X axis has a nonzero tick-label angle
+ */
+static bool _axis_text_rotated(const DvzAxis* axis)
+{
+    ANN(axis);
+    return axis->dim == DVZ_DIM_X && axis->style.tick_label_angle != 0.0f &&
+           isfinite(axis->style.tick_label_angle);
+}
+
+
 static float _axis_text_label_offset(const DvzAxis* axis)
 {
     ANN(axis);
@@ -325,8 +342,68 @@ static float _axis_text_label_offset(const DvzAxis* axis)
         _axis_text_size(axis->style.tick_size_px, AXIS_TEXT_TICK_SIZE) *
         _axis_text_user_scale(axis);
     if (axis->dim == DVZ_DIM_X)
+    {
+        // Rotated tick labels push the axis label below their tallest rotated box.
+        if (_axis_text_rotated(axis) && axis->rotated_extent_valid)
+            tick_size = axis->rotated_label_height_px;
         return tick_gap + tick_size + label_gap;
+    }
     return tick_gap + 2.25f * tick_size + label_gap;
+}
+
+
+/**
+ * Return the horizontal fraction of the tick-label box placed on the tick.
+ *
+ * @param anchor the tick-label anchor
+ * @return 0 for left, 0.5 for centre, 1 for right
+ */
+static float _axis_text_anchor_fraction(DvzAxisTickLabelAnchor anchor)
+{
+    switch (anchor)
+    {
+    case DVZ_AXIS_TICK_LABEL_ANCHOR_LEFT:
+        return 0.0f;
+    case DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT:
+        return 1.0f;
+    default:
+        return 0.5f;
+    }
+}
+
+
+/**
+ * Place one rotated X tick label the way Matplotlib does.
+ *
+ * The label rotates about its layout-box centre. Its rotated axis-aligned bounding box has its
+ * top edge on the tick-label line and its anchor edge (left, centre or right) on the tick.
+ *
+ * @param width unrotated layout width in logical pixels
+ * @param height unrotated layout height in logical pixels
+ * @param angle rotation in radians, counter-clockwise positive
+ * @param anchor horizontal anchor of the rotated box
+ * @param tick_x tick position in panel pixels
+ * @param line_y tick-label line in panel pixels (y down)
+ * @param out_center output layout-box centre in panel pixels
+ * @param out_box output rotated bounding box as x, y, width, height in panel pixels
+ */
+static void _axis_text_rotated_place(
+    float width, float height, float angle, DvzAxisTickLabelAnchor anchor, float tick_x,
+    float line_y, float out_center[2], float out_box[4])
+{
+    ANN(out_center);
+    ANN(out_box);
+    float c = fabsf(cosf(angle));
+    float s = fabsf(sinf(angle));
+    float box_w = width * c + height * s;
+    float box_h = width * s + height * c;
+    float left = tick_x - _axis_text_anchor_fraction(anchor) * box_w;
+    out_box[0] = left;
+    out_box[1] = line_y;
+    out_box[2] = box_w;
+    out_box[3] = box_h;
+    out_center[0] = left + 0.5f * box_w;
+    out_center[1] = line_y + 0.5f * box_h;
 }
 
 
@@ -422,6 +499,30 @@ void _axis_update_text(
         goto cleanup;
     }
 
+    bool box_valid[DVZ_SCENE_MAX_AXIS_TEXTS] = {0};
+    float boxes[DVZ_SCENE_MAX_AXIS_TEXTS][4] = {{0}};
+    const bool rotated = _axis_text_rotated(axis) && visible_tick_count > 0;
+    const float tick_size = _axis_text_size(axis->style.tick_size_px, AXIS_TEXT_TICK_SIZE);
+    float rotated_height = 0.0f;
+    float overhang_lo = 0.0f;
+    float overhang_hi = 0.0f;
+    bool rotated_measured = false;
+    float plot_lo_px = 0.0f;
+    float plot_hi_px = 0.0f;
+    float spec_size = tick_size;
+    if (rotated)
+    {
+        // Measure with the atlas the text visual will select (largest item size).
+        if (label_plan.has_offset_label || axis->label[0] != '\0')
+            spec_size =
+                fmaxf(spec_size, _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE));
+        float unused = 0.0f;
+        _axis_text_visual_to_pixels(snapshot, x0, y0, &plot_lo_px, &unused);
+        _axis_text_visual_to_pixels(snapshot, x1, y0, &plot_hi_px, &unused);
+        if (!_axis_ensure_text_visual(axis) || !_axis_apply_text_renderer(axis))
+            goto cleanup;
+    }
+
     for (uint32_t i = 0; i < visible_tick_count; i++)
     {
         float px = 0.0f;
@@ -430,10 +531,34 @@ void _axis_update_text(
         {
             _axis_text_visual_to_pixels(snapshot, tick_positions[i], y0, &px, &py);
             py += _axis_text_tick_gap(axis);
+            float label_w = 0.0f;
+            float label_h = 0.0f;
+            if (rotated && count < DVZ_SCENE_MAX_AXIS_TEXTS &&
+                _text_visual_measure(
+                    axis->panel->figure, axis->text_visual, label_plan.tick_labels[i], tick_size,
+                    spec_size, &label_w, &label_h))
+            {
+                float center[2] = {0};
+                float box[4] = {0};
+                _axis_text_rotated_place(
+                    label_w, label_h, axis->style.tick_label_angle, axis->style.tick_label_anchor,
+                    px, py, center, box);
+                box_valid[count] = true;
+                memcpy(boxes[count], box, sizeof(box));
+                rotated_measured = true;
+                rotated_height = fmaxf(rotated_height, box[3]);
+                overhang_lo = fmaxf(overhang_lo, plot_lo_px - box[0]);
+                overhang_hi = fmaxf(overhang_hi, box[0] + box[2] - plot_hi_px);
+                _axis_append_text_item(
+                    &count, labels, strings, positions, anchors, sizes, colors, angles,
+                    label_plan.tick_labels[i], center[0], center[1], 0.5f, 0.5f, tick_size,
+                    axis->style.major_tick_color, axis->style.tick_label_angle);
+                continue;
+            }
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles,
-                label_plan.tick_labels[i], px, py, 0.5f, 0.0f,
-                _axis_text_size(axis->style.tick_size_px, AXIS_TEXT_TICK_SIZE),
+                label_plan.tick_labels[i], px, py,
+                _axis_text_anchor_fraction(axis->style.tick_label_anchor), 0.0f, tick_size,
                 axis->style.major_tick_color, 0.0f);
         }
         else
@@ -447,6 +572,12 @@ void _axis_update_text(
                 axis->style.major_tick_color, 0.0f);
         }
     }
+
+    // Record the rotated extents before placing the axis label below them.
+    axis->rotated_extent_valid = rotated_measured;
+    axis->rotated_label_height_px = rotated_measured ? rotated_height : 0.0f;
+    axis->rotated_overhang_lo_px = rotated_measured ? overhang_lo : 0.0f;
+    axis->rotated_overhang_hi_px = rotated_measured ? overhang_hi : 0.0f;
 
     if (label_plan.has_offset_label)
     {
@@ -508,6 +639,8 @@ void _axis_update_text(
         goto cleanup;
     if (!_axis_apply_text_renderer(axis))
         goto cleanup;
+    memcpy(axis->text_box_valid, box_valid, sizeof(box_valid));
+    memcpy(axis->text_boxes, boxes, sizeof(boxes));
     if (_axis_text_cache_matches(axis, count, labels, positions, anchors, sizes, colors, angles))
     {
         if (!axis->text_visual->visible)
