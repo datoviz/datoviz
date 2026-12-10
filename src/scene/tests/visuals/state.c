@@ -3520,7 +3520,7 @@ int test_scene_panel_title_lifecycle(TstContext* suite, const TstCase* item)
     AC(panel->reserve.top_px, before.top_px + 50.0f, 0.001f);
     dvz_panel_title_destroy(title);
     AT(dvz_panel_title_id(title) == DVZ_ID_NONE);
-    AT(panel->title == NULL);
+    AT(panel->titles[DVZ_PANEL_TITLE_SLOT_CENTER] == NULL);
     AC(panel->reserve.top_px, before.top_px, 0.001f);
     AC(panel->reserve.left_px, before.left_px, 0.001f);
     AT(dvz_panel_title_set_text(title, "Destroyed") == DVZ_ERROR);
@@ -3612,6 +3612,134 @@ int test_scene_panel_title_emission(TstContext* suite, const TstCase* item)
     dvz_panel_frame_unref(snapshot);
     dvz_panel_frame_unref(resized);
     dvz_panel_frame_unref(hidden);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Find one guide layout by guide id in a frame snapshot.
+ *
+ * @param snapshot frame snapshot
+ * @param id guide id
+ * @param out output layout
+ * @return whether the guide was found
+ */
+static bool _test_title_guide(const DvzPanelFrameSnapshot* snapshot, DvzId id, DvzGuideLayout* out)
+{
+    uint32_t count = dvz_panel_frame_guide_count(snapshot);
+    for (uint32_t i = 0; i < count; i++)
+    {
+        if (dvz_panel_frame_guide_layout(snapshot, i, out) && out->guide_id == id)
+            return true;
+    }
+    return false;
+}
+
+
+
+/**
+ * Check left/right title alignment on plot edges and shared reserves across title slots.
+ *
+ * @param suite test context
+ * @param item test metadata
+ * @return test status
+ */
+int test_scene_panel_title_alignment(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 800, 600, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    DvzPanelReserve axis = {.left_px = 50, .right_px = 30, .bottom_px = 20};
+    _scene_panel_set_axis_reserve(panel, &axis);
+    float before_top = panel->reserve.top_px;
+
+    DvzPanelTitleDesc desc = dvz_panel_title_desc();
+    desc.text = "Both";
+    desc.title_flags = DVZ_PANEL_TITLE_ALIGN_LEFT | DVZ_PANEL_TITLE_ALIGN_RIGHT;
+    AT(dvz_panel_title(panel, &desc) == NULL);
+    AT(scene->annotation_count == 0);
+
+    desc.text = "Centre";
+    desc.title_flags = 0;
+    DvzPanelTitle* centre = dvz_panel_title(panel, &desc);
+    desc.text = "Left";
+    desc.title_flags = DVZ_PANEL_TITLE_ALIGN_LEFT;
+    DvzPanelTitle* left = dvz_panel_title(panel, &desc);
+    AT(dvz_panel_title(panel, &desc) == NULL);
+    desc.text = "Right";
+    desc.title_flags = DVZ_PANEL_TITLE_ALIGN_RIGHT | DVZ_PANEL_TITLE_HIDDEN;
+    DvzPanelTitle* right = dvz_panel_title(panel, &desc);
+    AT(centre != NULL && left != NULL && right != NULL);
+    AT(!right->title_visible);
+    AT(dvz_panel_title_set_visible(right, true) == DVZ_OK);
+    AT(centre->placement.anchor == DVZ_SCENE_ANCHOR_PANEL_TOP);
+    AT(left->placement.anchor == DVZ_SCENE_ANCHOR_PANEL_TOP_LEFT);
+    AT(right->placement.anchor == DVZ_SCENE_ANCHOR_PANEL_TOP_RIGHT);
+    AC(left->placement.text_anchor[0], 0.0f, 1e-6f);
+    AC(right->placement.text_anchor[0], 1.0f, 1e-6f);
+
+    // Titles share one reserve band: the maximum, not the sum.
+    AC(panel->reserve.top_px, before_top + 33.6f, 0.001f);
+    AT(dvz_panel_title_set_layout(left, 50, 6) == DVZ_OK);
+    AC(panel->reserve.top_px, before_top + 50.0f, 0.001f);
+
+    DvzRect plot = {0};
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    AC(plot.x, 50.0f, 0.001f);
+    DvzPanelFrameSnapshot* snapshot = dvz_panel_resolve_frame(panel);
+    AT(snapshot != NULL);
+    DvzGuideLayout layout = {0};
+    AT(_test_title_guide(snapshot, dvz_panel_title_id(centre), &layout));
+    AC(layout.anchor_px[0], 400.0f, 0.001f);
+    float centre_y = layout.anchor_px[1];
+    AT(_test_title_guide(snapshot, dvz_panel_title_id(left), &layout));
+    AC(layout.anchor_px[0], plot.x, 0.001f);
+    AC(layout.box_px.x, plot.x, 0.001f);
+    AC(layout.anchor_px[1], centre_y, 0.001f);
+    AT(_test_title_guide(snapshot, dvz_panel_title_id(right), &layout));
+    AC(layout.anchor_px[0], plot.x + plot.width, 0.001f);
+    AC(layout.box_px.x + layout.box_px.width, plot.x + plot.width, 0.01f);
+    AC(left->placement.position[0], plot.x, 0.001f);
+    AC(right->placement.position[0], -30.0, 0.001f);
+    dvz_panel_frame_unref(snapshot);
+
+    // Aligned titles follow the plot edges when reserves change.
+    axis.left_px = 80;
+    axis.right_px = 10;
+    _scene_panel_set_axis_reserve(panel, &axis);
+    uint64_t left_version = left->version;
+    snapshot = dvz_panel_resolve_frame(panel);
+    AT(snapshot != NULL);
+    AT(left->version != left_version);
+    AC(left->placement.position[0], 80.0, 0.001f);
+    AC(right->placement.position[0], -10.0, 0.001f);
+    AT(_test_title_guide(snapshot, dvz_panel_title_id(left), &layout));
+    AC(layout.box_px.x, 80.0f, 0.001f);
+    dvz_panel_frame_unref(snapshot);
+
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.supports_color_blending = true;
+    DvzDiagnosticReport report;
+    dvz_diagnostic_report_init(&report);
+    DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+    cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+    DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+    AT(stream != NULL);
+    AT(centre->visual != NULL && left->visual != NULL && right->visual != NULL);
+    _test_scene_stream_destroy(stream);
+
+    // Destroying one slot releases only its contribution to the shared band.
+    dvz_panel_title_destroy(left);
+    AT(panel->titles[DVZ_PANEL_TITLE_SLOT_LEFT] == NULL);
+    AC(panel->reserve.top_px, before_top + 33.6f, 0.001f);
+    dvz_panel_title_destroy(centre);
+    AC(panel->reserve.top_px, before_top + 33.6f, 0.001f);
+    dvz_panel_title_destroy(right);
+    AC(panel->reserve.top_px, before_top, 0.001f);
     dvz_scene_destroy(scene);
     return 0;
 }

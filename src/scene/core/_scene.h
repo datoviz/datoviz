@@ -74,6 +74,11 @@
 #define DVZ_SCENE_MAX_TEXTS 128
 #define DVZ_SCENE_MAX_SYMBOL_SETS 64
 #define DVZ_SCENE_MAX_ANNOTATIONS 128
+// Retained panel title slots: centred, left-aligned and right-aligned.
+#define DVZ_PANEL_TITLE_SLOT_COUNT 3
+#define DVZ_PANEL_TITLE_SLOT_CENTER 0u
+#define DVZ_PANEL_TITLE_SLOT_LEFT 1u
+#define DVZ_PANEL_TITLE_SLOT_RIGHT 2u
 #define DVZ_SCENE_MAX_GUIDE_LINES 128
 #define DVZ_SCENE_MAX_GUIDE_SPANS 64
 #define DVZ_SCENE_MAX_BARS 64
@@ -507,6 +512,8 @@ void _scene_panel_set_title_reserve(DvzPanel* panel, const DvzPanelReserve* rese
 void _scene_panel_refresh_title_reserve(DvzPanel* panel);
 
 bool _scene_panel_title_style_valid(const DvzAnnotation* title, const DvzTextStyle* style);
+
+void _scene_panel_title_resolve_anchor(DvzAnnotation* title);
 
 void _scene_panel_set_legend_reserve(DvzPanel* panel, const DvzPanelReserve* reserve);
 
@@ -1343,6 +1350,7 @@ struct DvzAnnotation
     float title_reserve_px;
     float title_gap_px;
     bool title_visible;
+    uint32_t title_slot;
     DvzScaleBarDesc scalebar;
     DvzUnits* scalebar_units_format;
     DvzVisual* scalebar_visual;
@@ -2353,7 +2361,7 @@ struct DvzPanel
     DvzPanelReserve colorbar_reserve;
     DvzPanelReserve legend_reserve;
     DvzPanelReserve title_reserve;
-    DvzPanelTitle* title;
+    DvzPanelTitle* titles[DVZ_PANEL_TITLE_SLOT_COUNT];
     DvzPanelReserve reserve;
     DvzPanelReserve padding;
     bool view2d_enabled;

@@ -68,6 +68,9 @@ bool _scene_annotation_prepare_visual(DvzFigure* figure, DvzAnnotation* annotati
         return true;
     }
 
+    if (annotation->kind == DVZ_ANNOTATION_PANEL_TITLE)
+        _scene_panel_title_resolve_anchor(annotation);
+
     DvzText proxy = {0};
     proxy.scene = annotation->scene;
     proxy.panel = annotation->panel;

@@ -49,7 +49,10 @@ static int _panel_lifecycle_defaults(const DvzPanel* panel, const DvzFigure* fig
     AT(panel->active_view_kind == DVZ_PANEL_VIEW_KIND_NONE);
     AT(panel->background_visual == NULL && panel->background_type == DVZ_PANEL_BACKGROUND_NONE);
     AT(panel->border_visual == NULL && !panel->border.visible);
-    AT(panel->title == NULL && panel->bounds_visual == NULL && !panel->bounds_visible);
+    AT(panel->titles[DVZ_PANEL_TITLE_SLOT_CENTER] == NULL);
+    AT(panel->titles[DVZ_PANEL_TITLE_SLOT_LEFT] == NULL);
+    AT(panel->titles[DVZ_PANEL_TITLE_SLOT_RIGHT] == NULL);
+    AT(panel->bounds_visual == NULL && !panel->bounds_visible);
     AT(panel->colorbar_count == 0 && panel->legend_count == 0 && panel->pinned_readout_count == 0);
     AT(panel->lights.count == 2 && !panel->lights.explicit_set);
     AT(panel->lights.items[0] == figure->scene->default_ambient_light);

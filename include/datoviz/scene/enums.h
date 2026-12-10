@@ -793,6 +793,8 @@ typedef enum
 {
     DVZ_PANEL_TITLE_NONE = 0,
     DVZ_PANEL_TITLE_HIDDEN = 1u << 0,
+    DVZ_PANEL_TITLE_ALIGN_LEFT = 1u << 1,
+    DVZ_PANEL_TITLE_ALIGN_RIGHT = 1u << 2,
 } DvzPanelTitleFlags;
 
 

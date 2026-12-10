@@ -919,7 +919,8 @@ DvzPanel* dvz_panel(DvzFigure* figure, const DvzPanelDesc* desc)
     panel->colorbar_reserve = (DvzPanelReserve){0};
     panel->legend_reserve = (DvzPanelReserve){0};
     panel->title_reserve = (DvzPanelReserve){0};
-    panel->title = NULL;
+    for (uint32_t ti = 0; ti < DVZ_PANEL_TITLE_SLOT_COUNT; ti++)
+        panel->titles[ti] = NULL;
     panel->reserve        = (DvzPanelReserve){0};
     panel->padding        = (DvzPanelReserve){0};
     panel->view2d_enabled = false;

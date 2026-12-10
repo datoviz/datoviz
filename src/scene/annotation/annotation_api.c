@@ -229,10 +229,11 @@ void dvz_annotation_destroy(DvzAnnotation* annotation)
         dvz_visual_set_visible(annotation->scalebar_visual, false);
     _scene_notify_request_frame(annotation->panel != NULL ? annotation->panel->figure : NULL);
     if (annotation->kind == DVZ_ANNOTATION_PANEL_TITLE && annotation->panel != NULL &&
-        annotation->panel->title == annotation)
+        annotation->title_slot < DVZ_PANEL_TITLE_SLOT_COUNT &&
+        annotation->panel->titles[annotation->title_slot] == annotation)
     {
         DvzPanel* panel = annotation->panel;
-        panel->title = NULL;
+        panel->titles[annotation->title_slot] = NULL;
         _scene_panel_refresh_title_reserve(panel);
         _panel_mark_layout_changed(panel);
     }
