@@ -25924,8 +25924,10 @@ else:
     dvz_panel_title.__doc__ = """/**
  * Create the panel's single retained, top-centered title.
  *
- * Text is copied and must fit the annotation text limit without line breaks. Zero reserve
- * selects a font-size-aware default. The title is fixed to the panel and never depth-tested.
+ * Text is copied and must fit the annotation text limit. Line feeds start new lines, each aligned
+ * like the title and advanced by 1.2 times the font size; carriage returns are refused. Zero
+ * reserve selects a font-size- and line-count-aware default, so extra lines grow the top band.
+ * The title is fixed to the panel and never depth-tested.
  *
  * @param panel owning panel
  * @param desc title descriptor, or NULL for defaults
@@ -26017,7 +26019,7 @@ except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_panel_title_set_text')
 else:
     dvz_panel_title_set_text.__doc__ = """/**
- * Copy a replacement single-line title string without changing its identity.
+ * Copy a replacement title string without changing its identity.
  *
  * @param title title handle
  * @param text new text, or NULL for an empty title
