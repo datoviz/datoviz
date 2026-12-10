@@ -3006,6 +3006,7 @@ class DvzSceneAnchor(CtypesEnum):
     DVZ_SCENE_ANCHOR_DATA = 10
     DVZ_SCENE_ANCHOR_WORLD = 11
     DVZ_SCENE_ANCHOR_SCREEN = 12
+    DVZ_SCENE_ANCHOR_PLOT = 13
 
 
 DVZ_SCENE_ANCHOR_NONE = DvzSceneAnchor.DVZ_SCENE_ANCHOR_NONE
@@ -3030,6 +3031,7 @@ DVZ_SCENE_ANCHOR_BOTTOM_RIGHT = DvzSceneAnchor.DVZ_SCENE_ANCHOR_BOTTOM_RIGHT
 DVZ_SCENE_ANCHOR_DATA = DvzSceneAnchor.DVZ_SCENE_ANCHOR_DATA
 DVZ_SCENE_ANCHOR_WORLD = DvzSceneAnchor.DVZ_SCENE_ANCHOR_WORLD
 DVZ_SCENE_ANCHOR_SCREEN = DvzSceneAnchor.DVZ_SCENE_ANCHOR_SCREEN
+DVZ_SCENE_ANCHOR_PLOT = DvzSceneAnchor.DVZ_SCENE_ANCHOR_PLOT
 
 
 class DvzSceneBufferUsage(CtypesEnum):
@@ -31794,6 +31796,11 @@ else:
  * The default is panel-local screen placement. Use `DVZ_TEXT_PLACEMENT_DATA` when text should stay
  * anchored to panel data coordinates; `DvzTextPlacement::offset` remains a logical-pixel offset in
  * every placement mode.
+ *
+ * With `DVZ_TEXT_PLACEMENT_SCREEN` and `DVZ_SCENE_ANCHOR_PLOT`, `position[0..1]` are fractions of
+ * the panel's current plot rectangle: (0, 0) is its bottom-left corner and (1, 1) its top-right
+ * corner, with y pointing up. The resolved position follows the plot rectangle when panel reserves
+ * or the figure size change. Fractions outside [0, 1] are allowed; non-finite ones are rejected.
  *
  * @return default text placement
  */"""
