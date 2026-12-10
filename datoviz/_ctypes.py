@@ -374,6 +374,17 @@ DVZ_ARCBALL_FLAGS_ADAPTIVE_ORBIT = DvzArcballFlags.DVZ_ARCBALL_FLAGS_ADAPTIVE_OR
 DVZ_ARCBALL_FLAGS_PROJECTION_ZOOM = DvzArcballFlags.DVZ_ARCBALL_FLAGS_PROJECTION_ZOOM
 
 
+class DvzAxisTickLabelAnchor(CtypesEnum):
+    DVZ_AXIS_TICK_LABEL_ANCHOR_CENTER = 0
+    DVZ_AXIS_TICK_LABEL_ANCHOR_LEFT = 1
+    DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT = 2
+
+
+DVZ_AXIS_TICK_LABEL_ANCHOR_CENTER = DvzAxisTickLabelAnchor.DVZ_AXIS_TICK_LABEL_ANCHOR_CENTER
+DVZ_AXIS_TICK_LABEL_ANCHOR_LEFT = DvzAxisTickLabelAnchor.DVZ_AXIS_TICK_LABEL_ANCHOR_LEFT
+DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT = DvzAxisTickLabelAnchor.DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT
+
+
 class DvzBackend(CtypesEnum):
     DVZ_BACKEND_NONE = 0
     DVZ_BACKEND_GLFW = 1
@@ -5401,6 +5412,8 @@ DvzAxisStyle._fields_ = [
     ('show_grid', ctypes.c_bool),
     ('show_tick_labels', ctypes.c_bool),
     ('_ctypes_padding_0', (ctypes.c_uint8 * 3)),
+    ('tick_label_angle', ctypes.c_float),
+    ('tick_label_anchor', ctypes.c_int),
 ]
 
 
@@ -9559,6 +9572,14 @@ except AttributeError:
 else:
     dvz_axis_set_style.__doc__ = """/**
  * Set the line and text style for one panel-owned axis.
+ *
+ * `tick_label_angle` (radians, counter-clockwise positive) rotates X-axis tick labels the way
+ * Matplotlib does: the rotated label's axis-aligned box has its top edge on the tick-label line
+ * and its `tick_label_anchor` edge (left, centre or right) on the tick position. The bottom
+ * reserve grows to the tallest rotated box and the side reserves cover rotated end labels.
+ * The Y axis does not support rotated tick labels: a nonzero angle or a non-centre anchor on a
+ * Y axis is refused. Styles built for the previous ABI (struct_size without the rotation fields)
+ * are accepted and get the default unrotated, centred labels.
  *
  * @param axis the axis
  * @param style axis style, or NULL for defaults
