@@ -464,12 +464,12 @@ static int test_scene_dpi_user_scale_axis_segment_width(TstContext* suite, const
     ANN(stream);
     _test_scene_stream_destroy(stream);
 
-    DvzVisualDataView position_view = {0};
-    AT(dvz_visual_data(axis->visual, "position", &position_view) == 0);
-    AT(position_view.item_count >= 6);
-    const float* positions = (const float*)position_view.data;
-    const float thickness0 = fabsf(positions[7] - positions[1]);
-    AC(thickness0, 2.0f * style.spine_width / 600.0f, 1e-6f);
+    // The spine is a two-point guide path whose stroke width is in logical pixels.
+    DvzVisualDataView width_view = {0};
+    AT(dvz_visual_data(axis->visual, "line_width", &width_view) == 0);
+    AT(width_view.item_count == 2);
+    const float thickness0 = ((const float*)width_view.data)[0];
+    AC(thickness0, style.spine_width, 1e-6f);
 
     cfg.user_scale = 2.0f;
     dvz_diagnostic_report_init(&report);
@@ -478,12 +478,11 @@ static int test_scene_dpi_user_scale_axis_segment_width(TstContext* suite, const
     ANN(stream);
     _test_scene_stream_destroy(stream);
 
-    position_view = (DvzVisualDataView){0};
-    AT(dvz_visual_data(axis->visual, "position", &position_view) == 0);
-    AT(position_view.item_count >= 6);
-    positions = (const float*)position_view.data;
-    const float thickness1 = fabsf(positions[7] - positions[1]);
-    AC(thickness1, 2.0f * style.spine_width * cfg.user_scale / 600.0f, 1e-6f);
+    width_view = (DvzVisualDataView){0};
+    AT(dvz_visual_data(axis->visual, "line_width", &width_view) == 0);
+    AT(width_view.item_count == 2);
+    const float thickness1 = ((const float*)width_view.data)[0];
+    AC(thickness1, style.spine_width * cfg.user_scale, 1e-6f);
     AC(thickness1, 2.0f * thickness0, 1e-6f);
 
     dvz_scene_destroy(scene);

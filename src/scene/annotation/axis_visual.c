@@ -24,8 +24,9 @@
 #include "_compat.h"
 #include "axis_internal.h"
 #include "core/generated_visual_policy.h"
-#include "prepare_internal.h"
 #include "datoviz/scene.h"
+#include "prepare_internal.h"
+#include "stroke/internal.h"
 
 
 
@@ -86,24 +87,6 @@ static float _axis_visual_pixel_size(const DvzPanelFrameResolved* snapshot, DvzD
         return 0.0f;
     return 2.0f / span;
 }
-
-
-/**
- * Return the plot-viewport visual-space size of one pixel for one screen axis.
- *
- * @param axis the axis
- * @param dim the visual dimension
- * @return plot visual-space pixel size
- */
-static float _axis_plot_pixel_size(const DvzPanelFrameResolved* snapshot, DvzDim dim)
-{
-    ANN(snapshot);
-    float span = dim == DVZ_DIM_X ? snapshot->plot_px.width : snapshot->plot_px.height;
-    if (!(span > 0.0f) || !isfinite(span))
-        return 0.0f;
-    return 2.0f / span;
-}
-
 
 
 /**
@@ -282,103 +265,133 @@ static float _axis_tick_visual_position(
 
 
 /**
- * Append one axis-aligned rectangle as two triangles to stack arrays.
- *
- * @param count current vertex count
- * @param positions vertex positions
- * @param colors vertex colors
- * @param x0 left
- * @param y0 bottom
- * @param x1 right
- * @param y1 top
- * @param z visual z coordinate
- * @param color rectangle color
+ * Guide lines of one path visual: two points per line, one subpath each.
  */
-static void _axis_append_rect(
-    uint32_t* count, float positions[][3], uint8_t colors[][4], float x0, float y0, float x1,
-    float y1, float z, const uint8_t color[4])
+typedef struct
 {
-    ANN(count);
-    if (*count + 6 > 6 * DVZ_SCENE_MAX_AXIS_LINES)
+    uint32_t count; /* points, two per line */
+    float (*positions)[3];
+    uint8_t (*colors)[4];
+    float* widths;
+} AxisLines;
+
+
+
+/**
+ * Allocate the point arrays of one guide line batch.
+ *
+ * @param lines the batch
+ * @return whether the arrays were allocated
+ */
+static bool _axis_lines_alloc(AxisLines* lines)
+{
+    ANN(lines);
+    const uint32_t max_points = 2 * DVZ_SCENE_MAX_AXIS_LINES;
+    lines->count = 0;
+    lines->positions = (float(*)[3])dvz_calloc(max_points, sizeof(float[3]));
+    lines->colors = (uint8_t(*)[4])dvz_calloc(max_points, sizeof(uint8_t[4]));
+    lines->widths = (float*)dvz_calloc(max_points, sizeof(float));
+    return lines->positions != NULL && lines->colors != NULL && lines->widths != NULL;
+}
+
+
+
+/**
+ * Release the point arrays of one guide line batch.
+ *
+ * @param lines the batch
+ */
+static void _axis_lines_free(AxisLines* lines)
+{
+    ANN(lines);
+    dvz_free(lines->positions);
+    dvz_free(lines->colors);
+    dvz_free(lines->widths);
+    lines->positions = NULL;
+    lines->colors = NULL;
+    lines->widths = NULL;
+    lines->count = 0;
+}
+
+
+
+/**
+ * Append one guide line to a batch.
+ *
+ * @param lines the batch
+ * @param x0 start x
+ * @param y0 start y
+ * @param x1 end x
+ * @param y1 end y
+ * @param z visual z coordinate
+ * @param width_px stroke width in logical pixels
+ * @param color stroke color
+ */
+static void _axis_lines_append(
+    AxisLines* lines, float x0, float y0, float x1, float y1, float z, float width_px,
+    const uint8_t color[4])
+{
+    ANN(lines);
+    if (lines->count + 2 > 2 * DVZ_SCENE_MAX_AXIS_LINES)
         return;
-    float vertices[6][3] = {
-        {x0, y0, z}, {x1, y0, z}, {x1, y1, z},
-        {x0, y0, z}, {x1, y1, z}, {x0, y1, z},
-    };
-    for (uint32_t i = 0; i < 6; i++)
+    const float points[2][2] = {{x0, y0}, {x1, y1}};
+    for (uint32_t i = 0; i < 2; i++)
     {
-        uint32_t k = (*count)++;
-        for (uint32_t j = 0; j < 3; j++)
-            positions[k][j] = vertices[i][j];
+        uint32_t k = lines->count++;
+        lines->positions[k][0] = points[i][0];
+        lines->positions[k][1] = points[i][1];
+        lines->positions[k][2] = z;
         for (uint32_t j = 0; j < 4; j++)
-            colors[k][j] = color[j];
+            lines->colors[k][j] = color[j];
+        lines->widths[k] = width_px;
     }
 }
 
 
 
 /**
- * Append one axis-aligned line rectangle to stack arrays.
+ * Append one axis-aligned guide line, snapping its centre to a pixel centre when asked.
  *
- * @param axis the axis
- * @param count current vertex count
- * @param positions vertex positions
- * @param colors vertex colors
+ * The stroke width is in screen pixels, so no controller scale compensation is needed.
+ *
+ * @param snapshot the panel frame snapshot
+ * @param lines the batch
  * @param a0 line start x
  * @param b0 line start y
  * @param a1 line end x
  * @param b1 line end y
  * @param z visual z coordinate
- * @param width_px line thickness in pixels
+ * @param width_px line thickness in logical pixels
  * @param color line color
- * @param scale_x controller scale in X for width compensation
- * @param scale_y controller scale in Y for width compensation
- * @param plot_pixels whether the line uses the plot viewport pixel basis
- * @param snap whether to snap the line center to a pixel center
+ * @param snap whether to snap the line centre to a panel-pixel centre
  */
-static void _axis_append_line_rect(
-    const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, uint32_t* count,
-    float positions[][3], uint8_t colors[][4], float a0, float b0, float a1, float b1, float z,
-    float width_px, const uint8_t color[4], float scale_x, float scale_y, bool plot_pixels,
-    bool snap)
+static void _axis_append_line(
+    const DvzPanelFrameResolved* snapshot, AxisLines* lines, float a0, float b0, float a1,
+    float b1, float z, float width_px, const uint8_t color[4], bool snap)
 {
-    ANN(axis);
     ANN(snapshot);
     if (!(width_px > 0.0f) || !isfinite(width_px))
         return;
-    if (!(scale_x > 0.0f) || !isfinite(scale_x))
-        scale_x = 1.0f;
-    if (!(scale_y > 0.0f) || !isfinite(scale_y))
-        scale_y = 1.0f;
-    float pixel_x = plot_pixels ? _axis_plot_pixel_size(snapshot, DVZ_DIM_X)
-                                : _axis_visual_pixel_size(snapshot, DVZ_DIM_X);
-    float pixel_y = plot_pixels ? _axis_plot_pixel_size(snapshot, DVZ_DIM_Y)
-                                : _axis_visual_pixel_size(snapshot, DVZ_DIM_Y);
-    float half_x = 0.5f * width_px * pixel_x / scale_x;
-    float half_y = 0.5f * width_px * pixel_y / scale_y;
     if (fabsf(a1 - a0) < fabsf(b1 - b0))
     {
-        float x =
-            snap ? _axis_snap_visual_pixel_center(snapshot, a0, DVZ_DIM_X, width_px) : a0;
-        _axis_append_rect(count, positions, colors, x - half_x, b0, x + half_x, b1, z, color);
+        float x = snap ? _axis_snap_visual_pixel_center(snapshot, a0, DVZ_DIM_X, width_px) : a0;
+        _axis_lines_append(lines, x, b0, x, b1, z, width_px, color);
     }
     else
     {
-        float y =
-            snap ? _axis_snap_visual_pixel_center(snapshot, b0, DVZ_DIM_Y, width_px) : b0;
-        _axis_append_rect(count, positions, colors, a0, y - half_y, a1, y + half_y, z, color);
+        float y = snap ? _axis_snap_visual_pixel_center(snapshot, b0, DVZ_DIM_Y, width_px) : b0;
+        _axis_lines_append(lines, a0, y, a1, y, z, width_px, color);
     }
 }
 
 
 
 /**
- * Append one tick mark as an axis-aligned rectangle.
+ * Append one tick mark as a guide line.
  *
  * @param axis the axis
- * @param count current vertex count
- * @param positions vertex positions
- * @param colors vertex colors
+ * @param snapshot the panel frame snapshot
+ * @param lines the batch
  * @param p tick anchor in visual coordinates
  * @param x0 plot left
  * @param y0 plot bottom
@@ -388,63 +401,156 @@ static void _axis_append_line_rect(
  * @param width tick width in pixels
  */
 static void _axis_append_tick(
-    const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, uint32_t* count,
-    float positions[][3], uint8_t colors[][4], float p, float x0, float y0, float z,
-    float length, const uint8_t color[4], float width)
+    const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, AxisLines* lines, float p,
+    float x0, float y0, float z, float length, const uint8_t color[4], float width)
 {
     ANN(axis);
     ANN(snapshot);
     if (!(length > 0.0f))
         return;
     if (axis->dim == DVZ_DIM_X)
-        _axis_append_line_rect(
-            axis, snapshot, count, positions, colors, p, y0, p, y0 + length, z, width, color, 1.0f,
-            1.0f, false, true);
+        _axis_append_line(snapshot, lines, p, y0, p, y0 + length, z, width, color, true);
     else
-        _axis_append_line_rect(
-            axis, snapshot, count, positions, colors, x0, p, x0 + length, p, z, width, color, 1.0f,
-            1.0f, false, true);
+        _axis_append_line(snapshot, lines, x0, p, x0 + length, p, z, width, color, true);
 }
 
 
+
 /**
- * Return whether the retained primitive visual already stores one axis geometry payload.
+ * Return whether a guide path already stores one batch.
  *
- * @param visual retained primitive visual
- * @param vertex_count generated vertex count
- * @param positions generated vertex positions
- * @param colors generated vertex colors
- * @return whether the retained visual payload is unchanged
+ * @param visual the guide path visual
+ * @param lines the batch
+ * @return whether positions, colors and widths are unchanged
  */
-static bool _axis_visual_cache_matches(
-    DvzVisual* visual, uint32_t vertex_count, const float* positions, const uint8_t* colors)
+static bool _axis_visual_cache_matches(DvzVisual* visual, const AxisLines* lines)
 {
     ANN(visual);
-    ANN(positions);
-    ANN(colors);
-    if (vertex_count == 0)
+    ANN(lines);
+    if (lines->count == 0)
         return false;
-
-    DvzVisualDataView position_view = {0};
-    DvzVisualDataView color_view = {0};
-    if (dvz_visual_data(visual, "position", &position_view) != 0 ||
-        dvz_visual_data(visual, "color", &color_view) != 0)
+    const char* names[3] = {"position", "color", "line_width"};
+    const void* data[3] = {lines->positions, lines->colors, lines->widths};
+    const size_t sizes[3] = {sizeof(float[3]), sizeof(uint8_t[4]), sizeof(float)};
+    for (uint32_t i = 0; i < 3; i++)
     {
-        return false;
+        DvzVisualDataView view = {0};
+        if (dvz_visual_data(visual, names[i], &view) != 0 || view.data == NULL ||
+            view.item_count != lines->count || view.item_size != sizes[i] ||
+            memcmp(view.data, data[i], (size_t)lines->count * sizes[i]) != 0)
+            return false;
     }
-    if (position_view.data == NULL || color_view.data == NULL)
-        return false;
-    if (
-        position_view.item_count != vertex_count || color_view.item_count != vertex_count ||
-        position_view.item_size != sizeof(float[3]) || color_view.item_size != sizeof(uint8_t[4]))
-    {
-        return false;
-    }
+    return true;
+}
 
-    const size_t position_bytes = (size_t)vertex_count * sizeof(float[3]);
-    const size_t color_bytes = (size_t)vertex_count * sizeof(uint8_t[4]);
-    return memcmp(position_view.data, positions, position_bytes) == 0 &&
-           memcmp(color_view.data, colors, color_bytes) == 0;
+
+
+/**
+ * Upload one guide batch to its path visual: one two-point subpath per line.
+ *
+ * @param visual the guide path visual
+ * @param lines the batch
+ * @param dash the guide dash of the batch
+ */
+static void
+_axis_lines_upload(DvzVisual* visual, const AxisLines* lines, const DvzStrokeDash* dash)
+{
+    ANN(visual);
+    ANN(lines);
+    (void)dvz_path_set_dash(visual, dash);
+    if (lines->count == 0 || _axis_visual_cache_matches(visual, lines))
+        return;
+    uint32_t line_count = lines->count / 2;
+    uint32_t* lengths = (uint32_t*)dvz_calloc(line_count, sizeof(uint32_t));
+    if (lengths == NULL)
+        return;
+    for (uint32_t i = 0; i < line_count; i++)
+        lengths[i] = 2;
+    DvzVisualDataUpdate updates[] = {
+        {.attr_name = "position", .data = lines->positions, .item_count = lines->count},
+        {.attr_name = "color", .data = lines->colors, .item_count = lines->count},
+        {.attr_name = "line_width", .data = lines->widths, .item_count = lines->count},
+    };
+    if (dvz_visual_set_data_many(visual, updates, 3) == 0)
+        (void)dvz_path_set_subpaths(visual, line_count, lengths);
+    dvz_free(lengths);
+}
+
+
+
+/**
+ * Group the mark roles (major ticks, minor ticks, spine) by dash.
+ *
+ * Roles with equal resolved dashes share one path visual. The spine's group is always the last
+ * one, so the spine keeps drawing after the ticks.
+ *
+ * @param style the axis style
+ * @param out_group output group of each role, indexed by AxisMarkRole
+ * @return the group count, 1 to 3
+ */
+uint32_t _axis_mark_groups(const DvzAxisStyle* style, uint32_t out_group[AXIS_MARK_ROLE_COUNT])
+{
+    ANN(style);
+    const DvzStrokeDash* dashes[AXIS_MARK_ROLE_COUNT] = {
+        &style->major_tick_dash, &style->minor_tick_dash, &style->spine_dash};
+    DvzStrokeDashResolved resolved[AXIS_MARK_ROLE_COUNT];
+    for (uint32_t r = 0; r < AXIS_MARK_ROLE_COUNT; r++)
+    {
+        dvz_memset(&resolved[r], sizeof(resolved[r]), 0, sizeof(resolved[r]));
+        (void)_stroke_dash_resolve(dashes[r], "axis mark dash", &resolved[r]);
+    }
+    // Ticks first, in role order; the spine joins a tick group only when it is the last one.
+    uint32_t count = 0;
+    for (uint32_t r = 0; r < AXIS_MARK_ROLE_SPINE; r++)
+    {
+        uint32_t g = count;
+        for (uint32_t q = 0; q < r; q++)
+            if (_stroke_dash_equal(&resolved[q], &resolved[r]))
+                g = out_group[q];
+        out_group[r] = g;
+        if (g == count)
+            count++;
+    }
+    uint32_t last = count - 1;
+    bool joins_last = false;
+    for (uint32_t q = 0; q < AXIS_MARK_ROLE_SPINE; q++)
+        if (out_group[q] == last &&
+            _stroke_dash_equal(&resolved[q], &resolved[AXIS_MARK_ROLE_SPINE]))
+            joins_last = true;
+    out_group[AXIS_MARK_ROLE_SPINE] = joins_last ? last : count++;
+    return count;
+}
+
+
+
+/**
+ * Return the mark path visual of one group.
+ *
+ * @param axis the axis
+ * @param group the group, 0 to 2
+ * @return the visual, or NULL when it was never created
+ */
+static DvzVisual* _axis_mark_visual(DvzAxis* axis, uint32_t group)
+{
+    ANN(axis);
+    return group == 0 ? axis->visual : group <= 2 ? axis->mark_extra[group - 1] : NULL;
+}
+
+
+
+/**
+ * Hide every guide path visual of one axis.
+ *
+ * @param axis the axis
+ */
+void _axis_hide_guides(DvzAxis* axis)
+{
+    ANN(axis);
+    DvzVisual* visuals[4] = {
+        axis->visual, axis->grid_visual, axis->mark_extra[0], axis->mark_extra[1]};
+    for (uint32_t i = 0; i < 4; i++)
+        if (visuals[i] != NULL)
+            visuals[i]->visible = false;
 }
 
 
@@ -454,7 +560,12 @@ static bool _axis_visual_cache_matches(
 /*************************************************************************************************/
 
 /**
- * Rebuild the primitive visuals backing one axis.
+ * Rebuild the guide path visuals backing one axis.
+ *
+ * Grid lines, ticks and the spine are two-point subpaths of stroked path visuals, so guides
+ * share the data-line stroke, caps and GPU dashes. The grid visual draws in source coordinates
+ * under the panel controller; mark visuals draw in fixed panel coordinates, one per dash group
+ * (see _axis_mark_groups()).
  *
  * @param axis the axis
  */
@@ -464,19 +575,18 @@ void _axis_update_visual(DvzAxis* axis)
     if (axis->visual == NULL || axis->grid_visual == NULL)
         return;
 
-    const uint32_t max_vertices = 6 * DVZ_SCENE_MAX_AXIS_LINES;
-    uint32_t fixed_vertex_count = 0;
-    float (*fixed_positions)[3] = (float(*)[3])dvz_calloc(max_vertices, sizeof(float[3]));
-    uint8_t (*fixed_colors)[4] = (uint8_t(*)[4])dvz_calloc(max_vertices, sizeof(uint8_t[4]));
-    uint32_t grid_vertex_count = 0;
-    float (*grid_positions)[3] = (float(*)[3])dvz_calloc(max_vertices, sizeof(float[3]));
-    uint8_t (*grid_colors)[4] = (uint8_t(*)[4])dvz_calloc(max_vertices, sizeof(uint8_t[4]));
-    if (
-        fixed_positions == NULL || fixed_colors == NULL || grid_positions == NULL ||
-        grid_colors == NULL)
+    AxisLines grid = {0};
+    AxisLines marks[AXIS_MARK_ROLE_COUNT] = {{0}};
+    bool allocated = _axis_lines_alloc(&grid);
+    for (uint32_t g = 0; g < AXIS_MARK_ROLE_COUNT; g++)
+        allocated = _axis_lines_alloc(&marks[g]) && allocated;
+    uint32_t group[AXIS_MARK_ROLE_COUNT] = {0};
+    uint32_t group_count = _axis_mark_groups(&axis->style, group);
+    for (uint32_t g = 0; g < group_count; g++)
+        allocated = allocated && _axis_mark_visual(axis, g) != NULL;
+    if (!allocated)
     {
-        axis->visual->visible = false;
-        axis->grid_visual->visible = false;
+        _axis_hide_guides(axis);
         _axis_hide_text(axis);
         goto cleanup;
     }
@@ -487,19 +597,14 @@ void _axis_update_visual(DvzAxis* axis)
     DvzPanelFrameResolved snapshot = {0};
     if (!_scene_panel_frame_snapshot(axis->panel, &snapshot))
     {
-        axis->visual->visible = false;
-        axis->grid_visual->visible = false;
+        _axis_hide_guides(axis);
         _axis_hide_text(axis);
         goto cleanup;
     }
-    float x0 = -1.0f;
-    float x1 = +1.0f;
-    float y0 = -1.0f;
-    float y1 = +1.0f;
-    x0 = snapshot.plot_view[0] + axis->panel->axes[DVZ_DIM_X].style.plot_margin_left;
-    x1 = snapshot.plot_view[1] - axis->panel->axes[DVZ_DIM_X].style.plot_margin_right;
-    y0 = snapshot.plot_view[2] + axis->panel->axes[DVZ_DIM_Y].style.plot_margin_bottom;
-    y1 = snapshot.plot_view[3] - axis->panel->axes[DVZ_DIM_Y].style.plot_margin_top;
+    float x0 = snapshot.plot_view[0] + axis->panel->axes[DVZ_DIM_X].style.plot_margin_left;
+    float x1 = snapshot.plot_view[1] - axis->panel->axes[DVZ_DIM_X].style.plot_margin_right;
+    float y0 = snapshot.plot_view[2] + axis->panel->axes[DVZ_DIM_Y].style.plot_margin_bottom;
+    float y1 = snapshot.plot_view[3] - axis->panel->axes[DVZ_DIM_Y].style.plot_margin_top;
     if (x1 <= x0)
     {
         x0 = -1.0f;
@@ -517,31 +622,26 @@ void _axis_update_visual(DvzAxis* axis)
     float source_x1 = _axis_inverse_panzoom_coord(extent, 0, 1, +1.0f);
     float source_y0 = _axis_inverse_panzoom_coord(extent, 2, 3, -1.0f);
     float source_y1 = _axis_inverse_panzoom_coord(extent, 2, 3, +1.0f);
-    float scale_x = _axis_panzoom_scale(extent, DVZ_DIM_X);
-    float scale_y = _axis_panzoom_scale(extent, DVZ_DIM_Y);
     float user_scale = _axis_user_scale(axis);
 
-    double visible_min = 0.0;
-    double visible_max = 0.0;
     const double* visible_domain =
         axis->dim == DVZ_DIM_X ? snapshot.visible_data_x : snapshot.visible_data_y;
     bool has_visible_domain =
         axis->dim == DVZ_DIM_X ? snapshot.has_valid_visible_x : snapshot.has_valid_visible_y;
     if (!has_visible_domain)
     {
-        axis->visual->visible = false;
-        axis->grid_visual->visible = false;
+        _axis_hide_guides(axis);
         _axis_hide_text(axis);
         goto cleanup;
     }
-    visible_min = visible_domain[0];
-    visible_max = visible_domain[1];
+    double visible_min = visible_domain[0];
+    double visible_max = visible_domain[1];
     _axis_compute_ticks(axis);
+    float plot_min = axis->dim == DVZ_DIM_X ? x0 : y0;
+    float plot_max = axis->dim == DVZ_DIM_X ? x1 : y1;
 
     for (uint32_t i = 0; i < axis->tick_count; i++)
     {
-        float plot_min = axis->dim == DVZ_DIM_X ? x0 : y0;
-        float plot_max = axis->dim == DVZ_DIM_X ? x1 : y1;
         float p = _axis_tick_visual_position(
             axis, axis->ticks[i], extent, plot_min, plot_max, visible_min, visible_max);
         if (p < plot_min - 0.0001f || p > plot_max + 0.0001f)
@@ -551,31 +651,24 @@ void _axis_update_visual(DvzAxis* axis)
         {
             float source_p = _axis_data_to_axis_visual(axis, axis->ticks[i]);
             float grid_width = axis->style.grid_width * user_scale;
+            source_p = _axis_snap_source_panzoom_pixel_center(
+                axis, &snapshot, extent, axis->dim, source_p, grid_width);
             if (axis->dim == DVZ_DIM_X)
-            {
-                source_p = _axis_snap_source_panzoom_pixel_center(
-                    axis, &snapshot, extent, DVZ_DIM_X, source_p, grid_width);
-                _axis_append_line_rect(
-                    axis, &snapshot, &grid_vertex_count, grid_positions, grid_colors, source_p,
-                    source_y0, source_p, source_y1, z, grid_width, axis->style.grid_color, scale_x,
-                    scale_y, true, false);
-            }
+                _axis_append_line(
+                    &snapshot, &grid, source_p, source_y0, source_p, source_y1, z, grid_width,
+                    axis->style.grid_color, false);
             else
-            {
-                source_p = _axis_snap_source_panzoom_pixel_center(
-                    axis, &snapshot, extent, DVZ_DIM_Y, source_p, grid_width);
-                _axis_append_line_rect(
-                    axis, &snapshot, &grid_vertex_count, grid_positions, grid_colors, source_x0,
-                    source_p, source_x1, source_p, z, grid_width, axis->style.grid_color, scale_x,
-                    scale_y, true, false);
-            }
+                _axis_append_line(
+                    &snapshot, &grid, source_x0, source_p, source_x1, source_p, z, grid_width,
+                    axis->style.grid_color, false);
         }
     }
 
+    AxisLines* major = &marks[group[AXIS_MARK_ROLE_MAJOR]];
+    AxisLines* minor = &marks[group[AXIS_MARK_ROLE_MINOR]];
+    AxisLines* spine = &marks[group[AXIS_MARK_ROLE_SPINE]];
     for (uint32_t i = 0; i < axis->tick_count; i++)
     {
-        float plot_min = axis->dim == DVZ_DIM_X ? x0 : y0;
-        float plot_max = axis->dim == DVZ_DIM_X ? x1 : y1;
         float p = _axis_tick_visual_position(
             axis, axis->ticks[i], extent, plot_min, plot_max, visible_min, visible_max);
         if (p < plot_min - 0.0001f || p > plot_max + 0.0001f)
@@ -585,8 +678,8 @@ void _axis_update_visual(DvzAxis* axis)
             float len =
                 _axis_tick_length(axis, &snapshot, axis->style.major_tick_length * user_scale);
             _axis_append_tick(
-                axis, &snapshot, &fixed_vertex_count, fixed_positions, fixed_colors, p, x0, y0, z,
-                len, axis->style.major_tick_color, axis->style.major_tick_width * user_scale);
+                axis, &snapshot, major, p, x0, y0, z, len, axis->style.major_tick_color,
+                axis->style.major_tick_width * user_scale);
         }
         if (axis->style.show_minor_ticks && i + 1 < axis->tick_count)
         {
@@ -602,84 +695,76 @@ void _axis_update_visual(DvzAxis* axis)
                 if (mp < plot_min - 0.0001f || mp > plot_max + 0.0001f)
                     continue;
                 _axis_append_tick(
-                    axis, &snapshot, &fixed_vertex_count, fixed_positions, fixed_colors, mp, x0,
-                    y0, z, len, axis->style.minor_tick_color,
+                    axis, &snapshot, minor, mp, x0, y0, z, len, axis->style.minor_tick_color,
                     axis->style.minor_tick_width * user_scale);
             }
         }
     }
 
+    // The spine lies inside the plot rectangle, half its width from the plot edge.
     if (axis->style.show_spine)
     {
+        float width = axis->style.spine_width * user_scale;
         if (axis->dim == DVZ_DIM_X)
         {
-            float y = y0 + 0.5f * axis->style.spine_width *
-                               user_scale * _axis_visual_pixel_size(&snapshot, DVZ_DIM_Y);
-            _axis_append_line_rect(
-                axis, &snapshot, &fixed_vertex_count, fixed_positions, fixed_colors, x0, y, x1, y, z,
-                axis->style.spine_width * user_scale, axis->style.spine_color, 1.0f, 1.0f, false,
-                true);
+            float y = y0 + 0.5f * width * _axis_visual_pixel_size(&snapshot, DVZ_DIM_Y);
+            _axis_append_line(
+                &snapshot, spine, x0, y, x1, y, z, width, axis->style.spine_color, true);
         }
         else
         {
-            float x = x0 + 0.5f * axis->style.spine_width *
-                               user_scale * _axis_visual_pixel_size(&snapshot, DVZ_DIM_X);
-            _axis_append_line_rect(
-                axis, &snapshot, &fixed_vertex_count, fixed_positions, fixed_colors, x, y0, x, y1, z,
-                axis->style.spine_width * user_scale, axis->style.spine_color, 1.0f, 1.0f, false,
-                true);
+            float x = x0 + 0.5f * width * _axis_visual_pixel_size(&snapshot, DVZ_DIM_X);
+            _axis_append_line(
+                &snapshot, spine, x, y0, x, y1, z, width, axis->style.spine_color, true);
         }
     }
 
-    axis->visual->visible = axis->enabled && fixed_vertex_count > 0;
-    axis->grid_visual->visible = axis->enabled && grid_vertex_count > 0;
+    // Visibility and alpha policy per guide visual; unused mark visuals stay hidden.
     DvzGeneratedVisualPolicy marks_policy =
         _scene_generated_visual_policy(DVZ_GENERATED_VISUAL_AXIS_MARKS);
     DvzAlphaMode marks_alpha_mode = _scene_generated_visual_alpha_mode(
         &marks_policy, _axis_marks_style_min_alpha(&axis->style));
-    if (axis->visual->alpha_mode != marks_alpha_mode)
-        (void)dvz_visual_set_alpha_mode(axis->visual, marks_alpha_mode);
+    uint32_t mark_points = 0;
+    for (uint32_t g = 0; g < AXIS_MARK_ROLE_COUNT; g++)
+    {
+        DvzVisual* visual = _axis_mark_visual(axis, g);
+        if (visual == NULL)
+            continue;
+        bool used = g < group_count && marks[g].count > 0;
+        visual->visible = axis->enabled && used;
+        mark_points += used ? marks[g].count : 0;
+        if (!used)
+            continue;
+        if (visual->alpha_mode != marks_alpha_mode)
+            (void)dvz_visual_set_alpha_mode(visual, marks_alpha_mode);
+        // Every role of a group has the same resolved dash: take the first one's record.
+        const DvzStrokeDash* dash = &axis->style.spine_dash;
+        if (group[AXIS_MARK_ROLE_MAJOR] == g)
+            dash = &axis->style.major_tick_dash;
+        else if (group[AXIS_MARK_ROLE_MINOR] == g)
+            dash = &axis->style.minor_tick_dash;
+        _axis_lines_upload(visual, &marks[g], dash);
+    }
+    axis->grid_visual->visible = axis->enabled && grid.count > 0;
     DvzGeneratedVisualPolicy grid_policy =
         _scene_generated_visual_policy(DVZ_GENERATED_VISUAL_AXIS_GRID);
     DvzAlphaMode grid_alpha_mode =
         _scene_generated_visual_alpha_mode(&grid_policy, axis->style.grid_color[3]);
     if (axis->grid_visual->alpha_mode != grid_alpha_mode)
         (void)dvz_visual_set_alpha_mode(axis->grid_visual, grid_alpha_mode);
-    if (fixed_vertex_count > 0)
-    {
-        DvzVisualDataUpdate updates[] = {
-            {.attr_name = "position", .data = fixed_positions, .item_count = fixed_vertex_count},
-            {.attr_name = "color", .data = fixed_colors, .item_count = fixed_vertex_count},
-        };
-        if (!_axis_visual_cache_matches(
-                axis->visual, fixed_vertex_count, &fixed_positions[0][0], &fixed_colors[0][0]))
-        {
-            (void)dvz_visual_set_data_many(axis->visual, updates, 2);
-        }
-    }
-    if (grid_vertex_count > 0)
-    {
-        DvzVisualDataUpdate updates[] = {
-            {.attr_name = "position", .data = grid_positions, .item_count = grid_vertex_count},
-            {.attr_name = "color", .data = grid_colors, .item_count = grid_vertex_count},
-        };
-        if (!_axis_visual_cache_matches(
-                axis->grid_visual, grid_vertex_count, &grid_positions[0][0], &grid_colors[0][0]))
-        {
-            (void)dvz_visual_set_data_many(axis->grid_visual, updates, 2);
-        }
-    }
-    if (fixed_vertex_count == 0 && grid_vertex_count == 0)
+    if (grid.count > 0)
+        _axis_lines_upload(axis->grid_visual, &grid, &axis->style.grid_dash);
+
+    if (mark_points == 0 && grid.count == 0)
         _axis_hide_text(axis);
     else
         _axis_update_text(axis, &snapshot, x0, x1, y0, y1, visible_min, visible_max);
     axis->dirty = false;
 
 cleanup:
-    dvz_free(fixed_positions);
-    dvz_free(fixed_colors);
-    dvz_free(grid_positions);
-    dvz_free(grid_colors);
+    _axis_lines_free(&grid);
+    for (uint32_t g = 0; g < AXIS_MARK_ROLE_COUNT; g++)
+        _axis_lines_free(&marks[g]);
 }
 
 
@@ -710,4 +795,61 @@ void _scene_prepare_axis_visuals(DvzFigure* figure)
                 _scene_panel_refresh_axis_reserve(panel);
         }
     }
+}
+
+
+
+/**
+ * Create one guide path visual and attach it to its panel with a generated role.
+ *
+ * Guides are exact stroked paths with butt caps: the line mode is pinned to STROKED so a guide
+ * never switches representation.
+ *
+ * @param panel the panel
+ * @param role the generated role
+ * @return the visual, or NULL
+ */
+DvzVisual* _axis_guide_path(DvzPanel* panel, DvzGeneratedVisualRole role)
+{
+    ANN(panel);
+    if (panel->figure == NULL || panel->figure->scene == NULL)
+        return NULL;
+    DvzVisual* visual = dvz_path(panel->figure->scene, 0);
+    if (visual == NULL)
+        return NULL;
+    DvzGeneratedVisualPolicy policy = _scene_generated_visual_policy(role);
+    if (_scene_generated_visual_apply_defaults(visual, &policy, 255) != 0 ||
+        dvz_path_set_line_mode(visual, DVZ_PATH_LINE_STROKED) != DVZ_OK ||
+        dvz_path_set_caps(visual, DVZ_SEGMENT_CAP_BUTT, DVZ_SEGMENT_CAP_BUTT) != DVZ_OK)
+        return NULL;
+    visual->visible = false;
+    if (_scene_panel_add_generated_visual(panel, visual, role, 0) != 0)
+        return NULL;
+    return visual;
+}
+
+
+
+/**
+ * Create the mark path visuals the current dash groups need.
+ *
+ * @param axis the axis, with its first mark visual created
+ * @return whether every needed visual exists
+ */
+bool _axis_ensure_mark_visuals(DvzAxis* axis)
+{
+    ANN(axis);
+    if (axis->panel == NULL || axis->visual == NULL)
+        return false;
+    uint32_t group[AXIS_MARK_ROLE_COUNT] = {0};
+    uint32_t count = _axis_mark_groups(&axis->style, group);
+    for (uint32_t g = 1; g < count; g++)
+    {
+        if (axis->mark_extra[g - 1] != NULL)
+            continue;
+        axis->mark_extra[g - 1] = _axis_guide_path(axis->panel, DVZ_GENERATED_VISUAL_AXIS_MARKS);
+        if (axis->mark_extra[g - 1] == NULL)
+            return false;
+    }
+    return true;
 }

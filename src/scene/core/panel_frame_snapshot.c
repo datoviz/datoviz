@@ -449,6 +449,15 @@ static void _snapshot_collect_axis(
         _snapshot_push_contribution(
             snapshot, axis_id, dvz_visual_id(axis->visual), axis_role, DVZ_GUIDE_PART_LINE,
             snapshot->info.plot_rect_px, axis->label);
+        // Marks whose dash differs draw from their own path visual, under the same axis guide.
+        for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(axis->mark_extra); i++)
+        {
+            if (axis->mark_extra[i] == NULL)
+                continue;
+            _snapshot_push_contribution(
+                snapshot, axis_id, dvz_visual_id(axis->mark_extra[i]), axis_role,
+                DVZ_GUIDE_PART_LINE, snapshot->info.plot_rect_px, axis->label);
+        }
     }
 
     if (axis->style.show_grid)

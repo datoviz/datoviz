@@ -46,11 +46,13 @@ still use the historical internal name `line_width`.
 Current limitations:
 
 1. thin line-strip paths do not yet consume explicit subpath lengths;
-2. a first-class closed-path API, dashes, path/span identity picking, SVG parsing, filled
+2. a first-class closed-path API, path/span identity picking, SVG parsing, filled
    paths/polygons, data-space stroke width, analytic curve tessellation helpers, and WGSL lowering
    are deferred.
 
-The following sections describe the target path contract. Closed subpaths, dashes, filled
+Screen-space dashes on the stroked lane are implemented; see [Dashes](#dashes).
+
+The following sections describe the target path contract. Closed subpaths, filled
 paths/polygons, SVG parsing, path/span picking, data-space stroke width, and fuller backend parity are
 planned capabilities unless explicitly marked as implemented above.
 
@@ -295,6 +297,46 @@ Status (`dvz_panel_path_line_status()`) is per (panel, visual) attachment and is
 - `submitted_samples` counts position rows; `submitted_segments` counts segments sent to the rasterizer: stroked segments, every strip pair including gap pairs, or finite thin pairs. `submitted_runs` counts finite runs of at least two rows. `columns` counts the physical pixel columns the attachment's draw covers: its viewport (panel, plot or target) clipped by its scissor (panel or plot), with a column counted when its pixel center is inside. It uses the actual emission target grid and the emitted viewport/scissor, including target-size changes that leave the logical figure size unchanged. For a drawn envelope, `SPAN_KNOWN` is set, `span_samples` and `span_runs` describe the rows that can reach the draw, `submitted_segments` and `submitted_instances` are 4 per envelope slot, `compute_passes` is zero when results were reused, and `envelope_gpu_bytes` is the attachment's GPU memory. These stay zero otherwise, except that an `AUTO` attachment drawn `STROKED` after a valid view plan also sets `SPAN_KNOWN`, `span_samples` and `span_runs`. For `BELOW_THRESHOLD`, `reason_detail` holds the predicted envelope cost and the threshold, in rounded nanoseconds; for `OUTPUT_NOT_SMALLER`, `4S` and the submitted segments; for `UNCALIBRATED`, a cause code and a value.
 
 
+## Dashes
+
+Status: normative and implemented for the stroked lane on GLSL/Vulkan and WGSL/WebGPU.
+
+`dvz_path_set_dash(visual, &dash)` sets one `DvzStrokeDash` for the whole visual. `dvz_stroke_dash()` returns the solid default; `NULL` or `count = 0` restores a solid stroke. Axis guides use the same record through `DvzAxisStyle` (see [Guides use the path dash](#guides-use-the-path-dash)).
+
+| Field | Meaning |
+|---|---|
+| `count` | Number of entries in `pattern_px`, at most `DVZ_STROKE_DASH_MAX_ENTRIES` (16). An odd pattern is repeated once, as in SVG, so an odd `count` is at most 8. |
+| `pattern_px` | Alternating on and off lengths in logical pixels, starting with on. |
+| `offset_px` | Dash phase in logical pixels, with the SVG `stroke-dashoffset` sign. It is reduced to `[0, period)`. |
+| `cap` | Cap drawn at each dash end inside a run. Run ends keep the path caps. |
+
+Rules:
+
+- Lengths are logical pixels, scaled to physical pixels like `stroke_width_px`. Pan, zoom, resize and DPI changes never change dash lengths on screen.
+- At screen arc length `s`, measured in physical pixels from the start of the finite run in the attachment's current view, the stroke is on when `(s + offset) mod period` lies in a half-open on interval `[P_2k, P_2k+1)`.
+- The pattern restarts at every subpath start and every finite run start. It continues across vertices and joins, and never restarts at clip edges, viewport edges or buffer boundaries. A closed ring starts at its first vertex and does not wrap.
+- A join is drawn when its vertex lies inside an on interval. A dash cap within half a width of a vertex continues along the next segment.
+- Translucent dashes keep alpha-once ownership at joins.
+- Validation rejects more than 16 entries, negative or non-finite entries, an all-zero pattern, a non-finite offset and an unknown cap. A rejected call returns `DVZ_ERROR` and keeps the previous dash. Zero-length entries are allowed: a zero on entry draws only its caps.
+- Dashes change painted coverage only. Picking and queries keep the solid stroke footprint, gaps included.
+- Only `STROKED` draws dashes. `THIN` and `ENVELOPE` refuse a dashed path in both setter orders, and `AUTO` draws a dashed path `STROKED` with reason `DVZ_PATH_LINE_REASON_DASHED`. A dashed path without `stroke_width_px` fails emission instead of drawing solid.
+
+GPU arc length:
+
+- Per attachment and per view, three compute passes project the stroke segments with the draw's MVP and viewport, run a segmented prefix scan that restarts at run starts, and write the arc of each segment start, reduced modulo the period. The fragment stage adds the distance along the segment and the offset. There is no CPU dash splitting or per-frame CPU arc accumulation.
+- Arcs are recomputed when the stroke content, the view matrices, the viewport size or the period changes. An offset change reuses them. Each view of a figure gets its own arcs, up to four per attachment.
+- Nonlinear scales must change the positions the scan reads, or apply the same transform in the scan as in the vertex stage. A transform applied only in the vertex stage would dash untransformed arcs and is not allowed for dashed paths.
+- A draw whose arcs were computed for another view fails emission instead of drawing stale dashes.
+
+### Guides use the path dash
+
+Axis grid lines, spines and ticks are two-point subpaths of stroked path visuals with butt caps, so they share the data-path dash and shaders. `DvzAxisStyle` has `grid_dash`, `spine_dash`, `major_tick_dash` and `minor_tick_dash`; a style struct that ends before `grid_dash` gets solid guides.
+
+- Each axis has one grid path visual. Mark roles with equal dashes share one mark path visual; a role with a different dash gets its own, created when needed. The spine draws last.
+- Generated roles, z layers, alpha modes, controller modes, clip and viewport rectangles are the same as before the migration. A grid with alpha 255 is opaque and is drawn in z order under an opaque panel background, which hides it. A translucent grid, such as the default alpha 180, is drawn in the blended pass on top of the background.
+- The first mark visual stays the axis guide identity; extra mark visuals are line contributions of the same guide.
+
+
 ## Variant Axes
 
 | Axis | Values | Default |
@@ -359,8 +401,6 @@ v0.3 `join` had only `square`/`round`; v0.4 renames `square` to `bevel` and adds
 
 ## Follow-Up Pressure
 
-1. Dashed strokes require cumulative path-distance metadata and dash-phase updates that can be
-   tested without rebuilding source geometry.
-2. SVG parsing remains an authoring/import layer over Datoviz visuals, not a separate renderer.
-3. Curve examples should tessellate CPU-side Bezier or spline controls to ordinary `dvz_path()`
+1. SVG parsing remains an authoring/import layer over Datoviz visuals, not a separate renderer.
+2. Curve examples should tessellate CPU-side Bezier or spline controls to ordinary `dvz_path()`
    data rather than adding a separate curve visual.

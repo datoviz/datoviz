@@ -505,6 +505,148 @@ static int _pdg_view_run(TstContext* suite, PdgFixture* fx, bool stale)
 
 
 /**
+ * Count the lit columns of the capture whose vertical runs do not follow one dash pattern.
+ *
+ * A column is a guide column when at least a quarter of its pixels are lit (red >= 128). Its
+ * interior runs, the first and last excepted, must be `on` and `off` pixels long within 1 px.
+ *
+ * @param fx fixture holding the capture
+ * @param on dash length, physical px, or 0 for a solid column
+ * @param off gap length, physical px
+ * @param out_columns output count of guide columns
+ * @return the count of guide columns with a wrong pattern
+ */
+static uint32_t _pdg_bad_columns(const PdgFixture* fx, float on, float off, uint32_t* out_columns)
+{
+    uint32_t bad = 0;
+    *out_columns = 0;
+    for (uint32_t c = 0; c < PDG_W; c++)
+    {
+        uint32_t lit_count = 0;
+        for (uint32_t r = 0; r < PDG_H; r++)
+            lit_count += fx->rgba[4 * (r * PDG_W + c)] >= 128 ? 1u : 0u;
+        if (4 * lit_count < PDG_H)
+            continue;
+        (*out_columns)++;
+        uint32_t lengths[PDG_H] = {0};
+        bool lit[PDG_H] = {0};
+        uint32_t count = 0;
+        for (uint32_t r = 0; r < PDG_H; r++)
+        {
+            bool l = fx->rgba[4 * (r * PDG_W + c)] >= 128;
+            if (count == 0 || l != lit[count - 1])
+            {
+                lit[count] = l;
+                lengths[count++] = 0;
+            }
+            lengths[count - 1]++;
+        }
+        bool ok = true;
+        if (on <= 0.0f)
+            ok = count <= 3; // solid: optional dark margins around one lit run
+        for (uint32_t i = 2; on > 0.0f && i + 2 < count; i++)
+            ok = ok && fabsf((float)lengths[i] - (lit[i] ? on : off)) <= 1.0f;
+        if (on > 0.0f && count < 6)
+            ok = false;
+        bad += ok ? 0u : 1u;
+    }
+    return bad;
+}
+
+
+
+/**
+ * Dash the X grid of a panel axis: guides go through the same GPU dash path as data lines.
+ *
+ * @param suite test context
+ * @param fx fixture
+ * @return zero on success
+ */
+static int _pdg_axis_run(TstContext* suite, PdgFixture* fx)
+{
+    ANN(suite);
+    fx->scene = dvz_scene();
+    AT(fx->scene != NULL);
+    fx->figure = dvz_figure(fx->scene, PDG_W, PDG_H, 0);
+    AT(fx->figure != NULL);
+    fx->panel = dvz_panel_full(fx->figure);
+    AT(fx->panel != NULL);
+    AT(dvz_panel_set_domain(fx->panel, DVZ_DIM_X, 0.0, 10.0) == 0);
+    AT(dvz_panel_set_domain(fx->panel, DVZ_DIM_Y, 0.0, 10.0) == 0);
+    DvzAxis* x_axis = dvz_panel_axis(fx->panel, DVZ_DIM_X);
+    DvzAxis* y_axis = dvz_panel_axis(fx->panel, DVZ_DIM_Y);
+    AT(x_axis != NULL && y_axis != NULL);
+    DvzAxisStyle style = dvz_axis_style();
+    style.show_spine = false;
+    style.show_major_ticks = false;
+    style.show_minor_ticks = false;
+    style.show_tick_labels = false;
+    style.show_grid = true;
+    // An opaque grid (alpha 255) is drawn under an opaque panel background, so this phase keeps
+    // the default clear, which is darker than the lit threshold.
+    style.grid_width = 2.0f;
+    for (uint32_t i = 0; i < 4; i++)
+        style.grid_color[i] = 255;
+    style.grid_dash.count = 2;
+    style.grid_dash.pattern_px[0] = 6.0f;
+    style.grid_dash.pattern_px[1] = 4.0f;
+    AT(dvz_axis_set_style(x_axis, &style) == DVZ_OK);
+    DvzAxisStyle hidden = dvz_axis_style();
+    hidden.show_spine = false;
+    hidden.show_major_ticks = false;
+    hidden.show_minor_ticks = false;
+    hidden.show_tick_labels = false;
+    hidden.show_grid = false;
+    AT(dvz_axis_set_style(y_axis, &hidden) == DVZ_OK);
+    // Equal mark dashes share one guide path visual: no extra mark visual was created.
+    AT(x_axis->mark_extra[0] == NULL && x_axis->mark_extra[1] == NULL);
+    AT(x_axis->grid_visual->type == DVZ_VISUAL_TYPE_PATH);
+
+    dvz_drp2_runtime_reset(fx->resources.runtime);
+    DvzAppConfig config = dvz_app_config();
+    config.instance_extension_count = 0;
+    config.instance_extensions = NULL;
+    config.enable_canvas_extensions = false;
+    config.enable_glfw_extensions = false;
+    fx->app = dvz_app_with_resources(fx->scene, &config, &fx->resources);
+    AT(fx->app != NULL);
+    fx->validation_errors = dvz_gpu_ctx_error_count(fx->resources.gpu_ctx);
+    fx->view = dvz_view_offscreen(fx->app, fx->figure, PDG_W, PDG_H);
+    AT(fx->view != NULL);
+
+    uint32_t columns = 0;
+    AT(_pdg_frame(fx) == 0);
+    AT(_pdg_bad_columns(fx, 6.0f, 4.0f, &columns) == 0);
+    AT(columns >= 3);
+
+    // Zooming the Y domain changes the view, not the dash lengths on screen.
+    AT(dvz_panel_set_domain(fx->panel, DVZ_DIM_Y, 0.0, 2.5) == 0);
+    AT(_pdg_frame(fx) == 0);
+    AT(_pdg_bad_columns(fx, 6.0f, 4.0f, &columns) == 0);
+    AT(columns >= 3);
+
+    // Back to the solid default.
+    style.grid_dash = dvz_stroke_dash();
+    AT(dvz_axis_set_style(x_axis, &style) == DVZ_OK);
+    AT(_pdg_frame(fx) == 0);
+    AT(_pdg_bad_columns(fx, 0.0f, 0.0f, &columns) == 0);
+    AT(columns >= 3);
+
+    // Spine and tick dashes that differ get their own mark visuals, the spine's last.
+    DvzAxisStyle marks = style;
+    marks.show_spine = true;
+    marks.spine_dash.count = 2;
+    marks.spine_dash.pattern_px[0] = 3.0f;
+    marks.spine_dash.pattern_px[1] = 3.0f;
+    AT(dvz_axis_set_style(x_axis, &marks) == DVZ_OK);
+    AT(x_axis->mark_extra[0] != NULL && x_axis->mark_extra[1] == NULL);
+    AT(_pdg_frame(fx) == 0);
+    return 0;
+}
+
+
+
+/**
  * Run the dashed path oracle test and release all test ownership on every return.
  *
  * @param suite test context
@@ -524,11 +666,13 @@ static int test_scene_path_dash_gpu(TstContext* suite, const TstCase* item)
         return 0;
     }
     DvzAppResources resources = fx.resources;
-    for (uint32_t phase = 0; phase < 3; phase++)
+    for (uint32_t phase = 0; phase < 4; phase++)
     {
         fx = (PdgFixture){0};
         fx.resources = resources;
-        int result = phase == 0 ? _pdg_run(suite, &fx) : _pdg_view_run(suite, &fx, phase == 2);
+        int result = phase == 0   ? _pdg_run(suite, &fx)
+                     : phase == 3 ? _pdg_axis_run(suite, &fx)
+                                  : _pdg_view_run(suite, &fx, phase == 2);
         dvz_free(fx.rgba);
         if (fx.app != NULL)
             dvz_app_destroy(fx.app);

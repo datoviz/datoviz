@@ -20,6 +20,7 @@
 #include <stdint.h>
 
 #include "_scene.h"
+#include "core/generated_visual_policy.h"
 
 
 
@@ -43,6 +44,17 @@
 DvzAxisTickPolicy _axis_default_tick_policy(void);
 
 DvzAxisStyle _axis_default_style(void);
+
+// Axis mark roles grouped by dash onto shared guide path visuals (see _axis_mark_groups()).
+typedef enum
+{
+    AXIS_MARK_ROLE_MAJOR = 0,
+    AXIS_MARK_ROLE_MINOR,
+    AXIS_MARK_ROLE_SPINE,
+    AXIS_MARK_ROLE_COUNT,
+} AxisMarkRole;
+
+
 
 bool _axis_dim_supported(DvzDim dim);
 
@@ -80,3 +92,11 @@ void _axis_update_text(
     double visible_min, double visible_max);
 
 void _axis_update_visual(DvzAxis* axis);
+
+uint32_t _axis_mark_groups(const DvzAxisStyle* style, uint32_t out_group[AXIS_MARK_ROLE_COUNT]);
+
+void _axis_hide_guides(DvzAxis* axis);
+
+DvzVisual* _axis_guide_path(DvzPanel* panel, DvzGeneratedVisualRole role);
+
+bool _axis_ensure_mark_visuals(DvzAxis* axis);

@@ -2300,8 +2300,11 @@ struct DvzAxis
     double explicit_ticks[DVZ_SCENE_MAX_AXIS_TICKS];
     char explicit_tick_labels[DVZ_SCENE_MAX_AXIS_TICKS][DVZ_SCENE_LABEL_SIZE];
     double ticks[DVZ_SCENE_MAX_AXIS_TICKS];
+    /* Guide path visuals: marks (spine and ticks of the first dash group), grid, and the mark
+     * groups whose dash differs, created on demand (see _axis_mark_groups()). */
     DvzVisual* visual;
     DvzVisual* grid_visual;
+    DvzVisual* mark_extra[2];
     DvzVisual* text_visual;
     uint32_t text_count;
     char text_labels[DVZ_SCENE_MAX_AXIS_TEXTS][DVZ_SCENE_LABEL_SIZE];

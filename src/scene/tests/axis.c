@@ -188,7 +188,7 @@ static uint32_t _axis_test_rect_color_count(DvzAxis* axis, const uint8_t color[4
     ASSERT(res == 0);
     const uint8_t* colors = (const uint8_t*)colors_view.data;
     uint32_t count = 0;
-    for (uint32_t i = 0; i + 5 < colors_view.item_count; i += 6)
+    for (uint32_t i = 0; i + 1 < colors_view.item_count; i += 2)
     {
         if (memcmp(&colors[4 * i], color, 4) == 0)
             count++;
@@ -214,7 +214,7 @@ static bool _axis_test_rect_color_matches(DvzAxis* axis, uint32_t rect_idx, cons
     int res = dvz_visual_data(axis->visual, "color", &colors_view);
     ASSERT(res == 0);
     const uint8_t* colors = (const uint8_t*)colors_view.data;
-    uint64_t vertex_idx = 6ull * rect_idx;
+    uint64_t vertex_idx = 2ull * rect_idx;
     if (colors == NULL || vertex_idx >= colors_view.item_count)
         return false;
     return memcmp(&colors[4 * vertex_idx], color, 4) == 0;
@@ -235,9 +235,9 @@ static bool _axis_test_last_rect_color_matches(DvzAxis* axis, const uint8_t colo
     DvzVisualDataView colors_view = {0};
     int res = dvz_visual_data(axis->visual, "color", &colors_view);
     ASSERT(res == 0);
-    if (colors_view.item_count < 6)
+    if (colors_view.item_count < 2)
         return false;
-    return _axis_test_rect_color_matches(axis, (uint32_t)(colors_view.item_count / 6 - 1), color);
+    return _axis_test_rect_color_matches(axis, (uint32_t)(colors_view.item_count / 2 - 1), color);
 }
 
 
@@ -286,20 +286,20 @@ static uint32_t _axis_test_vertical_grid_line_count(DvzAxis* axis)
     const float* positions = (const float*)positions_view.data;
     const uint8_t* colors = (const uint8_t*)colors_view.data;
     uint32_t count = 0;
-    for (uint32_t i = 0; i + 5 < positions_view.item_count; i += 6)
+    for (uint32_t i = 0; i + 1 < positions_view.item_count; i += 2)
     {
         if (memcmp(&colors[4 * i], axis->style.grid_color, 4) != 0)
             continue;
         float min_y = positions[3 * i + 1];
         float max_y = positions[3 * i + 1];
-        for (uint32_t j = 1; j < 6; j++)
+        for (uint32_t j = 1; j < 2; j++)
         {
             min_y = fminf(min_y, positions[3 * (i + j) + 1]);
             max_y = fmaxf(max_y, positions[3 * (i + j) + 1]);
         }
         float min_x = positions[3 * i + 0];
         float max_x = positions[3 * i + 0];
-        for (uint32_t j = 1; j < 6; j++)
+        for (uint32_t j = 1; j < 2; j++)
         {
             min_x = fminf(min_x, positions[3 * (i + j) + 0]);
             max_x = fmaxf(max_x, positions[3 * (i + j) + 0]);
@@ -332,20 +332,20 @@ static uint32_t _axis_test_horizontal_grid_line_count(DvzAxis* axis)
     const float* positions = (const float*)positions_view.data;
     const uint8_t* colors = (const uint8_t*)colors_view.data;
     uint32_t count = 0;
-    for (uint32_t i = 0; i + 5 < positions_view.item_count; i += 6)
+    for (uint32_t i = 0; i + 1 < positions_view.item_count; i += 2)
     {
         if (memcmp(&colors[4 * i], axis->style.grid_color, 4) != 0)
             continue;
         float min_x = positions[3 * i + 0];
         float max_x = positions[3 * i + 0];
-        for (uint32_t j = 1; j < 6; j++)
+        for (uint32_t j = 1; j < 2; j++)
         {
             min_x = fminf(min_x, positions[3 * (i + j) + 0]);
             max_x = fmaxf(max_x, positions[3 * (i + j) + 0]);
         }
         float min_y = positions[3 * i + 1];
         float max_y = positions[3 * i + 1];
-        for (uint32_t j = 1; j < 6; j++)
+        for (uint32_t j = 1; j < 2; j++)
         {
             min_y = fminf(min_y, positions[3 * (i + j) + 1]);
             max_y = fmaxf(max_y, positions[3 * (i + j) + 1]);
@@ -384,7 +384,7 @@ static bool _axis_test_find_vertical_grid_center(
     float best_x = 0.0f;
     float best_distance = 1e9f;
     bool found = false;
-    for (uint32_t i = 0; i + 5 < positions_view.item_count; i += 6)
+    for (uint32_t i = 0; i + 1 < positions_view.item_count; i += 2)
     {
         if (memcmp(&colors[4 * i], axis->style.grid_color, 4) != 0)
             continue;
@@ -392,7 +392,7 @@ static bool _axis_test_find_vertical_grid_center(
         float max_x = positions[3 * i + 0];
         float min_y = positions[3 * i + 1];
         float max_y = positions[3 * i + 1];
-        for (uint32_t j = 1; j < 6; j++)
+        for (uint32_t j = 1; j < 2; j++)
         {
             min_x = fminf(min_x, positions[3 * (i + j) + 0]);
             max_x = fmaxf(max_x, positions[3 * (i + j) + 0]);
@@ -443,7 +443,7 @@ static bool _axis_test_find_horizontal_grid_center(
     float best_y = 0.0f;
     float best_distance = 1e9f;
     bool found = false;
-    for (uint32_t i = 0; i + 5 < positions_view.item_count; i += 6)
+    for (uint32_t i = 0; i + 1 < positions_view.item_count; i += 2)
     {
         if (memcmp(&colors[4 * i], axis->style.grid_color, 4) != 0)
             continue;
@@ -451,7 +451,7 @@ static bool _axis_test_find_horizontal_grid_center(
         float max_x = positions[3 * i + 0];
         float min_y = positions[3 * i + 1];
         float max_y = positions[3 * i + 1];
-        for (uint32_t j = 1; j < 6; j++)
+        for (uint32_t j = 1; j < 2; j++)
         {
             min_x = fminf(min_x, positions[3 * (i + j) + 0]);
             max_x = fmaxf(max_x, positions[3 * (i + j) + 0]);
@@ -504,7 +504,7 @@ static bool _axis_test_vertical_grid_bounds(
     const uint8_t* colors = (const uint8_t*)colors_view.data;
     float best_distance = 1e9f;
     bool found = false;
-    for (uint32_t i = 0; i + 5 < positions_view.item_count; i += 6)
+    for (uint32_t i = 0; i + 1 < positions_view.item_count; i += 2)
     {
         if (memcmp(&colors[4 * i], axis->style.grid_color, 4) != 0)
             continue;
@@ -512,7 +512,7 @@ static bool _axis_test_vertical_grid_bounds(
         float max_x = positions[3 * i + 0];
         float min_y = positions[3 * i + 1];
         float max_y = positions[3 * i + 1];
-        for (uint32_t j = 1; j < 6; j++)
+        for (uint32_t j = 1; j < 2; j++)
         {
             min_x = fminf(min_x, positions[3 * (i + j) + 0]);
             max_x = fmaxf(max_x, positions[3 * (i + j) + 0]);
@@ -563,7 +563,7 @@ static bool _axis_test_horizontal_grid_bounds(
     const uint8_t* colors = (const uint8_t*)colors_view.data;
     float best_distance = 1e9f;
     bool found = false;
-    for (uint32_t i = 0; i + 5 < positions_view.item_count; i += 6)
+    for (uint32_t i = 0; i + 1 < positions_view.item_count; i += 2)
     {
         if (memcmp(&colors[4 * i], axis->style.grid_color, 4) != 0)
             continue;
@@ -571,7 +571,7 @@ static bool _axis_test_horizontal_grid_bounds(
         float max_x = positions[3 * i + 0];
         float min_y = positions[3 * i + 1];
         float max_y = positions[3 * i + 1];
-        for (uint32_t j = 1; j < 6; j++)
+        for (uint32_t j = 1; j < 2; j++)
         {
             min_x = fminf(min_x, positions[3 * (i + j) + 0]);
             max_x = fmaxf(max_x, positions[3 * (i + j) + 0]);
@@ -666,13 +666,13 @@ _axis_test_grid_centers_pixel_snapped(DvzAxis* axis, DvzDim dim, const float ext
     float phase = _axis_test_line_pixel_phase(axis->style.grid_width);
     uint32_t coord_idx = dim == DVZ_DIM_X ? 0u : 1u;
     uint32_t checked = 0;
-    for (uint32_t i = 0; i + 5 < positions_view.item_count; i += 6)
+    for (uint32_t i = 0; i + 1 < positions_view.item_count; i += 2)
     {
         if (memcmp(&colors[4 * i], axis->style.grid_color, 4) != 0)
             continue;
         float min_coord = positions[3 * i + coord_idx];
         float max_coord = min_coord;
-        for (uint32_t j = 1; j < 6; j++)
+        for (uint32_t j = 1; j < 2; j++)
         {
             float coord = positions[3 * (i + j) + coord_idx];
             min_coord = fminf(min_coord, coord);
@@ -741,13 +741,13 @@ static bool _axis_test_find_major_tick_center(
     float best = 0.0f;
     float best_distance = 1e9f;
     bool found = false;
-    for (uint32_t i = 0; i + 5 < positions_view.item_count; i += 6)
+    for (uint32_t i = 0; i + 1 < positions_view.item_count; i += 2)
     {
         if (memcmp(&colors[4 * i], axis->style.major_tick_color, 4) != 0)
             continue;
         float min_coord = positions[3 * i + (uint32_t)axis->dim];
         float max_coord = min_coord;
-        for (uint32_t j = 1; j < 6; j++)
+        for (uint32_t j = 1; j < 2; j++)
         {
             float coord = positions[3 * (i + j) + (uint32_t)axis->dim];
             min_coord = fminf(min_coord, coord);
@@ -822,9 +822,9 @@ int test_axis_domain_and_ticks(TstContext* suite, const TstCase* item)
     AT(dvz_axis_set_grid(axis, true) == DVZ_OK);
     AT(axis->enabled);
     AT(axis->visual != NULL);
-    AT(axis->visual->type == DVZ_VISUAL_TYPE_PRIMITIVE);
+    AT(axis->visual->type == DVZ_VISUAL_TYPE_PATH);
     AT(axis->grid_visual != NULL);
-    AT(axis->grid_visual->type == DVZ_VISUAL_TYPE_PRIMITIVE);
+    AT(axis->grid_visual->type == DVZ_VISUAL_TYPE_PATH);
     AT(panel->visual_count == 2);
     DvzGeneratedVisualPolicy marks_policy =
         _scene_generated_visual_policy(DVZ_GENERATED_VISUAL_AXIS_MARKS);

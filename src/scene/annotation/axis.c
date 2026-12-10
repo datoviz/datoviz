@@ -431,40 +431,18 @@ DvzAxis* dvz_panel_axis(DvzPanel* panel, DvzDim dim)
     _axis_init(axis, panel, dim);
     if (axis->visual == NULL)
     {
-        axis->visual =
-            dvz_primitive(panel->figure->scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+        axis->visual = _axis_guide_path(panel, DVZ_GENERATED_VISUAL_AXIS_MARKS);
         if (axis->visual == NULL)
             return NULL;
-        DvzGeneratedVisualPolicy policy =
-            _scene_generated_visual_policy(DVZ_GENERATED_VISUAL_AXIS_MARKS);
-        if (_scene_generated_visual_apply_defaults(axis->visual, &policy, 255) != 0)
-            return NULL;
-        axis->visual->visible = false;
-        if (_scene_panel_add_generated_visual(
-                panel, axis->visual, DVZ_GENERATED_VISUAL_AXIS_MARKS, 0) != 0)
-        {
-            axis->visual = NULL;
-            return NULL;
-        }
     }
     if (axis->grid_visual == NULL)
     {
-        axis->grid_visual =
-            dvz_primitive(panel->figure->scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+        axis->grid_visual = _axis_guide_path(panel, DVZ_GENERATED_VISUAL_AXIS_GRID);
         if (axis->grid_visual == NULL)
             return NULL;
-        DvzGeneratedVisualPolicy policy =
-            _scene_generated_visual_policy(DVZ_GENERATED_VISUAL_AXIS_GRID);
-        if (_scene_generated_visual_apply_defaults(axis->grid_visual, &policy, 255) != 0)
-            return NULL;
-        axis->grid_visual->visible = false;
-        if (_scene_panel_add_generated_visual(
-                panel, axis->grid_visual, DVZ_GENERATED_VISUAL_AXIS_GRID, 0) != 0)
-        {
-            axis->grid_visual = NULL;
-            return NULL;
-        }
     }
+    if (!_axis_ensure_mark_visuals(axis))
+        return NULL;
     axis->enabled = true;
     _axis_mark_dirty(axis);
     return axis;
@@ -565,10 +543,8 @@ DvzResult dvz_axis_set_visible(DvzAxis* axis, bool visible)
     if (axis == NULL)
         return DVZ_ERROR;
     axis->enabled = visible;
-    if (axis->visual != NULL && !visible)
-        axis->visual->visible = false;
-    if (axis->grid_visual != NULL && !visible)
-        axis->grid_visual->visible = false;
+    if (!visible)
+        _axis_hide_guides(axis);
     if (!visible)
         _axis_hide_text(axis);
     _axis_mark_dirty(axis);
@@ -707,6 +683,9 @@ DvzResult dvz_axis_set_style(DvzAxis* axis, const DvzAxisStyle* style)
     if (!_axis_style_resolve(style, axis->dim, &resolved))
         return DVZ_ERROR;
     axis->style = resolved;
+    // Mark roles whose dash differs get their own guide path visual.
+    if (axis->visual != NULL && !_axis_ensure_mark_visuals(axis))
+        return DVZ_ERROR;
     _axis_mark_dirty(axis);
     return DVZ_OK;
 }
