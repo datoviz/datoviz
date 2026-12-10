@@ -82,6 +82,8 @@ void _path_sync_params(DvzVisual* visual)
     _visual_family_state(visual)->material_params.params[1] = (float)_visual_family_state(visual)->path.cap_end;
     _visual_family_state(visual)->material_params.params[2] = (float)_visual_family_state(visual)->path.join;
     _visual_family_state(visual)->material_params.params[3] = _visual_family_state(visual)->path.miter_limit;
+    _stroke_dash_material(
+        &_visual_family_state(visual)->path.dash, &_visual_family_state(visual)->material_params);
 }
 
 

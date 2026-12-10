@@ -127,6 +127,7 @@ typedef enum
     DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_DEPTH_RG32,
     DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_DEPTH_RG32_CLIP,
     DVZ_SCENE_BUILTIN_SHADER_PATH_ENVELOPE,
+    DVZ_SCENE_BUILTIN_SHADER_PATH_DASH,
     DVZ_SCENE_BUILTIN_SHADER_COUNT,
 } DvzSceneBuiltinShader;
 
@@ -201,3 +202,19 @@ const char* _path_envelope_compute_key(DvzPathEnvelopePass pass);
 const char* _path_envelope_compute_glsl(DvzPathEnvelopePass pass);
 
 const char* _path_envelope_compute_wgsl(DvzPathEnvelopePass pass);
+
+
+/* Dash scan passes of stroked paths: segment lengths and tile scan, tile carries, resolve. */
+typedef enum
+{
+    DVZ_PATH_DASH_PASS_SCAN = 0,
+    DVZ_PATH_DASH_PASS_CARRY,
+    DVZ_PATH_DASH_PASS_RESOLVE,
+    DVZ_PATH_DASH_PASS_COUNT,
+} DvzPathDashPass;
+
+const char* _path_dash_compute_key(DvzPathDashPass pass);
+
+const char* _path_dash_compute_glsl(DvzPathDashPass pass);
+
+const char* _path_dash_compute_wgsl(DvzPathDashPass pass);

@@ -1616,6 +1616,9 @@ struct DvzSceneMaterialParams
     float depth_cue[4];
     float depth_cue_color[4];
     float depth_cue_extra[4];
+    // Path dash: count, period, offset, cap; then 16 entries. Period/offset/entries are
+    // physical pixels after upload lowering. See stroke/dash.c.
+    float path_dash[5][4];
 };
 
 
@@ -1904,6 +1907,9 @@ struct DvzPathLineAttachStatus
     DvzPathLineDrawLayout staged_layout;
     DvzPathLineDrawLayout layout;
     uint64_t envelope_settled_stamp; /* source/reset revision of this committed attachment */
+    /* Distinct dash views planned by `staged_attempt` (see scene_emit/path_dash.c): each owns
+     * the per-view dash buffers `v<visual>_dash_<role>_p<panel>_w<k>` for k below it. */
+    uint32_t dash_staged_views;
 };
 
 
@@ -1932,6 +1938,19 @@ struct DvzPathLineState
 };
 
 
+typedef struct DvzStrokeDashResolved DvzStrokeDashResolved;
+
+/* Normalized dash pattern: even count (0 = solid), logical pixels, offset in [0, period). */
+struct DvzStrokeDashResolved
+{
+    uint32_t count;
+    float pattern[DVZ_STROKE_DASH_MAX_ENTRIES];
+    float period;
+    float offset;
+    DvzSegmentCap cap;
+};
+
+
 typedef struct DvzPathState DvzPathState;
 
 struct DvzPathState
@@ -1944,6 +1963,11 @@ struct DvzPathState
     float miter_limit;
     float gap_start_px;
     float gap_end_px;
+    DvzStrokeDashResolved dash;
+    /* Scene-unique stamp of the stroke bundle content the dash scan read last: renewed when
+     * the bundle's content serial changes, so a reused visual slot never matches old arcs. */
+    uint64_t dash_content_serial;
+    uint64_t dash_content_stamp;
     DvzPathGpuCache gpu;
     DvzPathLineState line;
 };
@@ -2760,6 +2784,8 @@ struct DvzScene
         uint64_t path_query_layout_plans;
         /* Fail the next query layout plan after the panel planner ran, once. */
         bool fail_path_query_layout;
+        /* Dash negative controls (DVZ_PATH_DASH_FAULT_* in scene_emit/path_dash.h), tests only. */
+        uint32_t path_dash_fault;
     } test;
 };
 

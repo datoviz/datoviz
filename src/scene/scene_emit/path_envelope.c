@@ -52,6 +52,7 @@
 #include "path/line_mode.h"
 #include "registry/registry.h"
 #include "scene_emit/internal.h"
+#include "scene_emit/path_dash.h"
 #include "scene_emit/path_envelope.h"
 #include "scene_emit/path_envelope_layout.h"
 #include "scene_emit/visual_lowering.h"
@@ -1198,6 +1199,12 @@ bool _scene_path_visual_plan_attach(
             return false;
     entry->staged_layout.auto_render = render_facts;
 
+    // A dashed path draws STROKED in every mode (the envelope refuses it with DASHED below);
+    // its non-picking draws read per-view GPU arcs.
+    if (!_scene_path_dash_plan_attach(
+            figure, plan, panel, visual, entry, attach->attach_serial, cfg))
+        return false;
+
     if (!_path_line_uses_envelope(line->mode))
     {
         // Leaving ENVELOPE: the figure's sweep retires what the last envelope draw left.
@@ -1828,6 +1835,8 @@ bool _scene_path_envelope_finish_plan(DvzFigure* figure, DvzFramePlan* plan)
             state->stroke_retire_attempt = attempt;
     }
     if (!_env_sweep(figure, plan, &more))
+        return false;
+    if (!_scene_path_dash_sweep(figure, plan, &more))
         return false;
     figure->envelope_sweep_staged = more;
     return true;

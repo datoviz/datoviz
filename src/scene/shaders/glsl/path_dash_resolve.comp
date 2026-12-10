@@ -1,0 +1,38 @@
+#version 450
+
+// Dash pass 3: the arc at each segment start. Each of the segment's four stroke vertices gets
+// one (path flags, arc bits) pair, so dashed draws read flags and arc from one vertex buffer
+// and stay within the eight vertex buffers WebGPU guarantees.
+
+#include "path_dash_scan_common.glsl"
+
+layout(local_size_x = 256) in;
+
+layout(std430, set = 0, binding = 3) readonly buffer DashFlags { uint flags[]; };
+layout(std430, set = 0, binding = 4) readonly buffer DashScratch { uvec2 scratch[]; };
+layout(std430, set = 0, binding = 5) readonly buffer DashBlocks { vec4 blocks[]; };
+layout(std430, set = 0, binding = 6) writeonly buffer DashFlagsArc { uvec2 flagsArc[]; };
+
+void main()
+{
+    uint n = params.counts.x;
+    float period = params.viewport.z;
+    uint group = dashLinearGroup();
+    // Padding workgroups of a 2D grid own no tile: the whole workgroup leaves uniformly.
+    if (group >= params.counts.y)
+        return;
+    uint base = group * DASH_TILE + gl_LocalInvocationID.x * DASH_ITEMS;
+    float carry = blocks[group].z;
+    for (uint k = 0u; k < DASH_ITEMS; k++)
+    {
+        uint s = base + k;
+        if (s >= n)
+            return;
+        uvec2 e = scratch[s];
+        float value = uintBitsToFloat(e.x);
+        float u = (e.y & 2u) != 0u ? 0.0 : ((e.y & 1u) != 0u ? value : dashAdd(carry, value, period));
+        uint bits = floatBitsToUint(u);
+        for (uint j = 0u; j < 4u; j++)
+            flagsArc[4u * s + j] = uvec2(flags[4u * s + j], bits);
+    }
+}

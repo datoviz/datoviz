@@ -30,6 +30,7 @@
 #include "datoviz/scene.h"
 #include "core/generated_visual_policy.h"
 #include "annotation/text_visual_bridge.h"
+#include "stroke/internal.h"
 
 
 /*************************************************************************************************/
@@ -79,6 +80,8 @@ static bool _axis_ticks_validate(const DvzAxisTicks* ticks)
 
 // DvzAxisStyle size before the tick-label rotation fields were appended.
 #define AXIS_STYLE_SIZE_V1 ((uint32_t)offsetof(DvzAxisStyle, tick_label_angle))
+// DvzAxisStyle size before the guide dash fields were appended.
+#define AXIS_STYLE_SIZE_V2 ((uint32_t)offsetof(DvzAxisStyle, grid_dash))
 
 
 /**
@@ -102,10 +105,31 @@ static bool _axis_style_resolve(const DvzAxisStyle* style, DvzDim axis_dim, DvzA
         out->struct_size = DVZ_STRUCT_SIZE(DvzAxisStyle);
         return true;
     }
+    // The previous ABI size keeps solid guides.
+    DvzAxisStyle upgraded = {0};
+    if (style->struct_size == AXIS_STYLE_SIZE_V2 &&
+        !DVZ_STRUCT_UNKNOWN_FLAGS(style, DVZ_AXIS_STYLE_KNOWN_FLAGS))
+    {
+        upgraded = _axis_default_style();
+        memcpy(&upgraded, style, AXIS_STYLE_SIZE_V2);
+        upgraded.struct_size = DVZ_STRUCT_SIZE(DvzAxisStyle);
+        style = &upgraded;
+    }
     if (!DVZ_STRUCT_VALID(style, DvzAxisStyle, DVZ_AXIS_STYLE_KNOWN_FLAGS))
     {
         log_error("invalid axis style ABI");
         return false;
+    }
+    // Guide dashes follow the path dash contract; an invalid pattern rejects the whole style.
+    const DvzStrokeDash* dashes[4] = {
+        &style->grid_dash, &style->spine_dash, &style->major_tick_dash, &style->minor_tick_dash};
+    const char* names[4] = {
+        "axis grid dash", "axis spine dash", "axis major tick dash", "axis minor tick dash"};
+    for (uint32_t i = 0; i < 4; i++)
+    {
+        DvzStrokeDashResolved resolved = {0};
+        if (!_stroke_dash_resolve(dashes[i], names[i], &resolved))
+            return false;
     }
     if (!isfinite(style->tick_label_angle) ||
         (uint32_t)style->tick_label_anchor > (uint32_t)DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT)
@@ -191,6 +215,10 @@ DvzAxisStyle _axis_default_style(void)
         .show_tick_labels = true,
         .tick_label_angle = 0.0f,
         .tick_label_anchor = DVZ_AXIS_TICK_LABEL_ANCHOR_CENTER,
+        .grid_dash = dvz_stroke_dash(),
+        .spine_dash = dvz_stroke_dash(),
+        .major_tick_dash = dvz_stroke_dash(),
+        .minor_tick_dash = dvz_stroke_dash(),
     };
 }
 

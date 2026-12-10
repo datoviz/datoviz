@@ -17,6 +17,9 @@
 
 #include "_alloc.h"
 #include "_assertions.h"
+#include "_log.h"
+
+#include <stddef.h>
 #include "_visual_pipeline_internal.h"
 #include "registry/registry.h"
 
@@ -59,6 +62,33 @@ bool _scene_path_visual_lowering(const DvzVisual* visual, DvzVisualLowering* out
                          : _scene_visual_family_desc_kind(DVZ_VISUAL_TYPE_PRIMITIVE);
     out->needs_material_params = out->renderable_kind == DVZ_RENDERABLE_PATH_STROKE;
     out->path_stroke_cache = &_visual_family_state(visual)->path.gpu;
+    const DvzPathState* path = &_visual_family_state(visual)->path;
+    if (path->dash.count > 0)
+    {
+        if (out->renderable_kind != DVZ_RENDERABLE_PATH_STROKE)
+        {
+            // Dashes exist only in the stroked lane: refuse rather than draw a solid strip.
+            log_error("a dashed path needs the stroked lane: set stroke_width_px");
+            return false;
+        }
+        // Dash period, offset and entries are logical pixels, scaled like stroke widths.
+        out->material_param_fields[out->material_param_field_count++] =
+            (DvzScenePayloadFieldDesc){
+                .name = "path_dash.period_offset_px",
+                .offset = offsetof(DvzSceneMaterialParams, path_dash) + sizeof(float),
+                .count = 2,
+                .authored_unit = DVZ_SCENE_PAYLOAD_UNIT_LOGICAL_PX,
+                .runtime_unit = DVZ_SCENE_PAYLOAD_UNIT_PHYSICAL_PX,
+            };
+        out->material_param_fields[out->material_param_field_count++] =
+            (DvzScenePayloadFieldDesc){
+                .name = "path_dash.pattern_px",
+                .offset = offsetof(DvzSceneMaterialParams, path_dash) + 4 * sizeof(float),
+                .count = DVZ_STROKE_DASH_MAX_ENTRIES,
+                .authored_unit = DVZ_SCENE_PAYLOAD_UNIT_LOGICAL_PX,
+                .runtime_unit = DVZ_SCENE_PAYLOAD_UNIT_PHYSICAL_PX,
+            };
+    }
     return true;
 }
 

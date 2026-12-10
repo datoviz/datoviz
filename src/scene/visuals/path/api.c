@@ -23,6 +23,7 @@
 #include "core/scene_notify_internal.h"
 #include "datoviz/scene.h"
 #include "path/envelope.h"
+#include "path/line_mode.h"
 #include "stroke/internal.h"
 
 
@@ -190,6 +191,54 @@ DvzResult dvz_path_set_endpoint_gaps(DvzVisual* visual, float start_px, float en
     // An ENVELOPE path that draws no stroke bundle ignores the dirty cache: request the
     // emission that re-resolves its representation.
     _path_envelope_source_changed(visual);
+    _scene_notify_visual_changed(visual);
+    return DVZ_OK;
+}
+
+
+
+/**
+ * Dash a stroked path in screen space on the GPU.
+ *
+ * @param visual the path visual
+ * @param dash the dash pattern, or NULL or a zero count for a solid stroke
+ * @return DVZ_OK on success, or an error; the previous dash is kept on error
+ */
+DvzResult dvz_path_set_dash(DvzVisual* visual, const DvzStrokeDash* dash)
+{
+    if (visual == NULL || visual->type != DVZ_VISUAL_TYPE_PATH)
+    {
+        log_error("dvz_path_set_dash requires a path visual");
+        return DVZ_ERROR;
+    }
+    DvzStrokeDashResolved resolved;
+    if (!_stroke_dash_resolve(dash, "dvz_path_set_dash", &resolved))
+        return DVZ_ERROR;
+    DvzPathState* path = &_visual_family_state(visual)->path;
+    if (resolved.count > 0 &&
+        (path->line.mode == DVZ_PATH_LINE_THIN || path->line.mode == DVZ_PATH_LINE_ENVELOPE))
+    {
+        log_error(
+            "dvz_path_set_dash refused: line mode %s cannot draw dashes; use STROKED or AUTO",
+            _path_line_mode_name(path->line.mode));
+        return DVZ_ERROR;
+    }
+    if (!_scene_visual_mutation_allowed(visual->scene, "update path dash"))
+        return DVZ_ERROR;
+    if (_stroke_dash_equal(&path->dash, &resolved))
+        return DVZ_OK;
+    const bool representation = (path->dash.count > 0) != (resolved.count > 0);
+    path->dash = resolved;
+    _path_sync_params(visual);
+    _visual_bump_version(&visual->material.version);
+    _visual_family_state(visual)->material_params_dirty = true;
+    if (representation)
+    {
+        // Solid and dashed draws use different pipelines and per-view arc resources; AUTO
+        // re-resolves its representation.
+        path->gpu.dirty = true;
+        _path_envelope_source_changed(visual);
+    }
     _scene_notify_visual_changed(visual);
     return DVZ_OK;
 }

@@ -1,0 +1,57 @@
+#version 450
+
+// Dash pass 2: one workgroup scans the tile aggregates in chunks and stores each tile's carry-in
+// arc (the segmented exclusive prefix over earlier tiles).
+
+#include "path_dash_scan_common.glsl"
+
+layout(local_size_x = 256) in;
+
+layout(std430, set = 0, binding = 5) buffer DashBlocks { vec4 blocks[]; };
+
+shared float sValue[DASH_THREADS];
+shared uint sFlag[DASH_THREADS];
+
+void main()
+{
+    uint blockCount = params.counts.y;
+    float period = params.viewport.z;
+    uint lid = gl_LocalInvocationID.x;
+    float carryValue = 0.0;
+    for (uint first = 0u; first < blockCount; first += DASH_THREADS)
+    {
+        uint b = first + lid;
+        vec4 block = b < blockCount ? blocks[b] : vec4(0.0);
+        sValue[lid] = block.x;
+        sFlag[lid] = block.y > 0.5 ? 1u : 0u;
+        barrier();
+        for (uint offset = 1u; offset < DASH_THREADS; offset <<= 1u)
+        {
+            float pv = 0.0;
+            uint pf = 0u;
+            bool has = lid >= offset;
+            if (has)
+            {
+                pv = sValue[lid - offset];
+                pf = sFlag[lid - offset];
+            }
+            barrier();
+            if (has && sFlag[lid] == 0u)
+            {
+                sValue[lid] = dashAdd(pv, sValue[lid], period);
+                sFlag[lid] = pf;
+            }
+            barrier();
+        }
+        // Exclusive prefix within the chunk, combined after the carry of earlier chunks.
+        float ev = lid > 0u ? sValue[lid - 1u] : 0.0;
+        uint ef = lid > 0u ? sFlag[lid - 1u] : 0u;
+        float exclusive = ef != 0u ? ev : dashAdd(carryValue, ev, period);
+        if (b < blockCount)
+            blocks[b].z = exclusive;
+        float lastValue = sValue[DASH_THREADS - 1u];
+        uint lastFlag = sFlag[DASH_THREADS - 1u];
+        carryValue = lastFlag != 0u ? lastValue : dashAdd(carryValue, lastValue, period);
+        barrier();
+    }
+}

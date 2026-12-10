@@ -154,6 +154,7 @@ layout_records:
     - DvzShaderCompileResult
     - DvzAxisTickPolicy
     - DvzAxisTicks
+    - DvzStrokeDash
     - DvzAxisStyle
     - DvzCameraView
     - DvzCameraProjection
@@ -645,6 +646,11 @@ skipped_functions:
       disposition: emit
       reason: >
         DvzPanelTitleDesc is a generated ctypes layout with an ABI prologue.
+    dvz_stroke_dash:
+      disposition: emit
+      reason: >
+        User-facing solid stroke dash default is safe to return by value because DvzStrokeDash is
+        a generated ctypes layout.
     dvz_scale_bar_desc:
       disposition: emit
       reason: >

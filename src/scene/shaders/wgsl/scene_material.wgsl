@@ -10,6 +10,8 @@ struct SceneMaterial {
     depth_cue: vec4f,
     depth_cue_color: vec4f,
     depth_cue_extra: vec4f,
+    // Path dash: count, period, offset, cap; then 16 entries (see stroke/dash.c).
+    path_dash: array<vec4f, 5>,
 }
 
 struct SceneLight {

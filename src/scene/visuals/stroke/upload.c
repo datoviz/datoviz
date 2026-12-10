@@ -33,6 +33,13 @@ _Static_assert(
 
 
 
+// The dash scan reads segment endpoints and flags as storage buffers; vertex buffers keep
+// storage usage whether or not the path is dashed, so toggling dashes never recreates them.
+#define PATH_STROKE_SCAN_USAGE                                                                    \
+    ((uint32_t)(DVZ_DRP2_BUFFER_USAGE_VERTEX | DVZ_DRP2_BUFFER_USAGE_STORAGE))
+
+
+
 /**
  * Fill stroked-path derived upload payload descriptors.
  *
@@ -62,12 +69,14 @@ bool _path_stroke_upload_payloads(
         .data = cache->position_start,
         .item_size = 3 * sizeof(float),
         .item_count = cache->vertex_count,
+        .buffer_usage = PATH_STROKE_SCAN_USAGE,
     };
     out_payloads[2] = (DvzVisualUploadPayload){
         .name = "position_end",
         .data = cache->position_end,
         .item_size = 3 * sizeof(float),
         .item_count = cache->vertex_count,
+        .buffer_usage = PATH_STROKE_SCAN_USAGE,
     };
     out_payloads[3] = (DvzVisualUploadPayload){
         .name = "position_next",
@@ -92,6 +101,7 @@ bool _path_stroke_upload_payloads(
         .data = cache->path_flags,
         .item_size = sizeof(uint32_t),
         .item_count = cache->vertex_count,
+        .buffer_usage = PATH_STROKE_SCAN_USAGE,
     };
     out_payloads[7] = (DvzVisualUploadPayload){
         .name = "path_distance",

@@ -179,6 +179,8 @@ typedef struct DvzSceneVisualDesc
     const char* index_format;
     /* Path series envelope: instanced segment quads produced by the envelope compute passes. */
     bool path_envelope;
+    /* Dashed stroked path: one extra per-vertex arc buffer produced by the dash scan passes. */
+    bool path_dash;
 } DvzSceneVisualDesc;
 
 

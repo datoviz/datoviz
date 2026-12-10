@@ -329,18 +329,19 @@ float dvz_path_cap_edge(int capType, float beyond, float across, float width)
 }
 
 
-/* Stroke coverage of one path fragment before endpoint gaps. pixel is the
+/* Edge distance of one path fragment before endpoint gaps. pixel is the
  * interpolated viewport pixel, points01 and points23 the frame points (previous
  * far, start, end, next far), nears the near ends of the previous and next
  * frames, widths (start, end, previous joint, previous far), nextWidths (next
  * joint, next far), ends the DVZ_PATH_END_* flags and params the material
- * (start cap, end cap, join, miter limit). A negative result means a
+ * (start cap, end cap, join, miter limit). ownedAway is set when a
  * neighbouring segment owns the fragment.
  */
-float dvz_path_coverage(
+float dvz_path_coverage_edge(
     vec2 pixel, vec4 points01, vec4 points23, vec4 nears, vec4 widths, vec2 nextWidths,
-    uint ends, vec4 params)
+    uint ends, vec4 params, out bool ownedAway)
 {
+    ownedAway = false;
     // The exact pixel centre: both segments of a joint evaluate the same point.
     vec2 p = floor(pixel) + 0.5;
     vec2 q0 = points01.xy;
@@ -450,11 +451,28 @@ float dvz_path_coverage(
     // Hand the pixel over unless the other end piece of a short segment covers it better than
     // this side of the joint and at least as well as the owner; then both keep it. The owner
     // then covers at least as well as everything this segment discards, so no coverage is lost.
-    if (startOwned && !(endPiece < startSelf && endPiece <= previous))
+    if ((startOwned && !(endPiece < startSelf && endPiece <= previous)) ||
+        (endOwned && !(startPiece < endSelf && startPiece <= next)))
+    {
+        ownedAway = true;
+        return DVZ_PATH_EDGE_NONE;
+    }
+    return min(body, min(startPiece, endPiece));
+}
+
+
+/* Stroke coverage of one path fragment before endpoint gaps: see dvz_path_coverage_edge(). A
+ * negative result means a neighbouring segment owns the fragment.
+ */
+float dvz_path_coverage(
+    vec2 pixel, vec4 points01, vec4 points23, vec4 nears, vec4 widths, vec2 nextWidths,
+    uint ends, vec4 params)
+{
+    bool ownedAway = false;
+    float edge = dvz_path_coverage_edge(
+        pixel, points01, points23, nears, widths, nextWidths, ends, params, ownedAway);
+    if (ownedAway)
         return -1.0;
-    if (endOwned && !(startPiece < endSelf && startPiece <= next))
-        return -1.0;
-    float edge = min(body, min(startPiece, endPiece));
     return 1.0 - smoothstep(-1.0, 1.0, edge);
 }
 #endif

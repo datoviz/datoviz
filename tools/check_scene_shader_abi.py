@@ -24,6 +24,31 @@ def _shader_source(path: Path, seen: frozenset[Path] = frozenset()) -> str:
     return text
 
 
+def _path_dash_restored(text: str) -> str:
+    """Return a dashed path shader with its dash blocks removed and its solid blocks restored.
+
+    The dashed stroke shaders are the solid ones plus marked blocks: lines between
+    `// DVZ_PATH_DASH begin` and `// DVZ_PATH_DASH end` are dash-only, and lines between
+    `// DVZ_PATH_SOLID begin` and `// DVZ_PATH_SOLID end` are the solid code, commented out.
+    """
+    out: list[str] = []
+    mode = None
+    for line in text.splitlines():
+        marker = line.strip()
+        if marker in ("// DVZ_PATH_DASH begin", "// DVZ_PATH_SOLID begin"):
+            mode = "dash" if "DASH" in marker else "solid"
+            continue
+        if marker in ("// DVZ_PATH_DASH end", "// DVZ_PATH_SOLID end"):
+            mode = None
+            continue
+        if mode == "dash":
+            continue
+        if mode == "solid":
+            line = line[3:] if line.startswith("// ") else line[2:] if line.startswith("//") else line
+        out.append(line)
+    return "\n".join(out)
+
+
 MATERIAL_FIELDS = [
     "params",
     "model",
@@ -34,6 +59,7 @@ MATERIAL_FIELDS = [
     "depth_cue",
     "depth_cue_color",
     "depth_cue_extra",
+    "path_dash",
 ]
 
 # WGSL variants intentionally supported by the current WebGPU-oriented scene slice.
@@ -195,6 +221,7 @@ def _failures() -> list[str]:
         "depthCue",
         "depthCueColor",
         "depthCueExtra",
+        "pathDash",
     ]
     if any(
         glsl_material.find(field) >= glsl_material.find(next_field)
@@ -303,16 +330,28 @@ def _failures() -> list[str]:
 
     # Stroked paths: binding 5 packs the segment's widths and its neighbours' widths at the
     # joints (DVZ_PATH_VERTEX_WIDTH_FLOATS); render and query stages must read the same layout.
-    for name in ["path.vert", "path_query_u32.vert"]:
+    for name in ["path.vert", "path_dash.vert", "path_query_u32.vert"]:
         text = (GLSL_DIR / name).read_text(encoding="utf8")
         if "layout(location = 5) in vec4 inWidths;" not in text or \
                 "layout(location = 10) in vec2 inNextWidths;" not in text:
             failures.append(f"GLSL path width layout differs: {name}")
-    for name in ["path.vert.wgsl", "path_query_u32.vert.wgsl"]:
+    for name in ["path.vert.wgsl", "path_dash.vert.wgsl", "path_query_u32.vert.wgsl"]:
         text = (WGSL_DIR / name).read_text(encoding="utf8")
         if "@location(5) widths: vec4f" not in text or \
                 "@location(10) next_widths: vec2f" not in text:
             failures.append(f"WGSL path width layout differs: {name}")
+    # Dashed strokes reuse the solid stroke shaders: outside their marked blocks they must stay
+    # identical, so joins, caps, clipping and widths cannot drift between the two.
+    for directory, solid, dashed in [
+        (GLSL_DIR, "path.vert", "path_dash.vert"),
+        (GLSL_DIR, "path.frag", "path_dash.frag"),
+        (WGSL_DIR, "path.vert.wgsl", "path_dash.vert.wgsl"),
+        (WGSL_DIR, "path.frag.wgsl", "path_dash.frag.wgsl"),
+    ]:
+        base = (directory / solid).read_text(encoding="utf8").splitlines()
+        restored = _path_dash_restored((directory / dashed).read_text(encoding="utf8"))
+        if restored.splitlines() != base:
+            failures.append(f"dashed path shader drifted from {solid}: {dashed}")
     return failures
 
 

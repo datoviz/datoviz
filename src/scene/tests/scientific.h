@@ -138,3 +138,5 @@ void _test_path_envelope_query_gpu_register(TstSuite* suite, const char* tags);
 
 /* src/scene/tests/path_envelope_lifecycle_gpu.c (persistent native lifecycle). */
 void _test_path_envelope_lifecycle_gpu_register(TstSuite* suite, const char* tags);
+
+void _test_path_dash_gpu_register(TstSuite* suite, const char* tags);

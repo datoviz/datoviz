@@ -34,13 +34,15 @@
  *
  * @param visual the visual descriptor
  * @param caps resolved pass capabilities for the visual
+ * @param picking whether the render pass is a picking pass
  * @param pass_needs_depth whether the containing render pass has a depth attachment
  * @param wboit_accumulation whether the pass is an order-independent transparency pass
  * @param alpha_mode visual alpha mode
  * @param out the output pipeline descriptor
  */
 static void _path_stroke_pipeline_desc(
-    const DvzSceneVisualDesc* visual, const DvzSceneVisualPassCaps* caps, bool pass_needs_depth,
+    const DvzSceneVisualDesc* visual, const DvzSceneVisualPassCaps* caps, bool picking,
+    bool pass_needs_depth,
     bool wboit_accumulation, DvzAlphaMode alpha_mode, DvzSceneVisualPipelineDesc* out)
 {
     ANN(visual);
@@ -69,6 +71,19 @@ static void _path_stroke_pipeline_desc(
     out->offsets[8] = sizeof(float);
     out->offsets[9] = 5 * sizeof(float);
     out->offsets[10] = 4 * sizeof(float);
+    if (visual->path_dash)
+    {
+        // Dashed draws bind the dash resolve output at binding 6: per vertex, the path flags
+        // (location 6) then the arc bits at the segment start (location 11, dash shaders only).
+        _scene_visual_pipeline_attr(out, 6, 6, 6, DVZ_FORMAT_R32_UINT, 2 * sizeof(uint32_t));
+        if (!picking)
+        {
+            out->attr_count = 12;
+            _scene_visual_pipeline_attr(
+                out, 11, 6, 11, DVZ_FORMAT_R32_SFLOAT, 2 * sizeof(uint32_t));
+            out->offsets[11] = sizeof(uint32_t);
+        }
+    }
     out->needs_common_layout = caps->uses_common_set;
     out->needs_material_layout = caps->needs_material_layout;
     _scene_visual_pipeline_apply_standard_depth_state(
@@ -211,7 +226,7 @@ bool _scene_path_visual_pipeline_desc(
     if (_scene_visual_desc_is_path(visual->kind))
     {
         _path_stroke_pipeline_desc(
-            visual, &caps, pass_needs_depth, wboit_accumulation, alpha_mode, out);
+            visual, &caps, picking, pass_needs_depth, wboit_accumulation, alpha_mode, out);
         return true;
     }
     if (_scene_visual_desc_is_primitive(visual->kind))

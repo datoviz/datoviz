@@ -1044,6 +1044,11 @@ typedef struct DvzFramePlanVisualMeta
     uint32_t path_envelope_instance_count;
     char path_envelope_instance_id[DVZ_SCENE_LABEL_SIZE];
     char path_envelope_style_id[DVZ_SCENE_LABEL_SIZE];
+    /* Dashed stroke draw of one attachment view. A non-zero stamp makes the draw read its path
+     * flags and segment arcs from the dash buffer, which must carry this producer stamp in the
+     * emitting emitter. */
+    uint64_t path_dash_stamp;
+    char path_dash_flags_arc_id[DVZ_SCENE_LABEL_SIZE];
 } DvzFramePlanVisualMeta;
 
 

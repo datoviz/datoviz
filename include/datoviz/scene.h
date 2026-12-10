@@ -3825,6 +3825,36 @@ dvz_path_set_join(DvzVisual* visual, DvzPathJoin join, float miter_limit);
 
 
 /**
+ * Return a solid stroke dash descriptor (`count == 0`, butt dash caps).
+ *
+ * @return the solid dash descriptor
+ */
+DVZ_EXPORT DvzStrokeDash dvz_stroke_dash(void);
+
+
+/**
+ * Dash a stroked path on the GPU in screen space.
+ *
+ * The pattern alternates on and off lengths in logical pixels, starting with on; an odd count is
+ * repeated once and at most 16 entries remain. `offset_px` shifts the pattern start and wraps
+ * modulo the period. The pattern restarts at every subpath start and after every non-finite row,
+ * and stays continuous across vertices, joins, clipping and panning. Lengths are measured on the
+ * projected path in each view, so zooming never changes dash lengths on screen. `dash->cap` is
+ * drawn at both ends of every dash; the path caps apply at subpath ends lying inside a dash.
+ * Picking and queries keep the solid stroke footprint.
+ *
+ * Dashing needs the stroked lane (`stroke_width_px`). THIN and ENVELOPE paths refuse it; an AUTO
+ * path draws STROKED.
+ *
+ * @param visual the path visual
+ * @param dash the dash pattern, or NULL or `count == 0` for a solid stroke
+ * @return DVZ_OK on success, or an error on invalid input, unsupported line mode or forbidden
+ *         mutation; the previous dash is kept on error
+ */
+DVZ_EXPORT DvzResult dvz_path_set_dash(DvzVisual* visual, const DvzStrokeDash* dash);
+
+
+/**
  * Set explicit subpath lengths for a path visual.
  *
  * When unset, all points belong to one open subpath. Lengths are consumed in order and must sum to

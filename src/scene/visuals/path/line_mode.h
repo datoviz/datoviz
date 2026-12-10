@@ -75,6 +75,7 @@ void _path_line_state_free(DvzPathLineState* state);
 bool _path_line_query_is_thin(const DvzVisual* visual);
 
 const char* _path_line_reason_name(DvzPathLineReason reason);
+const char* _path_line_mode_name(DvzPathLineMode mode);
 
 DvzPathLineAttachStatus*
 _path_line_status_find(const DvzPathLineState* line, uint64_t attach_serial);

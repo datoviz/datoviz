@@ -65,6 +65,21 @@ bool _scene_path_stroke_visual_desc_from_metadata(
         return false;
     }
 
+    // A dashed draw reads flags and segment arcs from its view's dash buffer, which must carry
+    // the producer stamp the plan requires: a skipped or failed scan fails the draw.
+    if (meta->path_dash_stamp != 0)
+    {
+        ResourceId* flags_arc = _resource_find(&emitter->resources, meta->path_dash_flags_arc_id);
+        if (flags_arc == NULL || flags_arc->producer_stamp != meta->path_dash_stamp)
+        {
+            if (error != NULL)
+                *error = "path dash arcs were not produced in this emitter";
+            return false;
+        }
+        flags_id = flags_arc->id;
+        out->path_dash = true;
+    }
+
     out->kind = DVZ_SCENE_VISUAL_DESC_PATH;
     out->vbuf_ids[out->vbuf_count++] = curr_id;
     out->vbuf_ids[out->vbuf_count++] = next_id;

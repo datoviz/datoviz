@@ -47,7 +47,7 @@
  * @param mode the line mode
  * @return the mode name
  */
-static const char* _path_line_mode_name(DvzPathLineMode mode)
+const char* _path_line_mode_name(DvzPathLineMode mode)
 {
     switch (mode)
     {
@@ -95,6 +95,7 @@ const char* _path_line_reason_name(DvzPathLineReason reason)
         "UNCALIBRATED",
         "OUTPUT_NOT_SMALLER",
         "BELOW_THRESHOLD",
+        "DASHED",
     };
     uint32_t i = (uint32_t)reason;
     return i < sizeof(names) / sizeof(names[0]) ? names[i] : "invalid";
@@ -840,6 +841,14 @@ DvzResult dvz_path_set_line_mode(DvzVisual* visual, DvzPathLineMode mode)
     DvzPathState* path = &_visual_family_state(visual)->path;
     if (path->line.mode == mode)
         return DVZ_OK;
+    if (path->dash.count > 0 && (mode == DVZ_PATH_LINE_THIN || mode == DVZ_PATH_LINE_ENVELOPE))
+    {
+        // Dashes exist only in the stroked lane: never drop them silently.
+        log_error(
+            "path line mode %s refused: the path is dashed; the mode stays %s",
+            _path_line_mode_name(mode), _path_line_mode_name(path->line.mode));
+        return DVZ_ERROR;
+    }
     if (mode == DVZ_PATH_LINE_ENVELOPE)
     {
         // View-independent eligibility first: on failure nothing is allocated or changed.

@@ -28,6 +28,8 @@ layout(set = 1, binding = 0) uniform SceneMaterial {
     vec4 depthCue;
     vec4 depthCueColor;
     vec4 depthCueExtra;
+    // Path dash: count, period, offset, cap; then 16 entries (see stroke/dash.c).
+    vec4 pathDash[5];
 } material;
 
 struct SceneLight {

@@ -1,0 +1,100 @@
+#version 450
+
+// Dash pass 1: projected segment lengths and a segmented exclusive scan inside one tile of
+// DASH_TILE segments. Writes each segment's tile-local exclusive arc and flags, and the tile
+// aggregate for pass 2.
+
+#define DASH_READ_GEOMETRY
+#include "path_dash_scan_common.glsl"
+
+layout(local_size_x = 256) in;
+
+// Per segment: tile-local exclusive arc bits, flags (bit 0: a run started earlier in the tile,
+// bit 1: the segment starts a run).
+layout(std430, set = 0, binding = 4) writeonly buffer DashScratch { uvec2 scratch[]; };
+// Per tile: aggregate arc, aggregate flag, carry-in arc (pass 2), unused.
+layout(std430, set = 0, binding = 5) buffer DashBlocks { vec4 blocks[]; };
+
+shared float sValue[DASH_THREADS];
+shared uint sFlag[DASH_THREADS];
+
+void main()
+{
+    uint n = params.counts.x;
+    float period = params.viewport.z;
+    uint group = dashLinearGroup();
+    // Padding workgroups of a 2D grid own no tile: the whole workgroup leaves uniformly.
+    if (group >= params.counts.y)
+        return;
+    uint lid = gl_LocalInvocationID.x;
+    uint base = group * DASH_TILE + lid * DASH_ITEMS;
+
+    float len[DASH_ITEMS];
+    bool head[DASH_ITEMS];
+    float acc = 0.0;
+    uint accFlag = 0u;
+    for (uint k = 0u; k < DASH_ITEMS; k++)
+    {
+        uint s = base + k;
+        len[k] = 0.0;
+        head[k] = false;
+        if (s < n)
+        {
+            len[k] = dashSegmentLength(s);
+            head[k] = dashIsHead(s);
+        }
+        if (head[k])
+        {
+            acc = len[k];
+            accFlag = 1u;
+        }
+        else
+        {
+            acc = dashAdd(acc, len[k], period);
+        }
+    }
+
+    // Inclusive segmented scan of the thread aggregates (Hillis-Steele).
+    sValue[lid] = acc;
+    sFlag[lid] = accFlag;
+    barrier();
+    for (uint offset = 1u; offset < DASH_THREADS; offset <<= 1u)
+    {
+        float pv = 0.0;
+        uint pf = 0u;
+        bool has = lid >= offset;
+        if (has)
+        {
+            pv = sValue[lid - offset];
+            pf = sFlag[lid - offset];
+        }
+        barrier();
+        if (has && sFlag[lid] == 0u)
+        {
+            sValue[lid] = dashAdd(pv, sValue[lid], period);
+            sFlag[lid] = pf;
+        }
+        barrier();
+    }
+
+    // Exclusive prefix of this thread, then of each of its segments.
+    float runValue = lid > 0u ? sValue[lid - 1u] : 0.0;
+    uint runFlag = lid > 0u ? sFlag[lid - 1u] : 0u;
+    for (uint k = 0u; k < DASH_ITEMS; k++)
+    {
+        uint s = base + k;
+        if (s < n)
+            scratch[s] = uvec2(floatBitsToUint(runValue), runFlag | (head[k] ? 2u : 0u));
+        if (head[k])
+        {
+            runValue = len[k];
+            runFlag = 1u;
+        }
+        else
+        {
+            runValue = dashAdd(runValue, len[k], period);
+        }
+    }
+    if (lid == DASH_THREADS - 1u)
+        blocks[group] = vec4(sValue[lid], float(sFlag[lid]), 0.0, 0.0);
+}

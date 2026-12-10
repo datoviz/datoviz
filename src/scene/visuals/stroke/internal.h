@@ -61,6 +61,9 @@ typedef struct
 
 bool _stroke_cap_valid(DvzSegmentCap cap);
 bool _stroke_join_valid(DvzPathJoin join);
+bool _stroke_dash_resolve(const DvzStrokeDash* dash, const char* who, DvzStrokeDashResolved* out);
+bool _stroke_dash_equal(const DvzStrokeDashResolved* a, const DvzStrokeDashResolved* b);
+void _stroke_dash_material(const DvzStrokeDashResolved* dash, DvzSceneMaterialParams* out);
 
 // Storage-pulled stroke quads (segments and straight vectors): four per-item row arrays
 // (start, end, color or query ID, width) are read by the vertex stage from set-1 storage

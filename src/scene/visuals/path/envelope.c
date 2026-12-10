@@ -470,6 +470,11 @@ DvzPathEnvelopeVerdict _path_envelope_visual_verdict(DvzVisual* visual, DvzPathE
 {
     ANN(visual);
     ANN(state);
+    if (_visual_family_state(visual)->path.dash.count > 0)
+    {
+        DvzPathEnvelopeVerdict dashed = {.reason = DVZ_PATH_LINE_REASON_DASHED};
+        return dashed;
+    }
     DvzPathEnvelopeStyle style = {0};
     (void)_path_envelope_style_facts(visual, state, &style, NULL, NULL);
     bool failed = false;
@@ -525,6 +530,12 @@ DvzPathEnvelopeSeriesResult _path_envelope_resolve_series(
     {
         *out = state->series_verdict;
         return state->series_result;
+    }
+    if (_visual_family_state(visual)->path.dash.count > 0)
+    {
+        // A dashed path draws only the stroked lane (AUTO); ENVELOPE refuses dashes at setters.
+        out->reason = DVZ_PATH_LINE_REASON_DASHED;
+        return DVZ_PATH_ENVELOPE_SERIES_INELIGIBLE;
     }
 
     if (attempt != 0 && state->auto_cost_attempt != attempt)

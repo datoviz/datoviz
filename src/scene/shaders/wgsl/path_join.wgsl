@@ -233,9 +233,11 @@ fn dvz_path_cap_edge(cap_type: i32, beyond: f32, across: f32, width: f32) -> f32
 // next_widths (next joint, next far), ends the DVZ_PATH_END_* flags and params the material
 // (start cap, end cap, join, miter limit). A negative result means a neighbouring segment owns
 // the fragment.
-fn dvz_path_coverage(
+// Edge distance of one path fragment before endpoint gaps, and whether a neighbouring segment
+// owns it (y > 0.5): see dvz_path_coverage().
+fn dvz_path_coverage_edge(
     pixel: vec2f, points01: vec4f, points23: vec4f, nears: vec4f, widths: vec4f,
-    next_widths: vec2f, ends: u32, params: vec4f) -> f32 {
+    next_widths: vec2f, ends: u32, params: vec4f) -> vec2f {
     // The exact pixel centre: both segments of a joint evaluate the same point.
     let p = floor(pixel) + 0.5;
     let q0 = points01.xy;
@@ -335,11 +337,21 @@ fn dvz_path_coverage(
     // Hand the pixel over unless the other end piece of a short segment covers it better than
     // this side of the joint and at least as well as the owner; then both keep it.
     if (start_owned && !(end_piece < start_self && end_piece <= previous)) {
-        return -1.0;
+        return vec2f(DVZ_PATH_EDGE_NONE, 1.0);
     }
     if (end_owned && !(start_piece < end_self && start_piece <= next)) {
+        return vec2f(DVZ_PATH_EDGE_NONE, 1.0);
+    }
+    return vec2f(min(body, min(start_piece, end_piece)), 0.0);
+}
+
+fn dvz_path_coverage(
+    pixel: vec2f, points01: vec4f, points23: vec4f, nears: vec4f, widths: vec4f,
+    next_widths: vec2f, ends: u32, params: vec4f) -> f32 {
+    let edge = dvz_path_coverage_edge(
+        pixel, points01, points23, nears, widths, next_widths, ends, params);
+    if (edge.y > 0.5) {
         return -1.0;
     }
-    let edge = min(body, min(start_piece, end_piece));
-    return 1.0 - smoothstep(-1.0, 1.0, edge);
+    return 1.0 - smoothstep(-1.0, 1.0, edge.x);
 }

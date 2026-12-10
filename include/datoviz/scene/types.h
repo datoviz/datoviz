@@ -38,6 +38,7 @@
 #define DVZ_SCENE_MAX_DIAGNOSTICS 16
 #define DVZ_SCENE_DIAGNOSTIC_SIZE 256
 #define DVZ_SCENE_MAX_PANEL_LIGHTS 8
+#define DVZ_STROKE_DASH_MAX_ENTRIES 16
 
 
 
@@ -792,6 +793,23 @@ struct DvzAxisTicks
 typedef struct DvzAxisTicks DvzAxisTicks;
 
 
+/**
+ * Screen-space dash pattern of a stroked path or guide line.
+ *
+ * Lengths and the offset use logical pixels, like `stroke_width_px`. `count == 0` is a solid
+ * stroke. The pattern alternates on and off lengths, starting with on; an odd count is repeated
+ * once. `cap` is drawn at both ends of every dash.
+ */
+struct DvzStrokeDash
+{
+    uint32_t count;
+    float pattern_px[DVZ_STROKE_DASH_MAX_ENTRIES];
+    float offset_px;
+    DvzSegmentCap cap;
+};
+typedef struct DvzStrokeDash DvzStrokeDash;
+
+
 struct DvzAxisStyle
 {
     uint32_t struct_size;
@@ -823,6 +841,10 @@ struct DvzAxisStyle
     bool show_tick_labels;
     float tick_label_angle;
     DvzAxisTickLabelAnchor tick_label_anchor;
+    DvzStrokeDash grid_dash;
+    DvzStrokeDash spine_dash;
+    DvzStrokeDash major_tick_dash;
+    DvzStrokeDash minor_tick_dash;
 };
 typedef struct DvzAxisStyle DvzAxisStyle;
 
