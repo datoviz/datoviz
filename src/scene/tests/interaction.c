@@ -4719,6 +4719,181 @@ int test_scene_text_batched_layout_spacing(TstContext* suite, const TstCase* ite
 }
 
 
+
+/**
+ * Check that resolved panel-pixel anchors match plot-rectangle fractions.
+ *
+ * @param panel owning panel
+ * @param positions resolved panel-pixel anchors, three floats per item
+ * @param stride float stride between items
+ * @param fractions expected plot fractions, two per item
+ * @param count item count
+ * @return whether every anchor matches
+ */
+static bool _test_plot_anchor_matches(
+    DvzPanel* panel, const float* positions, uint32_t stride, const double (*fractions)[2],
+    uint32_t count)
+{
+    DvzRect plot = {0};
+    if (!dvz_panel_plot_rect_px(panel, &plot))
+        return false;
+    float px = 0, py = 0, pw = 0, ph = 0;
+    _scene_panel_pixel_rect(panel, &px, &py, &pw, &ph);
+    for (uint32_t i = 0; i < count; i++)
+    {
+        float ex = plot.x + (float)fractions[i][0] * plot.width - px;
+        float ey = plot.y + (float)(1.0 - fractions[i][1]) * plot.height - py;
+        if (fabsf(positions[i * stride + 0] - ex) > 1e-3f ||
+            fabsf(positions[i * stride + 1] - ey) > 1e-3f)
+        {
+            log_error(
+                "plot anchor %u: got (%g, %g), expected (%g, %g)", i,
+                (double)positions[i * stride + 0], (double)positions[i * stride + 1], (double)ex,
+                (double)ey);
+            return false;
+        }
+    }
+    return true;
+}
+
+
+
+/**
+ * Check plot-anchored screen text: corners and centre, reserve changes, resize and validation.
+ *
+ * @param suite test context
+ * @param item test metadata
+ * @return test status
+ */
+int test_scene_text_plot_anchor(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    ANN(item);
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 800, 600, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    ANN(panel);
+    DvzPanelReserve axis = {.left_px = 50, .right_px = 30, .top_px = 10, .bottom_px = 20};
+    _scene_panel_set_axis_reserve(panel, &axis);
+
+    DvzText* text = dvz_text(panel, 0);
+    ANN(text);
+    DvzTextPlacement placement = dvz_text_placement();
+    placement.mode = DVZ_TEXT_PLACEMENT_SCREEN;
+    placement.anchor = DVZ_SCENE_ANCHOR_PLOT;
+    AT(dvz_text_set_placement(text, &placement) == DVZ_OK);
+    const double fractions[4][2] = {{0.0, 0.0}, {0.5, 0.5}, {1.0, 1.0}, {0.5, 1.05}};
+    DvzTextItem items[4] = {0};
+    const char* strings[4] = {"BL", "C", "TR", "Above"};
+    for (uint32_t i = 0; i < 4; i++)
+    {
+        items[i] = (DvzTextItem){DVZ_STRUCT_INIT_FIELDS(DvzTextItem), .string = strings[i]};
+        items[i].position[0] = fractions[i][0];
+        items[i].position[1] = fractions[i][1];
+        items[i].size_px = 14.0f;
+        items[i].color = (DvzColor){255, 255, 255, 255};
+    }
+    items[2].anchor[0] = 1.0f;
+    items[2].anchor[1] = 0.0f;
+    items[3].offset[1] = -4.0f;
+    AT(dvz_text_set_items(text, items, 4) == DVZ_OK);
+
+    _scene_prepare_text_visuals(figure);
+    ANN(text->visual);
+    DvzVisualDataView view = {0};
+    AT(dvz_visual_data(text->visual, "position", &view) == 0);
+    AT(_test_plot_anchor_matches(panel, (const float*)view.data, 3, fractions, 4));
+    DvzRect plot = {0};
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    const float* positions = (const float*)view.data;
+    AC(positions[0], plot.x, 1e-3f);
+    AC(positions[1], plot.y + plot.height, 1e-3f);
+    AC(positions[6], plot.x + plot.width, 1e-3f);
+    AC(positions[7], plot.y, 1e-3f);
+    AT(positions[10] < plot.y);
+    DvzVisualDataView offsets = {0};
+    AT(dvz_visual_data(text->visual, "offset", &offsets) == 0);
+    AC(((const float*)offsets.data)[7], -4.0f, 1e-6f);
+
+    // Screen-anchored glyphs use the panel scissor, so text outside the plot is not clipped.
+    DvzVisual* glyph = _visual_family_state(text->visual)->text.glyph_visual;
+    ANN(glyph);
+    bool found_glyph_attach = false;
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+    {
+        if (panel->visuals[i].visual != glyph)
+            continue;
+        AT(panel->visuals[i].clip_rect == DVZ_VISUAL_CLIP_PANEL);
+        AT(panel->visuals[i].controller_mode == DVZ_CONTROLLER_FIXED);
+        found_glyph_attach = true;
+    }
+    AT(found_glyph_attach);
+
+    // A reserve change moves the plot rect without resizing the panel.
+    axis.left_px = 90;
+    axis.top_px = 40;
+    _scene_panel_set_axis_reserve(panel, &axis);
+    AT(text->dirty_flags == DVZ_TEXT_DIRTY_NONE);
+    _scene_prepare_text_visuals(figure);
+    AT(dvz_visual_data(text->visual, "position", &view) == 0);
+    AT(_test_plot_anchor_matches(panel, (const float*)view.data, 3, fractions, 4));
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    AC(((const float*)view.data)[0], plot.x, 1e-3f);
+    AC(plot.x, 90.0f, 1e-3f);
+
+    // A figure resize moves the plot rect too.
+    AT(dvz_figure_resize(figure, 1000, 400) == DVZ_OK);
+    _scene_prepare_text_visuals(figure);
+    AT(dvz_visual_data(text->visual, "position", &view) == 0);
+    AT(_test_plot_anchor_matches(panel, (const float*)view.data, 3, fractions, 4));
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    AC(((const float*)view.data)[6], plot.x + plot.width, 1e-3f);
+
+    // Non-finite plot fractions are rejected and keep the previous placement.
+    placement.position[0] = NAN;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_text_set_placement(text, &placement) != DVZ_OK);
+    AT(text->placement.anchor == DVZ_SCENE_ANCHOR_PLOT);
+    AT(isfinite(text->placement.position[0]));
+    placement.position[0] = 0.5;
+    placement.position[1] = INFINITY;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_text_set_placement(text, &placement) != DVZ_OK);
+    // Non-finite positions stay legal for anchors where they were accepted before.
+    placement.anchor = DVZ_SCENE_ANCHOR_PANEL_TOP_LEFT;
+    placement.mode = DVZ_TEXT_PLACEMENT_DATA;
+    placement.position[0] = NAN;
+    placement.position[1] = 0.0;
+    AT(dvz_text_set_placement(text, &placement) == DVZ_OK);
+
+    // Single-string annotations resolve the same anchor through the legacy glyph path.
+    DvzLabelDesc label_desc = dvz_label_desc();
+    label_desc.text = "Note";
+    DvzAnnotation* label = dvz_annotation_label(panel, &label_desc);
+    ANN(label);
+    DvzTextPlacement label_placement = dvz_text_placement();
+    label_placement.anchor = DVZ_SCENE_ANCHOR_PLOT;
+    label_placement.position[0] = 0.25;
+    label_placement.position[1] = 0.75;
+    AT(dvz_annotation_set_placement(label, &label_placement) == DVZ_OK);
+    label_placement.position[1] = NAN;
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_annotation_set_placement(label, &label_placement) != DVZ_OK);
+    _scene_prepare_text_visuals(figure);
+    ANN(label->visual);
+    AT(dvz_visual_data(label->visual, "position", &view) == 0);
+    const double label_fraction[1][2] = {{0.25, 0.75}};
+    AT(_test_plot_anchor_matches(panel, (const float*)view.data, 3, label_fraction, 1));
+    axis.bottom_px = 60;
+    _scene_panel_set_axis_reserve(panel, &axis);
+    _scene_prepare_text_visuals(figure);
+    AT(dvz_visual_data(label->visual, "position", &view) == 0);
+    AT(_test_plot_anchor_matches(panel, (const float*)view.data, 3, label_fraction, 1));
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
 int test_scene_text_bitmap_visual_realization(TstContext* suite, const TstCase* item)
 {
     ANN(suite);
@@ -6197,6 +6372,7 @@ int test_scene_interaction(TstSuite* suite)
     TST_CASE(test_scene_text_preserves_long_strings);
     TST_CASE(test_scene_text_batched_collection_items);
     TST_CASE(test_scene_text_batched_layout_spacing);
+    TST_CASE(test_scene_text_plot_anchor);
     TST_CASE(test_scene_text_bitmap_visual_realization);
     TST_CASE(test_scene_text_sdf_visual_realization);
     TST_CASE(test_scene_text_auto_renderer_selection);

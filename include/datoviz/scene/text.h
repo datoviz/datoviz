@@ -48,6 +48,11 @@ DVZ_EXPORT DvzTextStyle dvz_text_style(void);
  * anchored to panel data coordinates; `DvzTextPlacement::offset` remains a logical-pixel offset in
  * every placement mode.
  *
+ * With `DVZ_TEXT_PLACEMENT_SCREEN` and `DVZ_SCENE_ANCHOR_PLOT`, `position[0..1]` are fractions of
+ * the panel's current plot rectangle: (0, 0) is its bottom-left corner and (1, 1) its top-right
+ * corner, with y pointing up. The resolved position follows the plot rectangle when panel reserves
+ * or the figure size change. Fractions outside [0, 1] are allowed; non-finite ones are rejected.
+ *
  * @return default text placement
  */
 DVZ_EXPORT DvzTextPlacement dvz_text_placement(void);

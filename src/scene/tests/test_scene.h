@@ -1654,6 +1654,8 @@ int test_scene_text_batched_collection_items(TstContext* suite, const TstCase* i
 
 int test_scene_text_batched_layout_spacing(TstContext* suite, const TstCase* item);
 
+int test_scene_text_plot_anchor(TstContext* suite, const TstCase* item);
+
 int test_scene_text_bitmap_visual_realization(TstContext* suite, const TstCase* item);
 
 int test_scene_text_sdf_visual_realization(TstContext* suite, const TstCase* item);

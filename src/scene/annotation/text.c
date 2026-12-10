@@ -87,6 +87,13 @@ bool _text_placement_validate(const DvzTextPlacement* placement)
         log_error("invalid text placement ABI");
         return false;
     }
+    if (placement->mode == DVZ_TEXT_PLACEMENT_SCREEN &&
+        placement->anchor == DVZ_SCENE_ANCHOR_PLOT &&
+        (!isfinite(placement->position[0]) || !isfinite(placement->position[1])))
+    {
+        log_error("invalid non-finite plot-anchored text position");
+        return false;
+    }
     return true;
 }
 

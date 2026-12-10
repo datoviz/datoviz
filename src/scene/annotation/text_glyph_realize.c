@@ -55,28 +55,64 @@ static DvzRect _text_panel_rect(const DvzPanel* panel)
 
 
 /**
- * Return whether cached screen-placement geometry matches the current panel rectangle.
+ * Resolve the current plot rectangle in figure logical pixels.
  *
- * @param text text object carrying the cache
- * @param rect current panel rectangle
- * @return whether the cached rectangle matches
+ * @param panel panel to resolve
+ * @return resolved plot rectangle
  */
-static bool _text_panel_rect_matches(const DvzText* text, const DvzRect* rect)
+static DvzRect _text_plot_rect(const DvzPanel* panel)
 {
-    ANN(text);
-    ANN(rect);
-    if (!text->visual_panel_rect_set)
-        return false;
-    const DvzRect* cached = &text->visual_panel_rect;
-    return fabsf(cached->x - rect->x) <= 1e-4f && fabsf(cached->y - rect->y) <= 1e-4f &&
-           fabsf(cached->width - rect->width) <= 1e-4f &&
-           fabsf(cached->height - rect->height) <= 1e-4f;
+    DvzRect rect = {0};
+    if (panel != NULL)
+        _scene_panel_plot_pixel_rect(panel, &rect.x, &rect.y, &rect.width, &rect.height);
+    return rect;
 }
 
 
 
 /**
- * Store the panel rectangle used to realize one text object.
+ * Return whether two rectangles match within the screen-placement cache tolerance.
+ *
+ * @param a first rectangle
+ * @param b second rectangle
+ * @return whether both rectangles match
+ */
+static bool _text_rect_matches(const DvzRect* a, const DvzRect* b)
+{
+    ANN(a);
+    ANN(b);
+    return fabsf(a->x - b->x) <= 1e-4f && fabsf(a->y - b->y) <= 1e-4f &&
+           fabsf(a->width - b->width) <= 1e-4f && fabsf(a->height - b->height) <= 1e-4f;
+}
+
+
+
+/**
+ * Return whether cached screen-placement geometry matches the current panel rectangle.
+ *
+ * Plot-anchored text also compares the plot rectangle, which moves when panel reserves change
+ * without a panel resize.
+ *
+ * @param text text object carrying the cache
+ * @param rect current panel rectangle
+ * @return whether the cached rectangles match
+ */
+static bool _text_panel_rect_matches(const DvzText* text, const DvzRect* rect)
+{
+    ANN(text);
+    ANN(rect);
+    if (!text->visual_panel_rect_set || !_text_rect_matches(&text->visual_panel_rect, rect))
+        return false;
+    if (text->placement.anchor != DVZ_SCENE_ANCHOR_PLOT)
+        return true;
+    const DvzRect plot = _text_plot_rect(text->panel);
+    return _text_rect_matches(&text->visual_plot_rect, &plot);
+}
+
+
+
+/**
+ * Store the panel and plot rectangles used to realize one text object.
  *
  * @param text text object receiving the cache
  * @param rect realized panel rectangle
@@ -86,7 +122,33 @@ static void _text_store_panel_rect(DvzText* text, const DvzRect* rect)
     ANN(text);
     ANN(rect);
     text->visual_panel_rect = *rect;
+    text->visual_plot_rect = _text_plot_rect(text->panel);
     text->visual_panel_rect_set = true;
+}
+
+
+
+/**
+ * Map a plot-rectangle fraction to figure pixels.
+ *
+ * The fraction origin is the plot bottom-left corner with y pointing up, as in Matplotlib axes
+ * coordinates; figure pixels have y pointing down.
+ *
+ * @param panel owning panel
+ * @param fx horizontal plot fraction
+ * @param fy vertical plot fraction
+ * @param out_x output figure x coordinate
+ * @param out_y output figure y coordinate
+ */
+static void _text_plot_fraction_pixels(
+    const DvzPanel* panel, double fx, double fy, float* out_x, float* out_y)
+{
+    ANN(panel);
+    ANN(out_x);
+    ANN(out_y);
+    const DvzRect plot = _text_plot_rect(panel);
+    *out_x = plot.x + (float)fx * plot.width;
+    *out_y = plot.y + (float)(1.0 - fy) * plot.height;
 }
 
 
@@ -147,6 +209,10 @@ static void _text_anchor_pixels(const DvzText* text, float* out_x, float* out_y)
     case DVZ_SCENE_ANCHOR_SCREEN:
         *out_x = (float)text->placement.position[0];
         *out_y = (float)text->placement.position[1];
+        return;
+    case DVZ_SCENE_ANCHOR_PLOT:
+        _text_plot_fraction_pixels(
+            text->panel, text->placement.position[0], text->placement.position[1], out_x, out_y);
         return;
     case DVZ_SCENE_ANCHOR_NONE:
     case DVZ_SCENE_ANCHOR_PANEL_TOP_LEFT:
@@ -282,7 +348,8 @@ static bool _text_prepare_batched_visual(DvzFigure* figure, DvzText* text)
         return false;
     float anchor_x = 0.0f;
     float anchor_y = 0.0f;
-    if (screen_placement)
+    const bool plot_anchor = screen_placement && text->placement.anchor == DVZ_SCENE_ANCHOR_PLOT;
+    if (screen_placement && !plot_anchor)
     {
         float panel_x = 0.0f;
         float panel_y = 0.0f;
@@ -299,8 +366,22 @@ static bool _text_prepare_batched_visual(DvzFigure* figure, DvzText* text)
     }
     for (uint32_t i = 0; i < count; i++)
     {
-        positions[i][0] = (float)text->positions[i][0] + (screen_placement ? anchor_x : 0.0f);
-        positions[i][1] = (float)text->positions[i][1] + (screen_placement ? anchor_y : 0.0f);
+        if (plot_anchor)
+        {
+            // Each item position is a plot fraction; resolve it against the current plot rect.
+            _text_plot_fraction_pixels(
+                text->panel, text->positions[i][0], text->positions[i][1], &positions[i][0],
+                &positions[i][1]);
+            positions[i][0] -= panel_rect.x;
+            positions[i][1] -= panel_rect.y;
+        }
+        else
+        {
+            positions[i][0] =
+                (float)text->positions[i][0] + (screen_placement ? anchor_x : 0.0f);
+            positions[i][1] =
+                (float)text->positions[i][1] + (screen_placement ? anchor_y : 0.0f);
+        }
         positions[i][2] = (float)text->positions[i][2];
     }
 
