@@ -820,6 +820,7 @@ struct DvzAxisStyle
     bool show_major_ticks;
     bool show_minor_ticks;
     bool show_grid;
+    bool show_tick_labels;
 };
 typedef struct DvzAxisStyle DvzAxisStyle;
 

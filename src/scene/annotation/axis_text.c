@@ -316,8 +316,11 @@ static float _axis_text_label_gap(const DvzAxis* axis)
 static float _axis_text_label_offset(const DvzAxis* axis)
 {
     ANN(axis);
-    float tick_gap = _axis_text_tick_gap(axis);
     float label_gap = _axis_text_label_gap(axis);
+    // Without tick labels, the axis label follows the (inward) ticks and spine directly.
+    if (!axis->style.show_tick_labels)
+        return label_gap;
+    float tick_gap = _axis_text_tick_gap(axis);
     float tick_size =
         _axis_text_size(axis->style.tick_size_px, AXIS_TEXT_TICK_SIZE) *
         _axis_text_user_scale(axis);
@@ -390,7 +393,12 @@ void _axis_update_text(
     }
 
     DvzAxisLabelPlan label_plan = {0};
-    if (axis->explicit_ticks_enabled && axis->explicit_tick_labels_set)
+    if (!axis->style.show_tick_labels)
+    {
+        // Hidden tick labels emit no tick text and no tick offset/exponent text.
+        visible_tick_count = 0;
+    }
+    else if (axis->explicit_ticks_enabled && axis->explicit_tick_labels_set)
     {
         label_plan.tick_count = visible_tick_count;
         for (uint32_t i = 0; i < visible_tick_count; i++)

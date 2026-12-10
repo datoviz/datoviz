@@ -1048,6 +1048,94 @@ static int test_axis_text_labels(TstContext* suite, const TstCase* item)
 }
 
 
+static int test_axis_hidden_tick_labels(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+
+    DvzAxisStyle defaults = dvz_axis_style();
+    AT(defaults.show_tick_labels);
+
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 800, 600, 0);
+    ANN(figure);
+    DvzPanel* panel = dvz_panel_full(figure);
+    ANN(panel);
+
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 0.0, 10.0) == 0);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_Y, -1.0, 1.0) == 0);
+    DvzAxis* x_axis = dvz_panel_axis(panel, DVZ_DIM_X);
+    DvzAxis* y_axis = dvz_panel_axis(panel, DVZ_DIM_Y);
+    ANN(x_axis);
+    ANN(y_axis);
+    AT(x_axis->style.show_tick_labels);
+
+    // Baseline with tick labels: one string per tick plus the axis label.
+    AT(dvz_axis_set_label(x_axis, "Time") == DVZ_OK);
+    _scene_prepare_axis_visuals(figure);
+    ANN(x_axis->text_visual);
+    AT(x_axis->text_visual->visible);
+    AT(_visual_family_state(x_axis->text_visual)->text.string_count == x_axis->tick_count + 1);
+    _scene_prepare_text_visuals(figure);
+    ANN(_visual_family_state(x_axis->text_visual)->text.glyph_visual);
+    AT(_visual_family_state(x_axis->text_visual)->text.glyph_visual->visible);
+    uint32_t major_count = _axis_test_inward_tick_line_count(x_axis);
+    uint32_t minor_count = _axis_test_inward_minor_tick_line_count(x_axis);
+    AT(major_count > 0);
+    AT(minor_count > 0);
+    DvzPanelReserve shown = {0};
+    AT(dvz_panel_get_reserve(panel, &shown));
+    uint64_t version = x_axis->version;
+
+    // Hidden tick labels: only the axis label remains, ticks and spine unchanged.
+    DvzAxisStyle style = x_axis->style;
+    style.show_tick_labels = false;
+    AT(dvz_axis_set_style(x_axis, &style) == DVZ_OK);
+    AT(x_axis->dirty);
+    AT(x_axis->version > version);
+    _scene_prepare_axis_visuals(figure);
+    AT(x_axis->text_visual->visible);
+    AT(_visual_family_state(x_axis->text_visual)->text.string_count == 1);
+    AT(strcmp(_visual_family_state(x_axis->text_visual)->text.strings[0], "Time") == 0);
+    AT(_axis_test_inward_tick_line_count(x_axis) == major_count);
+    AT(_axis_test_inward_minor_tick_line_count(x_axis) == minor_count);
+    AT(_axis_test_last_rect_color_matches(x_axis, x_axis->style.spine_color));
+    DvzPanelReserve labelled = {0};
+    AT(dvz_panel_get_reserve(panel, &labelled));
+    AT(labelled.bottom_px < shown.bottom_px - 1.0f);
+    AT(labelled.bottom_px >= style.label_gap_px + style.label_size_px);
+    AT(fabsf(labelled.left_px - shown.left_px) < 1e-3f);
+
+    // Neither tick labels nor axis label: no text, reserve is spine plus tick length.
+    AT(dvz_axis_set_label(x_axis, "") == DVZ_OK);
+    _scene_prepare_axis_visuals(figure);
+    AT(!x_axis->text_visual->visible);
+    AT(_axis_test_inward_tick_line_count(x_axis) == major_count);
+    DvzPanelReserve bare = {0};
+    AT(dvz_panel_get_reserve(panel, &bare));
+    float tick_length = fmaxf(style.major_tick_length, style.minor_tick_length);
+    AC(bare.bottom_px, tick_length + style.spine_width, 1e-3f);
+    AT(bare.bottom_px < labelled.bottom_px);
+    _scene_prepare_text_visuals(figure);
+    AT(!_visual_family_state(x_axis->text_visual)->text.glyph_visual->visible);
+
+    // Restoring tick labels restores the text and the reserve.
+    style.show_tick_labels = true;
+    AT(dvz_axis_set_style(x_axis, &style) == DVZ_OK);
+    AT(dvz_axis_set_label(x_axis, "Time") == DVZ_OK);
+    _scene_prepare_axis_visuals(figure);
+    AT(x_axis->text_visual->visible);
+    AT(_visual_family_state(x_axis->text_visual)->text.string_count == x_axis->tick_count + 1);
+    DvzPanelReserve restored = {0};
+    AT(dvz_panel_get_reserve(panel, &restored));
+    AC(restored.bottom_px, shown.bottom_px, 1e-3f);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
 static int test_axis_explicit_ticks_and_labels(TstContext* suite, const TstCase* item)
 {
     (void)suite;
@@ -3679,6 +3767,7 @@ int test_scene_axis(TstSuite* suite)
     TST_CASE(test_axis_spine_draws_after_ticks);
     TST_CASE(test_axis_tick_density_tracks_panel_size);
     TST_CASE(test_axis_text_labels);
+    TST_CASE(test_axis_hidden_tick_labels);
     TST_CASE(test_axis_explicit_ticks_and_labels);
     TST_CASE(test_axis_explicit_reversed_ticks_grid_alignment);
     TST_CASE(test_axis_numeric_unit_labels);

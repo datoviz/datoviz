@@ -152,6 +152,7 @@ DvzAxisStyle _axis_default_style(void)
         .show_major_ticks = true,
         .show_minor_ticks = true,
         .show_grid = false,
+        .show_tick_labels = true,
     };
 }
 
