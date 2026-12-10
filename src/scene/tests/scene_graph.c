@@ -57,6 +57,7 @@ int test_scene_graph(TstSuite* suite)
     TST_CASE(test_scene_panel_title_lifecycle);
     TST_CASE(test_scene_panel_title_emission);
     TST_CASE(test_scene_panel_title_alignment);
+    TST_CASE(test_scene_panel_title_multiline);
     TST_CASE(test_scene_sphere_mode);
     TST_CASE(test_scene_sphere_analytic_shader_contract);
     TST_CASE(test_scene_segment_caps);

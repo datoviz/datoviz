@@ -470,6 +470,75 @@ static void _text_write_glyph_vertex(
 
 
 /**
+ * Measure the advance width of one line of a single-string text, as realized below.
+ *
+ * @param string the string
+ * @param byte_index byte offset of the first character of the line
+ * @param font_atlas SDF atlas, or NULL for the built-in bitmap font
+ * @param scale layout scale
+ * @param glyph_w bitmap glyph width in pixels
+ * @return line width in pixels
+ */
+static float _text_line_width(
+    const char* string, uint32_t byte_index, DvzTextAtlas* font_atlas, float scale, float glyph_w)
+{
+    float width = 0.0f;
+    uint32_t cp = 0;
+    while (_text_utf8_next(string, &byte_index, &cp) && cp != '\n')
+    {
+        if (font_atlas == NULL)
+        {
+            width += (cp == '\t' ? 4.0f : 1.0f) * glyph_w;
+            continue;
+        }
+        if (cp == '\t')
+        {
+            DvzTextAtlasGlyph* space = _scene_text_atlas_glyph(font_atlas, ' ');
+            width +=
+                space != NULL ? 4.0f * space->advance * scale : 2.0f * font_atlas->em_px * scale;
+            continue;
+        }
+        DvzTextAtlasGlyph* glyph = _scene_text_atlas_glyph(font_atlas, cp);
+        if (glyph != NULL)
+            width += glyph->advance * scale;
+    }
+    return width;
+}
+
+
+
+/**
+ * Return the horizontal offset of one line inside a multi-line text box.
+ *
+ * @param align line alignment
+ * @param box_width text box width
+ * @param line_width line width
+ * @return offset from the box's left edge
+ */
+static float _text_line_align_offset(DvzTextAlign align, float box_width, float line_width)
+{
+    float factor = align == DVZ_TEXT_ALIGN_CENTER  ? 0.5f
+                   : align == DVZ_TEXT_ALIGN_RIGHT ? 1.0f
+                                                   : 0.0f;
+    return factor * fmaxf(0.0f, box_width - line_width);
+}
+
+
+
+static float _text_layout_line_advance(const DvzTextLayout* layout, float natural_line_height)
+{
+    float line_height = layout != NULL ? layout->line_height : 0.0f;
+    if (line_height <= 0.0f)
+        line_height = 1.0f;
+    float line_gap_px = layout != NULL ? layout->line_gap_px : 0.0f;
+    if (line_gap_px < 0.0f)
+        line_gap_px = 0.0f;
+    return natural_line_height * line_height + line_gap_px;
+}
+
+
+
+/**
  * Update or create the internal glyph visual for one retained text object.
  *
  * @param figure the figure being emitted
@@ -537,6 +606,20 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
         line_h = (float)DVZ_TEXT_BITMAP_LINE_HEIGHT * scale;
         width = (float)columns * glyph_w;
         height = (float)(lines - 1u) * line_h + glyph_h;
+    }
+    // Resolve the line advance: an explicit multiple of the font size when requested (panel
+    // titles), otherwise the layout-scaled natural advance.
+    {
+        uint32_t lines = 1;
+        for (const char* c = string; *c != '\0'; c++)
+            lines += *c == '\n' ? 1u : 0u;
+        float font_px = use_builtin ? glyph_h : font_atlas->em_px * scale;
+        float advance = text->line_spacing_em > 0.0f
+                            ? text->line_spacing_em * font_px
+                            : _text_layout_line_advance(&text->layout, line_h);
+        if (lines > 1u)
+            height += (float)(lines - 1u) * (advance - line_h);
+        line_h = advance;
     }
     if (text->visual != NULL && _visual_family_state(text->visual)->field != NULL &&
         text->visual_version == text->version &&
@@ -626,6 +709,13 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
     uint32_t cp = 0;
     uint32_t vertex_count = 0;
     float cursor_x = 0.0f;
+    // Per-line alignment inside the text box; left alignment keeps the historical layout.
+    const bool align_lines = text->layout.align != DVZ_TEXT_ALIGN_LEFT;
+    const float line_x0 = align_x;
+    if (align_lines)
+        align_x = line_x0 + _text_line_align_offset(
+                                text->layout.align, width,
+                                _text_line_width(string, 0, font_atlas, scale, glyph_w));
     while (_text_utf8_next(string, &byte_index, &cp))
     {
         if (cp == '\n')
@@ -633,6 +723,11 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
             column = 0;
             cursor_x = 0.0f;
             row++;
+            if (align_lines)
+                align_x = line_x0 +
+                          _text_line_align_offset(
+                              text->layout.align, width,
+                              _text_line_width(string, byte_index, font_atlas, scale, glyph_w));
             continue;
         }
         if (cp == '\t')
@@ -845,18 +940,6 @@ static uint64_t _text_visual_layout_version(const DvzVisual* visual)
         version += visual->attrs[i].version;
     }
     return version;
-}
-
-
-static float _text_layout_line_advance(const DvzTextLayout* layout, float natural_line_height)
-{
-    float line_height = layout != NULL ? layout->line_height : 0.0f;
-    if (line_height <= 0.0f)
-        line_height = 1.0f;
-    float line_gap_px = layout != NULL ? layout->line_gap_px : 0.0f;
-    if (line_gap_px < 0.0f)
-        line_gap_px = 0.0f;
-    return natural_line_height * line_height + line_gap_px;
 }
 
 

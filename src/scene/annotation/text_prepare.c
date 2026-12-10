@@ -77,6 +77,17 @@ bool _scene_annotation_prepare_visual(DvzFigure* figure, DvzAnnotation* annotati
     proxy.legacy_string = annotation->text;
     proxy.style = annotation->style;
     proxy.placement = annotation->placement;
+    if (annotation->kind == DVZ_ANNOTATION_PANEL_TITLE)
+    {
+        // Multi-line titles align every line like the title itself (Matplotlib's default
+        // multialignment) and advance lines by a fixed multiple of the font size, which the
+        // title reserve also uses.
+        proxy.layout.align =
+            annotation->title_slot == DVZ_PANEL_TITLE_SLOT_LEFT    ? DVZ_TEXT_ALIGN_LEFT
+            : annotation->title_slot == DVZ_PANEL_TITLE_SLOT_RIGHT ? DVZ_TEXT_ALIGN_RIGHT
+                                                                   : DVZ_TEXT_ALIGN_CENTER;
+        proxy.line_spacing_em = DVZ_PANEL_TITLE_LINE_SPACING;
+    }
     proxy.flags = annotation->flags;
     proxy.dirty_flags = annotation->dirty_flags;
     proxy.version = annotation->version;

@@ -76,6 +76,8 @@
 #define DVZ_SCENE_MAX_ANNOTATIONS 128
 // Retained panel title slots: centred, left-aligned and right-aligned.
 #define DVZ_PANEL_TITLE_SLOT_COUNT 3
+// Title line advance as a multiple of the font size (Matplotlib linespacing default).
+#define DVZ_PANEL_TITLE_LINE_SPACING              1.2f
 #define DVZ_PANEL_TITLE_SLOT_CENTER 0u
 #define DVZ_PANEL_TITLE_SLOT_LEFT 1u
 #define DVZ_PANEL_TITLE_SLOT_RIGHT 2u
@@ -1245,6 +1247,9 @@ struct DvzText
     DvzTextStyle style;
     DvzTextPlacement placement;
     DvzTextLayout layout;
+    // Internal line advance as a multiple of the font size for single-string text; 0 keeps the
+    // layout-driven advance.
+    float line_spacing_em;
     uint32_t flags;
     uint32_t dirty_flags;
     uint64_t version;

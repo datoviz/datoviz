@@ -27,15 +27,35 @@
 /*************************************************************************************************/
 
 /**
- * Validate a title string without truncating it or introducing multiple lines.
+ * Validate a title string without truncating it.
+ *
+ * Line feeds separate title lines; carriage returns are refused so that line breaks have one
+ * unambiguous encoding.
  *
  * @param text candidate string, or NULL for empty
- * @return whether the string fits the single-line title contract
+ * @return whether the string fits the title contract
  */
 static bool _title_text_valid(const char* text)
 {
-    return text == NULL || (strlen(text) < DVZ_SCENE_LABEL_SIZE &&
-                            strchr(text, '\n') == NULL && strchr(text, '\r') == NULL);
+    return text == NULL || (strlen(text) < DVZ_SCENE_LABEL_SIZE && strchr(text, '\r') == NULL);
+}
+
+
+
+/**
+ * Count the lines of a title string.
+ *
+ * @param text title string, or NULL
+ * @return line count, or 0 for an empty title
+ */
+static uint32_t _title_line_count(const char* text)
+{
+    if (text == NULL || text[0] == '\0')
+        return 0;
+    uint32_t lines = 1;
+    for (const char* c = text; *c != '\0'; c++)
+        lines += *c == '\n' ? 1u : 0u;
+    return lines;
 }
 
 
@@ -80,16 +100,27 @@ static bool _title_slot_from_flags(uint32_t title_flags, uint32_t* out_slot)
 
 
 /**
- * Resolve a title's top reserve lower bound from its font size and gaps.
+ * Resolve a title's top reserve from its line count, font size and gaps.
+ *
+ * Each line takes DVZ_PANEL_TITLE_LINE_SPACING times the font size, matching the realized line
+ * advance, so extra lines grow the band upward from the plot edge.
  *
  * @param style text style
+ * @param text title string, or NULL
  * @param reserve_px explicit reserve lower bound
  * @param gap_px logical-pixel gap above and below text
- * @return required logical-pixel reserve
+ * @return required logical-pixel reserve, or 0 for an empty title
  */
-static float _title_reserve(const DvzTextStyle* style, float reserve_px, float gap_px)
+static float
+_title_reserve(const DvzTextStyle* style, const char* text, float reserve_px, float gap_px)
 {
-    return fmaxf(reserve_px, 1.2f * _text_style_size_px(style, 18.0f) + 2.0f * gap_px);
+    uint32_t lines = _title_line_count(text);
+    if (lines == 0)
+        return 0.0f;
+    return fmaxf(
+        reserve_px,
+        DVZ_PANEL_TITLE_LINE_SPACING * _text_style_size_px(style, 18.0f) * (float)lines +
+            2.0f * gap_px);
 }
 
 
@@ -110,7 +141,9 @@ static float _title_slots_reserve(const DvzPanel* panel, const DvzPanelTitle* sk
         if (title == NULL || title == skip || !_title_active(title) || title->text[0] == '\0')
             continue;
         reserve = fmaxf(
-            reserve, _title_reserve(&title->style, title->title_reserve_px, title->title_gap_px));
+            reserve,
+            _title_reserve(
+                &title->style, title->text, title->title_reserve_px, title->title_gap_px));
     }
     return reserve;
 }
@@ -151,9 +184,10 @@ static bool _title_reserve_valid(const DvzPanel* panel, const DvzPanelTitle* ski
  */
 bool _scene_panel_title_style_valid(const DvzAnnotation* title, const DvzTextStyle* style)
 {
-    return _title_active(title) && _title_reserve_valid(
-        title->panel, title, title->text[0] != '\0' ?
-            _title_reserve(style, title->title_reserve_px, title->title_gap_px) : 0.0f);
+    return _title_active(title) &&
+           _title_reserve_valid(
+               title->panel, title,
+               _title_reserve(style, title->text, title->title_reserve_px, title->title_gap_px));
 }
 
 
@@ -274,8 +308,7 @@ DvzPanelTitle* dvz_panel_title(DvzPanel* panel, const DvzPanelTitleDesc* desc)
         return NULL;
     DvzTextStyle style = dvz_text_style();
     style.size_px = 18.0f;
-    float required = resolved.text != NULL && resolved.text[0] != '\0' ?
-        _title_reserve(&style, resolved.reserve_px, resolved.gap_px) : 0.0f;
+    float required = _title_reserve(&style, resolved.text, resolved.reserve_px, resolved.gap_px);
     if (!_title_reserve_valid(panel, NULL, required))
         return NULL;
     DvzAnnotationDesc annotation_desc = dvz_annotation_desc();
@@ -334,8 +367,9 @@ DvzResult dvz_panel_title_set_text(DvzPanelTitle* title, const char* text)
 {
     if (!_title_active(title) || !_title_text_valid(text))
         return DVZ_ERROR;
-    float required = _title_reserve(&title->style, title->title_reserve_px, title->title_gap_px);
-    if (text != NULL && text[0] != '\0' && !_title_reserve_valid(title->panel, title, required))
+    float required =
+        _title_reserve(&title->style, text, title->title_reserve_px, title->title_gap_px);
+    if (required > 0.0f && !_title_reserve_valid(title->panel, title, required))
         return DVZ_ERROR;
     dvz_strlcpy(title->text, text != NULL ? text : "", sizeof(title->text));
     _title_changed(title);
@@ -376,10 +410,10 @@ DvzResult dvz_panel_title_set_style(DvzPanelTitle* title, const DvzTextStyle* st
  */
 DvzResult dvz_panel_title_set_layout(DvzPanelTitle* title, float reserve_px, float gap_px)
 {
-    if (!_title_active(title) || !isfinite(reserve_px) || reserve_px < 0.0f ||
-        !isfinite(gap_px) || gap_px < 0.0f || !_title_reserve_valid(
-            title->panel, title, title->text[0] != '\0' ?
-                _title_reserve(&title->style, reserve_px, gap_px) : 0.0f))
+    if (!_title_active(title) || !isfinite(reserve_px) || reserve_px < 0.0f || !isfinite(gap_px) ||
+        gap_px < 0.0f ||
+        !_title_reserve_valid(
+            title->panel, title, _title_reserve(&title->style, title->text, reserve_px, gap_px)))
         return DVZ_ERROR;
     title->title_reserve_px = reserve_px;
     title->title_gap_px = gap_px;

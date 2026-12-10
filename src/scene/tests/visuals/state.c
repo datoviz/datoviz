@@ -3479,7 +3479,7 @@ int test_scene_panel_title_lifecycle(TstContext* suite, const TstCase* item)
     invalid.title_flags = 0x80000000u;
     AT(dvz_panel_title(panel, &invalid) == NULL);
     invalid = desc;
-    invalid.text = "two\nlines";
+    invalid.text = "two\r\nlines";
     AT(dvz_panel_title(panel, &invalid) == NULL);
     AT(scene->annotation_count == 0);
 
@@ -3740,6 +3740,155 @@ int test_scene_panel_title_alignment(TstContext* suite, const TstCase* item)
     AC(panel->reserve.top_px, before_top + 33.6f, 0.001f);
     dvz_panel_title_destroy(right);
     AC(panel->reserve.top_px, before_top, 0.001f);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Measure the two rows of a realized two-line title from its glyph bounds.
+ *
+ * @param title realized title
+ * @param out rows[2][3]: min x0, max x1 and min y0 for each row
+ * @return whether both rows have glyphs
+ */
+static bool _test_title_rows(const DvzPanelTitle* title, float out[2][3])
+{
+    DvzVisualDataView view = {0};
+    if (title->visual == NULL || dvz_visual_data(title->visual, "bounds", &view) != 0 ||
+        view.data == NULL || view.item_count == 0)
+        return false;
+    const float* bounds = (const float*)view.data;
+    float top = INFINITY;
+    for (uint64_t i = 0; i < view.item_count; i++)
+        top = fminf(top, bounds[4 * i + 1]);
+    for (uint32_t r = 0; r < 2; r++)
+    {
+        out[r][0] = INFINITY;
+        out[r][1] = -INFINITY;
+        out[r][2] = INFINITY;
+    }
+    for (uint64_t i = 0; i < view.item_count; i++)
+    {
+        const float* b = &bounds[4 * i];
+        uint32_t r = b[1] > top + 10.0f ? 1u : 0u;
+        out[r][0] = fminf(out[r][0], b[0]);
+        out[r][1] = fmaxf(out[r][1], b[2]);
+        out[r][2] = fminf(out[r][2], b[1]);
+    }
+    return isfinite(out[0][0]) && isfinite(out[1][0]);
+}
+
+
+
+/**
+ * Check multi-line titles: reserve growth, per-line alignment and line-feed-only breaks.
+ *
+ * @param suite test context
+ * @param item test metadata
+ * @return test status
+ */
+int test_scene_panel_title_multiline(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 800, 600, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    DvzPanelReserve axis = {.left_px = 50, .right_px = 30, .bottom_px = 20};
+    _scene_panel_set_axis_reserve(panel, &axis);
+    float before_top = panel->reserve.top_px;
+    // 18 px titles advance lines by 1.2 x 18 = 21.6 px; the single-line band is 21.6 + 2 x 6.
+    const float line_px = 21.6f;
+
+    DvzPanelTitleDesc desc = dvz_panel_title_desc();
+    desc.text = "HHHHHH";
+    DvzPanelTitle* centre = dvz_panel_title(panel, &desc);
+    AT(centre != NULL);
+    AC(panel->reserve.top_px, before_top + 33.6f, 0.001f);
+
+    // Carriage returns stay refused and leave the title unchanged.
+    AT(dvz_panel_title_set_text(centre, "a\rb") == DVZ_ERROR);
+    AT(dvz_panel_title_set_text(centre, "a\r\nb") == DVZ_ERROR);
+    AT(strcmp(centre->text, "HHHHHH") == 0);
+
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.supports_color_blending = true;
+    DvzDiagnosticReport report;
+    dvz_diagnostic_report_init(&report);
+    DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+    cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+    DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+    AT(stream != NULL);
+    _test_scene_stream_destroy(stream);
+    float one_height = centre->metrics.layout_bounds[3] - centre->metrics.layout_bounds[1];
+    AT(one_height > 0.0f);
+    // Emission resolves the (axis-free) reserves; measure the single-line plot afterwards.
+    DvzRect plot_one = {0};
+    AT(dvz_panel_plot_rect_px(panel, &plot_one));
+
+    // A second line grows the shared band by one line advance and shrinks the plot.
+    AT(dvz_panel_title_set_text(centre, "HHHHHH\nHH") == DVZ_OK);
+    AC(panel->reserve.top_px, before_top + 33.6f + line_px, 0.001f);
+    DvzRect plot_two = {0};
+    AT(dvz_panel_plot_rect_px(panel, &plot_two));
+    AC(plot_two.y, plot_one.y + line_px, 0.001f);
+    AC(plot_two.height, plot_one.height - line_px, 0.001f);
+
+    desc.text = "HHHHHH\nHH";
+    desc.title_flags = DVZ_PANEL_TITLE_ALIGN_LEFT;
+    DvzPanelTitle* left = dvz_panel_title(panel, &desc);
+    desc.title_flags = DVZ_PANEL_TITLE_ALIGN_RIGHT;
+    DvzPanelTitle* right = dvz_panel_title(panel, &desc);
+    AT(left != NULL && right != NULL);
+    // Titles still share one band sized by the largest reserve.
+    AC(panel->reserve.top_px, before_top + 33.6f + line_px, 0.001f);
+    AT(dvz_panel_title_set_text(right, "HHHHHH\nHH\nH") == DVZ_OK);
+    AC(panel->reserve.top_px, before_top + 33.6f + 2.0f * line_px, 0.001f);
+    AT(dvz_panel_title_set_text(right, "HHHHHH\nHH") == DVZ_OK);
+    AC(panel->reserve.top_px, before_top + 33.6f + line_px, 0.001f);
+
+    stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+    AT(stream != NULL);
+    _test_scene_stream_destroy(stream);
+    float two_height = centre->metrics.layout_bounds[3] - centre->metrics.layout_bounds[1];
+    AC(two_height, one_height + line_px, 0.01f);
+
+    // Each line is aligned like its title: centred, left or right.
+    float rows[2][3] = {{0}};
+    AT(_test_title_rows(centre, rows));
+    AC(rows[1][2] - rows[0][2], line_px, 0.01f);
+    AT(rows[1][1] - rows[1][0] < rows[0][1] - rows[0][0]);
+    AC(0.5f * (rows[1][0] + rows[1][1]), 0.5f * (rows[0][0] + rows[0][1]), 0.01f);
+    AT(_test_title_rows(left, rows));
+    AC(rows[1][0], rows[0][0], 0.01f);
+    AT(rows[1][1] < rows[0][1] - 1.0f);
+    AT(_test_title_rows(right, rows));
+    AC(rows[1][1], rows[0][1], 0.01f);
+    AT(rows[1][0] > rows[0][0] + 1.0f);
+
+    // The guide box covers every line.
+    DvzPanelFrameSnapshot* snapshot = dvz_panel_resolve_frame(panel);
+    AT(snapshot != NULL);
+    DvzGuideLayout layout = {0};
+    AT(_test_title_guide(snapshot, dvz_panel_title_id(centre), &layout));
+    AC(layout.box_px.height, two_height, 0.01f);
+    AT(strcmp(layout.label, "HHHHHH\nHH") == 0);
+    dvz_panel_frame_unref(snapshot);
+
+    // Returning to single lines releases the extra band height.
+    AT(dvz_panel_title_set_text(centre, "HHHHHH") == DVZ_OK);
+    AC(panel->reserve.top_px, before_top + 33.6f + line_px, 0.001f);
+    AT(dvz_panel_title_set_text(left, "HH") == DVZ_OK);
+    AT(dvz_panel_title_set_text(right, "") == DVZ_OK);
+    AC(panel->reserve.top_px, before_top + 33.6f, 0.001f);
+    AT(dvz_panel_plot_rect_px(panel, &plot_two));
+    AC(plot_two.y, plot_one.y, 0.001f);
+    stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+    AT(stream != NULL);
+    _test_scene_stream_destroy(stream);
+    AC(centre->metrics.layout_bounds[3] - centre->metrics.layout_bounds[1], one_height, 0.01f);
     dvz_scene_destroy(scene);
     return 0;
 }

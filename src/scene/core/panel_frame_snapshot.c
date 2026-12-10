@@ -716,10 +716,26 @@ _snapshot_collect_panel_title(DvzPanelFrameSnapshot* snapshot, const DvzPanelTit
     float size = title->style.size_px > 0.0f ? title->style.size_px : 18.0f;
     float width = title->metrics.layout_bounds[2] - title->metrics.layout_bounds[0];
     float height = title->metrics.layout_bounds[3] - title->metrics.layout_bounds[1];
-    if (!isfinite(width) || width <= 0.0f)
-        width = (float)strlen(title->text) * size * PANEL_FRAME_TEXT_WIDTH_FACTOR;
-    if (!isfinite(height) || height <= 0.0f)
-        height = size * 1.2f;
+    if (!isfinite(width) || width <= 0.0f || !isfinite(height) || height <= 0.0f)
+    {
+        // Estimate an unrealized title from its longest line and line count.
+        uint32_t lines = 1, columns = 0, max_columns = 0;
+        for (const char* c = title->text; *c != '\0'; c++)
+        {
+            if (*c == '\n')
+            {
+                lines++;
+                columns = 0;
+                continue;
+            }
+            columns++;
+            max_columns = columns > max_columns ? columns : max_columns;
+        }
+        if (!isfinite(width) || width <= 0.0f)
+            width = (float)max_columns * size * PANEL_FRAME_TEXT_WIDTH_FACTOR;
+        if (!isfinite(height) || height <= 0.0f)
+            height = (float)lines * size * DVZ_PANEL_TITLE_LINE_SPACING;
+    }
     const DvzRect panel_rect = snapshot->info.panel_rect_px;
     const DvzRect plot_rect = snapshot->info.plot_rect_px;
     // Centred titles follow the panel centre; aligned titles follow the plot edges.
