@@ -174,8 +174,6 @@ float markerDistance(vec2 p, uint shape)
 
 void main()
 {
-    // Polar clip variants discard outside the drawn sector (polar_clip.glsl).
-    DVZ_POLAR_CLIP_FRAGMENT();
     vec2 uv = (gl_PointCoord * 2.0 - 1.0) * max(fragSpriteScale, 1.0);
     float c = cos(fragAngle);
     float s = sin(fragAngle);
@@ -213,4 +211,7 @@ void main()
 #ifdef DVZ_SURFACE_DEPTH_OUTPUT
     writeSurfaceDepthFromDevice();
 #endif
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl). The test runs
+    // last, after every derivative and implicit-LOD sample (PA5).
+    DVZ_POLAR_CLIP_FRAGMENT();
 }

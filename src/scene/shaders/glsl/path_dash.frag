@@ -53,8 +53,6 @@ layout(set = 1, binding = 0) uniform SceneMaterial {
 
 void main()
 {
-    // Polar clip variants discard outside the drawn sector (polar_clip.glsl).
-    DVZ_POLAR_CLIP_FRAGMENT();
     // Coverage uses the raster pixel, avoiding cancellation when huge proxy quads are clipped.
     vec2 pixel = gl_FragCoord.xy - viewport.rect.xy;
 // DVZ_PATH_SOLID begin
@@ -85,4 +83,7 @@ void main()
 #ifdef DVZ_SURFACE_DEPTH_OUTPUT
     writeSurfaceDepthFromDevice();
 #endif
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl). The test runs
+    // last, after every derivative and implicit-LOD sample (PA5).
+    DVZ_POLAR_CLIP_FRAGMENT();
 }

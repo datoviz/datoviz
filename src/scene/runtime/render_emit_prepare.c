@@ -468,8 +468,9 @@ bool _emitter_prepare_render_multi(
             }
         }
 
-        // DATA draws on a POLAR panel use the polar clip fragment variant; a fragment without
-        // the hook is refused rather than drawn outside the polar region.
+        // DATA draws on a POLAR panel use the polar clip fragment variant. The scale stage
+        // refuses attachments without one before planning (PA1), so reaching a fragment without
+        // the hook here is an internal error; skipping the draw would break the planned count.
         const DvzFramePlanVisualMeta* visual_meta = &render->u.render.visual_metadata[i];
         if (visual_meta->has_metadata && visual_meta->polar_clip && !render->u.render.picking)
         {
@@ -477,12 +478,15 @@ bool _emitter_prepare_render_multi(
                 !_scene_builtin_shader_polar_clip(
                     (DvzSceneBuiltinShader)shader.fragment_builtin))
             {
-                log_warn(
-                    "coord.polar.clip_unsupported: fragment %s has no polar clip variant; the "
-                    "draw of %s on the polar panel is refused",
+                _diagnostic(
+                    report, "polar DATA draw reached emission without a polar clip fragment "
+                            "(internal: the scale stage must refuse it before planning)");
+                log_error(
+                    "coord.polar.clip_unsupported: fragment %s of %s has no polar clip variant",
                     shader.fragment_key, render->u.render.visuals[i]);
                 _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
-                continue;
+                ok = false;
+                break;
             }
             shader.polar_clip = true;
             // The polar variant has no stable built-in identity: like define variants, it drops

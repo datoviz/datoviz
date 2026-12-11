@@ -517,6 +517,18 @@ bool _panel_polar_box_aspect(const DvzPanel* panel, float* out_aspect);
 
 
 /**
+ * Return whether an attachment draws with the polar clip when its panel frame resolves: a DATA
+ * attachment of a user visual on a POLAR panel. Generated guides and non-DATA attachments are
+ * not clipped.
+ *
+ * @param panel the panel
+ * @param attach the attachment
+ * @return whether the attachment's draws need a polar clip fragment
+ */
+bool _panel_attach_polar_clipped(const DvzPanel* panel, const DvzPanelAttach* attach);
+
+
+/**
  * Resolve the polar clip of one attachment: DATA draws of user visuals on a resolvable POLAR
  * panel. Generated guides and non-DATA attachments are not clipped.
  *

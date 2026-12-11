@@ -17,8 +17,6 @@ layout(location = 0) out vec4 outColor;
 
 void main()
 {
-    // Polar clip variants discard outside the drawn sector (polar_clip.glsl).
-    DVZ_POLAR_CLIP_FRAGMENT();
     float dist = pointDiscDistance();
     float alpha = pointDiscCoverage(dist);
     if (alpha <= 0.0)
@@ -33,4 +31,7 @@ void main()
 #ifdef DVZ_SURFACE_DEPTH_OUTPUT
     writeSurfaceDepthFromDevice();
 #endif
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl). The test runs
+    // last, after every derivative and implicit-LOD sample (PA5).
+    DVZ_POLAR_CLIP_FRAGMENT();
 }

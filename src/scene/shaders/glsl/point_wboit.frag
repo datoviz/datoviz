@@ -18,8 +18,6 @@ layout(location = 1) out float outWeight;
 
 void main()
 {
-    // Polar clip variants discard outside the drawn sector (polar_clip.glsl).
-    DVZ_POLAR_CLIP_FRAGMENT();
     vec4 outColor;
     float dist = pointDiscDistance();
     float alpha = pointDiscCoverage(dist);
@@ -34,4 +32,7 @@ void main()
         discard;
     outAccum = sceneWboitAccum(outColor);
     outWeight = sceneWboitWeight(outColor.a);
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl). The test runs
+    // last, after every derivative and implicit-LOD sample (PA5).
+    DVZ_POLAR_CLIP_FRAGMENT();
 }

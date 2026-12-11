@@ -588,9 +588,10 @@ char* _shader_glsl_variant(const char* glsl, const char* defines)
  * @param wgsl input WGSL source
  * @param legacy_srgb_blend whether the legacy encoded-RGB pipeline is selected
  * @param opaque_alpha_one whether OPAQUE/MASK authored alpha is written as 1 (transparent output)
- * @return owned preprocessed source, or NULL on failure
+ * @param polar_clip whether the polar clip lines are kept (POLAR DATA fragment variants)
+ * @return owned preprocessed source, free with dvz_free(), or NULL on failure
  */
-static char* _shader_wgsl_variant(
+char* _shader_wgsl_variant(
     const char* wgsl, bool legacy_srgb_blend, bool opaque_alpha_one, bool polar_clip)
 {
     if (wgsl == NULL)
@@ -608,7 +609,13 @@ static char* _shader_wgsl_variant(
         dvz_free(out);
         return NULL;
     }
-    DvzWgslPreprocess pp = {.polar_clip = polar_clip};
+    // The build already inlines a resource's own includes, so common.wgsl (and its Viewport)
+    // can be in the source without an `#include` line left for the preprocessor to see.
+    DvzWgslPreprocess pp = {
+        .polar_clip = polar_clip,
+        .common_included = strncmp(wgsl, "struct Viewport {", 17) == 0 ||
+                           strstr(wgsl, "\nstruct Viewport {") != NULL,
+    };
     if (!_shader_wgsl_preprocess_into(&out, &len, &cap, wgsl, 0, &pp))
     {
         dvz_free(out);
@@ -910,9 +917,10 @@ const char* _builtin_shader_glsl(DvzSceneBuiltinShader shader, bool fragment)
  *
  * The 2D color fragments test the drawn annular sector of a POLAR panel in their DVZ_POLAR_CLIP
  * variant, including the lit, fragment-clip, depth-cue and WBOIT variants that 2D DATA draws can
- * select. Keep this list in sync with DVZ_POLAR_CLIP_FRAGMENTS in CMakeLists.txt. Other built-in
- * fragments (volumes, meshes, splats, 3D) have no polar variant: their DATA draws on a POLAR panel
- * are refused rather than drawn unclipped.
+ * select, and the surface-capture normal fragment that lit 2D primitives use under ambient
+ * occlusion. Keep this list in sync with DVZ_POLAR_CLIP_FRAGMENTS in CMakeLists.txt. Other
+ * built-in fragments (volumes, textured meshes, splats, depth peeling, 3D) have no polar variant:
+ * the scale stage refuses their DATA attachments on a POLAR panel before draw planning.
  *
  * @param shader the built-in shader whose fragment stage is drawn
  * @return whether the fragment has a polar clip variant
@@ -930,7 +938,7 @@ bool _scene_builtin_shader_polar_clip(DvzSceneBuiltinShader shader)
         "wboit_accum_frag", "wboit_accum_clip_frag", "wboit_accum_lit_frag",
         "wboit_accum_lit_clip_frag", "point_cue_frag", "pixel_cue_frag",
         "point_cue_style_frag", "point_wboit_frag", "point_style_wboit_frag",
-        "point_cue_wboit_frag", "point_cue_style_wboit_frag",
+        "point_cue_wboit_frag", "point_cue_style_wboit_frag", "gbuffer_normal_frag",
     };
     const char* key = _builtin_shader_resource_key(shader, true);
     if (key == NULL)

@@ -1120,15 +1120,21 @@ bool _panel_polar_frame(const DvzPanel* panel, DvzPolarFrame* out)
 }
 
 
+bool _panel_attach_polar_clipped(const DvzPanel* panel, const DvzPanelAttach* attach)
+{
+    if (panel == NULL || attach == NULL || attach->coord_space != DVZ_VISUAL_COORD_DATA ||
+        panel->coord_transform.kind != DVZ_COORD_TRANSFORM_POLAR)
+        return false;
+    return !attach->has_generated_role ||
+           attach->generated_role == DVZ_GENERATED_VISUAL_DATA_DEFAULT;
+}
+
+
 bool _panel_polar_clip(const DvzPanel* panel, const DvzPanelAttach* attach, DvzPolarClip* out)
 {
     ANN(out);
     memset(out, 0, sizeof(*out));
-    if (panel == NULL || attach == NULL || panel->figure == NULL ||
-        attach->coord_space != DVZ_VISUAL_COORD_DATA ||
-        panel->coord_transform.kind != DVZ_COORD_TRANSFORM_POLAR)
-        return false;
-    if (attach->has_generated_role && attach->generated_role != DVZ_GENERATED_VISUAL_DATA_DEFAULT)
+    if (panel == NULL || panel->figure == NULL || !_panel_attach_polar_clipped(panel, attach))
         return false;
     DvzPolarFrame frame = {0};
     if (!_panel_polar_frame(panel, &frame))

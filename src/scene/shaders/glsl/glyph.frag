@@ -65,6 +65,7 @@ void main()
 #ifdef DVZ_SCENE_OCCLUSION
     applySceneOcclusion(outColor);
 #endif
-    // Polar clip variants: after the implicit-derivative sample (polar_clip.glsl).
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl). The test runs
+    // last, after every derivative and implicit-LOD sample (PA5).
     DVZ_POLAR_CLIP_FRAGMENT();
 }

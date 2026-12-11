@@ -15,8 +15,6 @@ layout(location = 1) out float outWeight;
 
 void main()
 {
-    // Polar clip variants discard outside the drawn sector (polar_clip.glsl).
-    DVZ_POLAR_CLIP_FRAGMENT();
     applyFragmentClip();
     vec4 color = semanticColorToLinear(fragColor);
 #ifdef DVZ_SCENE_OCCLUSION
@@ -27,4 +25,7 @@ void main()
         discard;
     outAccum = sceneWboitAccum(color);
     outWeight = sceneWboitWeight(color.a);
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl). The test runs
+    // last, after every derivative and implicit-LOD sample (PA5).
+    DVZ_POLAR_CLIP_FRAGMENT();
 }

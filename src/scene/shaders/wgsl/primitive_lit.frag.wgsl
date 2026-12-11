@@ -8,10 +8,15 @@ struct FragmentIn {
     @location(2) world_position: vec3f,
     @location(3) camera_position: vec3f,
     @location(4) depth: f32,
+//#polar     @builtin(position) dvz_polar_position: vec4f,
 }
 
+//#polar-include "polar_clip.wgsl"
 @fragment
 fn main(input: FragmentIn) -> @location(0) vec4f {
+//#polar     if (!dvz_polar_inside(input.dvz_polar_position.xy)) {
+//#polar         discard;
+//#polar     }
     let color = evaluate_scene_material(
         input.color, input.normal, input.world_position, input.camera_position);
     return vec4f(color.rgb, scene_opaque_alpha(color.a));

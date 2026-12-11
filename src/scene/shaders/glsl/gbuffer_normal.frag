@@ -2,6 +2,7 @@
 
 #include "common.glsl"
 #include "scene_material.glsl"
+#include "polar_clip.glsl"
 
 layout(location = 0) in vec4 fragColor;
 layout(location = 1) in vec3 fragNormal;
@@ -28,4 +29,7 @@ void main()
 
     // Retain the complete producer interface until primitive capture gets its own vertex shader.
     outDepth.x += (length(fragCameraPos) + fragDepth) * 0.0;
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl). The test runs
+    // last, after every derivative and implicit-LOD sample (PA5).
+    DVZ_POLAR_CLIP_FRAGMENT();
 }

@@ -124,6 +124,12 @@ wasm-scene-smoke: wasm-scene-build webgpu-data-check webgpu-input-check
 
 shader-abi-check:
     @python3 tools/check_scene_shader_abi.py
+    @python3 tools/check_polar_shaders.py --no-naga
+#
+
+# Polar clip fragments: GLSL ordering plus naga validation of the polar and default WGSL variants.
+polar-shader-check:
+    @python3 tools/check_polar_shaders.py
 #
 
 scene-visual-boundary-check:

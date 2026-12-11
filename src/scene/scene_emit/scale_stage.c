@@ -47,6 +47,7 @@
 #include "_scene.h"
 #include "_scene_resource_key.h"
 #include "core/axis_scale_internal.h"
+#include "core/coord_transform_internal.h"
 #include "core/panel_layout_internal.h"
 #include "frame_plan/emit.h"
 #include "frame_plan/frame_plan.h"
@@ -185,6 +186,35 @@ bool _scene_scale_stage_attach_supported(const DvzVisual* visual)
 
 
 /**
+ * Return whether the color fragments of a visual descriptor kind all have a polar clip variant.
+ *
+ * Keep this in sync with _scene_builtin_shader_polar_clip(): the 2D families below select only
+ * fragments from that list, in every color pass a POLAR panel can plan.
+ *
+ * @param kind the lowered visual descriptor kind
+ * @return whether the kind can draw clipped on a POLAR panel
+ */
+static bool _polar_clip_desc_kind(DvzSceneVisualDescKind kind)
+{
+    switch (kind)
+    {
+    case DVZ_SCENE_VISUAL_DESC_POINT:
+    case DVZ_SCENE_VISUAL_DESC_PIXEL:
+    case DVZ_SCENE_VISUAL_DESC_MARKER:
+    case DVZ_SCENE_VISUAL_DESC_SEGMENT:
+    case DVZ_SCENE_VISUAL_DESC_PATH:
+    case DVZ_SCENE_VISUAL_DESC_PRIMITIVE:
+    case DVZ_SCENE_VISUAL_DESC_IMAGE:
+    case DVZ_SCENE_VISUAL_DESC_GLYPH:
+        return true;
+    default:
+        return false;
+    }
+}
+
+
+
+/**
  * Return why a projected panel refuses an attachment's family, or NULL.
  *
  * @param panel the panel
@@ -197,6 +227,18 @@ _projected_refusal(const DvzPanel* panel, const DvzPanelAttach* attach, const Dv
 {
     if (!_panel_projected(panel) || visual->ops == NULL)
         return NULL;
+    // A DATA draw on a POLAR panel discards outside the drawn region in its polar clip fragment.
+    // Visual types whose fragments have no polar variant, and depth peeling, are refused here,
+    // before draw planning, so the frame keeps its planned draws (PA1).
+    if (_panel_attach_polar_clipped(panel, attach))
+    {
+        DvzVisualLowering lowering = {0};
+        if (_scene_visual_lowering_resolve(visual, &lowering) &&
+            !_polar_clip_desc_kind(lowering.desc_kind))
+            return "has no polar clip shader for its visual type";
+        if (!_scene_attach_paints(visual, attach) && visual->alpha_mode == DVZ_ALPHA_DEPTH_PEEL)
+            return "uses depth peeling, which has no polar clip shader; use WBOIT or blending";
+    }
     // DATA interpolation needs a family that tessellates its edges; the others only have chords.
     if (attach->coord_space == DVZ_VISUAL_COORD_DATA &&
         attach->interpolation == DVZ_COORD_INTERPOLATION_DATA &&

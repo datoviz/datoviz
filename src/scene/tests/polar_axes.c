@@ -38,6 +38,7 @@
 #include "core/axis_scale_internal.h"
 #include "core/coord_transform_internal.h"
 #include "core/generated_visual_policy.h"
+#include "query/internal.h"
 #include "shaders/_shader_registry.h"
 #include "datoviz/controller/panzoom.h"
 #include "datoviz/input/router.h"
@@ -648,6 +649,314 @@ static int test_polar_lit_fill_emits(TstContext* suite, const TstCase* item)
     AT(_scene_builtin_shader_polar_clip(DVZ_SCENE_BUILTIN_SHADER_WBOIT_ACCUM_LIT));
     AT(_scene_builtin_shader_polar_clip(DVZ_SCENE_BUILTIN_SHADER_POINT_DEPTH_CUE));
     dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/* PA1: one DATA attachment on a POLAR panel, next to a Cartesian panel. */
+typedef enum
+{
+    PA_FRAG_SPLAT,
+    PA_FRAG_SPLAT_WBOIT,
+    PA_FRAG_TEXTURED_MESH,
+    PA_FRAG_PRIMITIVE_PEEL,
+    PA_FRAG_MESH_PRIMITIVE,
+    PA_FRAG_PRIMITIVE_WBOIT,
+    PA_FRAG_POINT_WBOIT,
+    PA_FRAG_POINT_EDL,
+    PA_FRAG_PRIMITIVE_AO,
+    PA_FRAG_PRIMITIVE_OCCLUDED,
+    PA_FRAG_COUNT,
+} PaFragCase;
+
+
+static DvzVisual* _pa_frag_visual(DvzScene* scene, PaFragCase kind)
+{
+    const vec3 tri[3] = {{0.2f, 0.2f, 0}, {1.4f, 0.9f, 0}, {2.6f, 0.5f, 0}};
+    const DvzColor green[3] = {{0, 255, 0, 255}, {0, 255, 0, 255}, {0, 255, 0, 255}};
+    DvzVisual* v = NULL;
+    switch (kind)
+    {
+    case PA_FRAG_SPLAT:
+    case PA_FRAG_SPLAT_WBOIT:
+    {
+        v = dvz_splat(scene, 0);
+        const vec2 sigma[3] = {{4, 4}, {4, 4}, {4, 4}};
+        const float angle[3] = {0, 0, 0};
+        if (dvz_visual_set_data(v, "position", tri, 3) != DVZ_OK ||
+            dvz_visual_set_data(v, "color", green, 3) != DVZ_OK ||
+            dvz_visual_set_data(v, "sigma", sigma, 3) != DVZ_OK ||
+            dvz_visual_set_data(v, "angle", angle, 3) != DVZ_OK)
+            return NULL;
+        if (kind == PA_FRAG_SPLAT_WBOIT && dvz_visual_set_alpha_mode(v, DVZ_ALPHA_WBOIT) != DVZ_OK)
+            return NULL;
+        return v;
+    }
+    case PA_FRAG_TEXTURED_MESH:
+    case PA_FRAG_MESH_PRIMITIVE:
+    {
+        v = dvz_mesh(scene, 0);
+        const vec2 uv[3] = {{0, 0}, {1, 0}, {0, 1}};
+        const vec3 normal[3] = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}};
+        if (dvz_visual_set_data(v, "position", tri, 3) != DVZ_OK ||
+            dvz_visual_set_data(v, "color", green, 3) != DVZ_OK ||
+            dvz_visual_set_data(v, "normal", normal, 3) != DVZ_OK)
+            return NULL;
+        if (kind == PA_FRAG_MESH_PRIMITIVE)
+            return v;
+        uint8_t pixels[2 * 2 * 4];
+        memset(pixels, 200, sizeof(pixels));
+        DvzSampledFieldDesc fd = dvz_sampled_field_desc();
+        fd.semantic = DVZ_FIELD_SEMANTIC_COLOR;
+        fd.color_role = DVZ_COLOR_ROLE_LINEAR_COLOR;
+        fd.width = 2;
+        fd.height = 2;
+        DvzSampledField* field = dvz_sampled_field(scene, &fd);
+        DvzFieldDataView view = dvz_field_data_view();
+        view.data = pixels;
+        view.bytes_per_row = 2 * 4;
+        view.rows_per_image = 2;
+        if (field == NULL || dvz_sampled_field_set_data(field, &view) != DVZ_OK ||
+            dvz_visual_set_data(v, "texcoords", uv, 3) != DVZ_OK ||
+            dvz_visual_set_field(v, "texture", field) != DVZ_OK)
+            return NULL;
+        return v;
+    }
+    case PA_FRAG_PRIMITIVE_PEEL:
+    case PA_FRAG_PRIMITIVE_WBOIT:
+    {
+        v = dvz_primitive(scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+        DvzColor c[3] = {{0, 255, 0, 128}, {0, 255, 0, 128}, {0, 255, 0, 128}};
+        if (dvz_visual_set_data(v, "position", tri, 3) != DVZ_OK ||
+            dvz_visual_set_data(v, "color", c, 3) != DVZ_OK ||
+            dvz_visual_set_alpha_mode(
+                v, kind == PA_FRAG_PRIMITIVE_PEEL ? DVZ_ALPHA_DEPTH_PEEL : DVZ_ALPHA_WBOIT) !=
+                DVZ_OK)
+            return NULL;
+        return v;
+    }
+    case PA_FRAG_PRIMITIVE_AO:
+    case PA_FRAG_PRIMITIVE_OCCLUDED:
+    {
+        v = dvz_primitive(scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+        const vec3 normal[3] = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}};
+        if (dvz_visual_set_data(v, "position", tri, 3) != DVZ_OK ||
+            dvz_visual_set_data(v, "normal", normal, 3) != DVZ_OK ||
+            dvz_visual_set_data(v, "color", green, 3) != DVZ_OK)
+            return NULL;
+        if (kind == PA_FRAG_PRIMITIVE_OCCLUDED &&
+            (dvz_visual_set_scene_occluder(v, true) != DVZ_OK ||
+             dvz_visual_set_scene_occluded(v, true) != DVZ_OK))
+            return NULL;
+        return v;
+    }
+    case PA_FRAG_POINT_WBOIT:
+    case PA_FRAG_POINT_EDL:
+    {
+        v = dvz_point(scene, 0);
+        const float size[3] = {8, 8, 8};
+        if (dvz_visual_set_data(v, "position", tri, 3) != DVZ_OK ||
+            dvz_visual_set_data(v, "size", size, 3) != DVZ_OK ||
+            dvz_visual_set_data(v, "color", green, 3) != DVZ_OK)
+            return NULL;
+        if (kind == PA_FRAG_POINT_WBOIT && dvz_visual_set_alpha_mode(v, DVZ_ALPHA_WBOIT) != DVZ_OK)
+            return NULL;
+        return v;
+    }
+    default:
+        return NULL;
+    }
+}
+
+
+/* Emit one frame with the color attachments WBOIT and depth peeling need. */
+static int _pa_emit_oit(DvzFigure* figure, DvzSceneShaderFormat format)
+{
+    DvzDiagnosticReport report = {0};
+    dvz_diagnostic_report_init(&report);
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.supports_color_blending = true;
+    caps.max_color_attachments = 4;
+    caps.render_target_format_rgba16float = true;
+    caps.render_target_format_r16float = true;
+    caps.supports_render_target_sampling = true;
+    DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+    cfg.user_scale = PA_USER_SCALE;
+    cfg.shader_format = format;
+    DvzSceneFrameArtifact* artifact = dvz_figure_emit_frame(figure, &caps, &report, &cfg);
+    for (uint32_t i = 0; artifact == NULL && i < report.count; i++)
+        log_error("emission diagnostic: %s", report.messages[i]);
+    AT(artifact != NULL);
+    dvz_scene_frame_artifact_destroy(artifact);
+    return 0;
+}
+
+
+static int test_polar_unsupported_fragments(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    // Splats, textured meshes and depth peeling have no polar clip fragment: they are refused
+    // per attachment before planning. The other cases draw with polar clip variants.
+    const bool refused[PA_FRAG_COUNT] = {
+        [PA_FRAG_SPLAT] = true,
+        [PA_FRAG_SPLAT_WBOIT] = true,
+        [PA_FRAG_TEXTURED_MESH] = true,
+        [PA_FRAG_PRIMITIVE_PEEL] = true,
+    };
+    for (uint32_t kind = 0; kind < PA_FRAG_COUNT; kind++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 800, 400, 0);
+        DvzPanel* cart = dvz_panel(figure, &(DvzPanelDesc){0, 0, 0.5f, 1});
+        DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.5f, 0, 0.5f, 1});
+        AT(_pa_view(panel, 0.0, 2 * PA_PI, 0.0, 1.0) == 0);
+        DvzCoordTransformDesc polar = _pa_polar(0.0, 1.0, NAN);
+        AT(dvz_panel_set_coord_transform(panel, &polar) == DVZ_OK);
+        AT(dvz_panel_polar_axes(panel) != NULL);
+        DvzVisual* v = _pa_frag_visual(scene, (PaFragCase)kind);
+        AT(v != NULL);
+        AT(dvz_visual_set_query_capabilities(v, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+        DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+        attach.interpolation = DVZ_COORD_INTERPOLATION_CHORD;
+        AT(dvz_panel_add_visual(panel, v, &attach) == DVZ_OK);
+        if (kind == PA_FRAG_POINT_EDL)
+        {
+            DvzEdlDesc edl = dvz_edl_desc();
+            AT(dvz_panel_set_edl(panel, &edl) == DVZ_OK);
+        }
+        if (kind == PA_FRAG_PRIMITIVE_AO)
+        {
+            DvzAoDesc ao = dvz_ao_desc();
+            AT(dvz_panel_set_ao(panel, &ao) == DVZ_OK);
+        }
+        DvzVisual* points = dvz_point(scene, 0);
+        const vec3 ppos[1] = {{0.5f, 0.5f, 0}};
+        const float size[1] = {8.0f};
+        const DvzColor pcolor[1] = {{255, 0, 0, 255}};
+        AT(dvz_visual_set_data(points, "position", ppos, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(points, "size", size, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(points, "color", pcolor, 1) == DVZ_OK);
+        AT(dvz_panel_add_visual(cart, points, NULL) == DVZ_OK);
+        // Native GLSL, then WGSL. On any panel, EDL with paths has no WGSL surface-depth path
+        // variant and the AO surface capture has no WGSL shaders (gaps outside polar), so
+        // those two cases emit GLSL only.
+        for (uint32_t f = 0; f < 3; f++)
+        {
+            AT(_pa_emit_oit(figure, DVZ_SCENE_SHADER_FORMAT_GLSL) == 0);
+            if (kind != PA_FRAG_POINT_EDL && kind != PA_FRAG_PRIMITIVE_AO)
+                AT(_pa_emit_oit(figure, DVZ_SCENE_SHADER_FORMAT_WGSL) == 0);
+        }
+        DvzCoordAttachState state = {.struct_size = sizeof(state)};
+        AT(dvz_panel_visual_coord_state(panel, v, &state));
+        DvzQueryRequest request = dvz_query_request();
+        const bool routed = _dvz_scene_query_family_ops_for_attach(panel, v, NULL, &request);
+        log_info(
+            "PA1 fragment case %u: status %u, supported %d, query routed %d", kind, state.status,
+            dvz_panel_visual_coord_supported(panel, v), routed);
+        if (refused[kind])
+        {
+            AT(state.status == DVZ_COORD_ATTACH_UNSUPPORTED);
+            AT(!dvz_panel_visual_coord_supported(panel, v));
+            AT(!routed);
+        }
+        else
+        {
+            AT(state.status == DVZ_COORD_ATTACH_DRAWN);
+            AT(dvz_panel_visual_coord_supported(panel, v));
+        }
+        if (kind == PA_FRAG_PRIMITIVE_PEEL)
+        {
+            // Back to blending: the same attachment draws again with a polar clip variant.
+            AT(dvz_visual_set_alpha_mode(v, DVZ_ALPHA_BLENDED) == DVZ_OK);
+            AT(_pa_emit_oit(figure, DVZ_SCENE_SHADER_FORMAT_GLSL) == 0);
+            AT(dvz_panel_visual_coord_state(panel, v, &state));
+            AT(state.status == DVZ_COORD_ATTACH_DRAWN);
+        }
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+static uint32_t _pa_count(const char* text, const char* needle)
+{
+    uint32_t n = 0;
+    for (const char* p = strstr(text, needle); p != NULL; p = strstr(p + 1, needle))
+        n++;
+    return n;
+}
+
+
+/* Every polar clip fragment with a WGSL source builds polar and default runtime variants: the
+ * polar one tests the region and declares the viewport once, the default one has no polar code.
+ * DVZ_POLAR_WGSL_DUMP=<dir> writes them for tools/check_polar_shaders.py --runtime-dir. */
+static int test_polar_wgsl_variants(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const char* dump = getenv("DVZ_POLAR_WGSL_DUMP");
+    const char* done[64] = {0};
+    uint32_t done_count = 0;
+    uint32_t without_wgsl = 0;
+    for (uint32_t s = 0; s < (uint32_t)DVZ_SCENE_BUILTIN_SHADER_COUNT; s++)
+    {
+        DvzSceneBuiltinShader shader = (DvzSceneBuiltinShader)s;
+        if (!_scene_builtin_shader_polar_clip(shader))
+            continue;
+        const char* key = _builtin_shader_resource_key(shader, true);
+        bool seen = false;
+        for (uint32_t i = 0; i < done_count; i++)
+            seen = seen || strcmp(done[i], key) == 0;
+        if (seen)
+            continue;
+        AT(done_count < DVZ_ARRAY_COUNT(done));
+        done[done_count++] = key;
+        const char* wgsl = _builtin_shader_wgsl(shader, true);
+        if (wgsl == NULL)
+        {
+            // Only the AO surface capture has no WGSL source at all.
+            AT(strcmp(key, "gbuffer_normal_frag") == 0);
+            without_wgsl++;
+            continue;
+        }
+        for (uint32_t v = 0; v < 4; v++)
+        {
+            const bool polar = (v & 1) != 0;
+            const bool legacy = (v & 2) != 0;
+            char* text = _shader_wgsl_variant(wgsl, legacy, legacy, polar);
+            AT(text != NULL);
+            AT(_pa_count(text, "struct Viewport {") <= 1);
+            if (polar)
+            {
+                AT(strstr(text, "dvz_polar_inside(") != NULL);
+                AT(strstr(text, "polar_affine") != NULL);
+            }
+            else
+            {
+                AT(strstr(text, "dvz_polar") == NULL);
+                AT(strstr(text, "polar_affine") == NULL);
+            }
+            if (dump != NULL)
+            {
+                char path[1024];
+                dvz_snprintf(
+                    path, sizeof(path), "%s/%s.%s%s.wgsl", dump, key,
+                    polar ? "polar" : "default", legacy ? "_legacy_alpha1" : "");
+                FILE* fp = fopen(path, "wb");
+                AT(fp != NULL);
+                fwrite(text, 1, strlen(text), fp);
+                fclose(fp);
+            }
+            dvz_free(text);
+        }
+    }
+    log_info(
+        "polar WGSL variants: %u polar fragments, %u without WGSL", done_count, without_wgsl);
+    AT(done_count >= 30);
+    AT(without_wgsl == 1);
     return 0;
 }
 
@@ -2684,6 +2993,8 @@ int test_scene_polar_axes(TstSuite* suite)
     TST_CASE(test_polar_guides_log);
     TST_CASE(test_polar_guides_lifecycle);
     TST_CASE(test_polar_lit_fill_emits);
+    TST_CASE(test_polar_unsupported_fragments);
+    TST_CASE(test_polar_wgsl_variants);
     TST_CASE(test_polar_text_unclipped_route);
     TST_CASE(test_polar_fill_wedges);
     TST_CASE(test_polar_parity_samples);

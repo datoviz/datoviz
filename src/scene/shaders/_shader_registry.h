@@ -180,6 +180,9 @@ char* _shader_glsl_variant(const char* glsl, const char* defines);
 
 void _shader_glsl_variant_destroy(char* glsl);
 
+char* _shader_wgsl_variant(
+    const char* wgsl, bool legacy_srgb_blend, bool opaque_alpha_one, bool polar_clip);
+
 const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bool fragment);
 
 const char* _builtin_shader_glsl(DvzSceneBuiltinShader shader, bool fragment);
