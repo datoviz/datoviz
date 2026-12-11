@@ -594,10 +594,23 @@ static bool _composition_graph_realize_product(
     const DvzRenderProductKind kind = _composition_graph_product_kind(snapshot, product_id);
     const DvzSceneWorkBinding* attachment =
         _composition_graph_product_attachment(snapshot, product_id);
+    const DvzSceneResolvedPass* producer =
+        _composition_graph_product_producer(snapshot, product_id);
+    // Multisample scene color that a later ordered paint pass continues before one resolve.
+    const bool multisample_color =
+        kind == DVZ_RENDER_PRODUCT_SCENE_COLOR && producer != NULL && producer->sample_count > 1 &&
+        producer->resolve_policy == DVZ_RENDER_PRODUCT_RESOLVE_NONE &&
+        (producer->role == DVZ_FRAME_PLAN_RENDER_PASS_OPAQUE ||
+         producer->role == DVZ_FRAME_PLAN_RENDER_PASS_TRANSPARENT_BLEND);
+    // The pass that ends that chain resolves into a new single-sample product.
+    const bool resolving_continuation =
+        kind == DVZ_RENDER_PRODUCT_SCENE_COLOR && producer != NULL && producer->sample_count > 1 &&
+        producer->resolve_policy == DVZ_RENDER_PRODUCT_RESOLVE_LINEAR_COLOR &&
+        producer->role != DVZ_FRAME_PLAN_RENDER_PASS_OPAQUE;
     if (attachment != NULL && attachment->load == DVZ_SCENE_ATTACHMENT_LOAD_LOAD &&
         attachment->load_source_ref_kind == DVZ_SCENE_RESOURCE_REF_PRODUCT &&
         attachment->load_source_product_id.value != 0 &&
-        attachment->load_source_product_id.value != product_id.value)
+        attachment->load_source_product_id.value != product_id.value && !resolving_continuation)
     {
         if (!_composition_graph_realize_product(
                 plan, snapshot, draft, attachment->load_source_product_id, report) ||
@@ -622,11 +635,21 @@ static bool _composition_graph_realize_product(
     resource.sample_count = 1;
     resource.usage_flags = _composition_graph_product_usage(snapshot, product_id);
     resource.lifetime = DVZ_FRAME_GRAPH_RESOURCE_LIFETIME_PER_FRAME;
-    const DvzSceneResolvedPass* producer =
-        _composition_graph_product_producer(snapshot, product_id);
     if (producer != NULL)
         resource.sample_count = producer->sample_count;
-    if (kind == DVZ_RENDER_PRODUCT_SCENE_COLOR)
+    if (multisample_color)
+    {
+        // Same transient as the single-pass MSAA color: target format, attachment usage only.
+        resource.format = 0;
+        resource.usage_flags = DVZ_FRAME_GRAPH_RESOURCE_USAGE_COLOR_ATTACHMENT |
+                               DVZ_FRAME_GRAPH_RESOURCE_USAGE_COPY_SRC;
+        if (!_scene_resource_key_panel_graph(
+                snapshot->panel_id, "msaa.color", resource.id, sizeof(resource.id)))
+            return _composition_graph_report(
+                report, "panel %s product %" PRIu32 " resource key is truncated",
+                snapshot->panel_id, product_id.value);
+    }
+    else if (kind == DVZ_RENDER_PRODUCT_SCENE_COLOR)
     {
         if (_composition_graph_has_presentation(snapshot))
         {
@@ -925,20 +948,36 @@ static bool _composition_graph_add_attachment(
         return _composition_graph_report(
             report, "panel %s pass %u attachment has no realized resource", snapshot->panel_id,
             resolved->id.value);
+    uint32_t resource_index = 0;
+    if (!_composition_graph_realization(
+            draft, binding->ref_kind, binding->product_id, binding->scratch_id, &resource_index))
+        return _composition_graph_report(
+            report, "panel %s pass %u attachment has no realization", snapshot->panel_id,
+            resolved->id.value);
+    const bool multisample_resource = plan->graph_resources[resource_index].sample_count > 1;
+    const char* load_resource_id = NULL;
     if (binding->load == DVZ_SCENE_ATTACHMENT_LOAD_LOAD)
     {
-        uint32_t resource_index = 0;
         uint32_t load_source_index = 0;
         if (!_composition_graph_realization(
-                draft, binding->ref_kind, binding->product_id, binding->scratch_id,
-                &resource_index) ||
-            !_composition_graph_realization(
                 draft, binding->load_source_ref_kind, binding->load_source_product_id,
-                binding->load_source_scratch_id, &load_source_index) ||
-            resource_index != load_source_index)
+                binding->load_source_scratch_id, &load_source_index))
             return _composition_graph_report(
                 report, "panel %s pass %u attachment load source is not physically aliased",
                 snapshot->panel_id, resolved->id.value);
+        // A resolving continuation loads the multisample source product and resolves it into
+        // its own single-sample output product (ordered paint ending an MSAA chain).
+        const DvzFrameGraphResource* load_source = &plan->graph_resources[load_source_index];
+        const bool continuation =
+            !binding->depth_attachment && resolved->sample_count > 1 &&
+            resolved->resolve_policy == DVZ_RENDER_PRODUCT_RESOLVE_LINEAR_COLOR &&
+            load_source->sample_count == resolved->sample_count && !multisample_resource;
+        if (resource_index != load_source_index && !continuation)
+            return _composition_graph_report(
+                report, "panel %s pass %u attachment load source is not physically aliased",
+                snapshot->panel_id, resolved->id.value);
+        if (continuation)
+            load_resource_id = load_source->id;
     }
     DvzFrameGraphAttachment attachment = {0};
     dvz_strlcpy(attachment.resource_id, resource_id, sizeof(attachment.resource_id));
@@ -949,7 +988,16 @@ static bool _composition_graph_add_attachment(
         attachment.clear_color[i] = binding->clear_value[i];
     attachment.clear_depth = binding->clear_value[0];
 
-    if (!binding->depth_attachment && resolved->sample_count > 1 &&
+    if (load_resource_id != NULL)
+    {
+        dvz_strlcpy(
+            attachment.resolve_resource_id, attachment.resource_id,
+            sizeof(attachment.resolve_resource_id));
+        attachment.resolve_mode = VK_RESOLVE_MODE_AVERAGE_BIT;
+        dvz_strlcpy(attachment.resource_id, load_resource_id, sizeof(attachment.resource_id));
+    }
+    else if (
+        !binding->depth_attachment && resolved->sample_count > 1 && !multisample_resource &&
         resolved->provider != DVZ_SCENE_WORK_PROVIDER_SURFACE_CAPTURE)
     {
         if (binding->load == DVZ_SCENE_ATTACHMENT_LOAD_LOAD)
@@ -1359,9 +1407,11 @@ static bool _composition_graph_materialize_products_with_map(
         for (uint32_t j = 0; j < plan->product_count; j++)
             if (plan->products[j].id.value == source_global_id.value)
                 source = &plan->products[j];
-        const bool resolved = source != NULL && source->sample_count > 1 &&
-                              resource->sample_count == 1 &&
-                              producer->provider == DVZ_SCENE_WORK_PROVIDER_SURFACE_RESOLVE;
+        const bool resolved =
+            source != NULL && source->sample_count > 1 && resource->sample_count == 1 &&
+            (producer->provider == DVZ_SCENE_WORK_PROVIDER_SURFACE_RESOLVE ||
+             (kind == DVZ_RENDER_PRODUCT_SCENE_COLOR &&
+              producer->resolve_policy == DVZ_RENDER_PRODUCT_RESOLVE_LINEAR_COLOR));
         const bool presentation = kind == DVZ_RENDER_PRODUCT_PRESENTATION_COLOR;
         const bool target_backed = resource->kind == DVZ_FRAME_GRAPH_RESOURCE_EXTERNAL_TARGET;
         const bool coverage = kind == DVZ_RENDER_PRODUCT_SURFACE_COVERAGE;

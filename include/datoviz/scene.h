@@ -729,6 +729,19 @@ DVZ_EXPORT DvzMsaaDesc dvz_msaa_desc(void);
 
 
 /**
+ * Return the render scopes that panel MSAA covers in this build.
+ *
+ * Adapters can test `DVZ_MSAA_SCOPE_SOURCE_PAINT` before they advertise antialiased fills for
+ * panels that use `DVZ_PANEL_PAINT_ORDER_SOURCE`. A panel still renders single-sample when it
+ * uses WBOIT, depth peeling, EDL or depth-tested blending, or when the runtime supports only one
+ * sample; panel emission reports a warning in those cases.
+ *
+ * @return bit mask of `DvzMsaaScope` flags
+ */
+DVZ_EXPORT uint32_t dvz_msaa_supported_scopes(void);
+
+
+/**
  * Return the default panel descriptor.
  *
  * @return full-figure panel descriptor
@@ -1557,7 +1570,10 @@ DVZ_EXPORT DvzResult dvz_panel_set_edl(DvzPanel* panel, const DvzEdlDesc* desc);
  * Configure internal multisample antialiasing for one panel.
  *
  * The panel renders opaque scene color/depth into transient multisample attachments and resolves
- * into the figure target. Pass NULL or a descriptor with enabled=false to disable MSAA.
+ * into the figure target. With `DVZ_PANEL_PAINT_ORDER_SOURCE`, the ordered paint pass draws into
+ * the same multisample color target without alpha-to-coverage, and the color resolves before
+ * overlays such as axis text and legends. Pass NULL or a descriptor with enabled=false to disable
+ * MSAA.
  *
  * @param panel the panel
  * @param desc MSAA descriptor, or NULL to disable

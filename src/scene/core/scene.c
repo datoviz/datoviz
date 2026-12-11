@@ -825,6 +825,17 @@ DvzMsaaDesc dvz_msaa_desc(void)
 }
 
 
+/**
+ * Return the render scopes that panel MSAA covers in this build.
+ *
+ * @return bit mask of `DvzMsaaScope` flags
+ */
+uint32_t dvz_msaa_supported_scopes(void)
+{
+    return (uint32_t)DVZ_MSAA_SCOPE_OPAQUE | (uint32_t)DVZ_MSAA_SCOPE_SOURCE_PAINT;
+}
+
+
 DvzEdlDesc dvz_edl_desc(void)
 {
     return (DvzEdlDesc){

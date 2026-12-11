@@ -362,6 +362,43 @@ static bool _surface_pair_compatible(
 
 
 
+/**
+ * Return whether a pass writes the samples of a multisample source product only to resolve them
+ * into the resolved product it produces (the pass that ends an MSAA color chain).
+ */
+static bool _pass_resolves_continued_samples(
+    const DvzFramePlan* plan, const DvzFrameGraphPass* pass, uint32_t pass_index,
+    uint32_t resource_index)
+{
+    ANN(plan);
+    ANN(pass);
+    const char* resource_id = plan->graph_resources[resource_index].id;
+    for (uint32_t i = 0; i < plan->product_count; i++)
+    {
+        const DvzRenderProductContract* product = &plan->products[i];
+        if (product->producer_pass_index != pass_index ||
+            product->sample_domain != DVZ_RENDER_PRODUCT_SAMPLES_RESOLVED ||
+            product->resource_index >= plan->graph_resource_count)
+            continue;
+        uint32_t source_index = 0;
+        if (!_product_index(plan, product->source_product_id, &source_index) ||
+            plan->products[source_index].resource_index != resource_index ||
+            plan->products[source_index].sample_domain != DVZ_RENDER_PRODUCT_SAMPLES_MULTISAMPLE)
+            continue;
+        const char* resolved_id = plan->graph_resources[product->resource_index].id;
+        for (uint32_t j = 0; j < pass->color_attachment_count; j++)
+        {
+            const DvzFrameGraphAttachment* attachment = &pass->color_attachments[j];
+            if (strcmp(attachment->resource_id, resource_id) == 0 &&
+                strcmp(attachment->resolve_resource_id, resolved_id) == 0)
+                return true;
+        }
+    }
+    return false;
+}
+
+
+
 static bool _resolve_policy_valid(const DvzRenderProductContract* product)
 {
     ANN(product);
@@ -1288,6 +1325,9 @@ bool dvz_frame_plan_products_validate(const DvzFramePlan* plan, DvzDiagnosticRep
                 producers += product->producer_pass_index == pass_index ? 1 : 0;
                 consumers += _product_has_consumer(plan, product, pass_index) ? 1 : 0;
             }
+            if (_frame_plan_graph_pass_writes_resource(pass, resource_id) && producers == 0 &&
+                _pass_resolves_continued_samples(plan, pass, pass_index, resource_index))
+                producers = 1;
             if (_frame_plan_graph_pass_writes_resource(pass, resource_id) && producers != 1)
             {
                 _frame_plan_graph_report(

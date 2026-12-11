@@ -1448,7 +1448,10 @@ int test_scene_panel_bounds_overlay_emit_runtime(TstContext* suite, const TstCas
     DvzDiagnosticReport report;
     dvz_diagnostic_report_init(&report);
     DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
-    AT(dvz_diagnostic_report_count(&report) == 0);
+    // The depth-tested bounds overlay keeps the panel single-sample, which emission reports.
+    AT(dvz_diagnostic_report_error_count(&report) == 0);
+    AT(dvz_diagnostic_report_count(&report) == 1);
+    AT(strstr(dvz_diagnostic_report_get(&report, 0), "falls back to single-sample") != NULL);
     ANN(stream);
     AT(_stream_has_render_pipeline_label_part(stream, "_pipe_segmentg_blend_depth"));
     AT(_stream_has_render_pipeline_label_part(stream, "_pipe_segmentg_blend_depth_gt_depth"));

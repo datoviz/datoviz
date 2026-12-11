@@ -36,6 +36,7 @@ int test_scene(TstSuite* suite)
     test_scene_axis_scale(suite);
     test_scene_axis_minor(suite);
     test_scene_axis_style(suite);
+    test_scene_source_msaa(suite);
     test_scene_coord_foundation(suite);
     test_scene_axes_twin(suite);
     test_scene_fly(suite);

@@ -962,6 +962,10 @@ typedef struct
 {
     const DvzPanelRenderPlan* render_plan;
     uint32_t opaque_samples;
+    // Sample count of the ordered paint passes that continue the opaque multisample target.
+    uint32_t paint_samples;
+    // Whether the current multisample color pass resolves; false while ordered paint continues.
+    bool color_resolves;
     bool effective_edl;
     bool forward_depth_written;
 } CompositionWorkContext;
@@ -994,13 +998,20 @@ static bool _composition_declare_work(
     pass->coordinate_space = DVZ_RENDER_PRODUCT_COORDINATES_PANEL_LOCAL;
     pass->viewport_panel_local = true;
     pass->scissor_panel_local = true;
-    pass->sample_count =
-        pass->role == DVZ_FRAME_PLAN_RENDER_PASS_OPAQUE
-            ? context->opaque_samples
-            : (pass->role == DVZ_FRAME_PLAN_RENDER_PASS_GBUFFER ? snapshot->effective_sample_count
-                                                                : 1);
+    // Ordered 2D paint continues the opaque multisample color target without alpha-to-coverage.
+    // Only the last pass of that chain resolves, before any overlay pass.
+    const bool paint_msaa = context->paint_samples > 1 &&
+                            technique->id == DVZ_SCENE_TECHNIQUE_PAINT_COMPOSITE &&
+                            pass->role == DVZ_FRAME_PLAN_RENDER_PASS_TRANSPARENT_BLEND;
+    pass->sample_count = pass->role == DVZ_FRAME_PLAN_RENDER_PASS_OPAQUE
+                             ? context->opaque_samples
+                             : (pass->role == DVZ_FRAME_PLAN_RENDER_PASS_GBUFFER
+                                    ? snapshot->effective_sample_count
+                                    : (paint_msaa ? context->paint_samples : 1));
     pass->resolve_policy = DVZ_RENDER_PRODUCT_RESOLVE_NONE;
-    if (pass->role == DVZ_FRAME_PLAN_RENDER_PASS_OPAQUE && context->opaque_samples > 1)
+    if (((pass->role == DVZ_FRAME_PLAN_RENDER_PASS_OPAQUE && context->opaque_samples > 1) ||
+         paint_msaa) &&
+        context->color_resolves)
         pass->resolve_policy = DVZ_RENDER_PRODUCT_RESOLVE_LINEAR_COLOR;
     pass->alpha_to_coverage = (pass->role == DVZ_FRAME_PLAN_RENDER_PASS_OPAQUE ||
                                pass->role == DVZ_FRAME_PLAN_RENDER_PASS_GBUFFER) &&
@@ -1503,12 +1514,30 @@ static bool _composition_expand_all(
         opaque_samples > 1 || _composition_has_technique(snapshot, DVZ_SCENE_TECHNIQUE_WBOIT) ||
         _composition_has_technique(snapshot, DVZ_SCENE_TECHNIQUE_DEPTH_PEEL) ||
         _composition_has_technique(snapshot, DVZ_SCENE_TECHNIQUE_EDL);
+    // Ordered paint joins the multisample target only while it directly continues the opaque
+    // pass; the last technique of that chain resolves the color once.
+    uint32_t chain_begin = UINT32_MAX;
+    uint32_t chain_end = UINT32_MAX;
+    for (uint32_t k = 0; opaque_samples > 1 && k < snapshot->technique_count; k++)
+    {
+        if (snapshot->techniques[k].id != DVZ_SCENE_TECHNIQUE_OPAQUE_SHADING)
+            continue;
+        chain_begin = chain_end = k;
+        while (chain_end + 1 < snapshot->technique_count &&
+               snapshot->techniques[chain_end + 1].id == DVZ_SCENE_TECHNIQUE_PAINT_COMPOSITE)
+            chain_end++;
+        break;
+    }
     for (uint32_t k = 0; k < snapshot->technique_count; k++)
     {
         DvzSceneResolvedTechnique* technique = &snapshot->techniques[k];
         const DvzSceneTechniqueContract* contract = _composition_contract(technique->id);
         if (contract == NULL)
             return false;
+        const bool in_chain = chain_begin != UINT32_MAX && k >= chain_begin && k <= chain_end;
+        context.paint_samples =
+            in_chain && technique->id == DVZ_SCENE_TECHNIQUE_PAINT_COMPOSITE ? opaque_samples : 1;
+        context.color_resolves = !in_chain || k == chain_end;
         if (!_composition_prepare_depth_peel_products(snapshot, technique))
             return false;
         if (technique->id == DVZ_SCENE_TECHNIQUE_PRESENTATION && presentation_required)

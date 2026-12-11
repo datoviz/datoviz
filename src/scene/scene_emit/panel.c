@@ -1493,6 +1493,38 @@ static const DvzSceneMsaaTechniqueState* _scene_composition_msaa_state(
     }
     if (effective <= 1)
         return NULL;
+    bool opaque_pass = false;
+    bool opaque_msaa = false;
+    bool paint_pass = false;
+    bool paint_msaa = false;
+    for (uint32_t i = 0; i < snapshot->pass_count; i++)
+    {
+        const DvzSceneResolvedPass* pass = &snapshot->passes[i];
+        if (pass->role == DVZ_FRAME_PLAN_RENDER_PASS_OPAQUE)
+        {
+            opaque_pass = true;
+            opaque_msaa = opaque_msaa || pass->sample_count > 1;
+        }
+        if (pass->technique_id == DVZ_SCENE_TECHNIQUE_PAINT_COMPOSITE)
+        {
+            paint_pass = true;
+            paint_msaa = paint_msaa || pass->sample_count > 1;
+        }
+    }
+    // Report every single-sample fallback so that a requested MSAA never claims coverage that
+    // the composition did not realize.
+    if (report != NULL && ((opaque_pass && !opaque_msaa) || (paint_pass && !paint_msaa)))
+    {
+        char message[DVZ_SCENE_DIAGNOSTIC_SIZE] = {0};
+        dvz_snprintf(
+            message, sizeof(message),
+            "panel %s MSAA falls back to single-sample for %s because WBOIT, depth peeling, EDL "
+            "or depth-tested blending is active",
+            panel_id != NULL ? panel_id : "?",
+            opaque_pass && !opaque_msaa ? "opaque and paint passes" : "ordered paint passes");
+        (void)dvz_diagnostic_report_add_with_severity(
+            report, DVZ_DIAGNOSTIC_SEVERITY_WARNING, message);
+    }
     *storage = (DvzSceneMsaaTechniqueState){
         .enabled = true,
         .sample_count = effective,

@@ -92,6 +92,14 @@ typedef enum
 } DvzPanelPaintOrder;
 
 
+/** Render scopes that panel MSAA covers in this build, as bit flags. */
+typedef enum
+{
+    DVZ_MSAA_SCOPE_OPAQUE = 0x1,       /**< Opaque scene color and depth. */
+    DVZ_MSAA_SCOPE_SOURCE_PAINT = 0x2, /**< Ordered 2D paint of `DVZ_PANEL_PAINT_ORDER_SOURCE`. */
+} DvzMsaaScope;
+
+
 typedef enum
 {
     DVZ_GRID_SIZE_WEIGHT = 0,
