@@ -34,6 +34,8 @@
 #include "_log.h"
 #include "_scene.h"
 #include "_visual_internal.h"
+#include "annotation/axis_internal.h"
+#include "annotation/prepare_internal.h"
 #include "core/axis_scale_internal.h"
 #include "datoviz/app.h"
 #include "datoviz/canvas.h"
@@ -406,9 +408,11 @@ static int test_axes2_twin_attach(TstContext* suite, const TstCase* item)
     // One binding per visual and panel.
     AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_add_visual(panel, right, NULL) != DVZ_OK);
 
+    // The twin guide changed the reserve: resolve the layout before reading models.
+    (void)_scene_figure_resolve_layouts(figure);
     // Linear twin: no scaled copy, its own model. Twin 200 is primary 5 (same normalized place).
-    const DvzPanelAttach* ar = &panel->visuals[1];
-    const DvzPanelAttach* ah = &panel->visuals[0];
+    const DvzPanelAttach* ar = _panel_visual_attach(panel, right);
+    const DvzPanelAttach* ah = _panel_visual_attach(panel, host);
     AT(_attach_binding_resolved(panel, ar));
     AT(_attach_coord_signature(panel, ar) == 0 && !_attach_scaled(panel, ar));
     DvzMVP mr = {0}, mh = {0};
@@ -556,6 +560,280 @@ static int test_axes2_identity(TstContext* suite, const TstCase* item)
 
 
 /*************************************************************************************************/
+/*  Stage 3: sides                                                                               */
+/*************************************************************************************************/
+
+/* Lay out one figure the way a frame does: layouts, then axis guides and their text. */
+static void _ax2_layout(DvzFigure* figure)
+{
+    (void)_scene_figure_resolve_layouts(figure);
+    _scene_prepare_axis_visuals(figure);
+    (void)_scene_figure_resolve_layouts(figure);
+    _scene_prepare_axis_visuals(figure);
+}
+
+
+/* Panel with labelled primary X and Y axes on a [0, 10] x [0, 10] view. */
+static DvzPanel* _ax2_axes_panel(DvzFigure* figure, DvzPanel* panel)
+{
+    if (panel == NULL)
+        panel = dvz_panel_full(figure);
+    if (panel == NULL || _ax2_view(panel, 0.0) != 0)
+        return NULL;
+    DvzAxis* ax = dvz_panel_axis(panel, DVZ_DIM_X);
+    DvzAxis* ay = dvz_panel_axis(panel, DVZ_DIM_Y);
+    if (ax == NULL || ay == NULL || dvz_axis_set_label(ax, "x") != DVZ_OK ||
+        dvz_axis_set_label(ay, "y") != DVZ_OK)
+        return NULL;
+    return panel;
+}
+
+
+/* Text items of one axis guide, in panel pixels. */
+static uint32_t _ax2_text_items(
+    const DvzAxis* axis, const float** out_pos, const float** out_anchor, const float** out_size)
+{
+    if (axis->text_visual == NULL || !axis->text_visual->visible)
+        return 0;
+    DvzVisualDataView pos = {0}, anchor = {0}, size = {0};
+    if (dvz_visual_data(axis->text_visual, "position", &pos) != 0 ||
+        dvz_visual_data(axis->text_visual, "anchor", &anchor) != 0 ||
+        dvz_visual_data(axis->text_visual, "size", &size) != 0)
+        return 0;
+    // Flat arrays: three floats per position, two per anchor.
+    *out_pos = (const float*)pos.data;
+    *out_anchor = (const float*)anchor.data;
+    *out_size = (const float*)size.data;
+    return pos.item_count;
+}
+
+
+/* dvz_axis_set_side(): sides per dimension, one axis per side, refusals leave the axis as is. */
+static int test_axes2_sides(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* panel = _ax2_axes_panel(figure, NULL);
+    AT(panel != NULL);
+    DvzAxis* ax = dvz_panel_axis(panel, DVZ_DIM_X);
+    DvzAxis* ay = dvz_panel_axis(panel, DVZ_DIM_Y);
+    AT(_axis_resolved_side(ax) == DVZ_AXIS_SIDE_BOTTOM);
+    AT(_axis_resolved_side(ay) == DVZ_AXIS_SIDE_LEFT);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_set_side(NULL, DVZ_AXIS_SIDE_TOP) == DVZ_ERROR);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_set_side(ax, DVZ_AXIS_SIDE_LEFT) == DVZ_ERROR);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_set_side(ay, (DvzAxisSide)9) == DVZ_ERROR);
+    AT(_axis_resolved_side(ax) == DVZ_AXIS_SIDE_BOTTOM);
+
+    // tick_top() and back.
+    AT(dvz_axis_set_side(ax, DVZ_AXIS_SIDE_TOP) == DVZ_OK);
+    AT(_axis_resolved_side(ax) == DVZ_AXIS_SIDE_TOP && _axis_far_side(ax));
+    AT(dvz_axis_set_side(ax, DVZ_AXIS_SIDE_DEFAULT) == DVZ_OK);
+    AT(_axis_resolved_side(ax) == DVZ_AXIS_SIDE_BOTTOM && !_axis_far_side(ax));
+
+    // A twin takes the free side; the two Y axes cannot share a side.
+    DvzAxis* twin = _ax2_twin(panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_DEFAULT);
+    AT(twin != NULL && _axis_resolved_side(twin) == DVZ_AXIS_SIDE_RIGHT);
+    AT(twin->enabled && twin->visual != NULL && twin->grid_visual != NULL);
+    AT(!twin->style.show_grid);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_set_side(ay, DVZ_AXIS_SIDE_RIGHT) == DVZ_ERROR);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_set_side(twin, DVZ_AXIS_SIDE_LEFT) == DVZ_ERROR);
+    AT(_axis_resolved_side(ay) == DVZ_AXIS_SIDE_LEFT);
+    AT(_axis_resolved_side(twin) == DVZ_AXIS_SIDE_RIGHT);
+    AT(_scene_panel_axis_on_side(panel, DVZ_AXIS_SIDE_RIGHT) == twin);
+    AT(_scene_panel_axis_on_side(panel, DVZ_AXIS_SIDE_LEFT) == ay);
+    AT(_scene_panel_axis_on_side(panel, DVZ_AXIS_SIDE_TOP) == NULL);
+
+    // A hidden axis does not hold its side for layout.
+    AT(dvz_axis_set_visible(twin, false) == DVZ_OK);
+    AT(_scene_panel_axis_on_side(panel, DVZ_AXIS_SIDE_RIGHT) == NULL);
+    AT(dvz_axis_set_visible(twin, true) == DVZ_OK);
+
+    // 3D panels have no 2D sides.
+    DvzFigure* f3 = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* p3 = _ax2_axes_panel(f3, NULL);
+    AT(p3 != NULL);
+    DvzPanelView3DDesc v3 = dvz_panel_view3d_desc();
+    AT(dvz_panel_set_view3d_desc(p3, &v3) == DVZ_OK);
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_axis_set_side(dvz_panel_axis(p3, DVZ_DIM_X), DVZ_AXIS_SIDE_TOP) == DVZ_ERROR);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+/* Right and top guides take their band on their own side, their text lies outside the plot on
+ * that side, and a title sits above a top guide. */
+static int test_axes2_side_layout(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* fa = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzFigure* fb = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzFigure* fc = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* pa = _ax2_axes_panel(fa, NULL);
+    DvzPanel* pb = _ax2_axes_panel(fb, NULL);
+    DvzPanel* pc = _ax2_axes_panel(fc, NULL);
+    AT(pa != NULL && pb != NULL && pc != NULL);
+    DvzAxis* twin = _ax2_twin(pb, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT);
+    AT(twin != NULL && dvz_axis_set_label(twin, "right") == DVZ_OK);
+    AT(dvz_panel_set_domain_at(pb, DVZ_DIM_Y, 1, 100.0, 300.0) == DVZ_OK);
+    DvzAxis* top = dvz_panel_axis(pc, DVZ_DIM_X);
+    AT(dvz_axis_set_side(top, DVZ_AXIS_SIDE_TOP) == DVZ_OK);
+    DvzPanelTitleDesc tdesc = dvz_panel_title_desc();
+    tdesc.text = "Title";
+    DvzPanelTitle* title = dvz_panel_title(pc, &tdesc);
+    AT(title != NULL);
+    _ax2_layout(fa);
+    _ax2_layout(fb);
+    _ax2_layout(fc);
+    DvzRect ra = {0}, rb = {0}, rc = {0};
+    AT(dvz_panel_plot_rect_px(pa, &ra) && dvz_panel_plot_rect_px(pb, &rb));
+    AT(dvz_panel_plot_rect_px(pc, &rc));
+    log_info(
+        "axes2 layout: a=(%g %g %g %g) b=(%g %g %g %g) c=(%g %g %g %g)", ra.x, ra.y, ra.width,
+        ra.height, rb.x, rb.y, rb.width, rb.height, rc.x, rc.y, rc.width, rc.height);
+
+    // Right twin: same left, top and bottom; a right band at least as wide as the left one minus
+    // the left pad.
+    AT(fabsf(rb.x - ra.x) < 1e-3f && fabsf(rb.y - ra.y) < 1e-3f);
+    AT(fabsf(rb.height - ra.height) < 1e-3f);
+    const float band_a = (float)AX2_W - (ra.x + ra.width);
+    const float band_b = (float)AX2_W - (rb.x + rb.width);
+    AT(band_b > band_a + 20.0f);
+    const float* pos = NULL;
+    const float* anchor = NULL;
+    const float* size = NULL;
+    uint32_t n = _ax2_text_items(twin, &pos, &anchor, &size);
+    AT(n >= 3);
+    for (uint32_t i = 0; i < n; i++)
+        AT(pos[3 * i] > rb.x + rb.width + 1.0f);
+    // Primary Y text stays left of the plot.
+    n = _ax2_text_items(dvz_panel_axis(pb, DVZ_DIM_Y), &pos, &anchor, &size);
+    AT(n >= 3);
+    for (uint32_t i = 0; i < n; i++)
+        AT(pos[3 * i] < rb.x - 1.0f);
+
+    // Top X: the top band grows, the bottom band shrinks to the Y end-label overhang.
+    AT(rc.y > ra.y + 10.0f);
+    AT(rc.y + rc.height > ra.y + ra.height + 10.0f);
+    n = _ax2_text_items(top, &pos, &anchor, &size);
+    AT(n >= 3);
+    float text_top = (float)AX2_H;
+    for (uint32_t i = 0; i < n; i++)
+    {
+        // Tick labels and the axis label stand on their line, above the plot.
+        AT(pos[3 * i + 1] < rc.y - 1.0f);
+        AT(fabsf(anchor[2 * i + 1] - 1.0f) < 0.5f);
+        text_top = fminf(text_top, pos[3 * i + 1] - size[i]);
+    }
+    // The title bottom sits above the top guide's text.
+    double tx = 0.0, ty = 0.0;
+    _scene_panel_title_anchor_offset(title, &tx, &ty);
+    log_info("axes2 layout: title bottom %g, top guide text top %g", ty, text_top);
+    AT(ty <= (double)text_top + 0.5);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+/* A twin formats its tick labels on its own visible range: a far-from-zero twin range gets an
+ * offset label and short residual labels, while the [0, 10] primary gets neither. */
+static int test_axes2_twin_labels(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* panel = _ax2_axes_panel(figure, NULL);
+    AT(panel != NULL);
+    DvzAxis* ay = dvz_panel_axis(panel, DVZ_DIM_Y);
+    DvzAxis* twin = _ax2_twin(panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT);
+    AT(twin != NULL);
+    AT(dvz_panel_set_domain_at(panel, DVZ_DIM_Y, 1, 1000000.0, 1000010.0) == DVZ_OK);
+    _ax2_layout(figure);
+
+    // The twin's measured range is its own, not the primary's.
+    AT(twin->measure_visible_valid && ay->measure_visible_valid);
+    log_info(
+        "axes2 twin labels: twin [%.6f, %.6f] primary [%g, %g]", twin->measure_visible[0],
+        twin->measure_visible[1], ay->measure_visible[0], ay->measure_visible[1]);
+    AT(fabs(twin->measure_visible[0] - 1000000.0) < 1e-3);
+    AT(fabs(twin->measure_visible[1] - 1000010.0) < 1e-3);
+    AT(fabs(ay->measure_visible[0]) < 1e-9 && fabs(ay->measure_visible[1] - 10.0) < 1e-9);
+
+    // Offset label "+1e6"-like text for the twin, none for the primary.
+    uint32_t twin_offset = 0, twin_long = 0, primary_offset = 0;
+    for (uint32_t i = 0; i < twin->text_count; i++)
+    {
+        const char* t = twin->text_labels[i];
+        log_debug("axes2 twin label %u: '%s'", i, t);
+        if (t[0] == '+')
+            twin_offset++;
+        else if (strlen(t) > 4 && strcmp(t, "right") != 0)
+            twin_long++;
+    }
+    for (uint32_t i = 0; i < ay->text_count; i++)
+        primary_offset += ay->text_labels[i][0] == '+';
+    log_info(
+        "axes2 twin labels: %u texts, %u offset, %u long; primary %u texts", twin->text_count,
+        twin_offset, twin_long, ay->text_count);
+    AT(twin->text_count >= 3);
+    AT(twin_offset == 1 && twin_long == 0);
+    AT(primary_offset == 0);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+/* Aligned 2x2 grid where only the top-right plot has a twin: both plots of the right column get
+ * the same right band, wider than the left column's. */
+static int test_axes2_aligned_grid(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 2, 2);
+    AT(grid != NULL);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panels[2][2] = {{NULL}};
+    for (uint32_t r = 0; r < 2; r++)
+        for (uint32_t c = 0; c < 2; c++)
+        {
+            panels[r][c] = _ax2_axes_panel(figure, dvz_grid_panel(grid, r, c));
+            AT(panels[r][c] != NULL);
+        }
+    DvzAxis* twin = _ax2_twin(panels[0][1], DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT);
+    AT(twin != NULL && dvz_axis_set_label(twin, "twin") == DVZ_OK);
+    AT(dvz_panel_set_domain_at(panels[0][1], DVZ_DIM_Y, 1, 100.0, 300.0) == DVZ_OK);
+    _ax2_layout(figure);
+    float bands[2][2] = {{0}};
+    for (uint32_t r = 0; r < 2; r++)
+        for (uint32_t c = 0; c < 2; c++)
+        {
+            DvzRect plot = {0};
+            AT(dvz_panel_plot_rect_px(panels[r][c], &plot));
+            float x = 0, y = 0, w = 0, h = 0;
+            _scene_panel_pixel_rect(panels[r][c], &x, &y, &w, &h);
+            bands[r][c] = (x + w) - (plot.x + plot.width);
+        }
+    log_info(
+        "axes2 aligned right bands: %g %g / %g %g", bands[0][0], bands[0][1], bands[1][0],
+        bands[1][1]);
+    AT(fabsf(bands[0][1] - bands[1][1]) < 1e-3f);
+    AT(bands[0][1] > bands[0][0] + 20.0f);
+    AT(fabsf(bands[0][0] - bands[1][0]) < 1e-3f);
+    // The twin guide is measured like the primary guides.
+    AT(twin->measure_valid);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
 /*  GPU tests                                                                                    */
 /*************************************************************************************************/
 
@@ -677,7 +955,14 @@ static int _ax2_two_scales_run(TstContext* suite, float device, const char* name
     AT(dvz_panel_set_reserve(g.panel, &AX2_RESERVE) == DVZ_OK);
     AT(dvz_panel_set_background_color(g.panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
     AT(_ax2_view(g.panel, 0.0) == 0);
-    AT(_ax2_twin(g.panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT) != NULL);
+    DvzAxis* twin = _ax2_twin(g.panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT);
+    AT(twin != NULL);
+    // An integer band keeps the plot rectangle on the pixel grid, where the query read-out of
+    // the drawn geometry equals dvz_panel_position_to_domains() exactly.
+    DvzAxisStyle style = dvz_axis_style();
+    style.reserve_px = 40.0f;
+    style.show_grid = false;
+    AT(dvz_axis_set_style(twin, &style) == DVZ_OK);
     DvzAxisScaleDesc lg = _ax2_log();
     AT(dvz_panel_set_scale_at(g.panel, DVZ_DIM_Y, 1, &lg) == DVZ_OK);
     AT(dvz_panel_set_domain_at(g.panel, DVZ_DIM_Y, 1, 1.0, 1e4) == DVZ_OK);
@@ -804,7 +1089,10 @@ static int test_axes2_gpu_envelope(TstContext* suite, const TstCase* item)
         AT(dvz_visual_set_data(paths[p], "line_width", width, n) == DVZ_OK);
         AT(dvz_path_set_line_mode(paths[p], DVZ_PATH_LINE_ENVELOPE) == DVZ_OK);
     }
-    AT(_ax2_twin(left, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT) != NULL);
+    // The twin guide is hidden so both panels keep the same plot rectangle.
+    DvzAxis* twin = _ax2_twin(left, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT);
+    AT(twin != NULL);
+    AT(dvz_axis_set_visible(twin, false) == DVZ_OK);
     AT(dvz_panel_set_domain_at(left, DVZ_DIM_Y, 1, 100.0, 300.0) == DVZ_OK);
     DvzVisualAttachDesc attach = dvz_visual_attach_desc();
     attach.domain_y = 1;
@@ -850,6 +1138,154 @@ static int test_axes2_gpu_envelope(TstContext* suite, const TstCase* item)
     return 0;
 }
 
+
+/* Count pixels where `channel` dominates in a device-pixel box. */
+static uint32_t _ax2_ink(const Ax2Gpu* g, uint32_t channel, double x0, double y0, double x1, double y1)
+{
+    uint32_t count = 0;
+    for (int64_t y = (int64_t)floor(y0); y < (int64_t)ceil(y1); y++)
+        for (int64_t x = (int64_t)floor(x0); x < (int64_t)ceil(x1); x++)
+        {
+            if (x < 0 || y < 0 || x >= (int64_t)g->fw || y >= (int64_t)g->fh)
+                continue;
+            const uint8_t* p = &g->rgba[4 * ((size_t)y * g->fw + (size_t)x)];
+            int other = 0;
+            for (uint32_t c = 0; c < 3; c++)
+                if (c != channel && p[c] > other)
+                    other = p[c];
+            count += (int)p[channel] - other > 60 ? 1u : 0u;
+        }
+    return count;
+}
+
+
+static DvzAxisStyle _ax2_colored_style(uint8_t r, uint8_t gr, uint8_t b)
+{
+    DvzAxisStyle style = dvz_axis_style();
+    const uint8_t color[4] = {r, gr, b, 255};
+    memcpy(style.spine_color, color, 4);
+    memcpy(style.major_tick_color, color, 4);
+    memcpy(style.minor_tick_color, color, 4);
+    style.show_grid = false;
+    return style;
+}
+
+
+/* Right log twin in green, left linear primary in red, top X in blue: every major tick of the
+ * twin is drawn at its oracle position on the right edge; after a 10x zoom the right ticks are
+ * regenerated from the zoomed twin range; nothing green on the left, nothing blue below. */
+static int _ax2_sides_run(TstContext* suite, float device, const char* name)
+{
+    Ax2Gpu g = {0};
+    g.scene = dvz_scene();
+    g.figure = dvz_figure(g.scene, AX2_W, AX2_H, 0);
+    g.panel = dvz_panel_full(g.figure);
+    AT(dvz_panel_set_background_color(g.panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+    AT(_ax2_view(g.panel, 0.0) == 0);
+    DvzAxis* ax = dvz_panel_axis(g.panel, DVZ_DIM_X);
+    DvzAxis* ay = dvz_panel_axis(g.panel, DVZ_DIM_Y);
+    DvzAxis* twin = _ax2_twin(g.panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT);
+    AT(ax != NULL && ay != NULL && twin != NULL);
+    DvzAxisStyle sx = _ax2_colored_style(0, 0, 255), sy = _ax2_colored_style(255, 0, 0);
+    DvzAxisStyle st = _ax2_colored_style(0, 255, 0);
+    AT(dvz_axis_set_style(ax, &sx) == DVZ_OK && dvz_axis_set_style(ay, &sy) == DVZ_OK);
+    AT(dvz_axis_set_style(twin, &st) == DVZ_OK);
+    AT(dvz_axis_set_side(ax, DVZ_AXIS_SIDE_TOP) == DVZ_OK);
+    DvzAxisScaleDesc lg = _ax2_log();
+    AT(dvz_panel_set_scale_at(g.panel, DVZ_DIM_Y, 1, &lg) == DVZ_OK);
+    AT(dvz_panel_set_domain_at(g.panel, DVZ_DIM_Y, 1, 1.0, 1e4) == DVZ_OK);
+    int ready = _ax2_gpu_open(suite, &g, device);
+    if (ready <= 0)
+    {
+        _ax2_gpu_free(&g);
+        return ready < 0 ? -1 : 0;
+    }
+    const double d = (double)device;
+    double first_ticks[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+    uint32_t first_count = 0;
+    for (uint32_t nav = 0; nav < 2; nav++)
+    {
+        if (nav == 1)
+        {
+            DvzController* controller = dvz_panzoom(g.scene, NULL);
+            AT(controller != NULL);
+            AT(dvz_panel_bind_controller(g.panel, controller, DVZ_DIM_MASK_XY) == 0);
+            DvzPanzoom* pz = dvz_controller_panzoom(controller);
+            AT(pz != NULL);
+            dvz_panzoom_zoom(pz, (vec2){1.0f, 10.0f});
+        }
+        AT(_ax2_gpu_frame(&g, nav == 1 ? name : NULL) == 0);
+        DvzRect plot = {0};
+        AT(dvz_panel_plot_rect_px(g.panel, &plot));
+        double a = 0, b = 0;
+        AT(dvz_panel_visible_domain_at(g.panel, DVZ_DIM_Y, 1, &a, &b));
+        const double right = plot.x + plot.width;
+        const double tick = st.major_tick_length > 0 ? st.major_tick_length : 3.5;
+        uint32_t checked = 0;
+        for (uint32_t i = 0; i < twin->tick_count; i++)
+        {
+            const double t = twin->ticks[i];
+            if (!(t >= fmin(a, b) && t <= fmax(a, b)))
+                continue;
+            // Oracle: log position within the twin's visible range on the plot rectangle.
+            const double y = plot.y + plot.height * (1.0 - (log10(t) - log10(a)) / (log10(b) - log10(a)));
+            if (y < plot.y + 1.0 || y > plot.y + plot.height - 1.0)
+                continue;
+            AT(_ax2_ink(&g, 1, (right + 0.5) * d, (y - 1.0) * d, (right + tick + 1.0) * d,
+                        (y + 1.0) * d) > 0);
+            checked++;
+        }
+        log_info("axes2 sides dpr%.0f nav%u: %u right ticks on [%g, %g]", d, nav, checked, a, b);
+        // 0.4 decades after the zoom hold a single decade, as with Matplotlib's LogLocator.
+        AT(checked >= (nav == 0 ? 3u : 1u));
+        // Right guide text in green right of the ticks; no green left of the plot.
+        AT(_ax2_ink(&g, 1, (right + tick + 2.0) * d, plot.y * d, g.fw, (plot.y + plot.height) * d) > 20);
+        AT(_ax2_ink(&g, 1, 0, 0, (plot.x - 0.5) * d, g.fh) == 0);
+        // Top X guide in blue above the plot; nothing blue below it.
+        AT(_ax2_ink(&g, 2, plot.x * d, 0, right * d, (plot.y - 0.5) * d) > 20);
+        AT(_ax2_ink(&g, 2, 0, (plot.y + plot.height + 0.5) * d, g.fw, g.fh) == 0);
+        // The primary Y guide stays on the left, in red.
+        AT(_ax2_ink(&g, 0, 0, plot.y * d, (plot.x - 0.5) * d, (plot.y + plot.height) * d) > 20);
+        AT(_ax2_ink(&g, 0, (right + 0.5) * d, 0, g.fw, g.fh) == 0);
+        if (nav == 0)
+        {
+            // Unzoomed: the right ticks are the decades of [1, 1e4].
+            first_count = twin->tick_count;
+            memcpy(first_ticks, twin->ticks, first_count * sizeof(double));
+            for (uint32_t i = 0; i < twin->tick_count; i++)
+            {
+                const double e = log10(twin->ticks[i]);
+                AT(fabs(e - round(e)) < 1e-12);
+            }
+        }
+        else
+        {
+            // Zoomed 10x: the right ticks are regenerated for the narrower range.
+            bool changed = twin->tick_count != first_count;
+            for (uint32_t i = 0; !changed && i < first_count; i++)
+                changed = twin->ticks[i] != first_ticks[i];
+            AT(changed);
+            AT(fabs(log10(fmax(a, b)) - log10(fmin(a, b)) - 0.4) < 1e-3);
+            // The left axis stays linear: equal steps.
+            AT(ay->tick_count >= 3);
+            const double step = ay->ticks[1] - ay->ticks[0];
+            for (uint32_t i = 2; i < ay->tick_count; i++)
+                AT(fabs(ay->ticks[i] - ay->ticks[i - 1] - step) < 1e-9 * fabs(step));
+        }
+    }
+    _ax2_gpu_free(&g);
+    return 0;
+}
+
+
+static int test_axes2_gpu_sides(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    AT(_ax2_sides_run(suite, 1.0f, "axes2_sides.png") == 0);
+    AT(_ax2_sides_run(suite, 2.0f, "axes2_sides_dpr2.png") == 0);
+    return 0;
+}
+
 #endif
 
 
@@ -867,9 +1303,15 @@ int test_scene_axes_twin(TstSuite* suite)
     TST_CASE(test_axes2_twin_mapping);
     TST_CASE(test_axes2_twin_attach);
     TST_CASE(test_axes2_identity);
+    TST_CASE(test_axes2_sides);
+    TST_CASE(test_axes2_side_layout);
+    TST_CASE(test_axes2_twin_labels);
+    TST_CASE(test_axes2_aligned_grid);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
-    const char* gpu_names[] = {"test_axes2_gpu_two_scales", "test_axes2_gpu_envelope"};
-    TstFunction gpu_fns[] = {test_axes2_gpu_two_scales, test_axes2_gpu_envelope};
+    const char* gpu_names[] = {
+        "test_axes2_gpu_two_scales", "test_axes2_gpu_envelope", "test_axes2_gpu_sides"};
+    TstFunction gpu_fns[] = {
+        test_axes2_gpu_two_scales, test_axes2_gpu_envelope, test_axes2_gpu_sides};
     for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(gpu_fns); i++)
     {
         TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);

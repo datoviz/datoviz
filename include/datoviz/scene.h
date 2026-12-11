@@ -2049,6 +2049,24 @@ DVZ_EXPORT uint32_t dvz_axis_domain_index(const DvzAxis* axis);
 
 
 /**
+ * Move an axis guide to a side of the plot (Matplotlib `tick_top()` / `tick_right()`).
+ *
+ * X axes go to the bottom or the top, Y axes to the left or the right. The ticks, tick labels,
+ * axis label and spine follow the side, and the panel reserve grows on that side. DEFAULT puts a
+ * primary axis back at the bottom or left, and an extra axis on the side opposite the primary
+ * axis. A side carries one axis: moving an axis onto the side of the other axis of its dimension
+ * is refused (`axis.side_duplicate`), as is a side of the other dimension (`axis.side_invalid`)
+ * and any side on a 3D or projected panel (`axis.projected_unsupported`). On error the axis is
+ * unchanged.
+ *
+ * @param axis a primary, twin or secondary axis
+ * @param side the side
+ * @return DVZ_OK, or DVZ_ERROR when refused
+ */
+DVZ_EXPORT DvzResult dvz_axis_set_side(DvzAxis* axis, DvzAxisSide side);
+
+
+/**
  * Set the DATA endpoints of one domain of a panel dimension.
  *
  * Index 0 forwards to dvz_panel_set_domain(); index 1 addresses the dimension's twin domain.

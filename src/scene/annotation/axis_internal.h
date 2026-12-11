@@ -91,6 +91,9 @@ float _axis_panzoom_scale(const float extent[4], DvzDim dim);
 bool _axis_visible_domain(const DvzAxis* axis, double* out_min, double* out_max);
 DvzAxisSide _axis_resolved_side(const DvzAxis* axis);
 bool _axis_side_valid(DvzDim dim, DvzAxisSide side);
+bool _axis_far_side(const DvzAxis* axis);
+const DvzAxis* _scene_panel_axis_on_side(const DvzPanel* panel, DvzAxisSide side);
+float _axis_side_band_px(const DvzAxis* axis);
 
 bool _axis_visible_sorted_interval(const DvzAxis* axis, double* out_min, double* out_max);
 

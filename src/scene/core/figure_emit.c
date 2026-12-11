@@ -576,6 +576,9 @@ static bool _scene_panel_has_pending_adornment_work(const DvzPanel* panel)
         const DvzAxis* axis = &panel->axes[dim];
         if (axis->panel == panel && axis->enabled && axis->dirty)
             return true;
+        const DvzAxis* extra = panel->extra_axes[dim];
+        if (extra != NULL && extra->panel == panel && extra->enabled && extra->dirty)
+            return true;
     }
 
     const DvzScene* scene = panel->figure != NULL ? panel->figure->scene : NULL;

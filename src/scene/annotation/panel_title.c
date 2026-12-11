@@ -18,6 +18,7 @@
 #include "core/scene_notify_internal.h"
 #include "datoviz/ffi.h"
 #include "datoviz/scene.h"
+#include "axis_internal.h"
 #include "text_internal.h"
 
 
@@ -227,6 +228,8 @@ void _scene_panel_title_anchor_offset(const DvzAnnotation* title, double* out_x,
     // Reserves are logical pixels before the user scale; anchors are figure pixels.
     float scale = _scene_scale_or_one(panel->figure != NULL ? panel->figure->user_scale : 1.0f);
     float between = panel->colorbar_reserve.top_px + panel->legend_reserve.top_px;
+    // A top axis guide (tick_top, twin or secondary X) sits between the plot and the title.
+    between += _axis_side_band_px(_scene_panel_axis_on_side(panel, DVZ_AXIS_SIDE_TOP));
     float bottom = (qy - py) - (between + title->title_gap_px) * scale;
     // A valid reserve puts the plot at least the title band below the inner top, so these bounds
     // only act once the scaled reserve no longer fits.
@@ -258,6 +261,8 @@ bool _scene_panel_title_only(const DvzPanel* panel)
     for (uint32_t dim = 0; dim < 2; dim++)
     {
         if (panel->axes[dim].panel == panel && panel->axes[dim].enabled)
+            return false;
+        if (panel->extra_axes[dim] != NULL && panel->extra_axes[dim]->enabled)
             return false;
     }
     if (panel->view2d_enabled || panel->active_view_kind != DVZ_PANEL_VIEW_KIND_NONE ||

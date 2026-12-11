@@ -417,6 +417,67 @@ _axis_spine_center(const DvzPanelFrameResolved* snapshot, DvzDim dim, float edge
 
 
 /**
+ * Return the snapped centre of a spine lying just outside one high plot edge (top or right).
+ *
+ * Mirror of _axis_spine_center(): the inner edge sits on the plot edge or up to one pixel
+ * outside it.
+ *
+ * @param snapshot the panel frame snapshot
+ * @param dim the visual dimension across the spine
+ * @param edge high plot edge in visual coordinates
+ * @param width_px spine width in pixels
+ * @return spine centre in visual coordinates
+ */
+static float
+_axis_spine_center_hi(const DvzPanelFrameResolved* snapshot, DvzDim dim, float edge, float width_px)
+{
+    ANN(snapshot);
+    float pixel = _axis_visual_pixel_size(snapshot, dim);
+    float center = edge + 0.5f * width_px * pixel;
+    if (!(pixel > 0.0f))
+        return center;
+    center = _axis_snap_visual_pixel_center(snapshot, center, dim, width_px);
+    if (center - 0.5f * width_px * pixel < edge - 1e-3f * pixel)
+        center += pixel;
+    return center;
+}
+
+
+
+/**
+ * Return the outer edge of the spine of the Y axis drawn on one side, for the X spine corner.
+ *
+ * @param axis the X axis
+ * @param snapshot the panel frame snapshot
+ * @param side LEFT or RIGHT
+ * @param edge plot edge of that side in visual coordinates
+ * @param user_scale figure user scale
+ * @param out_edge output outer spine edge in visual coordinates
+ * @return whether a visible Y spine is drawn on that side
+ */
+static bool _axis_side_spine_outer(
+    const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, DvzAxisSide side, float edge,
+    float user_scale, float* out_edge)
+{
+    ANN(axis);
+    ANN(out_edge);
+    const DvzAxis* y_axis = _scene_panel_axis_on_side(axis->panel, side);
+    if (y_axis == NULL || !y_axis->style.show_spine)
+        return false;
+    float width = y_axis->style.spine_width * user_scale;
+    if (!(width > 0.0f) || !isfinite(width))
+        return false;
+    float pixel = _axis_visual_pixel_size(snapshot, DVZ_DIM_X);
+    if (side == DVZ_AXIS_SIDE_LEFT)
+        *out_edge = _axis_spine_center(snapshot, DVZ_DIM_X, edge, width) - 0.5f * width * pixel;
+    else
+        *out_edge = _axis_spine_center_hi(snapshot, DVZ_DIM_X, edge, width) + 0.5f * width * pixel;
+    return true;
+}
+
+
+
+/**
  * Append one tick mark as a guide line.
  *
  * The tick starts on the low plot edge and extends outside, inside or across it.
@@ -435,22 +496,34 @@ _axis_spine_center(const DvzPanelFrameResolved* snapshot, DvzDim dim, float edge
  */
 static void _axis_append_tick(
     const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, AxisLines* lines, float p,
-    float x0, float y0, float z, float length, DvzAxisTickDirection direction,
+    const float plot[4], float z, float length, DvzAxisTickDirection direction,
     const uint8_t color[4], float width)
 {
     ANN(axis);
     ANN(snapshot);
+    ANN(plot);
     if (!(length > 0.0f))
         return;
     float outward = 0.0f;
     float inward = 0.0f;
     _axis_tick_span(direction, length, &outward, &inward);
+    // Bottom and left guides go outward towards -1; top and right guides towards +1.
+    const bool far = _axis_far_side(axis);
+    const float sign = far ? -1.0f : +1.0f;
     if (axis->dim == DVZ_DIM_X)
+    {
+        float edge = far ? plot[3] : plot[2];
         _axis_append_line(
-            snapshot, lines, p, y0 - outward, p, y0 + inward, z, width, color, true);
+            snapshot, lines, p, edge - sign * outward, p, edge + sign * inward, z, width, color,
+            true);
+    }
     else
+    {
+        float edge = far ? plot[1] : plot[0];
         _axis_append_line(
-            snapshot, lines, x0 - outward, p, x0 + inward, p, z, width, color, true);
+            snapshot, lines, edge - sign * outward, p, edge + sign * inward, p, z, width, color,
+            true);
+    }
 }
 
 
@@ -663,24 +736,34 @@ void _axis_update_visual(DvzAxis* axis)
     float source_y1 = _axis_inverse_panzoom_coord(extent, 2, 3, +1.0f);
     float user_scale = _axis_user_scale(axis);
 
-    const double* visible_domain =
-        axis->dim == DVZ_DIM_X ? snapshot.visible_data_x : snapshot.visible_data_y;
-    bool has_visible_domain =
-        axis->dim == DVZ_DIM_X ? snapshot.has_valid_visible_x : snapshot.has_valid_visible_y;
+    // The snapshot holds the primary range; twin and secondary guides resolve their own.
+    double visible_min = 0.0;
+    double visible_max = 0.0;
+    bool has_visible_domain = false;
+    if (axis->role == 0)
+    {
+        const double* visible_domain =
+            axis->dim == DVZ_DIM_X ? snapshot.visible_data_x : snapshot.visible_data_y;
+        has_visible_domain =
+            axis->dim == DVZ_DIM_X ? snapshot.has_valid_visible_x : snapshot.has_valid_visible_y;
+        visible_min = visible_domain[0];
+        visible_max = visible_domain[1];
+    }
+    else
+        has_visible_domain = _axis_visible_domain(axis, &visible_min, &visible_max);
     if (!has_visible_domain)
     {
         _axis_hide_guides(axis);
         _axis_hide_text(axis);
         goto cleanup;
     }
-    double visible_min = visible_domain[0];
-    double visible_max = visible_domain[1];
     axis->measure_visible_valid = true;
     axis->measure_visible[0] = visible_min;
     axis->measure_visible[1] = visible_max;
     _axis_compute_ticks(axis);
     float plot_min = axis->dim == DVZ_DIM_X ? x0 : y0;
     float plot_max = axis->dim == DVZ_DIM_X ? x1 : y1;
+    const float plot[4] = {x0, x1, y0, y1};
 
     for (uint32_t i = 0; i < axis->tick_count; i++)
     {
@@ -720,7 +803,7 @@ void _axis_update_visual(DvzAxis* axis)
             float len =
                 _axis_tick_length(axis, &snapshot, axis->style.major_tick_length * user_scale);
             _axis_append_tick(
-                axis, &snapshot, major, p, x0, y0, z, len, axis->style.major_tick_direction,
+                axis, &snapshot, major, p, plot, z, len, axis->style.major_tick_direction,
                 axis->style.major_tick_color, axis->style.major_tick_width * user_scale);
         }
         // Resolved minor ticks are drawn below; otherwise linear axes subdivide.
@@ -739,7 +822,7 @@ void _axis_update_visual(DvzAxis* axis)
                 if (mp < plot_min - 0.0001f || mp > plot_max + 0.0001f)
                     continue;
                 _axis_append_tick(
-                    axis, &snapshot, minor, mp, x0, y0, z, len,
+                    axis, &snapshot, minor, mp, plot, z, len,
                     axis->style.minor_tick_direction, axis->style.minor_tick_color,
                     axis->style.minor_tick_width * user_scale);
             }
@@ -757,34 +840,35 @@ void _axis_update_visual(DvzAxis* axis)
             if (mp < plot_min - 0.0001f || mp > plot_max + 0.0001f)
                 continue;
             _axis_append_tick(
-                axis, &snapshot, minor, mp, x0, y0, z, len, axis->style.minor_tick_direction,
+                axis, &snapshot, minor, mp, plot, z, len, axis->style.minor_tick_direction,
                 axis->style.minor_tick_color, axis->style.minor_tick_width * user_scale);
         }
     }
 
     // The spine lies just outside the plot rectangle, so data on an axis limit stays visible.
-    // When both spines show, the x spine extends under the y spine to close the corner.
+    // When X and Y spines show, the X spine extends under the Y spine of each side to close the
+    // corners.
     if (axis->style.show_spine)
     {
         float width = axis->style.spine_width * user_scale;
+        const bool far = _axis_far_side(axis);
         if (axis->dim == DVZ_DIM_X)
         {
-            float y = _axis_spine_center(&snapshot, DVZ_DIM_Y, y0, width);
+            float y = far ? _axis_spine_center_hi(&snapshot, DVZ_DIM_Y, y1, width)
+                          : _axis_spine_center(&snapshot, DVZ_DIM_Y, y0, width);
             float x_start = x0;
-            const DvzAxis* y_axis = &axis->panel->axes[DVZ_DIM_Y];
-            float y_width = y_axis->style.spine_width * user_scale;
-            if (y_axis->panel == axis->panel && y_axis->enabled && y_axis->style.show_spine &&
-                y_width > 0.0f && isfinite(y_width))
-            {
-                float x = _axis_spine_center(&snapshot, DVZ_DIM_X, x0, y_width);
-                x_start = x - 0.5f * y_width * _axis_visual_pixel_size(&snapshot, DVZ_DIM_X);
-            }
+            float x_end = x1;
+            (void)_axis_side_spine_outer(
+                axis, &snapshot, DVZ_AXIS_SIDE_LEFT, x0, user_scale, &x_start);
+            (void)_axis_side_spine_outer(
+                axis, &snapshot, DVZ_AXIS_SIDE_RIGHT, x1, user_scale, &x_end);
             _axis_append_line(
-                &snapshot, spine, x_start, y, x1, y, z, width, axis->style.spine_color, false);
+                &snapshot, spine, x_start, y, x_end, y, z, width, axis->style.spine_color, false);
         }
         else
         {
-            float x = _axis_spine_center(&snapshot, DVZ_DIM_X, x0, width);
+            float x = far ? _axis_spine_center_hi(&snapshot, DVZ_DIM_X, x1, width)
+                          : _axis_spine_center(&snapshot, DVZ_DIM_X, x0, width);
             _axis_append_line(
                 &snapshot, spine, x, y0, x, y1, z, width, axis->style.spine_color, false);
         }
@@ -848,9 +932,11 @@ cleanup:
 static void _axis_update_panel_axes(DvzPanel* panel)
 {
     ANN(panel);
-    for (uint32_t dim = 0; dim < 2; dim++)
+    DvzAxis* axes[4] = {0};
+    uint32_t count = _scene_panel_axis_list(panel, axes);
+    for (uint32_t i = 0; i < count; i++)
     {
-        DvzAxis* axis = &panel->axes[dim];
+        DvzAxis* axis = axes[i];
         if (axis->panel == NULL || axis->visual == NULL || axis->grid_visual == NULL)
             continue;
         _axis_update_visual(axis);
@@ -935,13 +1021,7 @@ void _scene_prepare_axis_visuals(DvzFigure* figure)
         _scene_panel_refresh_axis_reserve(panel);
         for (uint32_t pass = 0; pass < 2; pass++)
         {
-            for (uint32_t dim = 0; dim < 2; dim++)
-            {
-                DvzAxis* axis = &panel->axes[dim];
-                if (axis->panel == NULL || axis->visual == NULL || axis->grid_visual == NULL)
-                    continue;
-                _axis_update_visual(axis);
-            }
+            _axis_update_panel_axes(panel);
             if (pass == 0)
                 _scene_panel_refresh_axis_reserve(panel);
         }

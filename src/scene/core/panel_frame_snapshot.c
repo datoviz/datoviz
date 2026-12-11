@@ -806,6 +806,10 @@ static void _snapshot_collect_guides(DvzPanelFrameSnapshot* snapshot, const DvzP
     ANN(panel);
     _snapshot_collect_axis(snapshot, panel, &panel->axes[DVZ_DIM_X]);
     _snapshot_collect_axis(snapshot, panel, &panel->axes[DVZ_DIM_Y]);
+    // Twin and secondary guides follow the primary guides.
+    for (uint32_t d = 0; d < 2; d++)
+        if (panel->extra_axes[d] != NULL && panel->extra_axes[d]->panel == panel)
+            _snapshot_collect_axis(snapshot, panel, panel->extra_axes[d]);
     _snapshot_collect_guide_lines(snapshot, panel);
     _snapshot_collect_guide_spans(snapshot, panel);
     _snapshot_collect_colorbars(snapshot, panel);

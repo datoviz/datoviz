@@ -240,8 +240,58 @@ static bool _axis_secondary_desc_valid(const DvzPanel* panel, const DvzAxisDesc*
 static bool _axis_extra_create_guides(DvzAxis* axis)
 {
     ANN(axis);
-    // Stage 2 keeps twin guides undrawn; top and right guides come with the side support.
+    ANN(axis->panel);
+    // Same guide visuals as a primary axis (dvz_panel_axis()). Twin grids are off by default,
+    // as in Matplotlib; the caller can turn them on with dvz_axis_set_grid().
+    axis->style.show_grid = false;
+    axis->visual = _axis_guide_path(axis->panel, DVZ_GENERATED_VISUAL_AXIS_MARKS);
+    if (axis->visual != NULL)
+        axis->grid_visual = _axis_guide_path(axis->panel, DVZ_GENERATED_VISUAL_AXIS_GRID);
+    if (axis->visual == NULL || axis->grid_visual == NULL || !_axis_ensure_mark_visuals(axis))
+    {
+        // Visuals created so far are scene-owned; they stay attached and hidden.
+        _axis_hide_guides(axis);
+        return false;
+    }
+    axis->enabled = true;
     return true;
+}
+
+
+
+/**
+ * Return whether an axis draws on the far side of its dimension (top for X, right for Y).
+ *
+ * @param axis the axis
+ * @return whether the guide mirrors the default bottom/left placement
+ */
+bool _axis_far_side(const DvzAxis* axis)
+{
+    ANN(axis);
+    DvzAxisSide side = _axis_resolved_side(axis);
+    return side == DVZ_AXIS_SIDE_TOP || side == DVZ_AXIS_SIDE_RIGHT;
+}
+
+
+
+/**
+ * Return the initialized, enabled axis of a panel drawn on one side, if any.
+ *
+ * @param panel the panel
+ * @param side a resolved side
+ * @return the axis, or NULL
+ */
+const DvzAxis* _scene_panel_axis_on_side(const DvzPanel* panel, DvzAxisSide side)
+{
+    if (panel == NULL)
+        return NULL;
+    const DvzAxis* axes[4] = {&panel->axes[DVZ_DIM_X], &panel->axes[DVZ_DIM_Y],
+                              panel->extra_axes[DVZ_DIM_X], panel->extra_axes[DVZ_DIM_Y]};
+    for (uint32_t i = 0; i < 4; i++)
+        if (axes[i] != NULL && axes[i]->panel == panel && axes[i]->enabled &&
+            _axis_resolved_side(axes[i]) == side)
+            return axes[i];
+    return NULL;
 }
 
 
@@ -362,7 +412,56 @@ DvzAxis* dvz_panel_add_axis(DvzPanel* panel, const DvzAxisDesc* desc)
     }
     _scene_panel_view_dirty(panel);
     _scene_notify_query_input_changed(panel->figure);
+    _axis_mark_dirty(axis);
     return axis;
+}
+
+
+
+DvzResult dvz_axis_set_side(DvzAxis* axis, DvzAxisSide side)
+{
+    if (axis == NULL || axis->panel == NULL)
+    {
+        log_error("dvz_axis_set_side: invalid axis");
+        return DVZ_ERROR;
+    }
+    DvzPanel* panel = axis->panel;
+    const bool primary = axis == &panel->axes[(uint32_t)axis->dim];
+    const char* dname = axis->dim == DVZ_DIM_X ? "X" : "Y";
+    if (_axis_panel_projected(panel))
+    {
+        log_error("axis.projected_unsupported: 2D axis sides are refused on a 3D or projected panel");
+        return DVZ_ERROR;
+    }
+    DvzAxisSide resolved = side;
+    if (side == DVZ_AXIS_SIDE_DEFAULT)
+        resolved = primary ? (axis->dim == DVZ_DIM_X ? DVZ_AXIS_SIDE_BOTTOM : DVZ_AXIS_SIDE_LEFT)
+                           : _axis_side_opposite(_axis_primary_side(panel, axis->dim));
+    if (!_axis_side_valid(axis->dim, resolved))
+    {
+        log_error("axis.side_invalid: side %d cannot carry an %s axis", (int)side, dname);
+        return DVZ_ERROR;
+    }
+    // One axis per side: the other axis of this dimension keeps its side.
+    const DvzAxis* other = primary ? panel->extra_axes[(uint32_t)axis->dim] : NULL;
+    DvzAxisSide other_side = other != NULL ? _axis_resolved_side(other)
+                                           : (primary ? DVZ_AXIS_SIDE_DEFAULT
+                                                      : _axis_primary_side(panel, axis->dim));
+    if (other_side == resolved)
+    {
+        log_error("axis.side_duplicate: another %s axis of the panel already uses that side", dname);
+        return DVZ_ERROR;
+    }
+    DvzAxisSide stored = primary ? side : resolved;
+    if (axis->side == stored)
+        return DVZ_OK;
+    axis->side = stored;
+    // Spine corners and reserves of every guide of the panel depend on the sides.
+    DvzAxis* axes[4] = {0};
+    uint32_t count = _scene_panel_axis_list(panel, axes);
+    for (uint32_t i = 0; i < count; i++)
+        _axis_mark_dirty(axes[i]);
+    return DVZ_OK;
 }
 
 

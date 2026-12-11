@@ -225,6 +225,49 @@ static float _axis_measured_reserve_px(const DvzAxis* axis)
 
 
 /*************************************************************************************************/
+/**
+ * Return the reserve field of one panel side.
+ *
+ * @param reserve the reserve
+ * @param side a resolved side
+ * @return the field
+ */
+static float* _axis_reserve_side(DvzPanelReserve* reserve, DvzAxisSide side)
+{
+    ANN(reserve);
+    switch (side)
+    {
+    case DVZ_AXIS_SIDE_TOP:
+        return &reserve->top_px;
+    case DVZ_AXIS_SIDE_LEFT:
+        return &reserve->left_px;
+    case DVZ_AXIS_SIDE_RIGHT:
+        return &reserve->right_px;
+    default:
+        return &reserve->bottom_px;
+    }
+}
+
+
+
+/**
+ * Return the band one axis guide takes outside the plot, before the user scale.
+ *
+ * Aligned panels use the measured band; others the estimated reserve without its edge pad.
+ *
+ * @param axis the axis
+ * @return band thickness in logical pixels
+ */
+float _axis_side_band_px(const DvzAxis* axis)
+{
+    if (axis == NULL || !axis->enabled)
+        return 0.0f;
+    return _scene_panel_is_aligned(axis->panel) ? _axis_measured_reserve_px(axis)
+                                                : _axis_reserve_px(axis);
+}
+
+
+
 /*  Functions                                                                                    */
 /*************************************************************************************************/
 
@@ -253,34 +296,30 @@ void _scene_panel_measure_natural(DvzPanel* panel)
     DvzPanelReserve overhang = {0};
     bool measured = true;
 
-    DvzAxis* x_axis = &panel->axes[DVZ_DIM_X];
-    DvzAxis* y_axis = &panel->axes[DVZ_DIM_Y];
-    if (x_axis->panel == panel && x_axis->enabled)
+    // One guide per side: primary X and Y, then twin or secondary guides on the other sides.
+    DvzAxis* axes[4] = {0};
+    uint32_t axis_count = _scene_panel_axis_list(panel, axes);
+    for (uint32_t i = 0; i < axis_count; i++)
     {
-        band.bottom_px += _axis_measured_reserve_px(x_axis);
-        measured = measured && (x_axis->measure_valid || !_axis_has_text(x_axis) ||
-                                _axis_has_explicit_reserve(x_axis));
-        if (x_axis->measure_valid && !_axis_has_explicit_reserve(x_axis))
+        DvzAxis* axis = axes[i];
+        if (!axis->enabled)
+            continue;
+        *_axis_reserve_side(&band, _axis_resolved_side(axis)) += _axis_measured_reserve_px(axis);
+        measured = measured && (axis->measure_valid || !_axis_has_text(axis) ||
+                                _axis_has_explicit_reserve(axis));
+        if (!axis->measure_valid || _axis_has_explicit_reserve(axis))
+            continue;
+        if (axis->dim == DVZ_DIM_X)
         {
-            overhang.left_px = x_axis->measure_overhang_lo_px;
-            overhang.right_px = x_axis->measure_overhang_hi_px;
-            if (_axis_rotated_extent(x_axis))
-            {
-                // Rotated end labels keep the same small pad as the non-aligned reserve.
-                overhang.left_px += AXIS_ROTATED_OVERHANG_PAD_PX;
-                overhang.right_px += AXIS_ROTATED_OVERHANG_PAD_PX;
-            }
+            // Rotated end labels keep the same small pad as the non-aligned reserve.
+            float pad = _axis_rotated_extent(axis) ? AXIS_ROTATED_OVERHANG_PAD_PX : 0.0f;
+            overhang.left_px = fmaxf(overhang.left_px, axis->measure_overhang_lo_px + pad);
+            overhang.right_px = fmaxf(overhang.right_px, axis->measure_overhang_hi_px + pad);
         }
-    }
-    if (y_axis->panel == panel && y_axis->enabled)
-    {
-        band.left_px += _axis_measured_reserve_px(y_axis);
-        measured = measured && (y_axis->measure_valid || !_axis_has_text(y_axis) ||
-                                _axis_has_explicit_reserve(y_axis));
-        if (y_axis->measure_valid && !_axis_has_explicit_reserve(y_axis))
+        else
         {
-            overhang.bottom_px = y_axis->measure_overhang_lo_px;
-            overhang.top_px = y_axis->measure_overhang_hi_px;
+            overhang.bottom_px = fmaxf(overhang.bottom_px, axis->measure_overhang_lo_px);
+            overhang.top_px = fmaxf(overhang.top_px, axis->measure_overhang_hi_px);
         }
     }
     panel->natural_band = band;
@@ -302,25 +341,51 @@ void _scene_panel_refresh_axis_reserve(DvzPanel* panel)
     if (panel == NULL)
         return;
     DvzPanelReserve reserve = {0};
-    DvzAxis* x_axis = &panel->axes[DVZ_DIM_X];
-    DvzAxis* y_axis = &panel->axes[DVZ_DIM_Y];
-    if (x_axis->panel == panel && x_axis->enabled)
+    DvzAxis* axes[4] = {0};
+    uint32_t axis_count = _scene_panel_axis_list(panel, axes);
+    // Each guide reserves its band on its own side.
+    for (uint32_t i = 0; i < axis_count; i++)
     {
-        float edge = _axis_edge_reserve_px(x_axis);
-        reserve.bottom_px = _axis_reserve_px(x_axis) + edge;
-        reserve.right_px = fmaxf(reserve.right_px, _axis_overhang_reserve_px(x_axis));
+        DvzAxis* axis = axes[i];
+        if (!axis->enabled)
+            continue;
+        float* side = _axis_reserve_side(&reserve, _axis_resolved_side(axis));
+        *side = fmaxf(*side, _axis_reserve_px(axis) + _axis_edge_reserve_px(axis));
     }
-    if (y_axis->panel == panel && y_axis->enabled)
+    // End labels overhang the plot ends: X labels at the right end, Y labels at the top end,
+    // and at the left or bottom end when that side carries no guide of the other dimension
+    // but the opposite side does.
+    const bool left_free = _scene_panel_axis_on_side(panel, DVZ_AXIS_SIDE_LEFT) == NULL &&
+                           _scene_panel_axis_on_side(panel, DVZ_AXIS_SIDE_RIGHT) != NULL;
+    const bool bottom_free = _scene_panel_axis_on_side(panel, DVZ_AXIS_SIDE_BOTTOM) == NULL &&
+                             _scene_panel_axis_on_side(panel, DVZ_AXIS_SIDE_TOP) != NULL;
+    for (uint32_t i = 0; i < axis_count; i++)
     {
-        float edge = _axis_edge_reserve_px(y_axis);
-        reserve.left_px = _axis_reserve_px(y_axis) + edge;
-        reserve.top_px = fmaxf(reserve.top_px, _axis_overhang_reserve_px(y_axis));
+        DvzAxis* axis = axes[i];
+        if (!axis->enabled)
+            continue;
+        float overhang = _axis_overhang_reserve_px(axis);
+        if (axis->dim == DVZ_DIM_X)
+        {
+            reserve.right_px = fmaxf(reserve.right_px, overhang);
+            if (left_free)
+                reserve.left_px = fmaxf(reserve.left_px, overhang);
+        }
+        else
+        {
+            reserve.top_px = fmaxf(reserve.top_px, overhang);
+            if (bottom_free)
+                reserve.bottom_px = fmaxf(reserve.bottom_px, overhang);
+        }
     }
     // Rotated X tick labels can overhang the plot ends (e.g. right-anchored labels extend left
     // of the first tick); widen the side reserves to keep them inside the panel.
-    if (x_axis->panel == panel && x_axis->enabled && !_axis_has_explicit_reserve(x_axis) &&
-        _axis_rotated_extent(x_axis))
+    for (uint32_t i = 0; i < axis_count; i++)
     {
+        DvzAxis* x_axis = axes[i];
+        if (x_axis->dim != DVZ_DIM_X || !x_axis->enabled || _axis_has_explicit_reserve(x_axis) ||
+            !_axis_rotated_extent(x_axis))
+            continue;
         if (x_axis->rotated_overhang_lo_px > 0.0f)
             reserve.left_px = fmaxf(
                 reserve.left_px, x_axis->rotated_overhang_lo_px + AXIS_ROTATED_OVERHANG_PAD_PX);
