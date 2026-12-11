@@ -28,17 +28,30 @@ const half = (bits) => {
   if (exponent === 31) return mantissa ? NaN : sign * Infinity;
   return sign * 2 ** (exponent - 15) * (1 + mantissa / 1024);
 };
-// Return encoded RGB bytes at a probe: UNORM bytes as stored, or encoded rgba16float values.
-function pixel(bytes, entry) {
-  if (entry.format === 'rgba8unorm') {
-    const offset = (entry.y * SIZE + entry.x) * 4;
+// Return encoded RGB bytes at one pixel: UNORM bytes as stored, or encoded rgba16float values.
+function pixelAt(bytes, format, x, y) {
+  if (format === 'rgba8unorm') {
+    const offset = (y * SIZE + x) * 4;
     return [...bytes.subarray(offset, offset + 3)];
   }
-  const offset = (entry.y * SIZE + entry.x) * 8;
+  const offset = (y * SIZE + x) * 8;
   return [0, 1, 2].map((channel) => {
     const value = half(bytes.readUInt16LE(offset + 2 * channel));
     return Math.round(255 * linearToSrgb(Math.min(Math.max(value, 0), 1)));
   });
+}
+
+// Return the probed pixel: a fixed position, or the brightest pixel of the image.
+function pixel(bytes, entry) {
+  if (entry.probe !== 'brightest') return pixelAt(bytes, entry.format, entry.x, entry.y);
+  let best = [0, 0, 0];
+  for (let y = 0; y < SIZE; y++) {
+    for (let x = 0; x < SIZE; x++) {
+      const rgb = pixelAt(bytes, entry.format, x, y);
+      if (rgb[0] + rgb[1] + rgb[2] > best[0] + best[1] + best[2]) best = rgb;
+    }
+  }
+  return best;
 }
 
 const expectations = (await readFile(`${dir}/expectations.jsonl`, 'utf8'))

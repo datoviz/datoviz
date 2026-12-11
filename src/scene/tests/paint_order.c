@@ -490,21 +490,26 @@ static bool _po_export_wgsl(PoCapture* capture, DvzFigure* figure, bool legacy)
  *
  * @param capture capture state in WGSL export mode
  * @param legacy legacy pipeline selection
+ * @param x pixel column, or UINT32_MAX to probe the brightest pixel of the image
  * @param y pixel row
  * @param expected expected working value
  * @param reject optional working value the pixel must not match
  * @param label probe label
  */
 static void _po_expect(
-    PoCapture* capture, bool legacy, uint32_t y, const PoWork* expected, const PoWork* reject,
-    const char* label)
+    PoCapture* capture, bool legacy, uint32_t x, uint32_t y, const PoWork* expected,
+    const PoWork* reject, const char* label)
 {
     if (capture->manifest == NULL)
         return;
+    if (x == UINT32_MAX)
+        fprintf(capture->manifest, "{\"probe\":\"brightest\",");
+    else
+        fprintf(capture->manifest, "{\"x\":%u,\"y\":%u,", x, y);
     fprintf(
         capture->manifest,
-        "{\"stream\":\"%s\",\"legacy\":%s,\"format\":\"%s\",\"x\":32,\"y\":%u,\"expected\":[%d,%d,%d]",
-        capture->name, legacy ? "true" : "false", legacy ? "rgba8unorm" : "rgba16float", y, _po_byte(legacy, expected, 0),
+        "\"stream\":\"%s\",\"legacy\":%s,\"format\":\"%s\",\"expected\":[%d,%d,%d]",
+        capture->name, legacy ? "true" : "false", legacy ? "rgba8unorm" : "rgba16float", _po_byte(legacy, expected, 0),
         _po_byte(legacy, expected, 1), _po_byte(legacy, expected, 2));
     if (reject != NULL)
         fprintf(
@@ -1981,21 +1986,20 @@ static int test_paint_order_wgsl_streams(TstContext* suite, const TstCase* item)
 
         dvz_snprintf(capture.name, sizeof(capture.name), "po_red_blue_%s", modes[mode]);
         AT(_po_two_translucent(&capture, true, legacy, NULL));
-        _po_expect(&capture, legacy, 32, &rb, &br, "SOURCE red then blue");
+        _po_expect(&capture, legacy, 32, 32, &rb, &br, "SOURCE red then blue");
         dvz_snprintf(capture.name, sizeof(capture.name), "po_blue_red_%s", modes[mode]);
         AT(_po_two_translucent(&capture, false, legacy, NULL));
-        _po_expect(&capture, legacy, 32, &br, &rb, "SOURCE blue then red");
+        _po_expect(&capture, legacy, 32, 32, &br, &rb, "SOURCE blue then red");
 
         dvz_snprintf(capture.name, sizeof(capture.name), "po_fill_line_%s", modes[mode]);
         AT(_po_opaque_translucent(&capture, DVZ_PANEL_PAINT_ORDER_SOURCE, true, legacy, NULL));
-        _po_expect(&capture, legacy, 33, &line_on_top, &fill_on_top, "SOURCE fill then opaque line");
+        _po_expect(&capture, legacy, 32, 33, &line_on_top, &fill_on_top, "SOURCE fill then opaque line");
         dvz_snprintf(capture.name, sizeof(capture.name), "po_line_fill_%s", modes[mode]);
         AT(_po_opaque_translucent(&capture, DVZ_PANEL_PAINT_ORDER_SOURCE, false, legacy, NULL));
-        _po_expect(&capture, legacy, 33, &fill_on_top, &line_on_top, "SOURCE opaque line then fill");
+        _po_expect(&capture, legacy, 32, 33, &fill_on_top, &line_on_top, "SOURCE opaque line then fill");
         dvz_snprintf(capture.name, sizeof(capture.name), "po_phased_fill_line_%s", modes[mode]);
         AT(_po_opaque_translucent(&capture, DVZ_PANEL_PAINT_ORDER_PHASED, true, legacy, NULL));
-        _po_expect(
-            &capture, legacy, 33, &fill_on_top, &line_on_top, "PHASED control fill then line");
+        _po_expect(&capture, legacy, 32, 33, &fill_on_top, &line_on_top, "PHASED control fill then line");
     }
 
     DvzColor colors[4] = {
@@ -2020,8 +2024,41 @@ static int test_paint_order_wgsl_streams(TstContext* suite, const TstCase* item)
             dvz_snprintf(capture.name, sizeof(capture.name), "po_mixed_%u_alpha%u", o,
                          colors[PO_PATH].a);
             AT(_po_mixed(&capture, orders[o], colors, NULL));
-            _po_expect(&capture, false, 33, &expected, NULL, "SOURCE mixed kinds");
+            _po_expect(&capture, false, 32, 33, &expected, NULL, "SOURCE mixed kinds");
         }
+    }
+    // Audit F1: overlay card text set up before the first frame, with a PHASED control.
+    {
+        const DvzColor card_bg = {16, 22, 32, 225};
+        const DvzColor text = {245, 248, 255, 255};
+        PoWork text_on_top = {0}, card_on_top = {0};
+        _po_over(false, &text_on_top, card_bg);
+        _po_over(false, &text_on_top, text);
+        _po_over(false, &card_on_top, text);
+        _po_over(false, &card_on_top, card_bg);
+        dvz_snprintf(capture.name, sizeof(capture.name), "po_card_text_source");
+        AT(_po_card(&capture, 1, NULL));
+        _po_expect(
+            &capture, false, UINT32_MAX, 0, &text_on_top, &card_on_top,
+            "SOURCE card text above its background");
+        dvz_snprintf(capture.name, sizeof(capture.name), "po_card_text_phased");
+        AT(_po_card(&capture, 0, NULL));
+        _po_expect(
+            &capture, false, UINT32_MAX, 0, &text_on_top, &card_on_top,
+            "PHASED control card text");
+    }
+    // Audit F2: a rectangle attached after a composite and two chrome detaches stays on top.
+    {
+        PoWork rect = {0}, stroke = {0}, fill_work = {0};
+        _po_over(false, &rect, (DvzColor){255, 0, 0, 255});
+        _po_over(false, &stroke, (DvzColor){0, 255, 0, 255});
+        _po_over(false, &fill_work, (DvzColor){0, 0, 255, 255});
+        bool last = false;
+        dvz_snprintf(capture.name, sizeof(capture.name), "po_detach_composite");
+        AT(_po_detach_scene(&capture, false, NULL, &last));
+        AT(last);
+        _po_expect(&capture, false, 32, 32, &rect, &fill_work, "rectangle over composite fill");
+        _po_expect(&capture, false, 16, 32, &rect, &stroke, "rectangle over composite stroke");
     }
     if (capture.manifest != NULL)
         fclose(capture.manifest);
