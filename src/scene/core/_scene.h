@@ -525,6 +525,8 @@ void _scene_panel_set_legend_reserve(DvzPanel* panel, const DvzPanelReserve* res
 
 void _scene_panel_refresh_axis_reserve(DvzPanel* panel);
 
+void _scene_panel_measure_natural(DvzPanel* panel);
+
 void _scene_panel_refresh_colorbar_reserve(DvzPanel* panel);
 
 void _scene_panel_refresh_legend_reserve(DvzPanel* panel);
@@ -898,6 +900,18 @@ void _panel_mark_layout_changed(DvzPanel* panel);
 bool _panel_desc_valid(DvzPanelDesc desc);
 bool _scene_panel_set_desc_internal(DvzPanel* panel, DvzPanelDesc desc);
 bool _scene_grid_detach_panel(DvzGrid* grid, DvzPanel* panel);
+void _scene_panel_reserve_max(DvzPanelReserve* reserve, const DvzPanelReserve* lower);
+void _scene_panel_set_align_reserve(DvzPanel* panel, const DvzPanelReserve* reserve);
+bool _scene_panel_apply_plot_aspect(const DvzPanel* panel, DvzPanelReserve* reserve);
+bool _scene_panel_aspect_shrinks(const DvzPanel* panel);
+bool _scene_grid_is_aligned(const DvzGrid* grid);
+bool _scene_panel_is_aligned(const DvzPanel* panel);
+void _scene_grid_align_solve(DvzGrid* grid, bool allow_shrink, bool grow_only);
+bool _scene_grid_align_moving(DvzGrid* grid);
+bool _scene_grid_align_check(DvzGrid* grid);
+bool _scene_grid_apply_aligned(DvzGrid* grid, uint32_t content_width, uint32_t content_height);
+void _scene_figure_content_size(
+    const DvzFigure* figure, uint32_t* out_width, uint32_t* out_height);
 void _scene_controller_destroy(DvzController* controller);
 bool _scene_panel_sync_fly_pivot_marker(DvzPanel* panel);
 bool _scene_panel_refresh_border(DvzPanel* panel);
@@ -2331,6 +2345,18 @@ struct DvzAxis
     float rotated_label_height_px;
     float rotated_overhang_lo_px;
     float rotated_overhang_hi_px;
+    // Guide text extents measured by the last text layout of an axis in an aligned grid, in
+    // unscaled logical pixels: the tick-label column (Y width) or row (X height), the axis label
+    // or offset text thickness, and end tick labels past the low/high plot ends (X: left/right,
+    // Y: bottom/top).
+    bool measure_valid;
+    float measure_tick_label_px;
+    float measure_label_px;
+    float measure_overhang_lo_px;
+    float measure_overhang_hi_px;
+    // Visible data range of the last axis layout, used to detect moving views.
+    bool measure_visible_valid;
+    double measure_visible[2];
 };
 
 
@@ -2422,6 +2448,19 @@ struct DvzPanel
     DvzPanelTitle* titles[DVZ_PANEL_TITLE_SLOT_COUNT];
     DvzPanelReserve reserve;
     DvzPanelReserve padding;
+    /* Per-edge lower bound of the resolved reserve (explicit source margins). */
+    DvzPanelReserve min_reserve;
+    /* Aligned-grid layout: the band applied to each edge replaces the summed contributions. */
+    bool align_active;
+    DvzPanelReserve align_reserve;
+    /* Measured guide bands and end-label overhang of the last aligned resolution. */
+    bool natural_valid;
+    DvzPanelReserve natural_band;
+    DvzPanelReserve natural_overhang;
+    uint32_t layout_flags; /* DvzPanelLayoutFlags set by the aligned solver */
+    /* Fixed plot-box aspect (width / height, 0 disabled) and its anchor fractions. */
+    float plot_aspect;
+    float plot_anchor[2];
     bool view2d_enabled;
     DvzPanelView2DDesc view2d;
     DvzId view2d_id;
@@ -2493,7 +2532,22 @@ typedef struct DvzGridPanel
 {
     DvzPanel*   panel;
     DvzGridCell cell;
+    /* Visible X/Y data ranges at the previous aligned solve, to detect moving views. */
+    bool view_valid;
+    double view[4];
 } DvzGridPanel;
+
+
+/* Aligned bands of one grid in geometry pixels (logical pixels after user scale), padding
+ * included: the distance from a cell edge to the plot edge of panels starting or ending there. */
+typedef struct DvzGridBands
+{
+    bool valid;
+    float col_lo[DVZ_SCENE_MAX_GRID_COLS]; /* left band of panels starting at a column */
+    float col_hi[DVZ_SCENE_MAX_GRID_COLS]; /* right band of panels ending at a column */
+    float row_lo[DVZ_SCENE_MAX_GRID_ROWS]; /* top band of panels starting at a row */
+    float row_hi[DVZ_SCENE_MAX_GRID_ROWS]; /* bottom band of panels ending at a row */
+} DvzGridBands;
 
 
 
@@ -2510,6 +2564,11 @@ struct DvzGrid
     uint32_t panel_count;
     DvzGridPanel panels[DVZ_SCENE_MAX_PANELS];
     bool dirty;
+    DvzGridAlign align;
+    DvzGridBands bands;
+    /* Band scale per track after small-cell compression (1 when bands fit). */
+    float col_band_scale[DVZ_SCENE_MAX_GRID_COLS];
+    float row_band_scale[DVZ_SCENE_MAX_GRID_ROWS];
 };
 
 

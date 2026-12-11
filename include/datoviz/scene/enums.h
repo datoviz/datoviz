@@ -99,6 +99,26 @@ typedef enum
 } DvzGridSizeMode;
 
 
+/** Grid layout mode: how grid cells and panel reserves are resolved. */
+typedef enum
+{
+    DVZ_GRID_ALIGN_NONE = 0,     /**< Cells from tracks only; each panel keeps its own reserves. */
+    DVZ_GRID_ALIGN_RESERVES = 1, /**< Measured guide bands shared per row and column boundary. */
+} DvzGridAlign;
+
+
+/** Layout status of one panel after the last resolution. */
+typedef enum
+{
+    DVZ_PANEL_LAYOUT_ALIGNED = 0x01,          /**< Plot edges come from aligned grid bands. */
+    DVZ_PANEL_LAYOUT_MEASURED = 0x02,         /**< Bands come from measured text extents. */
+    DVZ_PANEL_LAYOUT_ASPECT_SHRUNK = 0x04,    /**< A fixed plot aspect shrank the plot box. */
+    DVZ_PANEL_LAYOUT_BAND_COMPRESSED = 0x08,  /**< Bands were scaled down in a small cell. */
+    DVZ_PANEL_LAYOUT_SHRINK_PENDING = 0x10,   /**< A band waits for the view to stop moving. */
+    DVZ_PANEL_LAYOUT_CONTENT_OVERFLOW = 0x20, /**< Content still exceeds its band this frame. */
+} DvzPanelLayoutFlags;
+
+
 typedef enum
 {
     DVZ_REFERENCE_GRID_XY = 0,

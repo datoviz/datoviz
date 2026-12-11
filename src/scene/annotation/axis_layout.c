@@ -178,9 +178,107 @@ static float _axis_overhang_reserve_px(const DvzAxis* axis)
 
 
 
+/**
+ * Return one axis band from its measured guide text, in unscaled logical pixels.
+ *
+ * Unlike _axis_reserve_px(), this uses the measured tick-label column or row and axis-label
+ * thickness, reserves nothing for the inward ticks and spine, and adds no outer edge reserve: in
+ * an aligned grid, grid margins are the outer padding. Without a measurement it falls back to the
+ * estimate.
+ *
+ * @param axis the axis
+ * @return band contribution in pixels
+ */
+static float _axis_measured_reserve_px(const DvzAxis* axis)
+{
+    ANN(axis);
+    if (!axis->enabled)
+        return 0.0f;
+    if (_axis_has_explicit_reserve(axis))
+        return _axis_reserve_px(axis);
+    // Ticks and the spine are drawn inside the plot rectangle: only text needs outside space.
+    if (!_axis_has_text(axis))
+        return 0.0f;
+    if (!axis->measure_valid)
+        return _axis_reserve_px(axis);
+    float tick_gap = _axis_style_size(axis->style.tick_gap_px, AXIS_TEXT_TICK_GAP);
+    float label_gap = _axis_style_size(axis->style.label_gap_px, AXIS_TEXT_LABEL_GAP);
+    // Matches the text placement: tick labels sit tick_gap outside the plot edge.
+    float tick_extent =
+        axis->style.show_tick_labels ? tick_gap + axis->measure_tick_label_px : 0.0f;
+    float label_extent = axis->measure_label_px > 0.0f ? label_gap + axis->measure_label_px : 0.0f;
+    return tick_extent + label_extent + 4.0f;
+}
+
+
+
 /*************************************************************************************************/
 /*  Functions                                                                                    */
 /*************************************************************************************************/
+
+/**
+ * Measure one aligned panel's natural guide bands and end-label overhang.
+ *
+ * The band sums the measured axis bands with the manual base, colorbar, legend and title
+ * reserves. The overhang records how far end tick labels pass each plot end; the grid solver uses
+ * it on outer grid edges only.
+ *
+ * @param panel the panel
+ */
+void _scene_panel_measure_natural(DvzPanel* panel)
+{
+    if (panel == NULL)
+        return;
+    DvzPanelReserve band = panel->base_reserve;
+    band.left_px += panel->colorbar_reserve.left_px + panel->legend_reserve.left_px +
+                    panel->title_reserve.left_px;
+    band.right_px += panel->colorbar_reserve.right_px + panel->legend_reserve.right_px +
+                     panel->title_reserve.right_px;
+    band.top_px += panel->colorbar_reserve.top_px + panel->legend_reserve.top_px +
+                   panel->title_reserve.top_px;
+    band.bottom_px += panel->colorbar_reserve.bottom_px + panel->legend_reserve.bottom_px +
+                      panel->title_reserve.bottom_px;
+    DvzPanelReserve overhang = {0};
+    bool measured = true;
+
+    DvzAxis* x_axis = &panel->axes[DVZ_DIM_X];
+    DvzAxis* y_axis = &panel->axes[DVZ_DIM_Y];
+    if (x_axis->panel == panel && x_axis->enabled)
+    {
+        band.bottom_px += _axis_measured_reserve_px(x_axis);
+        measured = measured && (x_axis->measure_valid || !_axis_has_text(x_axis) ||
+                                _axis_has_explicit_reserve(x_axis));
+        if (x_axis->measure_valid && !_axis_has_explicit_reserve(x_axis))
+        {
+            overhang.left_px = x_axis->measure_overhang_lo_px;
+            overhang.right_px = x_axis->measure_overhang_hi_px;
+            if (_axis_rotated_extent(x_axis))
+            {
+                // Rotated end labels keep the same small pad as the non-aligned reserve.
+                overhang.left_px += AXIS_ROTATED_OVERHANG_PAD_PX;
+                overhang.right_px += AXIS_ROTATED_OVERHANG_PAD_PX;
+            }
+        }
+    }
+    if (y_axis->panel == panel && y_axis->enabled)
+    {
+        band.left_px += _axis_measured_reserve_px(y_axis);
+        measured = measured && (y_axis->measure_valid || !_axis_has_text(y_axis) ||
+                                _axis_has_explicit_reserve(y_axis));
+        if (y_axis->measure_valid && !_axis_has_explicit_reserve(y_axis))
+        {
+            overhang.bottom_px = y_axis->measure_overhang_lo_px;
+            overhang.top_px = y_axis->measure_overhang_hi_px;
+        }
+    }
+    panel->natural_band = band;
+    panel->natural_overhang = overhang;
+    panel->natural_valid = true;
+    if (measured)
+        panel->layout_flags |= DVZ_PANEL_LAYOUT_MEASURED;
+    else
+        panel->layout_flags &= ~(uint32_t)DVZ_PANEL_LAYOUT_MEASURED;
+}
 
 /**
  * Refresh aggregate attached axis reserve for one panel.

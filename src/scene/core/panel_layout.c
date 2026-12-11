@@ -272,6 +272,24 @@ static void _panel_reserve_add(DvzPanelReserve* reserve, const DvzPanelReserve* 
 
 
 /**
+ * Raise each side of a reservation to at least the matching side of a lower bound.
+ *
+ * @param reserve reservation to raise in place
+ * @param lower per-edge lower bound
+ */
+void _scene_panel_reserve_max(DvzPanelReserve* reserve, const DvzPanelReserve* lower)
+{
+    ANN(reserve);
+    ANN(lower);
+    reserve->left_px = fmaxf(reserve->left_px, lower->left_px);
+    reserve->right_px = fmaxf(reserve->right_px, lower->right_px);
+    reserve->top_px = fmaxf(reserve->top_px, lower->top_px);
+    reserve->bottom_px = fmaxf(reserve->bottom_px, lower->bottom_px);
+}
+
+
+
+/**
  * Return whether a panel padding is finite and leaves non-empty inner panel space.
  *
  * @param panel the panel
@@ -307,11 +325,15 @@ bool _panel_padding_valid(const DvzPanel* panel, const DvzPanelReserve* padding)
 static DvzPanelReserve _panel_resolve_reserve(const DvzPanel* panel)
 {
     ANN(panel);
+    // An aligned grid panel uses the band its grid applied to each edge (minimums included).
+    if (panel->align_active && _panel_reserve_valid(panel, &panel->align_reserve))
+        return panel->align_reserve;
     DvzPanelReserve reserve = panel->base_reserve;
     _panel_reserve_add(&reserve, &panel->axis_reserve);
     _panel_reserve_add(&reserve, &panel->colorbar_reserve);
     _panel_reserve_add(&reserve, &panel->legend_reserve);
     _panel_reserve_add(&reserve, &panel->title_reserve);
+    _scene_panel_reserve_max(&reserve, &panel->min_reserve);
     if (!_panel_reserve_valid(panel, &reserve))
     {
         if (_panel_reserve_valid(panel, &panel->base_reserve))
@@ -497,6 +519,152 @@ bool dvz_panel_get_reserve(const DvzPanel* panel, DvzPanelReserve* out)
     *out = panel->reserve;
     return true;
 }
+
+
+/**
+ * Apply or clear the aligned-grid reserve of one panel.
+ *
+ * @param panel the panel
+ * @param reserve applied band per edge in unscaled logical pixels, or NULL to return to the
+ *     summed per-panel contributions
+ */
+void _scene_panel_set_align_reserve(DvzPanel* panel, const DvzPanelReserve* reserve)
+{
+    if (panel == NULL)
+        return;
+    if (reserve == NULL)
+    {
+        bool was_active = panel->align_active;
+        panel->align_active = false;
+        panel->align_reserve = (DvzPanelReserve){0};
+        panel->natural_valid = false;
+        panel->layout_flags = 0;
+        if (was_active)
+            _panel_update_reserve(panel);
+        return;
+    }
+    if (panel->align_active && _panel_reserve_equal(&panel->align_reserve, reserve))
+        return;
+    panel->align_active = true;
+    panel->align_reserve = *reserve;
+    _panel_update_reserve(panel);
+}
+
+
+
+/**
+ * Set a per-edge lower bound for one panel's resolved reserve.
+ *
+ * @param panel the panel
+ * @param min_reserve per-edge minimum reserve, or NULL for zero
+ * @return whether the minimum was accepted
+ */
+DvzResult dvz_panel_set_min_reserve(DvzPanel* panel, const DvzPanelReserve* min_reserve)
+{
+    if (panel == NULL)
+        return DVZ_ERROR;
+    DvzPanelReserve next = min_reserve != NULL ? *min_reserve : (DvzPanelReserve){0};
+    if (!_panel_reserve_valid(panel, &next))
+        return DVZ_ERROR;
+    if (_panel_reserve_equal(&panel->min_reserve, &next))
+        return DVZ_OK;
+    panel->min_reserve = next;
+    if (!_panel_update_reserve(panel))
+        _panel_mark_layout_changed(panel);
+    _scene_notify_request_frame(panel->figure);
+    return DVZ_OK;
+}
+
+
+
+/**
+ * Return one panel's per-edge minimum reserve.
+ *
+ * @param panel the panel
+ * @param out output minimum reserve
+ * @return whether the minimum was written
+ */
+bool dvz_panel_get_min_reserve(const DvzPanel* panel, DvzPanelReserve* out)
+{
+    if (panel == NULL || out == NULL)
+        return false;
+    *out = panel->min_reserve;
+    return true;
+}
+
+
+
+/**
+ * Return the measured guide bands of a panel in an aligned grid.
+ *
+ * @param panel the panel
+ * @param out_band output band per edge, or NULL
+ * @param out_overhang output end-label overhang per edge, or NULL
+ * @return whether a measurement exists
+ */
+bool dvz_panel_natural_reserve(
+    const DvzPanel* panel, DvzPanelReserve* out_band, DvzPanelReserve* out_overhang)
+{
+    if (panel == NULL || !panel->natural_valid)
+        return false;
+    if (out_band != NULL)
+        *out_band = panel->natural_band;
+    if (out_overhang != NULL)
+        *out_overhang = panel->natural_overhang;
+    return true;
+}
+
+
+
+/**
+ * Give one panel's plot rectangle a fixed width/height ratio.
+ *
+ * @param panel the panel
+ * @param width_over_height plot width divided by plot height, or 0 to disable
+ * @param anchor_x horizontal anchor fraction in [0, 1]
+ * @param anchor_y vertical anchor fraction in [0, 1], 0 at the top
+ * @return whether the aspect was accepted
+ */
+DvzResult
+dvz_panel_set_plot_aspect(DvzPanel* panel, float width_over_height, float anchor_x, float anchor_y)
+{
+    if (panel == NULL || !isfinite(width_over_height) || width_over_height < 0.0f ||
+        !isfinite(anchor_x) || !isfinite(anchor_y) || anchor_x < 0.0f || anchor_x > 1.0f ||
+        anchor_y < 0.0f || anchor_y > 1.0f)
+    {
+        return DVZ_ERROR;
+    }
+    if (panel->plot_aspect == width_over_height && panel->plot_anchor[0] == anchor_x &&
+        panel->plot_anchor[1] == anchor_y)
+        return DVZ_OK;
+    panel->plot_aspect = width_over_height;
+    panel->plot_anchor[0] = anchor_x;
+    panel->plot_anchor[1] = anchor_y;
+    (void)_scene_panel_refresh_border(panel);
+    _panel_mark_layout_changed(panel);
+    _scene_panel_view_dirty(panel);
+    _scene_notify_request_frame(panel->figure);
+    return DVZ_OK;
+}
+
+
+
+/**
+ * Return the layout status of one panel after the last resolution.
+ *
+ * @param panel the panel
+ * @return a DvzPanelLayoutFlags bitmask
+ */
+uint32_t dvz_panel_layout_flags(const DvzPanel* panel)
+{
+    if (panel == NULL)
+        return 0;
+    uint32_t flags = panel->align_active ? panel->layout_flags : 0;
+    if (_scene_panel_aspect_shrinks(panel))
+        flags |= DVZ_PANEL_LAYOUT_ASPECT_SHRUNK;
+    return flags;
+}
+
 
 
 /**

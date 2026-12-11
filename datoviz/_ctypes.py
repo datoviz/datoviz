@@ -1669,6 +1669,15 @@ DVZ_GRAPHICS_FLAGS_FIXED = DvzGraphicsFlags.DVZ_GRAPHICS_FLAGS_FIXED
 DVZ_GRAPHICS_FLAGS_DYNAMIC = DvzGraphicsFlags.DVZ_GRAPHICS_FLAGS_DYNAMIC
 
 
+class DvzGridAlign(CtypesEnum):
+    DVZ_GRID_ALIGN_NONE = 0
+    DVZ_GRID_ALIGN_RESERVES = 1
+
+
+DVZ_GRID_ALIGN_NONE = DvzGridAlign.DVZ_GRID_ALIGN_NONE
+DVZ_GRID_ALIGN_RESERVES = DvzGridAlign.DVZ_GRID_ALIGN_RESERVES
+
+
 class DvzGridSizeMode(CtypesEnum):
     DVZ_GRID_SIZE_WEIGHT = 0
     DVZ_GRID_SIZE_FIXED_PX = 1
@@ -2525,6 +2534,23 @@ DVZ_PANEL_COORD_INNER_PX = DvzPanelCoordSpace.DVZ_PANEL_COORD_INNER_PX
 DVZ_PANEL_COORD_PLOT_PX = DvzPanelCoordSpace.DVZ_PANEL_COORD_PLOT_PX
 DVZ_PANEL_COORD_DATA = DvzPanelCoordSpace.DVZ_PANEL_COORD_DATA
 DVZ_PANEL_COORD_VIEW = DvzPanelCoordSpace.DVZ_PANEL_COORD_VIEW
+
+
+class DvzPanelLayoutFlags(CtypesEnum):
+    DVZ_PANEL_LAYOUT_ALIGNED = 1
+    DVZ_PANEL_LAYOUT_MEASURED = 2
+    DVZ_PANEL_LAYOUT_ASPECT_SHRUNK = 4
+    DVZ_PANEL_LAYOUT_BAND_COMPRESSED = 8
+    DVZ_PANEL_LAYOUT_SHRINK_PENDING = 16
+    DVZ_PANEL_LAYOUT_CONTENT_OVERFLOW = 32
+
+
+DVZ_PANEL_LAYOUT_ALIGNED = DvzPanelLayoutFlags.DVZ_PANEL_LAYOUT_ALIGNED
+DVZ_PANEL_LAYOUT_MEASURED = DvzPanelLayoutFlags.DVZ_PANEL_LAYOUT_MEASURED
+DVZ_PANEL_LAYOUT_ASPECT_SHRUNK = DvzPanelLayoutFlags.DVZ_PANEL_LAYOUT_ASPECT_SHRUNK
+DVZ_PANEL_LAYOUT_BAND_COMPRESSED = DvzPanelLayoutFlags.DVZ_PANEL_LAYOUT_BAND_COMPRESSED
+DVZ_PANEL_LAYOUT_SHRINK_PENDING = DvzPanelLayoutFlags.DVZ_PANEL_LAYOUT_SHRINK_PENDING
+DVZ_PANEL_LAYOUT_CONTENT_OVERFLOW = DvzPanelLayoutFlags.DVZ_PANEL_LAYOUT_CONTENT_OVERFLOW
 
 
 class DvzPanelPaintOrder(CtypesEnum):
@@ -20016,6 +20042,21 @@ else:
 
 
 try:
+    dvz_grid_get_align = dvz.dvz_grid_get_align
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_grid_get_align')
+else:
+    dvz_grid_get_align.__doc__ = """/**
+ * Return how a grid resolves its cells and panel reserves.
+ *
+ * @param grid the grid
+ * @return grid layout mode, or DVZ_GRID_ALIGN_NONE for NULL
+ */"""
+    dvz_grid_get_align.argtypes = [ctypes.POINTER(DvzGrid)]
+    dvz_grid_get_align.restype = ctypes.c_int
+
+
+try:
     dvz_grid_panel = dvz.dvz_grid_panel
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_grid_panel')
@@ -20068,6 +20109,32 @@ else:
  */"""
     dvz_grid_resolve.argtypes = [ctypes.POINTER(DvzGrid), ctypes.c_uint32, ctypes.c_uint32, DvzGridCell, ctypes.POINTER(DvzPanelDesc)]
     dvz_grid_resolve.restype = ctypes.c_bool
+
+
+try:
+    dvz_grid_set_align = dvz.dvz_grid_set_align
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_grid_set_align')
+else:
+    dvz_grid_set_align.__doc__ = """/**
+ * Set how a grid resolves its cells and the reserves of its panels.
+ *
+ * With DVZ_GRID_ALIGN_RESERVES the grid is an alignment group. Every emitted frame, the engine
+ * measures the guide text of each grid panel with the drawing font, gives every row and column
+ * boundary the largest band its panels need, and sizes weighted tracks so their plot extents are
+ * proportional to their weights. Plots in one row share their top and bottom edges; plots in one
+ * column share their left and right edges. Grid margins are the outer padding, gutters the
+ * interior spacing; interior edges get no constant edge reserve, so panels whose shared edge has
+ * no guide text touch. End tick labels that pass a plot end widen that edge so they are not cut.
+ * Bands grow at once and shrink only when the grid's views stop moving. DVZ_GRID_ALIGN_NONE (the
+ * default) keeps the per-panel reserves.
+ *
+ * @param grid the grid
+ * @param align grid layout mode
+ * @return DVZ_OK if the mode was accepted, DVZ_ERROR otherwise
+ */"""
+    dvz_grid_set_align.argtypes = [ctypes.POINTER(DvzGrid), ctypes.c_int]
+    dvz_grid_set_align.restype = ctypes.c_int32
 
 
 try:
@@ -25503,6 +25570,22 @@ else:
 
 
 try:
+    dvz_panel_get_min_reserve = dvz.dvz_panel_get_min_reserve
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_panel_get_min_reserve')
+else:
+    dvz_panel_get_min_reserve.__doc__ = """/**
+ * Return one panel's per-edge minimum reserve.
+ *
+ * @param panel the panel
+ * @param out output minimum reserve
+ * @return whether the minimum was written
+ */"""
+    dvz_panel_get_min_reserve.argtypes = [ctypes.POINTER(DvzPanel), ctypes.POINTER(DvzPanelReserve)]
+    dvz_panel_get_min_reserve.restype = ctypes.c_bool
+
+
+try:
     dvz_panel_get_padding = dvz.dvz_panel_get_padding
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_panel_get_padding')
@@ -25526,7 +25609,9 @@ else:
     dvz_panel_get_reserve.__doc__ = """/**
  * Return one panel's current resolved pixel reservation.
  *
- * The returned reserve includes the manual base reserve plus automatic attached adornment reserves.
+ * The returned reserve includes the manual base reserve plus automatic attached adornment
+ * reserves, raised to the per-edge minimum. In an aligned grid it is the band applied to each
+ * edge.
  *
  * @param panel the panel
  * @param out output pixel reservation
@@ -25568,6 +25653,43 @@ else:
  */"""
     dvz_panel_inner_rect_px.argtypes = [ctypes.POINTER(DvzPanel), ctypes.POINTER(DvzRect)]
     dvz_panel_inner_rect_px.restype = ctypes.c_bool
+
+
+try:
+    dvz_panel_layout_flags = dvz.dvz_panel_layout_flags
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_panel_layout_flags')
+else:
+    dvz_panel_layout_flags.__doc__ = """/**
+ * Return the layout status of one panel after the last resolution.
+ *
+ * @param panel the panel
+ * @return a bitmask of DvzPanelLayoutFlags, or 0 for NULL
+ */"""
+    dvz_panel_layout_flags.argtypes = [ctypes.POINTER(DvzPanel)]
+    dvz_panel_layout_flags.restype = ctypes.c_uint32
+
+
+try:
+    dvz_panel_natural_reserve = dvz.dvz_panel_natural_reserve
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_panel_natural_reserve')
+else:
+    dvz_panel_natural_reserve.__doc__ = """/**
+ * Return the measured guide bands of a panel in an aligned grid.
+ *
+ * The band is the space each edge's guides need, without minimums, alignment or aspect slack:
+ * ticks, tick labels, axis label, offset text, title, attached colorbars and legends, and the
+ * manual base reserve. The overhang is how far end tick labels extend along an axis past each plot
+ * end. Values come from the last emitted frame, in logical pixels.
+ *
+ * @param panel the panel
+ * @param out_band output band per edge, or NULL
+ * @param out_overhang output end-label overhang per edge, or NULL
+ * @return whether a measurement exists for this panel
+ */"""
+    dvz_panel_natural_reserve.argtypes = [ctypes.POINTER(DvzPanel), ctypes.POINTER(DvzPanelReserve), ctypes.POINTER(DvzPanelReserve)]
+    dvz_panel_natural_reserve.restype = ctypes.c_bool
 
 
 try:
@@ -25976,6 +26098,26 @@ else:
 
 
 try:
+    dvz_panel_set_min_reserve = dvz.dvz_panel_set_min_reserve
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_panel_set_min_reserve')
+else:
+    dvz_panel_set_min_reserve.__doc__ = """/**
+ * Set a per-edge lower bound for one panel's resolved reserve.
+ *
+ * Each edge of the resolved reserve is at least the matching minimum, in aligned and non-aligned
+ * panels alike. Use it for explicit source margins that must not shrink. Pass NULL to reset every
+ * side to zero.
+ *
+ * @param panel the panel
+ * @param min_reserve per-edge minimum reserve in logical pixels, or NULL for zero
+ * @return DVZ_OK if the minimum was accepted, DVZ_ERROR otherwise
+ */"""
+    dvz_panel_set_min_reserve.argtypes = [ctypes.POINTER(DvzPanel), ctypes.POINTER(DvzPanelReserve)]
+    dvz_panel_set_min_reserve.restype = ctypes.c_int32
+
+
+try:
     dvz_panel_set_msaa = dvz.dvz_panel_set_msaa
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_panel_set_msaa')
@@ -26038,6 +26180,29 @@ else:
  */"""
     dvz_panel_set_paint_order.argtypes = [ctypes.POINTER(DvzPanel), ctypes.c_int]
     dvz_panel_set_paint_order.restype = ctypes.c_int32
+
+
+try:
+    dvz_panel_set_plot_aspect = dvz.dvz_panel_set_plot_aspect
+except AttributeError:
+    _MISSING_FUNCTIONS.append('dvz_panel_set_plot_aspect')
+else:
+    dvz_panel_set_plot_aspect.__doc__ = """/**
+ * Give one panel's plot rectangle a fixed width/height ratio.
+ *
+ * After reserves and grid alignment, the plot rectangle shrinks to the largest box with this ratio
+ * and is placed by the anchor fractions inside the remaining space. This changes the plot box, not
+ * the data limits (compare DVZ_PANEL_VIEW2D_ASPECT_EQUAL). Shrunk edges no longer align with grid
+ * neighbours; dvz_panel_layout_flags() reports DVZ_PANEL_LAYOUT_ASPECT_SHRUNK.
+ *
+ * @param panel the panel
+ * @param width_over_height plot width divided by plot height, or 0 to disable
+ * @param anchor_x horizontal anchor in [0, 1]: 0 left, 0.5 centre, 1 right
+ * @param anchor_y vertical anchor in [0, 1]: 0 top, 0.5 centre, 1 bottom
+ * @return DVZ_OK if the aspect was accepted, DVZ_ERROR otherwise
+ */"""
+    dvz_panel_set_plot_aspect.argtypes = [ctypes.POINTER(DvzPanel), ctypes.c_float, ctypes.c_float, ctypes.c_float]
+    dvz_panel_set_plot_aspect.restype = ctypes.c_int32
 
 
 try:
@@ -36571,7 +36736,7 @@ for _function_name, _required_records in _FUNCTION_LAYOUT_DEPENDENCIES.items():
         globals().pop(f"_{_function_name}", None)
         _UNSUPPORTED_FUNCTIONS[_function_name] = "requires unavailable ABI-exact concrete record layout(s): " + ", ".join(_missing_records)
 del _function_name, _required_records, _missing_records
-_GENERATED_FUNCTION_COUNT = 1652
+_GENERATED_FUNCTION_COUNT = 1659
 _SKIPPED_FUNCTIONS = ['dvz_attachment_clear', 'dvz_cmd_rendering_default', 'dvz_cmd_set_viewport_scissor', 'dvz_surface_capabilities', 'dvz_surface_extent', 'dvz_surface_preferred_format', 'dvz_swapchain_extent']
 _DATOVIZ_CTYPES_DECLARED_LAYOUT_RECORDS = ['DvzAnimPhaseDesc', 'DvzAnimTimerDesc', 'DvzAnnotationDesc', 'DvzAoDesc', 'DvzAppCaptureConfig', 'DvzAppConfig', 'DvzAppResources', 'DvzArcballDesc', 'DvzArcballState', 'DvzAxisScaleDesc', 'DvzAxisStyle', 'DvzAxisTickPolicy', 'DvzAxisTicks', 'DvzBandDesc', 'DvzBarsDesc', 'DvzBezierTessellationDesc', 'DvzBounds', 'DvzBox', 'DvzCameraDesc', 'DvzCameraMotionDesc', 'DvzCameraProjection', 'DvzCameraView', 'DvzCanvasConfig', 'DvzCanvasLiveImageSinkConfig', 'DvzCapabilitySnapshot', 'DvzColor', 'DvzColorbarDesc', 'DvzColorbarTicks', 'DvzColorf', 'DvzColormapDesc', 'DvzColormapStop', 'DvzDataDomain', 'DvzDepthCueDesc', 'DvzDeviceQueueRequest', 'DvzDiagnosticReport', 'DvzDrp2BindGroupEntry', 'DvzDrp2BindGroupLayoutEntry', 'DvzDrp2ColorTarget', 'DvzDrp2ExternalBufferDesc', 'DvzDrp2ExternalBufferTimelineDesc', 'DvzDrp2FrameToken', 'DvzDrp2PacketInfo', 'DvzDrp2RecordedFrame', 'DvzDrp2RecordingInfo', 'DvzDrp2RenderPipelineDesc', 'DvzDrp2RuntimeConfig', 'DvzDrp2TextureDesc', 'DvzDrp2ValidationResult', 'DvzEdlDesc', 'DvzExtent', 'DvzFieldDataView', 'DvzFieldGeometry', 'DvzFieldRegion', 'DvzFieldSamplingDesc', 'DvzFlyDesc', 'DvzFontDefaults', 'DvzFontDesc', 'DvzFormatDesc', 'DvzFramePlanCopyDesc', 'DvzFramePlanEmitConfig', 'DvzFramePlanUploadDesc', 'DvzFrameTiming', 'DvzGeometryArrowDesc', 'DvzGeometryBounds', 'DvzGeometryConeDesc', 'DvzGeometryContourSegment', 'DvzGeometryContours', 'DvzGeometryCubeDesc', 'DvzGeometryCylinderDesc', 'DvzGeometryDiscDesc', 'DvzGeometryEdge', 'DvzGeometryEdges', 'DvzGeometryObjDesc', 'DvzGeometryPlaneDesc', 'DvzGeometryRegularPolygonDesc', 'DvzGeometrySectorDesc', 'DvzGeometrySphereDesc', 'DvzGeometryStarDesc', 'DvzGeometrySurfaceGridDesc', 'DvzGeometryTorusDesc', 'DvzGpuInfo', 'DvzGraphEdgeStyle', 'DvzGridCell', 'DvzGuiConfig', 'DvzGuiDataEvent', 'DvzGuiDataStyle', 'DvzGuiTableColumnDesc', 'DvzGuiTreeAnnotation', 'DvzGuiTreeLayout', 'DvzGuiTreeTextSpan', 'DvzGuiViewportConfig', 'DvzGuideHit', 'DvzGuideLayout', 'DvzGuideLineDesc', 'DvzGuideSpanDesc', 'DvzHostInputEvent', 'DvzHostInputState', 'DvzHoverDesc', 'DvzHoverState', 'DvzInputEvent', 'DvzInputResizeEvent', 'DvzInputScaleEvent', 'DvzInputTextEvent', 'DvzInstanceConfig', 'DvzInteropBufferExport', 'DvzInteropBufferExportConfig', 'DvzItemInteractionDesc', 'DvzItemRange', 'DvzItemStateBufferDesc', 'DvzItemStateVisualStyle', 'DvzKeyboardEvent', 'DvzKeyboardModifierState', 'DvzLabelDesc', 'DvzLabelsState', 'DvzLegendDesc', 'DvzLightDesc', 'DvzLimbMaterial', 'DvzMVP', 'DvzMarkerStyle', 'DvzMaterialDesc', 'DvzMsaaDesc', 'DvzOrientationGizmoDesc', 'DvzOverlayCardDesc', 'DvzOverlayCardStyle', 'DvzOverlayRichTextDesc', 'DvzPanelAxes2DDesc', 'DvzPanelBackgroundDesc', 'DvzPanelBackgroundGradient', 'DvzPanelBackgroundImage', 'DvzPanelBorderDesc', 'DvzPanelDesc', 'DvzPanelFrameInfo', 'DvzPanelReserve', 'DvzPanelTitleDesc', 'DvzPanelView2DDesc', 'DvzPanelView2DState', 'DvzPanelView3DDesc', 'DvzPanelView3DState', 'DvzPanzoomDesc', 'DvzPanzoomEval', 'DvzPanzoomResolved', 'DvzPanzoomState', 'DvzPathLineStatus', 'DvzPhongMaterial', 'DvzPlacement', 'DvzPointStyleDesc', 'DvzPointerDragEvent', 'DvzPointerEvent', 'DvzPointerEventUnion', 'DvzPointerWheelEvent', 'DvzPolygonDesc', 'DvzPolygonRing', 'DvzPolygonStyle', 'DvzQueryRequest', 'DvzQueryResult', 'DvzQueue', 'DvzQueueCaps', 'DvzQueues', 'DvzRect', 'DvzReferenceGridDesc', 'DvzRenderedContribution', 'DvzResolvedViewSize', 'DvzSampledFieldDesc', 'DvzScaleBarDesc', 'DvzScaleCategory', 'DvzScaleDesc', 'DvzScaleXY', 'DvzSceneBufferDesc', 'DvzSceneComputeDesc', 'DvzSceneOcclusionDesc', 'DvzSelectionDesc', 'DvzSelectionItem', 'DvzSelectionVisualStyle', 'DvzShaderCompileRequest', 'DvzShaderCompileResult', 'DvzStandardMaterial', 'DvzStreamConfig', 'DvzStreamSink', 'DvzStreamSinkBackend', 'DvzStreamSinkRequest', 'DvzStrokeDash', 'DvzSwapchainConfig', 'DvzSymbolImageDesc', 'DvzTextAtlasInfo', 'DvzTextAtlasSpec', 'DvzTextItem', 'DvzTextLayout', 'DvzTextPlacement', 'DvzTextStyle', 'DvzTime', 'DvzTrackCircle2Desc', 'DvzTrackCircle3Desc', 'DvzTrackConstantDesc', 'DvzTrackKeyframesDesc', 'DvzTrackLinearDesc', 'DvzTrackRotationDesc', 'DvzTransformMotionDesc', 'DvzTriangulationDesc', 'DvzTurntableDesc', 'DvzVectorStyle', 'DvzVideoEncoderConfig', 'DvzVideoSinkConfig', 'DvzViewDesc', 'DvzViewSizeDesc', 'DvzVisualAttachDesc', 'DvzVisualAttrInfo', 'DvzVisualDataUpdate', 'DvzVisualDataView', 'DvzVisualShaderDesc', 'DvzVisualTransformDesc', 'DvzVolumeAlphaStop', 'DvzVolumeOcclusionDesc', 'DvzWindowBackend', 'DvzWindowBackendProcs', 'DvzWindowConfig', 'DvzWindowGlfwInputCallbacks', 'DvzWindowMetrics']
 _CONCRETE_RECORD_DISPOSITIONS = {'DvzAnimPhaseDesc': 'layout', 'DvzAnimTimerDesc': 'layout', 'DvzAnnotationDesc': 'layout', 'DvzAoDesc': 'layout', 'DvzAppCaptureConfig': 'layout', 'DvzAppConfig': 'layout', 'DvzAppResources': 'layout', 'DvzArcballDesc': 'layout', 'DvzArcballState': 'layout', 'DvzAxisScaleDesc': 'layout', 'DvzAxisStyle': 'layout', 'DvzAxisTickPolicy': 'layout', 'DvzAxisTicks': 'layout', 'DvzBandDesc': 'layout', 'DvzBarriers': 'unsupported', 'DvzBarsDesc': 'layout', 'DvzBezierTessellationDesc': 'layout', 'DvzBounds': 'layout', 'DvzBox': 'layout', 'DvzCameraDesc': 'layout', 'DvzCameraMotionDesc': 'layout', 'DvzCameraProjection': 'layout', 'DvzCameraView': 'layout', 'DvzCanvasConfig': 'layout', 'DvzCanvasLiveImageFrame': 'pointer-opaque', 'DvzCanvasLiveImageSinkConfig': 'layout', 'DvzCapabilitySnapshot': 'layout', 'DvzColor': 'layout', 'DvzColorbarDesc': 'layout', 'DvzColorbarTicks': 'layout', 'DvzColormapDesc': 'layout', 'DvzColormapStop': 'layout', 'DvzDepthCueDesc': 'layout', 'DvzDeviceConfig': 'unsupported', 'DvzDeviceQueueRequest': 'layout', 'DvzDiagnosticReport': 'layout', 'DvzDrp2BindGroupEntry': 'layout', 'DvzDrp2BindGroupLayoutEntry': 'layout', 'DvzDrp2ColorAttachment': 'unsupported', 'DvzDrp2ExternalBufferDesc': 'layout', 'DvzDrp2ExternalBufferTimelineDesc': 'layout', 'DvzDrp2FrameToken': 'layout', 'DvzDrp2PacketInfo': 'layout', 'DvzDrp2RecordedFrame': 'layout', 'DvzDrp2RecordingInfo': 'layout', 'DvzDrp2RenderPassDesc': 'unsupported', 'DvzDrp2RenderPipelineDesc': 'layout', 'DvzDrp2RuntimeConfig': 'layout', 'DvzDrp2TextureDesc': 'layout', 'DvzDrp2ValidationResult': 'layout', 'DvzEdlDesc': 'layout', 'DvzExtent': 'layout', 'DvzFieldDataView': 'layout', 'DvzFieldGeometry': 'layout', 'DvzFieldRegion': 'layout', 'DvzFieldSamplingDesc': 'layout', 'DvzFlyDesc': 'layout', 'DvzFontDefaults': 'layout', 'DvzFontDesc': 'layout', 'DvzFormatDesc': 'layout', 'DvzFramePlanCopyDesc': 'layout', 'DvzFramePlanEmitConfig': 'layout', 'DvzFramePlanUploadDesc': 'layout', 'DvzFrameTiming': 'layout', 'DvzGeometry': 'pointer-opaque', 'DvzGeometryArrowDesc': 'layout', 'DvzGeometryBounds': 'layout', 'DvzGeometryConeDesc': 'layout', 'DvzGeometryContours': 'layout', 'DvzGeometryCubeDesc': 'layout', 'DvzGeometryCylinderDesc': 'layout', 'DvzGeometryDiscDesc': 'layout', 'DvzGeometryEdges': 'layout', 'DvzGeometryObjDesc': 'layout', 'DvzGeometryPlaneDesc': 'layout', 'DvzGeometryRegularPolygonDesc': 'layout', 'DvzGeometrySectorDesc': 'layout', 'DvzGeometrySphereDesc': 'layout', 'DvzGeometryStarDesc': 'layout', 'DvzGeometrySurfaceGridDesc': 'layout', 'DvzGeometryTorusDesc': 'layout', 'DvzGpuCtxConfig': 'unsupported', 'DvzGpuInfo': 'layout', 'DvzGraphEdgeStyle': 'layout', 'DvzGridCell': 'layout', 'DvzGuiConfig': 'layout', 'DvzGuiDataEvent': 'layout', 'DvzGuiDataStyle': 'layout', 'DvzGuiTableColumnDesc': 'layout', 'DvzGuiTreeAnnotation': 'layout', 'DvzGuiTreeLayout': 'layout', 'DvzGuiViewportConfig': 'layout', 'DvzGuideHit': 'layout', 'DvzGuideLayout': 'layout', 'DvzGuideLineDesc': 'layout', 'DvzGuideSpanDesc': 'layout', 'DvzHostInputEvent': 'layout', 'DvzHostInputState': 'layout', 'DvzHoverDesc': 'layout', 'DvzHoverState': 'layout', 'DvzInputEvent': 'layout', 'DvzInputResizeEvent': 'layout', 'DvzInputScaleEvent': 'layout', 'DvzInputTextEvent': 'layout', 'DvzInstanceConfig': 'layout', 'DvzInteropBufferExport': 'layout', 'DvzInteropBufferExportConfig': 'layout', 'DvzItemInteractionDesc': 'layout', 'DvzItemRange': 'layout', 'DvzItemStateBufferDesc': 'layout', 'DvzItemStateVisualStyle': 'layout', 'DvzKeyboardEvent': 'layout', 'DvzKeyboardModifierState': 'layout', 'DvzLabelDesc': 'layout', 'DvzLabelsState': 'layout', 'DvzLegendDesc': 'layout', 'DvzLightDesc': 'layout', 'DvzLimbMaterial': 'layout', 'DvzMVP': 'conditional-layout', 'DvzMarkerStyle': 'layout', 'DvzMaterialDesc': 'layout', 'DvzMsaaDesc': 'layout', 'DvzOrientationGizmoDesc': 'layout', 'DvzOverlayCardDesc': 'layout', 'DvzOverlayCardStyle': 'layout', 'DvzOverlayRichTextDesc': 'layout', 'DvzPanelAxes2DDesc': 'layout', 'DvzPanelBackgroundDesc': 'layout', 'DvzPanelBackgroundGradient': 'layout', 'DvzPanelBackgroundImage': 'layout', 'DvzPanelBorderDesc': 'layout', 'DvzPanelDesc': 'layout', 'DvzPanelFrameInfo': 'conditional-layout', 'DvzPanelReserve': 'layout', 'DvzPanelTitleDesc': 'layout', 'DvzPanelView2DDesc': 'layout', 'DvzPanelView2DState': 'conditional-layout', 'DvzPanelView3DDesc': 'layout', 'DvzPanelView3DState': 'conditional-layout', 'DvzPanzoomDesc': 'layout', 'DvzPanzoomEval': 'layout', 'DvzPanzoomResolved': 'conditional-layout', 'DvzPanzoomState': 'layout', 'DvzPathLineStatus': 'layout', 'DvzPhongMaterial': 'layout', 'DvzPlacement': 'layout', 'DvzPointStyleDesc': 'layout', 'DvzPointerDragEvent': 'layout', 'DvzPointerEvent': 'layout', 'DvzPointerEventUnion': 'layout', 'DvzPointerWheelEvent': 'layout', 'DvzPolygonDesc': 'layout', 'DvzPolygonRing': 'layout', 'DvzPolygonStyle': 'layout', 'DvzQueryRequest': 'layout', 'DvzQueryResult': 'layout', 'DvzQueue': 'layout', 'DvzQueueCaps': 'layout', 'DvzQueues': 'layout', 'DvzRect': 'layout', 'DvzReferenceGridDesc': 'layout', 'DvzRenderedContribution': 'layout', 'DvzResolvedViewSize': 'layout', 'DvzSampledFieldDesc': 'layout', 'DvzScaleBarDesc': 'layout', 'DvzScaleCategory': 'layout', 'DvzScaleDesc': 'layout', 'DvzScaleXY': 'layout', 'DvzSceneBufferDesc': 'layout', 'DvzSceneComputeDesc': 'layout', 'DvzSceneOcclusionDesc': 'layout', 'DvzSelectionDesc': 'layout', 'DvzSelectionItem': 'layout', 'DvzSelectionVisualStyle': 'layout', 'DvzShaderCompileRequest': 'layout', 'DvzShaderCompileResult': 'layout', 'DvzStandardMaterial': 'layout', 'DvzStreamConfig': 'layout', 'DvzStreamFrame': 'unsupported', 'DvzStreamSinkBackend': 'layout', 'DvzStrokeDash': 'layout', 'DvzSwapchainConfig': 'layout', 'DvzSymbolImageDesc': 'layout', 'DvzTessellatedPath': 'pointer-opaque', 'DvzTextAtlasGlyph': 'pointer-opaque', 'DvzTextAtlasInfo': 'layout', 'DvzTextAtlasSpec': 'layout', 'DvzTextItem': 'layout', 'DvzTextLayout': 'layout', 'DvzTextPlacement': 'layout', 'DvzTextStyle': 'layout', 'DvzTrackCircle2Desc': 'layout', 'DvzTrackCircle3Desc': 'layout', 'DvzTrackConstantDesc': 'layout', 'DvzTrackKeyframesDesc': 'layout', 'DvzTrackLinearDesc': 'layout', 'DvzTrackRotationDesc': 'layout', 'DvzTransformMotionDesc': 'layout', 'DvzTriangulationDesc': 'layout', 'DvzTurntableDesc': 'layout', 'DvzVectorStyle': 'layout', 'DvzVideoEncoderConfig': 'layout', 'DvzVideoSinkConfig': 'layout', 'DvzViewDesc': 'layout', 'DvzViewSizeDesc': 'layout', 'DvzVisualAttachDesc': 'layout', 'DvzVisualAttrInfo': 'layout', 'DvzVisualDataUpdate': 'layout', 'DvzVisualDataView': 'layout', 'DvzVisualShaderDesc': 'layout', 'DvzVisualTransformDesc': 'conditional-layout', 'DvzVolumeAlphaStop': 'layout', 'DvzVolumeOcclusionDesc': 'layout', 'DvzVolumeState': 'pointer-opaque', 'DvzWindowBackend': 'layout', 'DvzWindowBackendProcs': 'layout', 'DvzWindowConfig': 'layout', 'DvzWindowExternalSurfaceInfo': 'unsupported', 'DvzWindowGlfwInputCallbacks': 'layout', 'DvzWindowMetrics': 'layout', 'DvzWindowSurface': 'pointer-opaque'}

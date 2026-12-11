@@ -250,6 +250,7 @@ void dvz_grid_destroy(DvzGrid* grid)
         {
             panel->grid = NULL;
             panel->grid_cell = (DvzGridCell){0};
+            _scene_panel_set_align_reserve(panel, NULL);
         }
     }
 
@@ -489,8 +490,7 @@ DvzPanelDesc _scene_figure_content_desc(const DvzFigure* figure, DvzPanelDesc de
  * @param out_width content width
  * @param out_height content height
  */
-static void _scene_figure_content_size(
-    const DvzFigure* figure, uint32_t* out_width, uint32_t* out_height)
+void _scene_figure_content_size(const DvzFigure* figure, uint32_t* out_width, uint32_t* out_height)
 {
     ANN(out_width);
     ANN(out_height);
@@ -604,6 +604,7 @@ bool _scene_grid_detach_panel(DvzGrid* grid, DvzPanel* panel)
     {
         panel->grid = NULL;
         panel->grid_cell = (DvzGridCell){0};
+        _scene_panel_set_align_reserve(panel, NULL);
         removed = true;
     }
 
@@ -634,12 +635,23 @@ bool _scene_figure_resolve_layouts(DvzFigure* figure)
         DvzGrid* grid = &figure->grids[gi];
         if (grid->figure != figure)
             continue;
+        // Aligned grids place cells from their measured bands once a solve has run.
+        if (_scene_grid_is_aligned(grid) && grid->bands.valid)
+        {
+            if (_scene_grid_apply_aligned(grid, content_width, content_height))
+                grid->dirty = false;
+            else
+                ok = false;
+            continue;
+        }
         for (uint32_t pi = 0; pi < grid->panel_count; pi++)
         {
             DvzGridPanel* attachment = &grid->panels[pi];
             DvzPanel* panel = attachment->panel;
             if (panel == NULL || panel->figure != figure || panel->grid != grid)
                 continue;
+            if (panel->align_active && !_scene_grid_is_aligned(grid))
+                _scene_panel_set_align_reserve(panel, NULL);
 
             DvzPanelDesc desc = {0};
             if (!dvz_grid_resolve(

@@ -440,6 +440,35 @@ DVZ_EXPORT bool dvz_grid_resolve(
 
 
 /**
+ * Set how a grid resolves its cells and the reserves of its panels.
+ *
+ * With DVZ_GRID_ALIGN_RESERVES the grid is an alignment group. Every emitted frame, the engine
+ * measures the guide text of each grid panel with the drawing font, gives every row and column
+ * boundary the largest band its panels need, and sizes weighted tracks so their plot extents are
+ * proportional to their weights. Plots in one row share their top and bottom edges; plots in one
+ * column share their left and right edges. Grid margins are the outer padding, gutters the
+ * interior spacing; interior edges get no constant edge reserve, so panels whose shared edge has
+ * no guide text touch. End tick labels that pass a plot end widen that edge so they are not cut.
+ * Bands grow at once and shrink only when the grid's views stop moving. DVZ_GRID_ALIGN_NONE (the
+ * default) keeps the per-panel reserves.
+ *
+ * @param grid the grid
+ * @param align grid layout mode
+ * @return DVZ_OK if the mode was accepted, DVZ_ERROR otherwise
+ */
+DVZ_EXPORT DvzResult dvz_grid_set_align(DvzGrid* grid, DvzGridAlign align);
+
+
+/**
+ * Return how a grid resolves its cells and panel reserves.
+ *
+ * @param grid the grid
+ * @return grid layout mode, or DVZ_GRID_ALIGN_NONE for NULL
+ */
+DVZ_EXPORT DvzGridAlign dvz_grid_get_align(const DvzGrid* grid);
+
+
+/**
  * Create a grid-owned panel for one cell.
  *
  * @param grid the grid
@@ -789,13 +818,84 @@ DVZ_EXPORT DvzResult dvz_panel_set_reserve(DvzPanel* panel, const DvzPanelReserv
 /**
  * Return one panel's current resolved pixel reservation.
  *
- * The returned reserve includes the manual base reserve plus automatic attached adornment reserves.
+ * The returned reserve includes the manual base reserve plus automatic attached adornment
+ * reserves, raised to the per-edge minimum. In an aligned grid it is the band applied to each
+ * edge.
  *
  * @param panel the panel
  * @param out output pixel reservation
  * @return whether the reservation was written
  */
 DVZ_EXPORT bool dvz_panel_get_reserve(const DvzPanel* panel, DvzPanelReserve* out);
+
+
+/**
+ * Set a per-edge lower bound for one panel's resolved reserve.
+ *
+ * Each edge of the resolved reserve is at least the matching minimum, in aligned and non-aligned
+ * panels alike. Use it for explicit source margins that must not shrink. Pass NULL to reset every
+ * side to zero.
+ *
+ * @param panel the panel
+ * @param min_reserve per-edge minimum reserve in logical pixels, or NULL for zero
+ * @return DVZ_OK if the minimum was accepted, DVZ_ERROR otherwise
+ */
+DVZ_EXPORT DvzResult
+dvz_panel_set_min_reserve(DvzPanel* panel, const DvzPanelReserve* min_reserve);
+
+
+/**
+ * Return one panel's per-edge minimum reserve.
+ *
+ * @param panel the panel
+ * @param out output minimum reserve
+ * @return whether the minimum was written
+ */
+DVZ_EXPORT bool dvz_panel_get_min_reserve(const DvzPanel* panel, DvzPanelReserve* out);
+
+
+/**
+ * Return the measured guide bands of a panel in an aligned grid.
+ *
+ * The band is the space each edge's guides need, without minimums, alignment or aspect slack:
+ * ticks, tick labels, axis label, offset text, title, attached colorbars and legends, and the
+ * manual base reserve. The overhang is how far end tick labels extend along an axis past each plot
+ * end. Values come from the last emitted frame, in logical pixels.
+ *
+ * @param panel the panel
+ * @param out_band output band per edge, or NULL
+ * @param out_overhang output end-label overhang per edge, or NULL
+ * @return whether a measurement exists for this panel
+ */
+DVZ_EXPORT bool dvz_panel_natural_reserve(
+    const DvzPanel* panel, DvzPanelReserve* out_band, DvzPanelReserve* out_overhang);
+
+
+/**
+ * Give one panel's plot rectangle a fixed width/height ratio.
+ *
+ * After reserves and grid alignment, the plot rectangle shrinks to the largest box with this ratio
+ * and is placed by the anchor fractions inside the remaining space. This changes the plot box, not
+ * the data limits (compare DVZ_PANEL_VIEW2D_ASPECT_EQUAL). Shrunk edges no longer align with grid
+ * neighbours; dvz_panel_layout_flags() reports DVZ_PANEL_LAYOUT_ASPECT_SHRUNK.
+ *
+ * @param panel the panel
+ * @param width_over_height plot width divided by plot height, or 0 to disable
+ * @param anchor_x horizontal anchor in [0, 1]: 0 left, 0.5 centre, 1 right
+ * @param anchor_y vertical anchor in [0, 1]: 0 top, 0.5 centre, 1 bottom
+ * @return DVZ_OK if the aspect was accepted, DVZ_ERROR otherwise
+ */
+DVZ_EXPORT DvzResult dvz_panel_set_plot_aspect(
+    DvzPanel* panel, float width_over_height, float anchor_x, float anchor_y);
+
+
+/**
+ * Return the layout status of one panel after the last resolution.
+ *
+ * @param panel the panel
+ * @return a bitmask of DvzPanelLayoutFlags, or 0 for NULL
+ */
+DVZ_EXPORT uint32_t dvz_panel_layout_flags(const DvzPanel* panel);
 
 
 /**

@@ -193,27 +193,44 @@ bool _scene_panel_title_style_valid(const DvzAnnotation* title, const DvzTextSty
 
 
 /**
- * Track the plot edge for a left- or right-aligned title before realization.
+ * Track the plot edges for a title before realization.
  *
- * Updates the horizontal offset from the panel corner anchor and invalidates the realized text
- * only when the plot rectangle moved.
+ * Left- and right-aligned titles follow the plot's left or right edge. Every title moves down by
+ * the part of the top band that its own panel content does not use (a wider aligned row band, a
+ * fixed plot aspect). Invalidates the realized text only when the plot rectangle moved.
  *
  * @param title title annotation in any slot
  */
 void _scene_panel_title_resolve_anchor(DvzAnnotation* title)
 {
-    if (!_title_active(title) || title->title_slot == DVZ_PANEL_TITLE_SLOT_CENTER)
+    if (!_title_active(title))
         return;
+    DvzPanel* panel = title->panel;
     float px = 0.0f, py = 0.0f, pw = 0.0f, ph = 0.0f;
     float qx = 0.0f, qy = 0.0f, qw = 0.0f, qh = 0.0f;
-    _scene_panel_pixel_rect(title->panel, &px, &py, &pw, &ph);
-    _scene_panel_plot_pixel_rect(title->panel, &qx, &qy, &qw, &qh);
-    double offset = title->title_slot == DVZ_PANEL_TITLE_SLOT_LEFT ?
-                        (double)(qx - px) :
-                        (double)((qx + qw) - (px + pw));
-    if (!isfinite(offset) || fabs(title->placement.position[0] - offset) <= 1e-4)
+    float ix = 0.0f, iy = 0.0f, iw = 0.0f, ih = 0.0f;
+    _scene_panel_pixel_rect(panel, &px, &py, &pw, &ph);
+    _scene_panel_plot_pixel_rect(panel, &qx, &qy, &qw, &qh);
+    _scene_panel_inner_pixel_rect(panel, &ix, &iy, &iw, &ih);
+    double offset = title->placement.position[0];
+    if (title->title_slot == DVZ_PANEL_TITLE_SLOT_LEFT)
+        offset = (double)(qx - px);
+    else if (title->title_slot == DVZ_PANEL_TITLE_SLOT_RIGHT)
+        offset = (double)((qx + qw) - (px + pw));
+
+    // A band wider than the panel's own top content (aligned row, fixed plot aspect) moves the
+    // title down so it stays just above its plot.
+    float scale = _scene_scale_or_one(panel->figure != NULL ? panel->figure->user_scale : 1.0f);
+    float own_top = panel->align_active && panel->natural_valid ? panel->natural_band.top_px
+                                                                : panel->reserve.top_px;
+    float slack = ((qy - iy) - own_top * scale) / scale;
+    double offset_y = title->title_gap_px + (slack > 0.01f ? slack : 0.0f);
+    if (!isfinite(offset) || !isfinite(offset_y) ||
+        (fabs(title->placement.position[0] - offset) <= 1e-4 &&
+         fabs(title->placement.position[1] - offset_y) <= 1e-4))
         return;
     title->placement.position[0] = offset;
+    title->placement.position[1] = offset_y;
     title->version = title->version == UINT64_MAX ? 1 : title->version + 1;
     title->dirty_flags |= DVZ_TEXT_DIRTY_PLACEMENT | DVZ_TEXT_DIRTY_LAYOUT | DVZ_TEXT_DIRTY_RENDER;
 }

@@ -167,7 +167,76 @@ static DvzPanelReserve _scene_panel_effective_reserve(const DvzPanel* panel)
     DvzPanelReserve effective = _scene_panel_scaled_reserve(panel, &panel->reserve);
     if (!_panel_reserve_valid(panel, &effective))
         effective = (DvzPanelReserve){0};
+    _scene_panel_apply_plot_aspect(panel, &effective);
     return effective;
+}
+
+
+
+/**
+ * Shrink the plot box to a panel's fixed plot aspect by growing the reserve.
+ *
+ * The plot box becomes the largest rectangle with the requested width/height ratio inside the
+ * space left by padding and reserve, placed by the panel's anchor fractions.
+ *
+ * @param panel the panel
+ * @param reserve effective geometry reserve, grown in place
+ * @return whether the aspect changed the reserve
+ */
+bool _scene_panel_apply_plot_aspect(const DvzPanel* panel, DvzPanelReserve* reserve)
+{
+    ANN(panel);
+    ANN(reserve);
+    const float aspect = panel->plot_aspect;
+    if (!(aspect > 0.0f) || !isfinite(aspect))
+        return false;
+    float width = 0.0f;
+    float height = 0.0f;
+    _scene_panel_pixel_size(panel, &width, &height);
+    DvzPanelReserve padding = panel->padding;
+    if (_panel_padding_valid(panel, &padding))
+        padding = _scene_panel_scaled_reserve(panel, &padding);
+    if (!_panel_padding_valid(panel, &padding))
+        padding = (DvzPanelReserve){0};
+    const float plot_w =
+        width - padding.left_px - padding.right_px - reserve->left_px - reserve->right_px;
+    const float plot_h =
+        height - padding.top_px - padding.bottom_px - reserve->top_px - reserve->bottom_px;
+    if (!(plot_w > 0.0f) || !(plot_h > 0.0f))
+        return false;
+    // Ignore sub-pixel differences so an exact fit does not report a shrink.
+    if (plot_w > aspect * plot_h + 0.01f)
+    {
+        const float slack = plot_w - aspect * plot_h;
+        reserve->left_px += panel->plot_anchor[0] * slack;
+        reserve->right_px += (1.0f - panel->plot_anchor[0]) * slack;
+        return true;
+    }
+    if (plot_h > plot_w / aspect + 0.01f)
+    {
+        const float slack = plot_h - plot_w / aspect;
+        reserve->top_px += panel->plot_anchor[1] * slack;
+        reserve->bottom_px += (1.0f - panel->plot_anchor[1]) * slack;
+        return true;
+    }
+    return false;
+}
+
+
+
+/**
+ * Return whether a panel's fixed plot aspect currently shrinks its plot box.
+ *
+ * @param panel the panel
+ * @return whether the plot box is smaller than the space left by reserves
+ */
+bool _scene_panel_aspect_shrinks(const DvzPanel* panel)
+{
+    ANN(panel);
+    DvzPanelReserve effective = _scene_panel_scaled_reserve(panel, &panel->reserve);
+    if (!_panel_reserve_valid(panel, &effective))
+        effective = (DvzPanelReserve){0};
+    return _scene_panel_apply_plot_aspect(panel, &effective);
 }
 
 

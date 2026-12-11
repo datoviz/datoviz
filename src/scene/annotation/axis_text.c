@@ -179,6 +179,7 @@ void _axis_hide_text(DvzAxis* axis)
     axis->text_count = 0;
     memset(axis->text_box_valid, 0, sizeof(axis->text_box_valid));
     axis->rotated_extent_valid = false;
+    axis->measure_valid = false;
     if (axis->text_visual != NULL)
     {
         if (axis->text_visual->visible)
@@ -342,6 +343,9 @@ static float _axis_text_label_offset(const DvzAxis* axis)
     float tick_size =
         _axis_text_size(axis->style.tick_size_px, AXIS_TEXT_TICK_SIZE) *
         _axis_text_user_scale(axis);
+    // Aligned grids place the axis label just outside the measured tick-label column or row.
+    if (axis->measure_valid)
+        return tick_gap + axis->measure_tick_label_px * _axis_text_user_scale(axis) + label_gap;
     if (axis->dim == DVZ_DIM_X)
     {
         // Rotated tick labels push the axis label below their tallest rotated box.
@@ -350,6 +354,33 @@ static float _axis_text_label_offset(const DvzAxis* axis)
         return tick_gap + tick_size + label_gap;
     }
     return tick_gap + 2.25f * tick_size + label_gap;
+}
+
+
+
+/**
+ * Measure one axis text string with the font and atlas of the axis text visual.
+ *
+ * @param axis the axis, with its text visual and renderer ready
+ * @param text the string
+ * @param size text size in logical pixels
+ * @param spec_size atlas size the text visual selects
+ * @param out_w output width in unscaled logical pixels
+ * @param out_h output height in unscaled logical pixels
+ * @return whether the string was measured
+ */
+static bool _axis_text_measure(
+    const DvzAxis* axis, const char* text, float size, float spec_size, float* out_w, float* out_h)
+{
+    ANN(axis);
+    ANN(out_w);
+    ANN(out_h);
+    *out_w = 0.0f;
+    *out_h = 0.0f;
+    if (text == NULL || text[0] == '\0' || axis->text_visual == NULL)
+        return false;
+    return _text_visual_measure(
+        axis->panel->figure, axis->text_visual, text, size, spec_size, out_w, out_h);
 }
 
 
@@ -511,6 +542,26 @@ void _axis_update_text(
     float plot_lo_px = 0.0f;
     float plot_hi_px = 0.0f;
     float spec_size = tick_size;
+    // Aligned grids size their bands from the measured guide text of every axis.
+    const bool measure = _scene_panel_is_aligned(axis->panel);
+    const float text_scale = _axis_text_user_scale(axis);
+    bool measure_ok = measure;
+    float measure_extent = 0.0f;
+    float measure_lo = 0.0f;
+    float measure_hi = 0.0f;
+    float plot_top_px = 0.0f;
+    float plot_bottom_px = 0.0f;
+    axis->measure_valid = false;
+    if (measure)
+    {
+        if (label_plan.has_offset_label || axis->label[0] != '\0')
+            spec_size =
+                fmaxf(spec_size, _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE));
+        _axis_text_visual_to_pixels(snapshot, x0, y0, &plot_lo_px, &plot_bottom_px);
+        _axis_text_visual_to_pixels(snapshot, x1, y1, &plot_hi_px, &plot_top_px);
+        if (!_axis_ensure_text_visual(axis) || !_axis_apply_text_renderer(axis))
+            measure_ok = false;
+    }
     if (rotated)
     {
         // Measure with the atlas the text visual will select (largest item size).
@@ -556,6 +607,23 @@ void _axis_update_text(
                     axis->style.major_tick_color, axis->style.tick_label_angle);
                 continue;
             }
+            if (measure_ok)
+            {
+                float w = 0.0f;
+                float h = 0.0f;
+                if (_axis_text_measure(
+                        axis, label_plan.tick_labels[i], tick_size, spec_size, &w, &h))
+                {
+                    float frac = _axis_text_anchor_fraction(axis->style.tick_label_anchor);
+                    float left = px - frac * w * text_scale;
+                    measure_extent = fmaxf(measure_extent, h);
+                    measure_lo = fmaxf(measure_lo, (plot_lo_px - left) / text_scale);
+                    measure_hi =
+                        fmaxf(measure_hi, (left + w * text_scale - plot_hi_px) / text_scale);
+                }
+                else
+                    measure_ok = false;
+            }
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles,
                 label_plan.tick_labels[i], px, py,
@@ -566,6 +634,22 @@ void _axis_update_text(
         {
             _axis_text_visual_to_pixels(snapshot, x0, tick_positions[i], &px, &py);
             px -= _axis_text_tick_gap(axis);
+            if (measure_ok)
+            {
+                float w = 0.0f;
+                float h = 0.0f;
+                if (_axis_text_measure(
+                        axis, label_plan.tick_labels[i], tick_size, spec_size, &w, &h))
+                {
+                    // Y tick labels are right-aligned on the column and centred on the tick.
+                    float half = 0.5f * h * text_scale;
+                    measure_extent = fmaxf(measure_extent, w);
+                    measure_hi = fmaxf(measure_hi, (plot_top_px - (py - half)) / text_scale);
+                    measure_lo = fmaxf(measure_lo, ((py + half) - plot_bottom_px) / text_scale);
+                }
+                else
+                    measure_ok = false;
+            }
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles,
                 label_plan.tick_labels[i], px, py, 1.0f, 0.5f,
@@ -579,6 +663,37 @@ void _axis_update_text(
     axis->rotated_label_height_px = rotated_measured ? rotated_height : 0.0f;
     axis->rotated_overhang_lo_px = rotated_measured ? overhang_lo : 0.0f;
     axis->rotated_overhang_hi_px = rotated_measured ? overhang_hi : 0.0f;
+
+    if (measure_ok)
+    {
+        // Rotated X labels use their rotated boxes; the label thickness covers the axis label
+        // and the offset text, which share one row or column outside the tick labels.
+        if (rotated)
+        {
+            measure_extent = rotated_measured ? rotated_height : measure_extent;
+            measure_lo = fmaxf(measure_lo, overhang_lo);
+            measure_hi = fmaxf(measure_hi, overhang_hi);
+        }
+        float label_size = _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE);
+        float thickness = 0.0f;
+        float w = 0.0f;
+        float h = 0.0f;
+        if (axis->label[0] != '\0')
+            thickness = _axis_text_measure(axis, axis->label, label_size, spec_size, &w, &h)
+                            ? h
+                            : label_size;
+        if (label_plan.has_offset_label)
+            thickness = fmaxf(
+                thickness,
+                _axis_text_measure(axis, label_plan.offset_label, label_size, spec_size, &w, &h)
+                    ? h
+                    : label_size);
+        axis->measure_valid = true;
+        axis->measure_tick_label_px = measure_extent;
+        axis->measure_label_px = thickness;
+        axis->measure_overhang_lo_px = fmaxf(0.0f, measure_lo);
+        axis->measure_overhang_hi_px = fmaxf(0.0f, measure_hi);
+    }
 
     if (label_plan.has_offset_label)
     {

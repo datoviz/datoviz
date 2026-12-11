@@ -638,6 +638,9 @@ void _axis_update_visual(DvzAxis* axis)
     }
     double visible_min = visible_domain[0];
     double visible_max = visible_domain[1];
+    axis->measure_visible_valid = true;
+    axis->measure_visible[0] = visible_min;
+    axis->measure_visible[1] = visible_max;
     _axis_compute_ticks(axis);
     float plot_min = axis->dim == DVZ_DIM_X ? x0 : y0;
     float plot_max = axis->dim == DVZ_DIM_X ? x1 : y1;
@@ -790,7 +793,84 @@ cleanup:
 
 
 /**
+ * Lay out both axes of one panel on its current plot rectangle.
+ *
+ * @param panel the panel
+ */
+static void _axis_update_panel_axes(DvzPanel* panel)
+{
+    ANN(panel);
+    for (uint32_t dim = 0; dim < 2; dim++)
+    {
+        DvzAxis* axis = &panel->axes[dim];
+        if (axis->panel == NULL || axis->visual == NULL || axis->grid_visual == NULL)
+            continue;
+        _axis_update_visual(axis);
+    }
+}
+
+
+
+/**
+ * Lay out and measure the axes of every panel of an aligned grid.
+ *
+ * @param grid the aligned grid
+ * @param refresh_reserves whether to refresh the per-panel reserve contributions first
+ */
+static void _axis_align_grid_pass(DvzGrid* grid, bool refresh_reserves)
+{
+    ANN(grid);
+    for (uint32_t pi = 0; pi < grid->panel_count; pi++)
+    {
+        DvzPanel* panel = grid->panels[pi].panel;
+        if (panel == NULL || panel->figure != grid->figure || panel->grid != grid)
+            continue;
+        if (refresh_reserves)
+        {
+            // Colorbar and legend bands are refreshed later in the frame for other panels; an
+            // aligned band must include them before it is solved.
+            _scene_panel_refresh_colorbar_reserve(panel);
+            _scene_panel_refresh_legend_reserve(panel);
+            _scene_panel_refresh_axis_reserve(panel);
+        }
+        _axis_update_panel_axes(panel);
+        _scene_panel_measure_natural(panel);
+    }
+}
+
+
+
+/**
+ * Resolve one aligned grid for this frame.
+ *
+ * Order: measure guide text on the current rectangles, align the row/column bands and size the
+ * cells (fixed plot aspect applies in panel geometry), lay axes out again on the final plot
+ * rectangles, then grow once if the new labels no longer fit. At most three axis layouts per
+ * panel per frame.
+ *
+ * @param grid the aligned grid
+ */
+static void _axis_align_grid(DvzGrid* grid)
+{
+    ANN(grid);
+    _axis_align_grid_pass(grid, true);
+    bool moving = _scene_grid_align_moving(grid);
+    _scene_grid_align_solve(grid, !moving, false);
+    _axis_align_grid_pass(grid, false);
+    if (_scene_grid_align_check(grid))
+    {
+        _scene_grid_align_solve(grid, false, true);
+        _axis_align_grid_pass(grid, false);
+        (void)_scene_grid_align_check(grid);
+    }
+}
+
+
+
+/**
  * Rebuild all enabled panel axis visuals before FramePlan emission.
+ *
+ * Panels of aligned grids are resolved grid by grid after the other panels.
  *
  * @param figure the figure
  */
@@ -801,6 +881,9 @@ void _scene_prepare_axis_visuals(DvzFigure* figure)
     for (uint32_t pi = 0; pi < figure->panel_count; pi++)
     {
         DvzPanel* panel = &figure->panels[pi];
+        // Aligned grid panels are laid out with their grid below.
+        if (_scene_panel_is_aligned(panel))
+            continue;
         _scene_panel_refresh_axis_reserve(panel);
         for (uint32_t pass = 0; pass < 2; pass++)
         {
@@ -814,6 +897,12 @@ void _scene_prepare_axis_visuals(DvzFigure* figure)
             if (pass == 0)
                 _scene_panel_refresh_axis_reserve(panel);
         }
+    }
+    for (uint32_t gi = 0; gi < figure->grid_count; gi++)
+    {
+        DvzGrid* grid = &figure->grids[gi];
+        if (grid->figure == figure && _scene_grid_is_aligned(grid))
+            _axis_align_grid(grid);
     }
 }
 

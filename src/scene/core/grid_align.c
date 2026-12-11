@@ -1,0 +1,593 @@
+/*
+ * Copyright (c) 2021 Cyrille Rossant and contributors. All rights reserved.
+ * Licensed under the MIT license. See LICENSE file in the project root for details.
+ * SPDX-License-Identifier: MIT
+ */
+
+
+/*************************************************************************************************/
+/*  Scene grid alignment: measured row/column bands and equal plot cells                         */
+/*************************************************************************************************/
+
+/* An aligned grid gives every row and column boundary one band: the largest space the guides of
+ * the panels touching it need. Weighted tracks then share what remains so their plot extents
+ * follow their weights. The frame loop (axis preparation) measures guide text, calls
+ * _scene_grid_align_solve(), lays axes out again on the final rectangles, and grows once more if
+ * the new labels no longer fit (_scene_grid_align_check()). */
+
+
+
+/*************************************************************************************************/
+/*  Includes                                                                                     */
+/*************************************************************************************************/
+
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "_assertions.h"
+#include "_scene.h"
+#include "core/scene_notify_internal.h"
+
+
+
+/*************************************************************************************************/
+/*  Constants                                                                                    */
+/*************************************************************************************************/
+
+/* Bands narrower than their content grow at once; this only absorbs float noise. */
+#define GRID_ALIGN_GROW_EPS_PX 0.01f
+
+/* Shrinks below this size are ignored so labels cannot make edges jitter by a fraction of a
+ * pixel. */
+#define GRID_ALIGN_SHRINK_EPS_PX 0.5f
+
+/* Weighted tracks keep at least this fraction of their space for plots in very small cells. */
+#define GRID_ALIGN_MIN_PLOT_FRACTION 0.25f
+
+
+
+/*************************************************************************************************/
+/*  Helpers                                                                                      */
+/*************************************************************************************************/
+
+/**
+ * Return the user scale applied to reserves in panel geometry.
+ *
+ * @param grid the grid
+ * @return positive finite user scale
+ */
+static float _grid_align_user_scale(const DvzGrid* grid)
+{
+    ANN(grid);
+    return _scene_scale_or_one(grid->figure != NULL ? grid->figure->user_scale : 1.0f);
+}
+
+
+
+/**
+ * Return one panel's padding, or zero when it is not valid.
+ *
+ * @param panel the panel
+ * @return padding in unscaled logical pixels
+ */
+static DvzPanelReserve _grid_align_padding(const DvzPanel* panel)
+{
+    ANN(panel);
+    DvzPanelReserve padding = panel->padding;
+    if (!_panel_padding_valid(panel, &padding))
+        padding = (DvzPanelReserve){0};
+    return padding;
+}
+
+
+
+/**
+ * Return whether one grid attachment is a live aligned panel.
+ *
+ * @param grid the grid
+ * @param attachment the attachment
+ * @return whether the attachment's panel belongs to this grid and figure
+ */
+static bool _grid_align_attached(const DvzGrid* grid, const DvzGridPanel* attachment)
+{
+    ANN(grid);
+    ANN(attachment);
+    const DvzPanel* panel = attachment->panel;
+    return panel != NULL && panel->figure == grid->figure && panel->grid == grid;
+}
+
+
+
+/**
+ * Compute the band each panel edge needs, in geometry pixels with padding included.
+ *
+ * Guide text is clipped to its panel, so end tick labels that pass a plot end widen that edge's
+ * band on every edge. Touching panels touch whenever no shown label crosses the shared edge.
+ *
+ * @param grid the grid
+ * @param attachment the panel attachment
+ * @param out required left, right, top and bottom band in geometry pixels
+ */
+static void
+_grid_align_required(const DvzGrid* grid, const DvzGridPanel* attachment, DvzPanelReserve* out)
+{
+    ANN(grid);
+    ANN(attachment);
+    ANN(out);
+    const DvzPanel* panel = attachment->panel;
+    DvzPanelReserve edge = panel->natural_valid ? panel->natural_band : panel->reserve;
+    _scene_panel_reserve_max(&edge, &panel->min_reserve);
+    if (panel->natural_valid)
+        _scene_panel_reserve_max(&edge, &panel->natural_overhang);
+    const DvzPanelReserve padding = _grid_align_padding(panel);
+    const float scale = _grid_align_user_scale(grid);
+    out->left_px = (padding.left_px + edge.left_px) * scale;
+    out->right_px = (padding.right_px + edge.right_px) * scale;
+    out->top_px = (padding.top_px + edge.top_px) * scale;
+    out->bottom_px = (padding.bottom_px + edge.bottom_px) * scale;
+}
+
+
+
+/**
+ * Compute the bands the current measurements require.
+ *
+ * @param grid the grid
+ * @param out output required bands
+ */
+static void _grid_align_target(const DvzGrid* grid, DvzGridBands* out)
+{
+    ANN(grid);
+    ANN(out);
+    *out = (DvzGridBands){0};
+    out->valid = true;
+    for (uint32_t pi = 0; pi < grid->panel_count; pi++)
+    {
+        const DvzGridPanel* attachment = &grid->panels[pi];
+        if (!_grid_align_attached(grid, attachment))
+            continue;
+        const DvzGridCell cell = attachment->cell;
+        DvzPanelReserve need = {0};
+        _grid_align_required(grid, attachment, &need);
+        const uint32_t last_col = cell.col + cell.col_span - 1;
+        const uint32_t last_row = cell.row + cell.row_span - 1;
+        out->col_lo[cell.col] = fmaxf(out->col_lo[cell.col], need.left_px);
+        out->col_hi[last_col] = fmaxf(out->col_hi[last_col], need.right_px);
+        out->row_lo[cell.row] = fmaxf(out->row_lo[cell.row], need.top_px);
+        out->row_hi[last_row] = fmaxf(out->row_hi[last_row], need.bottom_px);
+    }
+}
+
+
+
+/**
+ * Move one applied band toward its target with grow-now, shrink-when-idle hysteresis.
+ *
+ * @param current applied band, updated in place
+ * @param target band the content needs
+ * @param allow_shrink whether the views are idle
+ * @param grow_only whether this is the bounded refine pass
+ * @param pending set when a shrink waits for idle views
+ */
+static void _grid_align_band_step(
+    float* current, float target, bool allow_shrink, bool grow_only, bool* pending)
+{
+    ANN(current);
+    ANN(pending);
+    if (target > *current + GRID_ALIGN_GROW_EPS_PX)
+    {
+        *current = target;
+        return;
+    }
+    if (target >= *current - GRID_ALIGN_SHRINK_EPS_PX || grow_only)
+        return;
+    if (allow_shrink)
+        *current = target;
+    else
+        *pending = true;
+}
+
+
+
+/**
+ * Resolve one aligned grid axis into track starts, sizes and band scales.
+ *
+ * Fixed tracks keep their outer size. Weighted tracks share the space left after margins,
+ * gutters, fixed tracks and bands, so their plot extents are proportional to their weights. When
+ * bands leave too little plot space, they are scaled down.
+ *
+ * @param tracks track descriptors
+ * @param count number of tracks
+ * @param extent total extent in logical pixels
+ * @param leading leading margin
+ * @param trailing trailing margin
+ * @param gutter inter-track gutter
+ * @param band_lo leading band per track
+ * @param band_hi trailing band per track
+ * @param starts output track starts
+ * @param sizes output track sizes
+ * @param band_scale output band scale per track (1 when bands fit)
+ * @return whether the axis was resolved
+ */
+static bool _grid_align_axis(
+    const DvzGridTrack* tracks, uint32_t count, float extent, float leading, float trailing,
+    float gutter, const float* band_lo, const float* band_hi, float* starts, float* sizes,
+    float* band_scale)
+{
+    ANN(tracks);
+    ANN(band_lo);
+    ANN(band_hi);
+    ANN(starts);
+    ANN(sizes);
+    ANN(band_scale);
+    if (count == 0 || !isfinite(extent) || extent <= 0.0f || !isfinite(gutter) || gutter < 0.0f)
+        return false;
+
+    float fixed_px = 0.0f;
+    float weight = 0.0f;
+    float weighted_bands = 0.0f;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        if (!isfinite(tracks[i].value) || tracks[i].value < 0.0f)
+            return false;
+        if (tracks[i].mode == DVZ_GRID_SIZE_FIXED_PX)
+            fixed_px += tracks[i].value;
+        else
+        {
+            weight += tracks[i].value;
+            weighted_bands += band_lo[i] + band_hi[i];
+        }
+    }
+
+    const float gutter_total = count > 1 ? gutter * (float)(count - 1) : 0.0f;
+    const float content = extent - leading - trailing - gutter_total;
+    const float remaining = content - fixed_px;
+    if (!isfinite(content) || !isfinite(remaining) || content <= 0.0f || remaining < 0.0f)
+        return false;
+    if (weight <= 0.0f && remaining > 0.0f)
+        return false;
+
+    // Small cells: scale the weighted bands so plots keep a minimum share of the space.
+    float weighted_scale = 1.0f;
+    const float min_plot = GRID_ALIGN_MIN_PLOT_FRACTION * remaining;
+    if (weighted_bands > 0.0f && remaining - weighted_bands < min_plot)
+        weighted_scale = fmaxf(0.0f, (remaining - min_plot) / weighted_bands);
+    const float plot_total = remaining - weighted_scale * weighted_bands;
+
+    float cursor = leading;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        starts[i] = cursor;
+        const float bands = band_lo[i] + band_hi[i];
+        if (tracks[i].mode == DVZ_GRID_SIZE_FIXED_PX)
+        {
+            sizes[i] = tracks[i].value;
+            band_scale[i] = 1.0f;
+            const float max_bands = (1.0f - GRID_ALIGN_MIN_PLOT_FRACTION) * sizes[i];
+            if (bands > max_bands)
+                band_scale[i] = bands > 0.0f ? max_bands / bands : 1.0f;
+        }
+        else
+        {
+            band_scale[i] = weighted_scale;
+            sizes[i] = weighted_scale * bands +
+                       (weight > 0.0f ? plot_total * tracks[i].value / weight : 0.0f);
+        }
+        if (!isfinite(sizes[i]) || sizes[i] < 0.0f)
+            return false;
+        cursor += sizes[i] + (i + 1 < count ? gutter : 0.0f);
+    }
+    return true;
+}
+
+
+
+/*************************************************************************************************/
+/*  Functions                                                                                    */
+/*************************************************************************************************/
+
+/**
+ * Set how a grid resolves its cells and the reserves of its panels.
+ *
+ * @param grid the grid
+ * @param align grid layout mode
+ * @return whether the mode was accepted
+ */
+DvzResult dvz_grid_set_align(DvzGrid* grid, DvzGridAlign align)
+{
+    if (grid == NULL || grid->figure == NULL ||
+        (align != DVZ_GRID_ALIGN_NONE && align != DVZ_GRID_ALIGN_RESERVES))
+        return DVZ_ERROR;
+    if (grid->align == align)
+        return DVZ_OK;
+    grid->align = align;
+    grid->bands = (DvzGridBands){0};
+    for (uint32_t pi = 0; pi < grid->panel_count; pi++)
+    {
+        DvzGridPanel* attachment = &grid->panels[pi];
+        attachment->view_valid = false;
+        if (!_grid_align_attached(grid, attachment))
+            continue;
+        if (align == DVZ_GRID_ALIGN_NONE)
+            _scene_panel_set_align_reserve(attachment->panel, NULL);
+        // Axis text placement depends on the mode: lay every axis out again.
+        _panel_mark_layout_changed(attachment->panel);
+    }
+    grid->dirty = true;
+    _scene_notify_query_input_changed(grid->figure);
+    _scene_notify_request_frame(grid->figure);
+    return DVZ_OK;
+}
+
+
+
+/**
+ * Return how a grid resolves its cells and panel reserves.
+ *
+ * @param grid the grid
+ * @return grid layout mode
+ */
+DvzGridAlign dvz_grid_get_align(const DvzGrid* grid)
+{
+    return grid != NULL && grid->figure != NULL ? grid->align : DVZ_GRID_ALIGN_NONE;
+}
+
+
+
+/**
+ * Return whether a grid resolves aligned bands.
+ *
+ * @param grid the grid
+ * @return whether the grid is live and aligned
+ */
+bool _scene_grid_is_aligned(const DvzGrid* grid)
+{
+    return grid != NULL && grid->figure != NULL && grid->align == DVZ_GRID_ALIGN_RESERVES;
+}
+
+
+
+/**
+ * Return whether a panel belongs to an aligned grid.
+ *
+ * @param panel the panel
+ * @return whether the panel's grid is aligned
+ */
+bool _scene_panel_is_aligned(const DvzPanel* panel)
+{
+    return panel != NULL && panel->grid != NULL && panel->grid->figure == panel->figure &&
+           _scene_grid_is_aligned(panel->grid);
+}
+
+
+
+/**
+ * Place an aligned grid's panels from its bands and apply each panel's edge bands.
+ *
+ * @param grid the grid
+ * @param content_width figure content width in logical pixels
+ * @param content_height figure content height in logical pixels
+ * @return whether every panel was placed
+ */
+bool _scene_grid_apply_aligned(DvzGrid* grid, uint32_t content_width, uint32_t content_height)
+{
+    ANN(grid);
+    if (!_scene_grid_is_aligned(grid) || !grid->bands.valid || content_width == 0 ||
+        content_height == 0)
+        return false;
+
+    float col_starts[DVZ_SCENE_MAX_GRID_COLS] = {0};
+    float col_sizes[DVZ_SCENE_MAX_GRID_COLS] = {0};
+    float row_starts[DVZ_SCENE_MAX_GRID_ROWS] = {0};
+    float row_sizes[DVZ_SCENE_MAX_GRID_ROWS] = {0};
+    const DvzGridBands* bands = &grid->bands;
+    if (!_grid_align_axis(
+            grid->col_sizes, grid->cols, (float)content_width, grid->margins.left_px,
+            grid->margins.right_px, grid->gutter_x_px, bands->col_lo, bands->col_hi, col_starts,
+            col_sizes, grid->col_band_scale) ||
+        !_grid_align_axis(
+            grid->row_sizes, grid->rows, (float)content_height, grid->margins.top_px,
+            grid->margins.bottom_px, grid->gutter_y_px, bands->row_lo, bands->row_hi, row_starts,
+            row_sizes, grid->row_band_scale))
+    {
+        return false;
+    }
+
+    const float scale = _grid_align_user_scale(grid);
+    bool ok = true;
+    for (uint32_t pi = 0; pi < grid->panel_count; pi++)
+    {
+        DvzGridPanel* attachment = &grid->panels[pi];
+        if (!_grid_align_attached(grid, attachment))
+            continue;
+        DvzPanel* panel = attachment->panel;
+        const DvzGridCell cell = attachment->cell;
+        const uint32_t c0 = cell.col;
+        const uint32_t c1 = cell.col + cell.col_span - 1;
+        const uint32_t r0 = cell.row;
+        const uint32_t r1 = cell.row + cell.row_span - 1;
+        const float x0 = col_starts[c0];
+        const float x1 = col_starts[c1] + col_sizes[c1];
+        const float y0 = row_starts[r0];
+        const float y1 = row_starts[r1] + row_sizes[r1];
+        DvzPanelDesc desc = {
+            .x = x0 / (float)content_width,
+            .y = y0 / (float)content_height,
+            .width = (x1 - x0) / (float)content_width,
+            .height = (y1 - y0) / (float)content_height,
+        };
+        if (!(desc.width > 0.0f) || !(desc.height > 0.0f) ||
+            !_scene_panel_set_desc_internal(panel, desc))
+        {
+            ok = false;
+            continue;
+        }
+
+        // Geometry bands include padding and user scale; the reserve excludes both.
+        const DvzPanelReserve padding = _grid_align_padding(panel);
+        DvzPanelReserve applied = {
+            .left_px = fmaxf(
+                0.0f, grid->col_band_scale[c0] * bands->col_lo[c0] / scale - padding.left_px),
+            .right_px = fmaxf(
+                0.0f, grid->col_band_scale[c1] * bands->col_hi[c1] / scale - padding.right_px),
+            .top_px =
+                fmaxf(0.0f, grid->row_band_scale[r0] * bands->row_lo[r0] / scale - padding.top_px),
+            .bottom_px = fmaxf(
+                0.0f, grid->row_band_scale[r1] * bands->row_hi[r1] / scale - padding.bottom_px),
+        };
+        bool compressed = grid->col_band_scale[c0] < 1.0f || grid->col_band_scale[c1] < 1.0f ||
+                          grid->row_band_scale[r0] < 1.0f || grid->row_band_scale[r1] < 1.0f;
+        _scene_panel_set_align_reserve(panel, &applied);
+        panel->layout_flags = (panel->layout_flags & ~(uint32_t)DVZ_PANEL_LAYOUT_BAND_COMPRESSED) |
+                              DVZ_PANEL_LAYOUT_ALIGNED |
+                              (compressed ? DVZ_PANEL_LAYOUT_BAND_COMPRESSED : 0u);
+    }
+    return ok;
+}
+
+
+
+/**
+ * Solve an aligned grid's bands from the latest measurements and place its panels.
+ *
+ * The first solve sets every band to its content exactly. Later solves grow at once; a band
+ * shrinks only when allowed (idle views) and by more than half a pixel. Otherwise the shrink is
+ * flagged as pending and one more frame is requested.
+ *
+ * @param grid the grid
+ * @param allow_shrink whether the grid's views did not move since the previous frame
+ * @param grow_only whether only growth is allowed (bounded refine pass)
+ */
+void _scene_grid_align_solve(DvzGrid* grid, bool allow_shrink, bool grow_only)
+{
+    if (!_scene_grid_is_aligned(grid))
+        return;
+    DvzGridBands target = {0};
+    _grid_align_target(grid, &target);
+
+    bool pending = false;
+    if (!grid->bands.valid)
+        grid->bands = target;
+    else
+    {
+        DvzGridBands* bands = &grid->bands;
+        for (uint32_t c = 0; c < grid->cols; c++)
+        {
+            _grid_align_band_step(
+                &bands->col_lo[c], target.col_lo[c], allow_shrink, grow_only, &pending);
+            _grid_align_band_step(
+                &bands->col_hi[c], target.col_hi[c], allow_shrink, grow_only, &pending);
+        }
+        for (uint32_t r = 0; r < grid->rows; r++)
+        {
+            _grid_align_band_step(
+                &bands->row_lo[r], target.row_lo[r], allow_shrink, grow_only, &pending);
+            _grid_align_band_step(
+                &bands->row_hi[r], target.row_hi[r], allow_shrink, grow_only, &pending);
+        }
+    }
+
+    uint32_t content_width = 0;
+    uint32_t content_height = 0;
+    _scene_figure_content_size(grid->figure, &content_width, &content_height);
+    (void)_scene_grid_apply_aligned(grid, content_width, content_height);
+
+    for (uint32_t pi = 0; pi < grid->panel_count; pi++)
+    {
+        DvzGridPanel* attachment = &grid->panels[pi];
+        if (!_grid_align_attached(grid, attachment))
+            continue;
+        DvzPanel* panel = attachment->panel;
+        if (pending && !grow_only)
+            panel->layout_flags |= DVZ_PANEL_LAYOUT_SHRINK_PENDING;
+        else if (!grow_only)
+            panel->layout_flags &= ~(uint32_t)DVZ_PANEL_LAYOUT_SHRINK_PENDING;
+    }
+    if (pending && !grow_only)
+        _scene_notify_request_frame(grid->figure);
+}
+
+
+
+/**
+ * Check whether any band of an aligned grid is narrower than its content after re-layout.
+ *
+ * Panels whose content does not fit are flagged with DVZ_PANEL_LAYOUT_CONTENT_OVERFLOW.
+ *
+ * @param grid the grid
+ * @return whether at least one band must grow
+ */
+bool _scene_grid_align_check(DvzGrid* grid)
+{
+    if (!_scene_grid_is_aligned(grid) || !grid->bands.valid)
+        return false;
+    const DvzGridBands* bands = &grid->bands;
+    bool grow = false;
+    for (uint32_t pi = 0; pi < grid->panel_count; pi++)
+    {
+        DvzGridPanel* attachment = &grid->panels[pi];
+        if (!_grid_align_attached(grid, attachment))
+            continue;
+        const DvzGridCell cell = attachment->cell;
+        DvzPanelReserve need = {0};
+        _grid_align_required(grid, attachment, &need);
+        const uint32_t c1 = cell.col + cell.col_span - 1;
+        const uint32_t r1 = cell.row + cell.row_span - 1;
+        bool overflow = need.left_px > bands->col_lo[cell.col] + GRID_ALIGN_GROW_EPS_PX ||
+                        need.right_px > bands->col_hi[c1] + GRID_ALIGN_GROW_EPS_PX ||
+                        need.top_px > bands->row_lo[cell.row] + GRID_ALIGN_GROW_EPS_PX ||
+                        need.bottom_px > bands->row_hi[r1] + GRID_ALIGN_GROW_EPS_PX;
+        DvzPanel* panel = attachment->panel;
+        if (overflow)
+            panel->layout_flags |= DVZ_PANEL_LAYOUT_CONTENT_OVERFLOW;
+        else
+            panel->layout_flags &= ~(uint32_t)DVZ_PANEL_LAYOUT_CONTENT_OVERFLOW;
+        grow = grow || overflow;
+    }
+    return grow;
+}
+
+
+
+/**
+ * Return whether any view of an aligned grid moved since the previous solve, and record views.
+ *
+ * A view moves when the visible data range of one of its axes changes (pan, zoom, domain edit).
+ * The first observation of a panel does not count as movement.
+ *
+ * @param grid the grid
+ * @return whether a view moved
+ */
+bool _scene_grid_align_moving(DvzGrid* grid)
+{
+    if (!_scene_grid_is_aligned(grid))
+        return false;
+    bool moving = false;
+    for (uint32_t pi = 0; pi < grid->panel_count; pi++)
+    {
+        DvzGridPanel* attachment = &grid->panels[pi];
+        if (!_grid_align_attached(grid, attachment))
+            continue;
+        const DvzPanel* panel = attachment->panel;
+        double view[4] = {0};
+        for (uint32_t dim = 0; dim < 2; dim++)
+        {
+            const DvzAxis* axis = &panel->axes[dim];
+            if (axis->panel == panel && axis->measure_visible_valid)
+            {
+                view[2 * dim + 0] = axis->measure_visible[0];
+                view[2 * dim + 1] = axis->measure_visible[1];
+            }
+        }
+        if (attachment->view_valid)
+        {
+            for (uint32_t i = 0; i < 4; i++)
+                moving = moving || view[i] != attachment->view[i];
+        }
+        for (uint32_t i = 0; i < 4; i++)
+            attachment->view[i] = view[i];
+        attachment->view_valid = true;
+    }
+    return moving;
+}
