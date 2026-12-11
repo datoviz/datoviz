@@ -771,7 +771,8 @@ _snapshot_collect_panel_title(DvzPanelFrameSnapshot* snapshot, const DvzPanelTit
         anchor_x = plot_rect.x + plot_rect.width;
         text_anchor_x = 1.0f;
     }
-    const float anchor_y = panel_rect.y + title->title_gap_px;
+    // The resolved offset includes the band slack that keeps the title above its plot.
+    const float anchor_y = panel_rect.y + (float)title->placement.position[1];
     DvzRect box = {anchor_x - text_anchor_x * width, anchor_y, width, height};
     // The title is clipped to its owning panel, including for overlong strings.
     float x0 = fmaxf(box.x, panel_rect.x);

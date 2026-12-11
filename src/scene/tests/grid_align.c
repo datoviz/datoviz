@@ -272,14 +272,42 @@ static int test_grid_align_label_widths(TstContext* suite, const TstCase* item)
 
 
 /**
- * A title in one panel and an x label in another give the whole row the same bands.
+ * Return the snapshot anchor of one panel's title, or NAN when the snapshot has none.
+ *
+ * @param panel the panel
+ * @return title anchor y in figure logical pixels
  */
-static int test_grid_align_title_xlabel_bands(TstContext* suite, const TstCase* item)
+static float _ga_snapshot_title_y(DvzPanel* panel)
 {
-    (void)suite;
-    (void)item;
+    DvzPanelFrameSnapshot* snapshot = dvz_panel_resolve_frame(panel);
+    if (snapshot == NULL)
+        return NAN;
+    float y = NAN;
+    uint32_t count = dvz_panel_frame_guide_count(snapshot);
+    for (uint32_t i = 0; i < count; i++)
+    {
+        DvzGuideLayout guide = {0};
+        if (dvz_panel_frame_guide_layout(snapshot, i, &guide) &&
+            guide.role == DVZ_GUIDE_ROLE_PANEL_TITLE)
+            y = guide.anchor_px[1];
+    }
+    dvz_panel_frame_unref(snapshot);
+    return y;
+}
+
+
+
+/**
+ * Check shared title and x-label bands, title slack and the snapshot title anchor.
+ *
+ * @param user_scale figure user scale
+ * @return 0 on success
+ */
+static int _ga_title_xlabel_bands(float user_scale)
+{
     DvzScene* scene = dvz_scene();
     DvzFigure* figure = dvz_figure(scene, 900, 400, 0);
+    figure->user_scale = user_scale;
     DvzGrid* grid = dvz_figure_grid(figure, 1, 2);
     AT(dvz_grid_set_gutter(grid, 10.0f, 10.0f) == DVZ_OK);
     AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
@@ -306,14 +334,36 @@ static int test_grid_align_title_xlabel_bands(TstContext* suite, const TstCase* 
     // The two-line title sets the row's top band; the x label sets its bottom band.
     AT(nb.top_px > na.top_px + 10.0f);
     AT(na.bottom_px > nb.bottom_px + 10.0f);
-    AT(ra.y - _ga_outer(a).y >= nb.top_px - GA_EPS);
-    // The one-line title moves down by the slack and stays just above its plot.
-    float slack = (ra.y - _ga_outer(a).y) - na.top_px;
-    AT(slack > 10.0f);
+    AT(ra.y - _ga_outer(a).y >= nb.top_px * user_scale - GA_EPS);
+    // The one-line title moves down by the slack, in figure pixels, and stays just above its
+    // plot: the gap between the title's own top content and the plot equals the other panel's.
+    float slack = (ra.y - _ga_outer(a).y) - na.top_px * user_scale;
+    AT(slack > 10.0f * user_scale);
     AT(fabs(ta->placement.position[1] - (ta->title_gap_px + slack)) < 0.01);
     AT(fabs(tb->placement.position[1] - tb->title_gap_px) < 0.01);
 
+    // The layout snapshot reports the titles where they are drawn.
+    AT(fabsf(_ga_snapshot_title_y(a) - (_ga_outer(a).y + (float)ta->placement.position[1])) <
+       0.01f);
+    AT(fabsf(_ga_snapshot_title_y(b) - (_ga_outer(b).y + (float)tb->placement.position[1])) <
+       0.01f);
+
     dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * A title in one panel and an x label in another give the whole row the same bands,
+ * at user scale 1 and 2.
+ */
+static int test_grid_align_title_xlabel_bands(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    AT(_ga_title_xlabel_bands(1.0f) == 0);
+    AT(_ga_title_xlabel_bands(2.0f) == 0);
     return 0;
 }
 

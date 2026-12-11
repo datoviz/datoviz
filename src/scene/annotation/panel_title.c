@@ -219,11 +219,12 @@ void _scene_panel_title_resolve_anchor(DvzAnnotation* title)
         offset = (double)((qx + qw) - (px + pw));
 
     // A band wider than the panel's own top content (aligned row, fixed plot aspect) moves the
-    // title down so it stays just above its plot.
+    // title down so it stays just above its plot. Anchor offsets are figure pixels, like the
+    // plot rectangle, so the slack is not divided by the user scale.
     float scale = _scene_scale_or_one(panel->figure != NULL ? panel->figure->user_scale : 1.0f);
     float own_top = panel->align_active && panel->natural_valid ? panel->natural_band.top_px
                                                                 : panel->reserve.top_px;
-    float slack = ((qy - iy) - own_top * scale) / scale;
+    float slack = (qy - iy) - own_top * scale;
     double offset_y = title->title_gap_px + (slack > 0.01f ? slack : 0.0f);
     if (!isfinite(offset) || !isfinite(offset_y) ||
         (fabs(title->placement.position[0] - offset) <= 1e-4 &&
