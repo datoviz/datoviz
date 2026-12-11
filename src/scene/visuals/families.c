@@ -950,6 +950,32 @@ _panel_background_gradient_colors(const DvzPanelBackgroundDesc* background, DvzC
 
 
 /**
+ * Keep the panel background below the plot face.
+ *
+ * The background is a generated quad at z_layer -1, above guide fills and grids; with a plot face
+ * the panel paints, bottom to top: background, plot face, guide fills, grids, data. The slot is
+ * lowered again whenever the background or the face is (re)attached.
+ *
+ * @param panel the panel
+ */
+static void _panel_keep_background_below_face(DvzPanel* panel)
+{
+    ANN(panel);
+    if (panel->background_visual == NULL || panel->plot_face_visual == NULL)
+        return;
+    const int32_t below =
+        _scene_generated_visual_policy(DVZ_GENERATED_VISUAL_PLOT_FACE).z_layer - 1;
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+    {
+        DvzPanelAttach* slot = &panel->visuals[i];
+        if (slot->visual == panel->background_visual && slot->z_layer > below)
+            slot->z_layer = below;
+    }
+}
+
+
+
+/**
  * Attach a visual as the panel background.
  *
  * @param panel the panel
@@ -969,6 +995,7 @@ static bool _panel_background_attach(
     }
     panel->background_visual = visual;
     panel->background_type = type;
+    _panel_keep_background_below_face(panel);
     return true;
 }
 
@@ -1328,6 +1355,138 @@ DvzResult dvz_panel_set_background_color(DvzPanel* panel, DvzColor color)
     background.color[2] = (float)color.b / 255.0f;
     background.color[3] = (float)color.a / 255.0f;
     return dvz_panel_set_background(panel, &background);
+}
+
+
+
+/**
+ * Detach and destroy the plot face of one panel.
+ *
+ * @param panel the panel
+ */
+static void _panel_plot_face_detach(DvzPanel* panel)
+{
+    ANN(panel);
+    if (panel->plot_face_visual == NULL)
+        return;
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+    {
+        if (panel->visuals[i].visual != panel->plot_face_visual)
+            continue;
+        _scene_panel_remove_attach(panel, i);
+        break;
+    }
+    dvz_visual_destroy(panel->plot_face_visual);
+    panel->plot_face_visual = NULL;
+    panel->plot_face_color = (DvzColor){0};
+    if (panel->figure != NULL)
+        _scene_notify_request_frame(panel->figure);
+}
+
+
+
+/**
+ * Set or update the plot-rectangle face of a panel.
+ *
+ * @param panel the panel
+ * @param color opaque RGBA8 face color
+ * @return whether the face was updated
+ */
+DvzResult dvz_panel_set_plot_background_color(DvzPanel* panel, DvzColor color)
+{
+    if (panel == NULL || panel->figure == NULL || panel->figure->scene == NULL)
+        return DVZ_ERROR;
+    DvzScene* scene = panel->figure->scene;
+    if (!_scene_visual_mutation_allowed(scene, "set panel plot background"))
+        return DVZ_ERROR;
+    // A translucent face would need a blend below the grid and data; it is refused, not drawn
+    // opaque.
+    if (color.a != 255)
+    {
+        log_error("dvz_panel_set_plot_background_color: the plot face must be opaque (alpha 255)");
+        return DVZ_ERROR;
+    }
+
+    /* Plot-viewport quad in clip space, TRIANGLE_STRIP order (TL, BL, TR, BR), FIXED so pan
+     * and zoom never move it. */
+    static const float positions[4 * 3] = {
+        -1.0f, +1.0f, 0.0f, /* TL */
+        -1.0f, -1.0f, 0.0f, /* BL */
+        +1.0f, +1.0f, 0.0f, /* TR */
+        +1.0f, -1.0f, 0.0f, /* BR */
+    };
+    const DvzColor colors[4] = {color, color, color, color};
+    if (panel->plot_face_visual != NULL)
+    {
+        if (dvz_visual_set_data(panel->plot_face_visual, "color", colors, 4) != 0)
+        {
+            log_error("dvz_panel_set_plot_background_color: failed to update the face color");
+            return DVZ_ERROR;
+        }
+        panel->plot_face_color = color;
+        return DVZ_OK;
+    }
+
+    DvzVisual* face = dvz_primitive(scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, 0);
+    if (face == NULL)
+    {
+        log_error("dvz_panel_set_plot_background_color: failed to allocate the face visual");
+        return DVZ_ERROR;
+    }
+    if (dvz_visual_set_data(face, "position", positions, 4) != 0 ||
+        dvz_visual_set_data(face, "color", colors, 4) != 0 ||
+        _scene_panel_add_generated_visual(panel, face, DVZ_GENERATED_VISUAL_PLOT_FACE, 0) != 0)
+    {
+        log_error("dvz_panel_set_plot_background_color: failed to attach the face visual");
+        for (uint32_t i = 0; i < panel->visual_count; i++)
+        {
+            if (panel->visuals[i].visual != face)
+                continue;
+            _scene_panel_remove_attach(panel, i);
+            break;
+        }
+        dvz_visual_destroy(face);
+        return DVZ_ERROR;
+    }
+    panel->plot_face_visual = face;
+    panel->plot_face_color = color;
+    _panel_keep_background_below_face(panel);
+    return DVZ_OK;
+}
+
+
+
+/**
+ * Return the plot-rectangle face color of a panel.
+ *
+ * @param panel the panel
+ * @param out output face color
+ * @return true when the panel has a plot face and the color was written
+ */
+bool dvz_panel_plot_background_color(const DvzPanel* panel, DvzColor* out)
+{
+    if (panel == NULL || out == NULL || panel->plot_face_visual == NULL)
+        return false;
+    *out = panel->plot_face_color;
+    return true;
+}
+
+
+
+/**
+ * Clear the plot-rectangle face of a panel.
+ *
+ * @param panel the panel
+ * @return whether the face was cleared
+ */
+DvzResult dvz_panel_clear_plot_background(DvzPanel* panel)
+{
+    if (panel == NULL || panel->figure == NULL || panel->figure->scene == NULL)
+        return DVZ_ERROR;
+    if (!_scene_visual_mutation_allowed(panel->figure->scene, "clear panel plot background"))
+        return DVZ_ERROR;
+    _panel_plot_face_detach(panel);
+    return DVZ_OK;
 }
 
 

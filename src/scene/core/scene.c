@@ -952,6 +952,8 @@ DvzPanel* dvz_panel(DvzFigure* figure, const DvzPanelDesc* desc)
     panel->background_visual = NULL;
     panel->background_type = DVZ_PANEL_BACKGROUND_NONE;
     panel->background = dvz_panel_background_desc();
+    panel->plot_face_visual = NULL;
+    panel->plot_face_color = (DvzColor){0};
     panel->border_visual = NULL;
     panel->border = dvz_panel_border_desc();
     panel->border.visible = false;

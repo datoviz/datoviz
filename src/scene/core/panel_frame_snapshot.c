@@ -465,17 +465,24 @@ static void _snapshot_collect_axis(
         }
     }
 
-    if (axis->style.show_grid)
+    // The minor grid draws from its own path visual, under the same axis grid guide.
+    const bool minor_grid = axis->style.show_minor_grid && axis->minor_grid_visual != NULL;
+    if (axis->style.show_grid || minor_grid)
     {
         DvzId grid_id = dvz_visual_id(axis->grid_visual);
         DvzGuideLayout* grid = _snapshot_push_guide(
             snapshot, grid_id != DVZ_ID_NONE ? grid_id : axis_id, DVZ_GUIDE_KIND_AXIS,
             DVZ_GUIDE_ROLE_AXIS_GRID, DVZ_GUIDE_PART_GRID, snapshot->info.grid_clip_rect_px,
             axis->label);
-        if (grid != NULL)
+        if (grid != NULL && axis->style.show_grid)
             _snapshot_push_contribution(
                 snapshot, grid->guide_id, grid_id, DVZ_GUIDE_ROLE_AXIS_GRID, DVZ_GUIDE_PART_GRID,
                 snapshot->info.grid_clip_rect_px, axis->label);
+        if (grid != NULL && minor_grid)
+            _snapshot_push_contribution(
+                snapshot, grid->guide_id, dvz_visual_id(axis->minor_grid_visual),
+                DVZ_GUIDE_ROLE_AXIS_GRID, DVZ_GUIDE_PART_GRID, snapshot->info.grid_clip_rect_px,
+                axis->label);
     }
 
     for (uint32_t i = 0; i < axis->text_count; i++)

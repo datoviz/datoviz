@@ -283,6 +283,54 @@ static void _axis_append_text_item(
  * @param fallback fallback size in logical pixels
  * @return resolved size in logical pixels
  */
+/**
+ * Return the color of the tick labels of one axis.
+ *
+ * @param axis the axis
+ * @return the explicit tick-label color, or the major tick color by default
+ */
+static const uint8_t* _axis_text_tick_label_color(const DvzAxis* axis)
+{
+    ANN(axis);
+    return axis->style.has_tick_label_color ? axis->style.tick_label_color
+                                            : axis->style.major_tick_color;
+}
+
+
+
+/**
+ * Return the color of the offset text of one axis.
+ *
+ * Like Matplotlib's offset text, it follows an explicit tick-label color; by default it keeps
+ * the spine color.
+ *
+ * @param axis the axis
+ * @return the explicit tick-label color, or the spine color by default
+ */
+static const uint8_t* _axis_text_offset_color(const DvzAxis* axis)
+{
+    ANN(axis);
+    return axis->style.has_tick_label_color ? axis->style.tick_label_color
+                                            : axis->style.spine_color;
+}
+
+
+
+/**
+ * Return the color of the axis label of one axis.
+ *
+ * @param axis the axis
+ * @return the explicit axis-label color, or the spine color by default
+ */
+static const uint8_t* _axis_text_axis_label_color(const DvzAxis* axis)
+{
+    ANN(axis);
+    return axis->style.has_axis_label_color ? axis->style.axis_label_color
+                                            : axis->style.spine_color;
+}
+
+
+
 static float _axis_text_size(float value, float fallback)
 {
     return value > 0.0f && isfinite(value) ? value : fallback;
@@ -709,7 +757,7 @@ void _axis_update_text(
                 _axis_append_text_item(
                     &count, labels, strings, positions, anchors, sizes, colors, angles, label,
                     center[0], center[1], anchor[0], anchor[1], tick_size,
-                    axis->style.major_tick_color, axis->style.tick_label_angle);
+                    _axis_text_tick_label_color(axis), axis->style.tick_label_angle);
                 continue;
             }
             // Unrotated X tick labels hang from the top of their text box (bottom guide) or
@@ -731,7 +779,7 @@ void _axis_update_text(
                 measure_ok = false;
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles, label, px, py,
-                anchor[0], anchor[1], tick_size, axis->style.major_tick_color, 0.0f);
+                anchor[0], anchor[1], tick_size, _axis_text_tick_label_color(axis), 0.0f);
         }
         else
         {
@@ -757,7 +805,7 @@ void _axis_update_text(
                 measure_ok = false;
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles, label, px, py,
-                anchor[0], anchor[1], tick_size, axis->style.major_tick_color, 0.0f);
+                anchor[0], anchor[1], tick_size, _axis_text_tick_label_color(axis), 0.0f);
         }
     }
 
@@ -810,7 +858,7 @@ void _axis_update_text(
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles,
                 label_plan.offset_label, px, py, 1.0f, far ? 1.0f : 0.0f, offset_size,
-                axis->style.spine_color, 0.0f);
+                _axis_text_offset_color(axis), 0.0f);
         }
         else
         {
@@ -819,7 +867,7 @@ void _axis_update_text(
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles,
                 label_plan.offset_label, px, py, 1.0f, _axis_text_y_label_anchor(axis),
-                offset_size, axis->style.spine_color, AXIS_TEXT_Y_LABEL_ANGLE);
+                offset_size, _axis_text_offset_color(axis), AXIS_TEXT_Y_LABEL_ANGLE);
         }
     }
 
@@ -835,7 +883,7 @@ void _axis_update_text(
                 &count, labels, strings, positions, anchors, sizes, colors, angles, axis->label,
                 px, py, 0.5f, far ? 1.0f : 0.0f,
                 _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE),
-                axis->style.spine_color, 0.0f);
+                _axis_text_axis_label_color(axis), 0.0f);
         }
         else
         {
@@ -845,7 +893,7 @@ void _axis_update_text(
                 &count, labels, strings, positions, anchors, sizes, colors, angles, axis->label,
                 px, py, 0.5f, _axis_text_y_label_anchor(axis),
                 _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE),
-                axis->style.spine_color, AXIS_TEXT_Y_LABEL_ANGLE);
+                _axis_text_axis_label_color(axis), AXIS_TEXT_Y_LABEL_ANGLE);
         }
     }
 

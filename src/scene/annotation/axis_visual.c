@@ -658,9 +658,10 @@ static DvzVisual* _axis_mark_visual(DvzAxis* axis, uint32_t group)
 void _axis_hide_guides(DvzAxis* axis)
 {
     ANN(axis);
-    DvzVisual* visuals[4] = {
-        axis->visual, axis->grid_visual, axis->mark_extra[0], axis->mark_extra[1]};
-    for (uint32_t i = 0; i < 4; i++)
+    DvzVisual* visuals[5] = {
+        axis->visual, axis->grid_visual, axis->mark_extra[0], axis->mark_extra[1],
+        axis->minor_grid_visual};
+    for (uint32_t i = 0; i < 5; i++)
         if (visuals[i] != NULL)
             visuals[i]->visible = false;
 }
@@ -670,6 +671,70 @@ void _axis_hide_guides(DvzAxis* axis)
 /*************************************************************************************************/
 /*  Functions                                                                                    */
 /*************************************************************************************************/
+
+/**
+ * Append one grid line through the plot rectangle at a data value of one axis.
+ *
+ * @param axis the axis
+ * @param snapshot the panel frame snapshot
+ * @param lines the grid batch
+ * @param extent the panel controller extent
+ * @param source_box the plot rectangle in source coordinates (x0, x1, y0, y1)
+ * @param value the data value
+ * @param width the line width in pixels, user scale included
+ * @param color the line color
+ */
+static void _axis_append_grid_line(
+    const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, AxisLines* lines,
+    const float extent[4], const float source_box[4], double value, float width,
+    const uint8_t color[4])
+{
+    ANN(axis);
+    ANN(snapshot);
+    ANN(lines);
+    float source_p = _axis_data_to_axis_visual(axis, value);
+    source_p = _axis_snap_source_panzoom_pixel_center(
+        axis, snapshot, extent, axis->dim, source_p, width);
+    if (axis->dim == DVZ_DIM_X)
+        _axis_append_line(
+            snapshot, lines, source_p, source_box[2], source_p, source_box[3], 0.0f, width, color,
+            false);
+    else
+        _axis_append_line(
+            snapshot, lines, source_box[0], source_p, source_box[1], source_p, 0.0f, width, color,
+            false);
+}
+
+
+
+/**
+ * Append one minor grid line, skipping a plot edge the spine covers.
+ *
+ * @param axis the axis
+ * @param snapshot the panel frame snapshot
+ * @param lines the minor grid batch
+ * @param extent the panel controller extent
+ * @param source_box the plot rectangle in source coordinates (x0, x1, y0, y1)
+ * @param value the minor tick data value
+ * @param p the minor tick visual position
+ * @param plot_min the plot edge at the low end, in visual coordinates
+ * @param plot_max the plot edge at the high end, in visual coordinates
+ * @param width the line width in pixels, user scale included
+ */
+static void _axis_append_minor_grid(
+    const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, AxisLines* lines,
+    const float extent[4], const float source_box[4], double value, float p, float plot_min,
+    float plot_max, float width)
+{
+    ANN(axis);
+    bool boundary = fabsf(p - plot_min) <= 0.0001f || fabsf(p - plot_max) <= 0.0001f;
+    if (axis->style.show_spine && boundary)
+        return;
+    _axis_append_grid_line(
+        axis, snapshot, lines, extent, source_box, value, width, axis->style.minor_grid_color);
+}
+
+
 
 /**
  * Rebuild the guide path visuals backing one axis.
@@ -688,8 +753,10 @@ void _axis_update_visual(DvzAxis* axis)
         return;
 
     AxisLines grid = {0};
+    AxisLines minor_grid = {0};
     AxisLines marks[AXIS_MARK_ROLE_COUNT] = {{0}};
     bool allocated = _axis_lines_alloc(&grid);
+    allocated = _axis_lines_alloc(&minor_grid) && allocated;
     for (uint32_t g = 0; g < AXIS_MARK_ROLE_COUNT; g++)
         allocated = _axis_lines_alloc(&marks[g]) && allocated;
     uint32_t group[AXIS_MARK_ROLE_COUNT] = {0};
@@ -764,6 +831,13 @@ void _axis_update_visual(DvzAxis* axis)
     float plot_min = axis->dim == DVZ_DIM_X ? x0 : y0;
     float plot_max = axis->dim == DVZ_DIM_X ? x1 : y1;
     const float plot[4] = {x0, x1, y0, y1};
+    const float source_box[4] = {source_x0, source_x1, source_y0, source_y1};
+    const float grid_width = axis->style.grid_width * user_scale;
+    const float minor_grid_width = axis->style.minor_grid_width * user_scale;
+    // Minor positions are walked for the minor ticks and for the minor grid; each draws only
+    // when shown. An overflowing view has no minor positions, so neither draws.
+    const bool show_minor_grid = axis->style.show_minor_grid && axis->minor_grid_visual != NULL;
+    const bool walk_minors = axis->style.show_minor_ticks || show_minor_grid;
 
     for (uint32_t i = 0; i < axis->tick_count; i++)
     {
@@ -773,20 +847,9 @@ void _axis_update_visual(DvzAxis* axis)
             continue;
         bool boundary_grid = fabsf(p - plot_min) <= 0.0001f || fabsf(p - plot_max) <= 0.0001f;
         if (axis->style.show_grid && !(axis->style.show_spine && boundary_grid))
-        {
-            float source_p = _axis_data_to_axis_visual(axis, axis->ticks[i]);
-            float grid_width = axis->style.grid_width * user_scale;
-            source_p = _axis_snap_source_panzoom_pixel_center(
-                axis, &snapshot, extent, axis->dim, source_p, grid_width);
-            if (axis->dim == DVZ_DIM_X)
-                _axis_append_line(
-                    &snapshot, &grid, source_p, source_y0, source_p, source_y1, z, grid_width,
-                    axis->style.grid_color, false);
-            else
-                _axis_append_line(
-                    &snapshot, &grid, source_x0, source_p, source_x1, source_p, z, grid_width,
-                    axis->style.grid_color, false);
-        }
+            _axis_append_grid_line(
+                axis, &snapshot, &grid, extent, source_box, axis->ticks[i], grid_width,
+                axis->style.grid_color);
     }
 
     AxisLines* major = &marks[group[AXIS_MARK_ROLE_MAJOR]];
@@ -807,7 +870,7 @@ void _axis_update_visual(DvzAxis* axis)
                 axis->style.major_tick_color, axis->style.major_tick_width * user_scale);
         }
         // Resolved minor ticks are drawn below; otherwise linear axes subdivide.
-        if (axis->style.show_minor_ticks && i + 1 < axis->tick_count &&
+        if (walk_minors && i + 1 < axis->tick_count &&
             !axis->minor_ticks_resolved && _axis_domain_scale(axis) == NULL)
         {
             uint32_t minor_count = _axis_minor_count(axis);
@@ -821,14 +884,19 @@ void _axis_update_visual(DvzAxis* axis)
                     axis, value, extent, plot_min, plot_max, visible_min, visible_max);
                 if (mp < plot_min - 0.0001f || mp > plot_max + 0.0001f)
                     continue;
-                _axis_append_tick(
-                    axis, &snapshot, minor, mp, plot, z, len,
-                    axis->style.minor_tick_direction, axis->style.minor_tick_color,
-                    axis->style.minor_tick_width * user_scale);
+                if (axis->style.show_minor_ticks)
+                    _axis_append_tick(
+                        axis, &snapshot, minor, mp, plot, z, len,
+                        axis->style.minor_tick_direction, axis->style.minor_tick_color,
+                        axis->style.minor_tick_width * user_scale);
+                if (show_minor_grid)
+                    _axis_append_minor_grid(
+                        axis, &snapshot, &minor_grid, extent, source_box, value, mp, plot_min,
+                        plot_max, minor_grid_width);
             }
         }
     }
-    if (axis->style.show_minor_ticks && axis->minor_ticks_resolved)
+    if (walk_minors && axis->minor_ticks_resolved)
     {
         float len =
             _axis_tick_length(axis, &snapshot, axis->style.minor_tick_length * user_scale);
@@ -839,9 +907,15 @@ void _axis_update_visual(DvzAxis* axis)
                 visible_max);
             if (mp < plot_min - 0.0001f || mp > plot_max + 0.0001f)
                 continue;
-            _axis_append_tick(
-                axis, &snapshot, minor, mp, plot, z, len, axis->style.minor_tick_direction,
-                axis->style.minor_tick_color, axis->style.minor_tick_width * user_scale);
+            if (axis->style.show_minor_ticks)
+                _axis_append_tick(
+                    axis, &snapshot, minor, mp, plot, z, len,
+                    axis->style.minor_tick_direction, axis->style.minor_tick_color,
+                    axis->style.minor_tick_width * user_scale);
+            if (show_minor_grid)
+                _axis_append_minor_grid(
+                    axis, &snapshot, &minor_grid, extent, source_box, axis->minor_ticks[i], mp,
+                    plot_min, plot_max, minor_grid_width);
         }
     }
 
@@ -909,8 +983,19 @@ void _axis_update_visual(DvzAxis* axis)
         (void)dvz_visual_set_alpha_mode(axis->grid_visual, grid_alpha_mode);
     if (grid.count > 0)
         _axis_lines_upload(axis->grid_visual, &grid, &axis->style.grid_dash);
+    if (axis->minor_grid_visual != NULL)
+    {
+        DvzVisual* mg = axis->minor_grid_visual;
+        mg->visible = axis->enabled && minor_grid.count > 0;
+        DvzAlphaMode mg_alpha_mode =
+            _scene_generated_visual_alpha_mode(&grid_policy, axis->style.minor_grid_color[3]);
+        if (mg->alpha_mode != mg_alpha_mode)
+            (void)dvz_visual_set_alpha_mode(mg, mg_alpha_mode);
+        if (minor_grid.count > 0)
+            _axis_lines_upload(mg, &minor_grid, &axis->style.minor_grid_dash);
+    }
 
-    if (mark_points == 0 && grid.count == 0)
+    if (mark_points == 0 && grid.count == 0 && minor_grid.count == 0)
         _axis_hide_text(axis);
     else
         _axis_update_text(axis, &snapshot, x0, x1, y0, y1, visible_min, visible_max);
@@ -918,6 +1003,7 @@ void _axis_update_visual(DvzAxis* axis)
 
 cleanup:
     _axis_lines_free(&grid);
+    _axis_lines_free(&minor_grid);
     for (uint32_t g = 0; g < AXIS_MARK_ROLE_COUNT; g++)
         _axis_lines_free(&marks[g]);
 }
@@ -1068,7 +1154,7 @@ DvzVisual* _axis_guide_path(DvzPanel* panel, DvzGeneratedVisualRole role)
 
 
 /**
- * Create the mark path visuals the current dash groups need.
+ * Create the mark path visuals the current dash groups need, and the minor grid visual.
  *
  * @param axis the axis, with its first mark visual created
  * @return whether every needed visual exists
@@ -1086,6 +1172,13 @@ bool _axis_ensure_mark_visuals(DvzAxis* axis)
             continue;
         axis->mark_extra[g - 1] = _axis_guide_path(axis->panel, DVZ_GENERATED_VISUAL_AXIS_MARKS);
         if (axis->mark_extra[g - 1] == NULL)
+            return false;
+    }
+    // The minor grid has its own color, width and dash, so it gets its own grid path visual.
+    if (axis->style.show_minor_grid && axis->minor_grid_visual == NULL)
+    {
+        axis->minor_grid_visual = _axis_guide_path(axis->panel, DVZ_GENERATED_VISUAL_AXIS_GRID);
+        if (axis->minor_grid_visual == NULL)
             return false;
     }
     return true;

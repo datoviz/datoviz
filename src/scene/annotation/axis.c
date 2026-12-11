@@ -132,6 +132,8 @@ static bool _axis_ticks_validate(const DvzAxisTicks* ticks)
 #define AXIS_STYLE_SIZE_V2 ((uint32_t)offsetof(DvzAxisStyle, grid_dash))
 // DvzAxisStyle size before the tick direction fields were appended.
 #define AXIS_STYLE_SIZE_V3 ((uint32_t)offsetof(DvzAxisStyle, major_tick_direction))
+// DvzAxisStyle size before the label color and minor grid fields were appended.
+#define AXIS_STYLE_SIZE_V4 ((uint32_t)offsetof(DvzAxisStyle, has_tick_label_color))
 
 
 /**
@@ -155,9 +157,11 @@ static bool _axis_style_resolve(const DvzAxisStyle* style, DvzDim axis_dim, DvzA
         out->struct_size = DVZ_STRUCT_SIZE(DvzAxisStyle);
         return true;
     }
-    // Previous ABI sizes keep solid guides (V2) and get outward ticks (V2, V3).
+    // Previous ABI sizes keep solid guides (V2), get outward ticks (V2, V3), and keep their
+    // label colors without a minor grid (V2 to V4).
     DvzAxisStyle upgraded = {0};
-    if ((style->struct_size == AXIS_STYLE_SIZE_V2 || style->struct_size == AXIS_STYLE_SIZE_V3) &&
+    if ((style->struct_size == AXIS_STYLE_SIZE_V2 || style->struct_size == AXIS_STYLE_SIZE_V3 ||
+         style->struct_size == AXIS_STYLE_SIZE_V4) &&
         !DVZ_STRUCT_UNKNOWN_FLAGS(style, DVZ_AXIS_STYLE_KNOWN_FLAGS))
     {
         upgraded = _axis_default_style();
@@ -171,11 +175,13 @@ static bool _axis_style_resolve(const DvzAxisStyle* style, DvzDim axis_dim, DvzA
         return false;
     }
     // Guide dashes follow the path dash contract; an invalid pattern rejects the whole style.
-    const DvzStrokeDash* dashes[4] = {
-        &style->grid_dash, &style->spine_dash, &style->major_tick_dash, &style->minor_tick_dash};
-    const char* names[4] = {
-        "axis grid dash", "axis spine dash", "axis major tick dash", "axis minor tick dash"};
-    for (uint32_t i = 0; i < 4; i++)
+    const DvzStrokeDash* dashes[5] = {
+        &style->grid_dash, &style->spine_dash, &style->major_tick_dash, &style->minor_tick_dash,
+        &style->minor_grid_dash};
+    const char* names[5] = {
+        "axis grid dash", "axis spine dash", "axis major tick dash", "axis minor tick dash",
+        "axis minor grid dash"};
+    for (uint32_t i = 0; i < 5; i++)
     {
         DvzStrokeDashResolved resolved = {0};
         if (!_stroke_dash_resolve(dashes[i], names[i], &resolved))
@@ -191,6 +197,11 @@ static bool _axis_style_resolve(const DvzAxisStyle* style, DvzDim axis_dim, DvzA
         (uint32_t)style->minor_tick_direction > (uint32_t)DVZ_AXIS_TICK_DIRECTION_INOUT)
     {
         log_error("invalid axis tick direction");
+        return false;
+    }
+    if (!isfinite(style->minor_grid_width) || style->minor_grid_width < 0.0f)
+    {
+        log_error("invalid axis minor grid width");
         return false;
     }
     if (axis_dim != DVZ_DIM_X && (style->tick_label_angle != 0.0f ||
@@ -277,6 +288,14 @@ DvzAxisStyle _axis_default_style(void)
         .minor_tick_dash = dvz_stroke_dash(),
         .major_tick_direction = DVZ_AXIS_TICK_DIRECTION_OUT,
         .minor_tick_direction = DVZ_AXIS_TICK_DIRECTION_OUT,
+        .has_tick_label_color = false,
+        .has_axis_label_color = false,
+        .show_minor_grid = false,
+        .tick_label_color = {220, 220, 220, 255},
+        .axis_label_color = {220, 220, 220, 255},
+        .minor_grid_color = {90, 95, 105, 180},
+        .minor_grid_width = 1.0f,
+        .minor_grid_dash = dvz_stroke_dash(),
     };
 }
 

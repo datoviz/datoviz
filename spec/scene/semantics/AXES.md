@@ -116,6 +116,8 @@ into the fixed panel overlay interval.
 
 Tick labels are placed from Matplotlib's single-line text box: the advance width, with an ascent and descent equal to the label's glyph ink, raised to at least the ink of `"lp"` in the drawing font. This is Matplotlib's font-measurement rule; for its default DejaVu Sans it equals the typographic box, while the native Source Sans 3 has a 1 em ascender above 0.65 em digits. Y labels are right-aligned with the tick halfway between the baseline and the box top (`center_baseline`); unrotated X labels hang from the box top; rotated X labels put the top edge of their rotated box on the tick-label line and its `xtick` anchor edge on the tick, at the rendered (user-scaled) size. Bitmap text without font outlines uses its layout box.
 
+Tick labels use the major tick color and the axis label the spine color, unless `has_tick_label_color` or `has_axis_label_color` selects an explicit color. The offset text follows an explicit tick-label color, as in Matplotlib, and otherwise keeps the spine color.
+
 Linear, log and symlog scales are implemented for 2D panels. Categorical, datetime, polar, geographic, and
 full 3D placement behavior are deferred until implementation pressure justifies their contracts.
 
@@ -128,9 +130,9 @@ full 3D placement behavior are deferred until implementation pressure justifies 
 
 `dvz_axis_set_minor_ticks()` sets fixed minor positions in data coordinates, like `FixedLocator`. They take precedence over the locator on every scale and do not change with the view.
 
-In every mode, a minor tick is dropped when it lies outside the view or within `1e-5` of the view span from a major tick in scaled space, and minors at the same location are drawn once. Minor ticks have no labels and no grid lines.
+In every mode, a minor tick is dropped when it lies outside the view or within `1e-5` of the view span from a major tick in scaled space, and minors at the same location are drawn once. Minor ticks have no labels. With `DvzAxisStyle.show_minor_grid`, a minor grid line is drawn at every minor position the axis draws, whether or not the minor marks show, with its own color, width and GPU dash, below the data like the major grid. Like the major grid, it skips a plot edge covered by the spine.
 
-An axis draws at most `DVZ_AXIS_MAX_MINOR_TICKS` (128) minor ticks per view. When the locator places more distinct visible minors in a view, none are drawn on that axis for that view: never a partial or one-sided subset, and never a thinned lattice. `dvz_axis_minor_tick_state()` reports `DVZ_AXIS_MINOR_STATUS_OVERFLOW` with the requested count, and a warning is logged each time the axis enters overflow. A later view that fits draws its complete minors again. Linear lattices with more than 1024 positions, or with indices beyond int64, where Matplotlib's own locator warns or raises, are reported as overflow without being enumerated. Fixed minor lists are limited to 128 values when set.
+An axis draws at most `DVZ_AXIS_MAX_MINOR_TICKS` (128) minor ticks per view. When the locator places more distinct visible minors in a view, none are drawn on that axis for that view: never a partial or one-sided subset, and never a thinned lattice. The minor grid follows: no minor grid line is drawn while the minors overflow. `dvz_axis_minor_tick_state()` reports `DVZ_AXIS_MINOR_STATUS_OVERFLOW` with the requested count, and a warning is logged each time the axis enters overflow. A later view that fits draws its complete minors again. Linear lattices with more than 1024 positions, or with indices beyond int64, where Matplotlib's own locator warns or raises, are reported as overflow without being enumerated. Fixed minor lists are limited to 128 values when set.
 
 
 ## 2D, 3D, And Colorbar Relationship

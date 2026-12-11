@@ -76,6 +76,19 @@ _scene_generated_visual_policy(DvzGeneratedVisualRole role)
             .depth_test = false,
             .alpha_mode = DVZ_ALPHA_BLENDED,
         };
+    case DVZ_GENERATED_VISUAL_PLOT_FACE:
+        // The plot face fills the plot viewport, below guide fills, grids (2D and 3D) and data.
+        // A panel background is lowered below it (see _panel_keep_background_below_face()).
+        return (DvzGeneratedVisualPolicy){
+            .role = role,
+            .z_layer = -30,
+            .controller_mode = DVZ_CONTROLLER_FIXED,
+            .coord_space = DVZ_VISUAL_COORD_VIEW,
+            .clip_rect = DVZ_FRAME_PLAN_CLIP_RECT_PLOT,
+            .viewport_rect = DVZ_FRAME_PLAN_VIEWPORT_PLOT,
+            .depth_test = false,
+            .alpha_mode = DVZ_ALPHA_OPAQUE,
+        };
     case DVZ_GENERATED_VISUAL_GUIDE_FILL:
         return (DvzGeneratedVisualPolicy){
             .role = role,

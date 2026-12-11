@@ -402,6 +402,7 @@ typedef enum
     DVZ_GENERATED_VISUAL_AXES3D_GRID,
     DVZ_GENERATED_VISUAL_AXES3D_LINE,
     DVZ_GENERATED_VISUAL_AXES3D_TEXT,
+    DVZ_GENERATED_VISUAL_PLOT_FACE,
 } DvzGeneratedVisualRole;
 typedef struct DvzTextBlock DvzTextBlock;
 
@@ -2373,11 +2374,13 @@ struct DvzAxis
     DvzAxisMinorStatus minor_status;
     uint32_t minor_requested;
     bool minor_overflow_logged;
-    /* Guide path visuals: marks (spine and ticks of the first dash group), grid, and the mark
-     * groups whose dash differs, created on demand (see _axis_mark_groups()). */
+    /* Guide path visuals: marks (spine and ticks of the first dash group), grid, the mark
+     * groups whose dash differs (see _axis_mark_groups()) and the minor grid, the last two
+     * created on demand. */
     DvzVisual* visual;
     DvzVisual* grid_visual;
     DvzVisual* mark_extra[2];
+    DvzVisual* minor_grid_visual;
     DvzVisual* text_visual;
     uint32_t text_count;
     char text_labels[DVZ_SCENE_MAX_AXIS_TEXTS][DVZ_SCENE_LABEL_SIZE];
@@ -2564,6 +2567,10 @@ struct DvzPanel
     DvzVisual* background_visual;
     DvzPanelBackgroundType background_type;
     DvzPanelBackgroundDesc background;
+    /* Optional plot-rectangle face created by dvz_panel_set_plot_background_color (weak ref,
+     * like background_visual), painted above the background and below guide fills and grids. */
+    DvzVisual* plot_face_visual;
+    DvzColor plot_face_color;
     DvzVisual* border_visual;
     DvzPanelBorderDesc border;
 

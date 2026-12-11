@@ -1614,6 +1614,7 @@ static bool _po_overlay_role(DvzGeneratedVisualRole role)
     switch (role)
     {
     case DVZ_GENERATED_VISUAL_PANEL_BACKGROUND:
+    case DVZ_GENERATED_VISUAL_PLOT_FACE:
     case DVZ_GENERATED_VISUAL_AXIS_GRID:
     case DVZ_GENERATED_VISUAL_DATA_DEFAULT:
     case DVZ_GENERATED_VISUAL_GUIDE_LINE:

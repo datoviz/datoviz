@@ -1027,6 +1027,14 @@ struct DvzAxisStyle
     DvzStrokeDash minor_tick_dash;
     DvzAxisTickDirection major_tick_direction;
     DvzAxisTickDirection minor_tick_direction;
+    bool has_tick_label_color; /* false: tick labels use major_tick_color */
+    bool has_axis_label_color; /* false: the axis label uses spine_color */
+    bool show_minor_grid;
+    uint8_t tick_label_color[4];
+    uint8_t axis_label_color[4];
+    uint8_t minor_grid_color[4];
+    float minor_grid_width;
+    DvzStrokeDash minor_grid_dash;
 };
 typedef struct DvzAxisStyle DvzAxisStyle;
 

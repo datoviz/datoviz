@@ -1454,6 +1454,42 @@ DVZ_EXPORT DvzResult dvz_panel_set_background_color(DvzPanel* panel, DvzColor co
 
 
 /**
+ * Set or update the plot-rectangle face of a panel.
+ *
+ * The face fills the panel's plot rectangle only, never the axis reserve bands. The panel paints,
+ * bottom to top: background, plot face, guide fills, grids, data, then axis marks and labels, in
+ * both paint orders and with 3D axes. Setting a face lowers an existing or later panel background
+ * below it. The face is fixed: pan and zoom do not move it, and it is never picked or queried.
+ * Repeat calls update the color. Only opaque colors are accepted: a color with alpha below 255
+ * is refused.
+ *
+ * @param panel the panel
+ * @param color opaque RGBA8 face color (sRGB)
+ * @return DVZ_OK if the face was updated, DVZ_ERROR otherwise
+ */
+DVZ_EXPORT DvzResult dvz_panel_set_plot_background_color(DvzPanel* panel, DvzColor color);
+
+
+/**
+ * Return the plot-rectangle face color of a panel.
+ *
+ * @param panel the panel
+ * @param out output face color
+ * @return true when the panel has a plot face and the color was written
+ */
+DVZ_EXPORT bool dvz_panel_plot_background_color(const DvzPanel* panel, DvzColor* out);
+
+
+/**
+ * Clear the plot-rectangle face of a panel.
+ *
+ * @param panel the panel
+ * @return DVZ_OK if the face was cleared or there was none, DVZ_ERROR otherwise
+ */
+DVZ_EXPORT DvzResult dvz_panel_clear_plot_background(DvzPanel* panel);
+
+
+/**
  * Return the default panel border descriptor.
  *
  * The default is a visible one-pixel border inset by half a pixel so it is fully inside the panel.
@@ -2305,6 +2341,18 @@ DVZ_EXPORT DvzResult dvz_axis_minor_tick_state(DvzAxis* axis, DvzAxisMinorTickSt
  * in-and-out tick marks. Tick labels, an axis label without tick labels, and the axis band
  * move out by the outward part of the shown ticks. Styles built before these fields get
  * outward ticks; an unknown direction is refused.
+ *
+ * Tick labels use `major_tick_color` and the axis label uses `spine_color` unless
+ * `has_tick_label_color` or `has_axis_label_color` selects `tick_label_color` or
+ * `axis_label_color`. The offset text (for example "1e6") follows the tick-label color.
+ *
+ * `show_minor_grid` draws a grid line at every minor tick the axis draws, whether or not the
+ * minor tick marks are shown, with `minor_grid_color`, `minor_grid_width` and `minor_grid_dash`.
+ * Minor grid lines draw below the data, like the major grid, and none are drawn while the minor
+ * ticks overflow (see dvz_axis_minor_tick_state()).
+ *
+ * Styles built before these fields keep their label colors and draw no minor grid. A caller can
+ * detect the fields with `dvz_axis_style().struct_size`.
  *
  * @param axis the axis
  * @param style axis style, or NULL for defaults
