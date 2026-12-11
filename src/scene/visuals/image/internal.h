@@ -88,3 +88,9 @@ uint64_t _scene_image_scaled_stamp(
     uint64_t h);
 bool _scene_image_scaled_build(
     DvzVisual* visual, const DvzVisualLowering* lowering, DvzScaledBuild* build);
+bool _image_scaled_axis_aligned(const DvzVisual* visual);
+bool _image_scaled_item_drawable(
+    const DvzVisual* visual, const DvzAxisScaleDesc scales[2], const float* quad,
+    double out_rect[4]);
+bool _scene_image_query_scale(
+    const DvzPanel* panel, const DvzVisual* visual, float* rows, uint64_t vertex_count);

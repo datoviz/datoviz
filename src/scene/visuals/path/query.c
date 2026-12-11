@@ -135,7 +135,8 @@ static bool _path_query_build(const DvzSceneQueryBuildContext* ctx, DvzSceneQuer
         .renderable_kind = DVZ_RENDERABLE_PATH_STROKE,
         .desc_kind = DVZ_SCENE_VISUAL_DESC_PATH,
         .path_stroke = true,
-        .geometry = _path_stroke_query_geometry,
+        .geometry_ctx = _path_stroke_query_geometry_scaled,
+        .scaled_geometry = true,
     };
     return _stroke_query_build(ctx, &desc, out_plan);
 }

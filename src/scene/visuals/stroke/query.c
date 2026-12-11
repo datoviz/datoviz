@@ -263,7 +263,7 @@ bool _stroke_query_build(
     float* query_rows[4] = {
         out_plan->scratch.query_position_start, out_plan->scratch.query_position_curr,
         out_plan->scratch.query_position_end, out_plan->scratch.query_position_next};
-    for (uint32_t r = 0; r < 4; r++)
+    for (uint32_t r = 0; r < 4 && !desc->scaled_geometry; r++)
     {
         if (!_scene_query_scale_inplace(ctx->panel, ctx->visual, query_rows[r], vertex_count, 3))
         {
@@ -616,17 +616,18 @@ bool _stroke_quad_query_geometry(
 
 
 /**
- * Build temporary GPU stroke buffers for one stroked path or curved-vector visual.
+ * Build temporary GPU stroke buffers from explicit or source positions.
  *
  * @param visual path or vector visual
+ * @param position_in positions to build from, or NULL for the visual's source positions
  * @param scratch output scratch plan storage
  * @param out_vertex_count output derived vertex count
  * @param out_index_count output derived index count
  * @return true when derived buffers were created
  */
-bool _path_stroke_query_geometry(
-    const DvzVisual* visual, DvzSceneQueryScratch* scratch, uint64_t* out_vertex_count,
-    uint64_t* out_index_count)
+static bool _path_stroke_query_geometry_rows(
+    const DvzVisual* visual, const float* position_in, DvzSceneQueryScratch* scratch,
+    uint64_t* out_vertex_count, uint64_t* out_index_count)
 {
     ANN(visual);
     ANN(scratch);
@@ -708,7 +709,8 @@ bool _path_stroke_query_geometry(
         return false;
     }
 
-    const float* position = (const float*)pos_attr->data;
+    const float* position =
+        position_in != NULL ? position_in : (const float*)pos_attr->data;
     const float* line_width = (const float*)width_attr->data;
     const DvzVisualAttr* color_attr = NULL;
     const DvzColor* colors =
@@ -819,4 +821,63 @@ bool _path_stroke_query_geometry(
         *out_index_count = 6;
     }
     return true;
+}
+
+
+
+/**
+ * Build temporary GPU stroke buffers for one stroked path or curved-vector visual.
+ *
+ * @param visual path or vector visual
+ * @param scratch output scratch plan storage
+ * @param out_vertex_count output derived vertex count
+ * @param out_index_count output derived index count
+ * @return true when derived buffers were created
+ */
+bool _path_stroke_query_geometry(
+    const DvzVisual* visual, DvzSceneQueryScratch* scratch, uint64_t* out_vertex_count,
+    uint64_t* out_index_count)
+{
+    return _path_stroke_query_geometry_rows(
+        visual, NULL, scratch, out_vertex_count, out_index_count);
+}
+
+
+
+/**
+ * Build the stroked path query geometry from the attachment's scaled positions.
+ *
+ * On a log or symlog axis the render rebuilds runs, joins, caps and endpoint-gap disks from the
+ * scaled positions, so a masked sample ends a run. The query builds from the same scaled
+ * positions to draw the same geometry. On linear axes it uses the source positions.
+ *
+ * @param ctx build context
+ * @param scratch output scratch plan storage
+ * @param out_vertex_count output derived vertex count
+ * @param out_index_count output derived index count
+ * @return true when derived buffers were created
+ */
+bool _path_stroke_query_geometry_scaled(
+    const DvzSceneQueryBuildContext* ctx, DvzSceneQueryScratch* scratch,
+    uint64_t* out_vertex_count, uint64_t* out_index_count)
+{
+    ANN(ctx);
+    ANN(ctx->visual);
+    const DvzVisual* visual = ctx->visual;
+    if (!_scene_query_attach_scaled(ctx->panel, visual))
+        return _path_stroke_query_geometry_rows(
+            visual, NULL, scratch, out_vertex_count, out_index_count);
+    const DvzVisualAttr* pos_attr = NULL;
+    if (!_stroke_query_attr(visual, "position", sizeof(vec3), &pos_attr))
+        return false;
+    const uint64_t count = pos_attr->item_count;
+    float* scaled = NULL;
+    if (!_stroke_query_alloc("path", (void**)&scaled, count, 3 * sizeof(float)))
+        return false;
+    dvz_memcpy(scaled, count * 3 * sizeof(float), pos_attr->data, count * 3 * sizeof(float));
+    bool ok = _scene_query_scale_inplace(ctx->panel, visual, scaled, count, 3) &&
+              _path_stroke_query_geometry_rows(
+                  visual, scaled, scratch, out_vertex_count, out_index_count);
+    dvz_free(scaled);
+    return ok;
 }

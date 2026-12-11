@@ -313,15 +313,30 @@ bool _path_thin_query_build(const DvzSceneQueryBuildContext* ctx, DvzSceneQueryP
     const DvzVisual* visual = ctx->visual;
     const DvzPathState* path = &_visual_family_state(visual)->path;
 
-    const float* position = NULL;
+    const float* source = NULL;
     uint64_t point_count = 0;
-    if (!_path_line_position(visual, &position, &point_count) || point_count == 0)
+    if (!_path_line_position(visual, &source, &point_count) || point_count == 0)
         return false;
+    // Nonlinear axes: the render pairs only segments whose scaled endpoints are finite (a masked
+    // sample ends a run), so the query scans the same scaled positions.
+    float* scaled = NULL;
+    if (!_dvz_scene_query_alloc("path", (void**)&scaled, point_count, sizeof(vec3)))
+        return false;
+    dvz_memcpy(scaled, point_count * sizeof(vec3), source, point_count * sizeof(vec3));
+    if (!_scene_query_scale_inplace(ctx->panel, visual, scaled, point_count, 3))
+    {
+        dvz_free(scaled);
+        return false;
+    }
+    const float* position = scaled;
     DvzPathFiniteScan scan = {0};
     if (!_path_finite_scan(
             position, point_count, path->subpath_lengths, path->subpath_count, NULL, NULL,
             &scan))
+    {
+        dvz_free(scaled);
         return false;
+    }
 
     uint64_t pair_count = scan.finite_segment_count > 0 ? scan.finite_segment_count : 1;
     uint64_t vertex_count = 2 * pair_count;
@@ -335,6 +350,7 @@ bool _path_thin_query_build(const DvzSceneQueryBuildContext* ctx, DvzSceneQueryP
         !_dvz_scene_query_alloc(
             "path", (void**)&out_plan->scratch.query_ids, vertex_count, sizeof(uint32_t)))
     {
+        dvz_free(scaled);
         dvz_free(pairs);
         dvz_free(segment_ids);
         _scene_query_scratch_destroy(&out_plan->scratch);
@@ -348,6 +364,7 @@ bool _path_thin_query_build(const DvzSceneQueryBuildContext* ctx, DvzSceneQueryP
                 position, point_count, path->subpath_lengths, path->subpath_count, pairs,
                 segment_ids, &filled))
         {
+            dvz_free(scaled);
             dvz_free(pairs);
             dvz_free(segment_ids);
             _scene_query_scratch_destroy(&out_plan->scratch);
@@ -386,6 +403,7 @@ bool _path_thin_query_build(const DvzSceneQueryBuildContext* ctx, DvzSceneQueryP
         out_plan->scratch.query_ids[2 * s + 0] = id;
         out_plan->scratch.query_ids[2 * s + 1] = id;
     }
+    dvz_free(scaled);
     dvz_free(pairs);
     dvz_free(segment_ids);
 
@@ -411,11 +429,8 @@ bool _path_thin_query_build(const DvzSceneQueryBuildContext* ctx, DvzSceneQueryP
     bool owned = _dvz_scene_query_plan_owned(ctx);
     DvzFramePlan* plan = _dvz_scene_query_plan_open(ctx, "figure.query.path_thin");
     out_plan->scratch.plan = owned ? plan : NULL;
-    // Nonlinear axes: the query draws the attachment's scaled geometry, like the render.
-    bool ok = plan != NULL &&
-              _scene_query_scale_inplace(
-                  ctx->panel, ctx->visual, (float*)out_plan->scratch.query_positions,
-                  vertex_count, 3);
+    // The pair positions were copied from the scaled rows above.
+    bool ok = plan != NULL;
     DvzFramePlanUploadDesc position_upload = dvz_frame_plan_upload_desc();
     position_upload.resource_id = position_id;
     position_upload.byte_size = vertex_count * sizeof(vec3);

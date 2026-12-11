@@ -34,6 +34,7 @@
 #include "_scene.h"
 #include "core/axis_scale_internal.h"
 #include "image/cache.h"
+#include "query/internal.h"
 #include "scene_emit/scale_build.h"
 
 
@@ -71,8 +72,48 @@ static bool _image_axis_drawable(const DvzAxisScaleDesc* scale, double a, double
 }
 
 
-/* Inverse sampling assumes an axis-aligned rectangle in DATA coordinates. */
-static bool _image_local_axis_aligned(const DvzVisual* visual)
+/**
+ * Return whether one generated image quad is drawn on axes with the given scales.
+ *
+ * The render and the item query share this rule: an item whose extent reaches a nonpositive
+ * value on a log axis, or collapses, is not drawn and cannot be hit.
+ *
+ * @param visual the image visual (local transform)
+ * @param scales the x and y scales
+ * @param quad the 6 source vertices of the item (vertex 0 is (x0, y0), vertex 5 is (x1, y1))
+ * @param out_rect optional output DATA rectangle after the local transform: x0, x1, y0, y1
+ * @return whether the item is drawn
+ */
+bool _image_scaled_item_drawable(
+    const DvzVisual* visual, const DvzAxisScaleDesc scales[2], const float* quad,
+    double out_rect[4])
+{
+    const DvzAxisScaleDesc identity[2] = {dvz_axis_scale_desc(), dvz_axis_scale_desc()};
+    const float corners[6] = {quad[0], quad[1], quad[2], quad[15], quad[16], quad[17]};
+    float local[6] = {0};
+    _scaled_build_apply(visual, identity, corners, local, 2, 3);
+    const double x0 = local[0], y0 = local[1], x1 = local[3], y1 = local[4];
+    if (out_rect != NULL)
+    {
+        out_rect[0] = x0;
+        out_rect[1] = x1;
+        out_rect[2] = y0;
+        out_rect[3] = y1;
+    }
+    return _image_axis_drawable(&scales[0], x0, x1) && _image_axis_drawable(&scales[1], y0, y1) &&
+           x0 != x1 && y0 != y1;
+}
+
+
+/**
+ * Return whether an image's local transform keeps quads axis-aligned in DATA.
+ *
+ * Inverse sampling, and so drawing and querying on a nonlinear axis, needs it.
+ *
+ * @param visual the image visual
+ * @return whether the local transform is absent or axis-aligned
+ */
+bool _image_scaled_axis_aligned(const DvzVisual* visual)
 {
     if (!visual->has_local_transform)
         return true;
@@ -98,7 +139,8 @@ bool _scene_image_scaled_supported(const DvzVisual* visual, const DvzVisualLower
 {
     (void)lowering;
     return _image_uses_generated_quads(visual) &&
-           !_visual_family_state(visual)->image_gpu.pixel_space;
+           !_visual_family_state(visual)->image_gpu.pixel_space &&
+           _image_scaled_axis_aligned(visual);
 }
 
 
@@ -150,14 +192,6 @@ bool _scene_image_scaled_build(
         _scaled_build_unusable(build);
         return true;
     }
-    if (!_image_local_axis_aligned(visual))
-    {
-        if (_scaled_build_warn_once(build))
-            log_warn("image on a nonlinear axis: only axis-aligned local transforms are "
-                     "supported; the image is not drawn");
-        _scaled_build_unusable(build);
-        return true;
-    }
 
     const DvzAxisScaleDesc* scales = _scaled_build_scales(build);
     uint64_t n = cache->vertex_count;
@@ -172,18 +206,13 @@ bool _scene_image_scaled_build(
     float axis_warp[2][4];
     _image_warp_axis(&scales[0], axis_warp[0]);
     _image_warp_axis(&scales[1], axis_warp[1]);
-    const DvzAxisScaleDesc identity[2] = {dvz_axis_scale_desc(), dvz_axis_scale_desc()};
     bool hidden_any = false;
     for (uint64_t item = 0; item < cache->item_count; item++)
     {
         const float* src = &cache->position[3 * 6 * item];
-        // Vertex 0 is the (x0, y0) corner and vertex 5 the (x1, y1) corner (generated quad).
-        float corners[6] = {src[0], src[1], src[2], src[15], src[16], src[17]};
-        float local[6] = {0};
-        _scaled_build_apply(visual, identity, corners, local, 2, 3);
-        double x0 = local[0], y0 = local[1], x1 = local[3], y1 = local[4];
-        bool drawable = _image_axis_drawable(&scales[0], x0, x1) &&
-                        _image_axis_drawable(&scales[1], y0, y1) && x0 != x1 && y0 != y1;
+        double rect[4] = {0};
+        bool drawable = _image_scaled_item_drawable(visual, scales, src, rect);
+        const double x0 = rect[0], x1 = rect[1], y0 = rect[2], y1 = rect[3];
         _scaled_build_apply(visual, scales, src, &position[3 * 6 * item], 6, 3);
         if (!drawable)
         {
@@ -223,4 +252,43 @@ bool _scene_image_scaled_build(
     _scaled_build_set_topology(build, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
     _scaled_build_set_image(build);
     return true;
+}
+
+
+
+/**
+ * Scale generated image query quads for one attachment like the render draws them.
+ *
+ * Items the render does not draw on a nonlinear axis get zero-area quads, so a query never hits
+ * them. Linear attachments are left unchanged.
+ *
+ * @param panel the panel
+ * @param visual the image visual
+ * @param rows the query positions, 6 vertices per item, scaled in place
+ * @param vertex_count the vertex count
+ * @return false on allocation failure
+ */
+bool _scene_image_query_scale(
+    const DvzPanel* panel, const DvzVisual* visual, float* rows, uint64_t vertex_count)
+{
+    ANN(panel);
+    ANN(visual);
+    if (rows == NULL || vertex_count == 0 || !_scene_query_attach_scaled(panel, visual))
+        return true;
+    const DvzAxisScaleDesc linear = dvz_axis_scale_desc();
+    const DvzAxisScaleDesc* sx = _panel_axis_scale(panel, DVZ_DIM_X);
+    const DvzAxisScaleDesc* sy = _panel_axis_scale(panel, DVZ_DIM_Y);
+    const DvzAxisScaleDesc scales[2] = {sx != NULL ? *sx : linear, sy != NULL ? *sy : linear};
+    const uint64_t item_count = vertex_count % 6 == 0 ? vertex_count / 6 : 0;
+    bool* hidden = item_count > 0 ? (bool*)dvz_calloc(item_count, sizeof(bool)) : NULL;
+    if (item_count > 0 && hidden == NULL)
+        return false;
+    for (uint64_t i = 0; i < item_count; i++)
+        hidden[i] = !_image_scaled_item_drawable(visual, scales, &rows[3 * 6 * i], NULL);
+    bool ok = _scene_query_scale_inplace(panel, visual, rows, vertex_count, 3);
+    for (uint64_t i = 0; ok && i < item_count; i++)
+        if (hidden[i])
+            dvz_memset(&rows[3 * 6 * i], 18 * sizeof(float), 0, 18 * sizeof(float));
+    dvz_free(hidden);
+    return ok;
 }

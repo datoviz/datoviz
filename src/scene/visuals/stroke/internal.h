@@ -58,6 +58,8 @@ typedef struct
     DvzStrokeQueryGeometryCtxFn geometry_ctx;
     // Optional: material parameters uploaded instead of the visual's (for example blocker caps).
     const DvzSceneMaterialParams* material_params;
+    // The geometry callback already built its rows from the attachment's scaled positions.
+    bool scaled_geometry;
 } DvzStrokeQueryDesc;
 
 bool _stroke_cap_valid(DvzSegmentCap cap);
@@ -117,6 +119,9 @@ bool _stroke_quad_query_geometry(
 bool _path_stroke_query_geometry(
     const DvzVisual* visual, DvzSceneQueryScratch* scratch, uint64_t* out_vertex_count,
     uint64_t* out_index_count);
+bool _path_stroke_query_geometry_scaled(
+    const DvzSceneQueryBuildContext* ctx, DvzSceneQueryScratch* scratch,
+    uint64_t* out_vertex_count, uint64_t* out_index_count);
 bool _stroke_query_build(
     const DvzSceneQueryBuildContext* ctx, const DvzStrokeQueryDesc* desc,
     DvzSceneQueryPlan* out_plan);

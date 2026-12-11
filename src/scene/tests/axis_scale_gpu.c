@@ -244,6 +244,10 @@ static DvzVisual* _asg_path(AsgFixture* fx, vec3* pos, uint32_t n, float width)
 /*  Phases                                                                                       */
 /*************************************************************************************************/
 
+static int
+_asg_query_data(AsgFixture* fx, DvzPanel* panel, double x, double y, DvzQueryResult* out);
+
+
 /* One point visual on a linear and a log-log panel: each attachment draws its own geometry and
  * the retained source stays unchanged. */
 static int _asg_shared_run(TstContext* suite, AsgFixture* fx)
@@ -349,6 +353,33 @@ static int _asg_mask_run(TstContext* suite, AsgFixture* fx, bool mask)
             }
         }
     AT(mask ? lit == 0 : lit > 0);
+
+    // Picking matches the drawn runs (NLA-05): the segments next to the nonpositive sample are
+    // hit with their authored ids, in stroked and thin modes; the empty gap is not.
+    AT(dvz_visual_set_query_capabilities(path, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    const uint64_t path_id = _scene_visual_public_id(fx->scene, path);
+    const DvzPathLineMode modes[2] = {DVZ_PATH_LINE_STROKED, DVZ_PATH_LINE_THIN};
+    for (uint32_t m = 0; m < 2; m++)
+    {
+        AT(dvz_path_set_line_mode(path, modes[m]) == DVZ_OK);
+        AT(_asg_frame(fx) == 0);
+        const double hits[3][3] = {{0.5, 10.0, 0}, {0.9, 10.0, 0}, {3.5, 100.0, 3}};
+        for (uint32_t h = 0; h < 3; h++)
+        {
+            DvzQueryResult result = {0};
+            AT(_asg_query_data(fx, fx->panel, hits[h][0], hits[h][1], &result) == 0);
+            if (!result.hit || result.visual_id != path_id ||
+                result.item_id != (uint64_t)hits[h][2])
+                log_error("%s %s path pick at x=%.1f: hit %d visual %d item %llu", mask ? "mask" : "clip",
+                          m == 0 ? "stroked" : "thin", hits[h][0], result.hit,
+                          result.visual_id == path_id, (unsigned long long)result.item_id);
+            AT(result.hit && result.visual_id == path_id);
+            AT(result.item_id == (uint64_t)hits[h][2]);
+        }
+        DvzQueryResult gap = {0};
+        AT(_asg_query_data(fx, fx->panel, 1.6, 10.0, &gap) == 0);
+        AT(!gap.hit);
+    }
     return 0;
 }
 
@@ -517,8 +548,139 @@ static int _asg_switch_run(TstContext* suite, AsgFixture* fx)
 /*  Test                                                                                         */
 /*************************************************************************************************/
 
+/* A stroked path's query matches its render on a log axis (NLA-05): the endpoint gap the render
+ * cuts around the last sample is also empty for picking, and the drawn part is hit. */
+static int _asg_gap_query_run(TstContext* suite, AsgFixture* fx)
+{
+    (void)suite;
+    AT(_asg_scene(fx, false) == 0);
+    DvzAxisScaleDesc logx = _asg_log(10.0, DVZ_AXIS_SCALE_NONPOSITIVE_MASK);
+    AT(dvz_panel_set_scale(fx->panel, DVZ_DIM_X, &logx) == DVZ_OK);
+    AT(dvz_panel_set_domain(fx->panel, DVZ_DIM_X, 1.0, 1000.0) == DVZ_OK);
+    AT(dvz_panel_set_domain(fx->panel, DVZ_DIM_Y, 0.0, 1.0) == DVZ_OK);
+    vec3 pos[3] = {{1, 0.5, 0}, {10, 0.5, 0}, {1000, 0.5, 0}};
+    DvzVisual* path = _asg_path(fx, pos, 3, 6.0f);
+    AT(path != NULL);
+    AT(dvz_path_set_endpoint_gaps(path, 0.0f, 40.0f) == DVZ_OK);
+    AT(dvz_visual_set_query_capabilities(path, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    AT(dvz_panel_add_visual(fx->panel, path, NULL) == DVZ_OK);
+    AT(_asg_app(fx) == 0);
+    AT(_asg_frame(fx) == 0);
+    const uint64_t path_id = _scene_visual_public_id(fx->scene, path);
+
+    // x = 900 lies inside the 40 px end gap; x = 300 lies on the drawn part of segment 1.
+    double end[2], in_gap[2], drawn[2];
+    AT(_asg_pos(fx->panel, 1000.0, 0.5, end) == 0);
+    AT(_asg_pos(fx->panel, 900.0, 0.5, in_gap) == 0);
+    AT(_asg_pos(fx->panel, 300.0, 0.5, drawn) == 0);
+    AT(end[0] - in_gap[0] > 4.0 && end[0] - in_gap[0] < 30.0);
+    AT(end[0] - drawn[0] > 50.0);
+    AT(!_asg_green_near(fx, in_gap[0], in_gap[1], 1));
+    AT(_asg_green_near(fx, drawn[0], drawn[1], 1));
+
+    DvzQueryResult r = {0};
+    AT(_asg_query_data(fx, fx->panel, 300.0, 0.5, &r) == 0);
+    AT(r.hit && r.visual_id == path_id && r.item_id == 1);
+    AT(_asg_query_data(fx, fx->panel, 900.0, 0.5, &r) == 0);
+    if (r.hit)
+        log_error("pick inside the rendered end gap hit item %llu", (unsigned long long)r.item_id);
+    AT(!r.hit);
+    return 0;
+}
+
+
+/* Image item picking agrees with the render (NLA-02): an item whose extent reaches x <= 0 on a
+ * log axis, and a sheared image, are neither drawn nor hit there, while the same visuals still
+ * draw and hit on a linear panel. */
+static int _asg_image_query_run(TstContext* suite, AsgFixture* fx)
+{
+    (void)suite;
+    AT(_asg_scene(fx, true) == 0);
+    DvzAxisScaleDesc logx = _asg_log(10.0, DVZ_AXIS_SCALE_NONPOSITIVE_CLIP);
+    AT(dvz_panel_set_scale(fx->panel, DVZ_DIM_X, &logx) == DVZ_OK);
+    AT(dvz_panel_set_domain(fx->panel, DVZ_DIM_X, 1.0, 1000.0) == DVZ_OK);
+    AT(dvz_panel_set_domain(fx->linear, DVZ_DIM_X, 0.0, 100.0) == DVZ_OK);
+    for (uint32_t i = 0; i < 2; i++)
+        AT(dvz_panel_set_domain(i == 0 ? fx->panel : fx->linear, DVZ_DIM_Y, 0.0, 1.0) ==
+           DVZ_OK);
+
+    // Two items: x in [0, 10] (touches 0) and [10, 100]; y in [0, 0.5].
+    uint8_t white[4] = {255, 255, 255, 255};
+    DvzVisual* image = dvz_image(fx->scene, 0);
+    AT(image != NULL);
+    vec3 position[2] = {{0.0f, 0.0f, 0.0f}, {10.0f, 0.0f, 0.0f}};
+    vec2 extent[2] = {{10.0f, 0.5f}, {90.0f, 0.5f}};
+    vec2 anchor[2] = {{-1.0f, -1.0f}, {-1.0f, -1.0f}};
+    AT(dvz_visual_set_data(image, "position", position, 2) == DVZ_OK);
+    AT(dvz_visual_set_data(image, "extent", extent, 2) == DVZ_OK);
+    AT(dvz_visual_set_data(image, "anchor", anchor, 2) == DVZ_OK);
+    AT(_scene_visual_set_texture_rgba8(image, white, 1, 1, sizeof(white)) == DVZ_OK);
+    AT(dvz_visual_set_query_capabilities(image, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+
+    // A sheared image (x' = x + 10 y): x in [20, 60], y in [0.6, 0.9].
+    DvzVisual* sheared = dvz_image(fx->scene, 0);
+    AT(sheared != NULL);
+    vec3 spos[1] = {{20.0f, 0.6f, 0.0f}};
+    vec2 sext[1] = {{40.0f, 0.3f}};
+    vec2 sanc[1] = {{-1.0f, -1.0f}};
+    AT(dvz_visual_set_data(sheared, "position", spos, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(sheared, "extent", sext, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(sheared, "anchor", sanc, 1) == DVZ_OK);
+    AT(_scene_visual_set_texture_rgba8(sheared, white, 1, 1, sizeof(white)) == DVZ_OK);
+    AT(dvz_visual_set_query_capabilities(sheared, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    mat4 shear = GLM_MAT4_IDENTITY_INIT;
+    shear[1][0] = 10.0f;
+    AT(dvz_visual_set_transform(sheared, shear) == DVZ_OK);
+
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        DvzPanel* panel = i == 0 ? fx->linear : fx->panel;
+        AT(dvz_panel_add_visual(panel, image, NULL) == DVZ_OK);
+        AT(dvz_panel_add_visual(panel, sheared, NULL) == DVZ_OK);
+    }
+    AT(_asg_app(fx) == 0);
+    AT(_asg_frame(fx) == 0);
+    const uint64_t image_id = _scene_visual_public_id(fx->scene, image);
+    const uint64_t sheared_id = _scene_visual_public_id(fx->scene, sheared);
+
+    // Data points: inside item 0, inside item 1, inside the sheared image (x = 45 + 10 * 0.75).
+    const double at0[2] = {3.0, 0.25}, at1[2] = {30.0, 0.25}, ats[2] = {52.5, 0.75};
+    DvzQueryResult r = {0};
+
+    // Linear control: everything is drawn and hit.
+    AT(_asg_query_data(fx, fx->linear, at0[0], at0[1], &r) == 0);
+    AT(r.hit && r.visual_id == image_id && r.item_id == 0);
+    AT(_asg_query_data(fx, fx->linear, at1[0], at1[1], &r) == 0);
+    AT(r.hit && r.visual_id == image_id && r.item_id == 1);
+    AT(_asg_query_data(fx, fx->linear, ats[0], ats[1], &r) == 0);
+    AT(r.hit && r.visual_id == sheared_id);
+
+    // Log panel: item 1 is drawn and hit; item 0 and the sheared image are neither.
+    double p[2];
+    AT(_asg_pos(fx->panel, at1[0], at1[1], p) == 0);
+    const uint8_t* px = _asg_px(fx, (int32_t)p[0], (int32_t)p[1]);
+    AT(px != NULL && px[0] > 200 && px[1] > 200);
+    AT(_asg_query_data(fx, fx->panel, at1[0], at1[1], &r) == 0);
+    AT(r.hit && r.visual_id == image_id && r.item_id == 1);
+    const double* misses[2] = {at0, ats};
+    for (uint32_t k = 0; k < 2; k++)
+    {
+        AT(_asg_pos(fx->panel, misses[k][0], misses[k][1], p) == 0);
+        px = _asg_px(fx, (int32_t)p[0], (int32_t)p[1]);
+        AT(px != NULL && px[0] < 60 && px[1] < 60 && px[2] < 60);
+        AT(_asg_query_data(fx, fx->panel, misses[k][0], misses[k][1], &r) == 0);
+        if (r.hit)
+            log_error("log image pick %u at x=%.1f hit visual %llu item %llu", k, misses[k][0],
+                      (unsigned long long)r.visual_id, (unsigned long long)r.item_id);
+        AT(!r.hit);
+    }
+    return 0;
+}
+
+
 /* Query one DATA point through the app frame loop and return the single result. */
-static int _asg_query_data(AsgFixture* fx, DvzPanel* panel, double x, double y, DvzQueryResult* out)
+static int
+_asg_query_data(AsgFixture* fx, DvzPanel* panel, double x, double y, DvzQueryResult* out)
 {
     static uint64_t request_id = 7000;
     request_id++;
@@ -605,7 +767,7 @@ static int test_scene_axis_scale_gpu(TstContext* suite, const TstCase* item)
         return 0;
     }
     DvzAppResources resources = fx.resources;
-    for (uint32_t phase = 0; phase < 7; phase++)
+    for (uint32_t phase = 0; phase < 9; phase++)
     {
         fx = (AsgFixture){0};
         fx.resources = resources;
@@ -627,6 +789,12 @@ static int test_scene_axis_scale_gpu(TstContext* suite, const TstCase* item)
             break;
         case 5:
             result = _asg_pick_run(suite, &fx);
+            break;
+        case 6:
+            result = _asg_image_query_run(suite, &fx);
+            break;
+        case 7:
+            result = _asg_gap_query_run(suite, &fx);
             break;
         default:
             result = _asg_switch_run(suite, &fx);
