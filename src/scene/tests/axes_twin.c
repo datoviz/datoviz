@@ -1333,6 +1333,42 @@ static int test_axes2_tick_label_values(TstContext* suite, const TstCase* item)
 }
 
 
+/* Extra axes keep their dvz_panel_add_axis() order after the primaries (AX2-06): a Y twin added
+ * before an X secondary is listed first, and the reverse order lists X first. */
+static int test_axes2_add_order(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    const DvzAxisConvertDesc c = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 2.0, 0.0);
+    for (uint32_t k = 0; k < 2; k++)
+    {
+        DvzFigure* figure = dvz_figure(scene, AX2_W, AX2_H, 0);
+        DvzPanel* panel = _ax2_axes_panel(figure, NULL);
+        AT(panel != NULL);
+        DvzAxis* first = NULL;
+        DvzAxis* second = NULL;
+        if (k == 0)
+        {
+            first = _ax2_twin(panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT);
+            second = _ax2_secondary(panel, DVZ_DIM_X, &c);
+        }
+        else
+        {
+            first = _ax2_secondary(panel, DVZ_DIM_X, &c);
+            second = _ax2_twin(panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT);
+        }
+        AT(first != NULL && second != NULL && first->add_order < second->add_order);
+        DvzAxis* list[4] = {0};
+        AT(_scene_panel_axis_list(panel, list) == 4);
+        AT(list[0] == dvz_panel_axis(panel, DVZ_DIM_X) && list[1] == dvz_panel_axis(panel, DVZ_DIM_Y));
+        AT(list[2] == first && list[3] == second);
+    }
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
 /* Secondary axes: refusals with the panel unchanged, a guide on the free side, and ticks that are
  * nice numbers of the converted range, drawn where their parent values are. */
 static int test_axes2_secondary(TstContext* suite, const TstCase* item)
@@ -2341,6 +2377,7 @@ int test_scene_axes_twin(TstSuite* suite)
     TST_CASE(test_axes2_secondary_log_parent);
     TST_CASE(test_axes2_projection_orders);
     TST_CASE(test_axes2_tick_label_values);
+    TST_CASE(test_axes2_add_order);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
     const char* gpu_names[] = {
         "test_axes2_gpu_two_scales", "test_axes2_gpu_envelope", "test_axes2_gpu_sides",

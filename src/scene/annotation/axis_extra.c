@@ -99,7 +99,8 @@ void _scene_panel_extra_axes_release(DvzPanel* panel)
 
 
 /**
- * List the initialized 2D axes of one panel: primary X, primary Y, then extra X and extra Y.
+ * List the initialized 2D axes of one panel: primary X, primary Y, then the extra axes in the
+ * order dvz_panel_add_axis() created them (Axes insertion order).
  *
  * @param panel the panel
  * @param out output axes, capacity 4
@@ -114,9 +115,20 @@ uint32_t _scene_panel_axis_list(DvzPanel* panel, DvzAxis** out)
     for (uint32_t d = 0; d < 2; d++)
         if (panel->axes[d].panel == panel)
             out[count++] = &panel->axes[d];
-    for (uint32_t d = 0; d < 2; d++)
-        if (panel->extra_axes[d] != NULL && panel->extra_axes[d]->panel == panel)
-            out[count++] = panel->extra_axes[d];
+    DvzAxis* x = panel->extra_axes[DVZ_DIM_X];
+    DvzAxis* y = panel->extra_axes[DVZ_DIM_Y];
+    x = x != NULL && x->panel == panel ? x : NULL;
+    y = y != NULL && y->panel == panel ? y : NULL;
+    if (x != NULL && y != NULL && y->add_order < x->add_order)
+    {
+        DvzAxis* t = x;
+        x = y;
+        y = t;
+    }
+    if (x != NULL)
+        out[count++] = x;
+    if (y != NULL)
+        out[count++] = y;
     return count;
 }
 
@@ -813,6 +825,7 @@ DvzAxis* dvz_panel_add_axis(DvzPanel* panel, const DvzAxisDesc* desc)
     if (desc->role == DVZ_AXIS_ROLE_SECONDARY)
         axis->convert = desc->convert;
     panel->extra_axes[(uint32_t)dim] = axis;
+    axis->add_order = panel->extra_axis_adds + 1;
     if (desc->role == DVZ_AXIS_ROLE_TWIN)
         panel->twin_scales[(uint32_t)dim] = dvz_axis_scale_desc();
     if (!_axis_extra_create_guides(axis))
@@ -823,6 +836,7 @@ DvzAxis* dvz_panel_add_axis(DvzPanel* panel, const DvzAxisDesc* desc)
         dvz_free(axis);
         return NULL;
     }
+    panel->extra_axis_adds++;
     _scene_panel_view_dirty(panel);
     _scene_notify_query_input_changed(panel->figure);
     _axis_mark_dirty(axis);

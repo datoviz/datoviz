@@ -2331,6 +2331,7 @@ struct DvzAxis
     uint32_t domain_index;
     DvzAxisSide side; /* resolved side, never DEFAULT once set by the axis owner */
     uint32_t parent_domain;
+    uint32_t add_order; /* extra axes: 1-based dvz_panel_add_axis() order on the panel */
     DvzAxisConvertDesc convert;
     bool secondary_invalid; /* the converter was undefined on the last visible parent range */
     bool enabled;
@@ -2557,6 +2558,7 @@ struct DvzPanel
     DvzAxisScaleDesc axis_scales[2];
     /* ARCH-AXES-2 extra axis per dimension (twin or secondary, owned), and twin domain scales. */
     DvzAxis* extra_axes[2];
+    uint32_t extra_axis_adds; /* dvz_panel_add_axis() successes, for DvzAxis.add_order */
     DvzAxisScaleDesc twin_scales[2];
     DvzInteractionPolicy* interaction;
     DvzItemInteraction* item_interaction;
