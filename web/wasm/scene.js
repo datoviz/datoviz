@@ -428,6 +428,10 @@ function frameArtifactPacketSet(setup, update, frame, resourceVersion, frameInde
 
 export class DatovizWasmScene {
   static async create(canvas, options = {}) {
+    // Validate options before anything is allocated.
+    if (options.colorPipeline !== undefined) {
+      colorPipelineCode(options.colorPipeline);
+    }
     const Module = await loadDatovizWasmModule(options);
 
     const gpu = options.gpu ?? await initWebGPU(canvas, {
@@ -439,42 +443,53 @@ export class DatovizWasmScene {
     const logical = requestedLogicalSize(canvas, options);
     const scene = Module._dvz_wasm_api_scene(logical.width, logical.height);
     requireOk(scene !== 0, "dvz_wasm_api_scene failed");
-    if (options.transparentOutput === true) {
-      requireOk(typeof Module._dvz_wasm_api_set_transparent_output === "function",
-        "WASM module lacks transparent output support; rebuild the runtime");
-      requireOk(Module._dvz_wasm_api_set_transparent_output(scene, 1) === 0,
-        diagnosticMessage(Module, scene, "scene rejected transparent output"));
-    }
-    const formatStatus = Module._dvz_wasm_api_set_canvas_format(
-      scene, DVZ_FORMAT_R16G16B16A16_SFLOAT);
-    if (formatStatus !== 0) {
-      throw new Error(diagnosticMessage(Module, scene, "scene rejected linear browser presentation format"));
-    }
-    const caps = browserCapabilityArgs(gpu.capabilities);
-    const capsStatus = Module._dvz_wasm_api_set_capabilities(
-      scene,
-      caps.maxTextureDimension2d,
-      caps.maxBindGroups,
-      caps.maxVertexBuffers,
-      caps.maxBufferSize,
-      caps.minTextureCopyBytesPerRowAlignment,
-      caps.maxSampleCount,
-      caps.supportsColorBlending ? 1 : 0,
-      caps.maxColorAttachments,
-      caps.supportsFloatRenderTargets ? 1 : 0,
-    );
-    if (capsStatus !== 0) {
-      throw new Error(diagnosticMessage(Module, scene, "scene rejected browser capabilities"));
-    }
-    // A scene-call player gets its figure from the applied build packet.
-    const figure = options.sceneCalls === true
-      ? 0 : Module._dvz_wasm_api_figure(scene, logical.width, logical.height);
-    if (figure === 0 && options.sceneCalls !== true) {
-      throw new Error(diagnosticMessage(Module, scene, "dvz_wasm_api_figure failed"));
-    }
-    const wrapper = new DatovizWasmScene(Module, gpu, canvas, scene, figure, logical, options);
-    if (options.colorPipeline !== undefined) {
-      wrapper.setColorPipeline(options.colorPipeline);
+    let wrapper = null;
+    try {
+      if (options.transparentOutput === true) {
+        requireOk(typeof Module._dvz_wasm_api_set_transparent_output === "function",
+          "WASM module lacks transparent output support; rebuild the runtime");
+        requireOk(Module._dvz_wasm_api_set_transparent_output(scene, 1) === 0,
+          diagnosticMessage(Module, scene, "scene rejected transparent output"));
+      }
+      const formatStatus = Module._dvz_wasm_api_set_canvas_format(
+        scene, DVZ_FORMAT_R16G16B16A16_SFLOAT);
+      if (formatStatus !== 0) {
+        throw new Error(diagnosticMessage(Module, scene, "scene rejected linear browser presentation format"));
+      }
+      const caps = browserCapabilityArgs(gpu.capabilities);
+      const capsStatus = Module._dvz_wasm_api_set_capabilities(
+        scene,
+        caps.maxTextureDimension2d,
+        caps.maxBindGroups,
+        caps.maxVertexBuffers,
+        caps.maxBufferSize,
+        caps.minTextureCopyBytesPerRowAlignment,
+        caps.maxSampleCount,
+        caps.supportsColorBlending ? 1 : 0,
+        caps.maxColorAttachments,
+        caps.supportsFloatRenderTargets ? 1 : 0,
+      );
+      if (capsStatus !== 0) {
+        throw new Error(diagnosticMessage(Module, scene, "scene rejected browser capabilities"));
+      }
+      // A scene-call player gets its figure from the applied build packet.
+      const figure = options.sceneCalls === true
+        ? 0 : Module._dvz_wasm_api_figure(scene, logical.width, logical.height);
+      if (figure === 0 && options.sceneCalls !== true) {
+        throw new Error(diagnosticMessage(Module, scene, "dvz_wasm_api_figure failed"));
+      }
+      wrapper = new DatovizWasmScene(Module, gpu, canvas, scene, figure, logical, options);
+      if (options.colorPipeline !== undefined) {
+        wrapper.setColorPipeline(options.colorPipeline);
+      }
+    } catch (error) {
+      // Release the scene on any failure after it was allocated.
+      if (wrapper !== null) {
+        wrapper.destroy();
+      } else {
+        Module._dvz_wasm_api_scene_destroy(scene);
+      }
+      throw error;
     }
     return wrapper;
   }

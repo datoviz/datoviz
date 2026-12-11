@@ -18,7 +18,12 @@ const ATLAS_WORDS = 5;
 
 const modulePath = resolve(process.argv[2] ?? "build-wasm-scene/wasm/datoviz_wasm_scene.mjs");
 const { default: createModule } = await import(pathToFileURL(modulePath).href);
-const Module = await createModule({ locateFile: (path) => join(dirname(modulePath), path) });
+// Emscripten maps stderr to console.error in browsers, which page smokes treat as errors.
+const stderrLines = [];
+const Module = await createModule({
+  locateFile: (path) => join(dirname(modulePath), path),
+  printErr: (line) => stderrLines.push(line),
+});
 
 function requireOk(condition, message) {
   if (!condition) throw new Error(message);
@@ -159,6 +164,34 @@ for (const c of colorCases) {
     `ASCII MSDF request fell back: ${JSON.stringify(msdf)}`);
   report.text.scientificPlotting = realized;
   Module._dvz_wasm_api_scene_destroy(scene);
+}
+// A non-ASCII MSDF request (glyph gallery, "café") realizes STB SDF: an expected adaptation that
+// the atlas report states and that writes nothing to stderr.
+{
+  const before = stderrLines.length;
+  const { scene, figure } = scenarioScene("visuals_glyph", 320, 240, DVZ_FORMAT_R16G16B16A16_SFLOAT);
+  emit(scene, figure, "visuals glyph");
+  const realized = atlases(scene);
+  const fallback = realized.filter((a) => a.requested === ATLAS_BACKEND_MSDF && a.realized !== a.requested);
+  requireOk(fallback.length > 0, `glyph scenario realized no SDF adaptation: ${JSON.stringify(realized)}`);
+  const written = stderrLines.slice(before);
+  requireOk(written.length === 0, `expected SDF adaptation wrote to stderr: ${written.join("; ")}`);
+  report.text.glyphAdaptation = realized;
+  Module._dvz_wasm_api_scene_destroy(scene);
+}
+// An invalid color pipeline option is refused before any scene is allocated.
+{
+  const { DatovizWasmScene } = await import(
+    pathToFileURL(resolve(dirname(new URL(import.meta.url).pathname), "../web/wasm/scene.js")).href);
+  let refused = null;
+  try {
+    await DatovizWasmScene.create({}, { colorPipeline: "srgb" });
+  } catch (error) {
+    refused = String(error.message);
+  }
+  requireOk(refused !== null && refused.includes("unknown color pipeline"),
+    `invalid colorPipeline option not refused before allocation: ${refused}`);
+  report.invalidColorPipelineOption = refused;
 }
 // HiDPI: the frame renders at framebuffer size and the logical layout is unchanged.
 for (const scale of [1, 1.5, 2]) {

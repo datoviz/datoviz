@@ -2037,14 +2037,22 @@ static bool _text_atlas_ensure_exact_set(
     if (spec->backend == DVZ_TEXT_ATLAS_BACKEND_MSDF)
     {
         // Builds without runtime MSDF generation only cover the embedded printable-ASCII
-        // products; any other request is an explicit SDF adaptation, reported by the atlas.
-        log_warn(
-            "text atlas: MSDF unavailable for this request (%s, em=%.3f, glyphs=%u); using an "
-            "STB SDF atlas instead",
-            (_scene_text_atlas_features() & DVZ_TEXT_ATLAS_FEATURE_RUNTIME_MSDF) != 0
-                ? "runtime MSDF generation failed"
-                : "no runtime MSDF generator and no matching embedded product",
-            (double)spec->em_px, set.count);
+        // products; any other request is an expected SDF adaptation, reported truthfully by the
+        // realized atlas (dvz_wasm_api_text_atlases). Only a failing compiled generator warns.
+        if ((_scene_text_atlas_features() & DVZ_TEXT_ATLAS_FEATURE_RUNTIME_MSDF) != 0)
+        {
+            log_warn(
+                "text atlas: runtime MSDF generation failed (em=%.3f, glyphs=%u); using an STB "
+                "SDF atlas instead",
+                (double)spec->em_px, set.count);
+        }
+        else
+        {
+            log_debug(
+                "text atlas: no runtime MSDF generator and no matching embedded product (em=%.3f, "
+                "glyphs=%u); realizing an STB SDF atlas",
+                (double)spec->em_px, set.count);
+        }
     }
     if (spec->backend == DVZ_TEXT_ATLAS_BACKEND_FREETYPE_BITMAP)
         log_debug("FreeType bitmap atlas generation failed; falling back to SDF atlas");
