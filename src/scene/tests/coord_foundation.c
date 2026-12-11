@@ -562,6 +562,13 @@ static int test_coord_probe(TstContext* suite, const TstCase* item)
     px.coord_space = DVZ_VISUAL_COORD_PANEL_PIXEL;
     AT(dvz_panel_add_visual(lg, screen, &px) == DVZ_OK);
     AT(dvz_panel_visual_coord_supported(lg, screen));
+    // Reused visual (re-audit R-A): the first attachment draws, a later DATA one does not, so the
+    // probe answers false for the visual. The same pair on the linear panel draws everywhere.
+    AT(dvz_panel_add_visual(lg, screen, NULL) == DVZ_OK);
+    AT(!dvz_panel_visual_coord_supported(lg, screen));
+    AT(dvz_panel_add_visual(lin, screen, &px) == DVZ_OK);
+    AT(dvz_panel_add_visual(lin, screen, NULL) == DVZ_OK);
+    AT(dvz_panel_visual_coord_supported(lin, screen));
     // DATA text realises as glyph anchors on a log panel (own figure: emission needs data).
     DvzFigure* tfig = dvz_figure(scene, 200, 100, 0);
     DvzPanel* tpanel = dvz_panel_full(tfig);

@@ -1362,11 +1362,14 @@ DVZ_EXPORT DvzResult dvz_panel_add_visual(
  * scales: points, markers, paths, segments, meshes, glyphs, splats, generated-quad images, text
  * and vectors (anchor points mapped, pixel sizes, offsets and rotations kept). Spheres, volumes,
  * categorical labels images, explicit-vertex or pixel-space images are neither drawn nor
- * queryable there, and a warning is logged once per visual.
+ * queryable there, and a warning is logged once per visual. Each attachment uses the scales of
+ * the domains it binds. A visual attached more than once to the panel is checked on every
+ * attachment.
  *
  * @param panel the panel
  * @param visual a visual attached to the panel
- * @return whether the attachment is drawn; false when the visual is not attached to the panel
+ * @return whether every attachment of the visual on the panel is drawn; false when the visual is
+ *     not attached to the panel
  */
 DVZ_EXPORT bool dvz_panel_visual_coord_supported(const DvzPanel* panel, const DvzVisual* visual);
 

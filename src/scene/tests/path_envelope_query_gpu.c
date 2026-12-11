@@ -374,14 +374,16 @@ static int test_scene_path_envelope_query_gpu_current(TstContext* suite, const T
 /**
  * The rendered PLOT stroke blocks its actual panel pixel, while the reserved margin is clear.
  *
+ * With `identity`, a selectable rectangle away from the path routes the request through the
+ * identity pass, whose envelope slot keeps its query-frame geometry (re-audit R-F).
+ *
  * @param suite the suite
- * @param item the case
+ * @param identity whether to add a selectable visual
  * @return zero on success
  */
-static int test_scene_path_envelope_query_gpu_plot(TstContext* suite, const TstCase* item)
+static int _eqg_plot_case(TstContext* suite, bool identity)
 {
     ANN(suite);
-    (void)item;
     EqgFixture fx = {0};
     _eqg_init(&fx, true);
     AT(dvz_panel_set_reserve(
@@ -389,6 +391,8 @@ static int test_scene_path_envelope_query_gpu_plot(TstContext* suite, const TstC
     AT(dvz_panel_set_background_color(fx.panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
     DvzVisual* path = _eqg_path(&fx, DVZ_SEGMENT_CAP_BUTT, 0, DVZ_VISUAL_VIEWPORT_PLOT);
     AT(path != NULL);
+    DvzVisual* rect = identity ? _eqg_rect(&fx, 70, 80, 100, 110, 1) : NULL;
+    AT(!identity || rect != NULL);
     vec3 points[4] = {{10, 64, 0}, {13, 64, 0}, {17, 64, 0}, {20, 64, 0}};
     AT(dvz_visual_set_data(path, "position", points, 4) == DVZ_OK);
     // The selected PLOT maps x=10..20 into the actual panel pixels x=37..42.
@@ -408,16 +412,55 @@ static int test_scene_path_envelope_query_gpu_plot(TstContext* suite, const TstC
     AT(rgba != NULL && width == EQG_SIZE && height == EQG_SIZE);
     bool drawn = rgba[4 * (64 * width + 40)] > 200;
     bool margin = rgba[4 * (64 * width + 10)] < 10;
+    // Locate the rectangle from its drawn blue pixels rather than assuming its viewport.
+    double rect_x = 0, rect_y = 0;
+    uint32_t rect_px = 0;
+    for (uint32_t y = 0; y < height; y++)
+        for (uint32_t x = 0; x < width; x++)
+        {
+            const uint8_t* c = &rgba[4 * (y * width + x)];
+            if (c[2] > 180 && c[0] < 100)
+            {
+                rect_x += x + 0.5;
+                rect_y += y + 0.5;
+                rect_px++;
+            }
+        }
     dvz_free(rgba);
     AT(drawn && margin);
+    AT(identity ? rect_px > 50 : rect_px == 0);
     DvzQueryResult r = {0};
     AT(_eqg_query(&fx, 40, 64, DVZ_SCENE_TARGET_ITEM, DVZ_QUERY_PROFILE_U32_R32, &r) == 0);
     AT(r.status == DVZ_QUERY_STATUS_UNSUPPORTED_REPRESENTATION);
     AT(!r.hit && r.item_id == 0);
+    AT(r.visual_id == _scene_visual_public_id(fx.scene, path));
     AT(_eqg_query(&fx, 10, 64, DVZ_SCENE_TARGET_ITEM, DVZ_QUERY_PROFILE_U32_R32, &r) == 0);
     AT(r.status == DVZ_QUERY_STATUS_MISS);
+    if (identity)
+    {
+        AT(_eqg_query(
+               &fx, rect_x / rect_px, rect_y / rect_px, DVZ_SCENE_TARGET_ITEM,
+               DVZ_QUERY_PROFILE_U32_R32, &r) == 0);
+        AT(r.hit && r.visual_id == _scene_visual_public_id(fx.scene, rect));
+    }
     _eqg_close(&fx);
     return 0;
+}
+
+
+
+static int test_scene_path_envelope_query_gpu_plot(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    return _eqg_plot_case(suite, false);
+}
+
+
+
+static int test_scene_path_envelope_query_gpu_plot_identity(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    return _eqg_plot_case(suite, true);
 }
 
 #endif
@@ -449,6 +492,9 @@ void _test_path_envelope_query_gpu_register(TstSuite* suite, const char* tags)
         tags);
     _test_scientific_add_gpu_case(
         suite, "path_envelope_query_gpu_plot", test_scene_path_envelope_query_gpu_plot, tags);
+    _test_scientific_add_gpu_case(
+        suite, "path_envelope_query_gpu_plot_identity",
+        test_scene_path_envelope_query_gpu_plot_identity, tags);
 #else
     (void)tags;
 #endif

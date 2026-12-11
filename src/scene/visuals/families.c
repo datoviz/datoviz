@@ -1109,10 +1109,18 @@ bool dvz_panel_visual_coord_supported(const DvzPanel* panel, const DvzVisual* vi
 {
     if (panel == NULL || visual == NULL)
         return false;
-    const DvzPanelAttach* attach = _panel_visual_attach(panel, visual);
-    if (attach == NULL)
-        return false;
-    return _scene_scale_stage_coord_supported(panel, attach, visual);
+    // A visual reused in one panel answers for every placement: true only when all draw.
+    bool attached = false;
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+    {
+        const DvzPanelAttach* attach = &panel->visuals[i];
+        if (attach->visual != visual)
+            continue;
+        attached = true;
+        if (!_scene_scale_stage_coord_supported(panel, attach, visual))
+            return false;
+    }
+    return attached;
 }
 
 
