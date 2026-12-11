@@ -2,7 +2,7 @@
 // Scene-call id table, used for diagnostics only: the page never decodes call bodies.
 
 export const DVZ_SCENE_CALLS_SCHEMA = "datoviz.scene_calls.v1";
-export const DVZ_SCENE_CALLS_SCHEMA_DIGEST = "b4c2103a552ba85e6336d4117756b18f06d6a7e21e4ee6b6c74fd9b06b277c1a";
+export const DVZ_SCENE_CALLS_SCHEMA_DIGEST = "ae7a5a7a4ad2559f4d54a1fffbf36a71679c58260a5e88a339b7739be1ca79f5";
 export const DVZ_SCENE_CALLS_GROUPS = Object.freeze({"scene_calls.core2d": 0, "scene_calls.visuals2d": 1});
 export const DVZ_SCENE_CALL_NAMES = Object.freeze({
   1: "dvz_scene",

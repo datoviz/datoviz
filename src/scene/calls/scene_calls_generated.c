@@ -19,7 +19,7 @@ _Static_assert(DVZ_SC_OBJ_FONT == 6, "scene-call object code font");
 _Static_assert(DVZ_SC_OBJ_TEXT == 7, "scene-call object code text");
 _Static_assert(DVZ_SC_OBJ_VISUAL == 8, "scene-call object code visual");
 
-const uint8_t _dvz_sc_schema_digest[32] = {0xb4, 0xc2, 0x10, 0x3a, 0x55, 0x2b, 0xa8, 0x5e, 0x63, 0x36, 0xd4, 0x11, 0x77, 0x56, 0xb1, 0x8f, 0x06, 0xd6, 0xa7, 0xe2, 0x1e, 0x4e, 0xe6, 0xb6, 0xc7, 0x4f, 0xd9, 0xb0, 0x6b, 0x27, 0x7c, 0x1a};
+const uint8_t _dvz_sc_schema_digest[32] = {0xae, 0x7a, 0x5a, 0x7a, 0x4a, 0xd2, 0x55, 0x9f, 0x4d, 0x54, 0xa1, 0xff, 0xfb, 0xf3, 0x6a, 0x71, 0x67, 0x9c, 0x58, 0x26, 0x0a, 0x5e, 0x88, 0xa3, 0x39, 0xb7, 0x73, 0x9b, 0xe1, 0xca, 0x79, 0xf5};
 
 static const int64_t _sc_enum_DvzAlphaMode[] = {0, 1, 2, 3, 4};
 static const int64_t _sc_enum_DvzAxisMinorLocator[] = {0, 1};
@@ -178,7 +178,7 @@ static void _sc_default_DvzAxisStyle(DvzAxisStyle* out)
 static bool _sc_dec_fields_DvzAxisStyle(DvzScReader* r, DvzAxisStyle* out)
 {
     uint32_t count = 0;
-    if (!_sc_rd_struct_begin(r, 34u, &count, "DvzAxisStyle")) return false;
+    if (!_sc_rd_struct_begin(r, 42u, &count, "DvzAxisStyle")) return false;
     if (count > 0u)
     {
         {
@@ -363,13 +363,66 @@ static bool _sc_dec_fields_DvzAxisStyle(DvzScReader* r, DvzAxisStyle* out)
             out->minor_tick_direction = (DvzAxisTickDirection)v;
         }
     }
+    if (count > 34u)
+    {
+        if (!_sc_rd_bool(r, &out->has_tick_label_color, "DvzAxisStyle.has_tick_label_color")) return false;
+    }
+    if (count > 35u)
+    {
+        if (!_sc_rd_bool(r, &out->has_axis_label_color, "DvzAxisStyle.has_axis_label_color")) return false;
+    }
+    if (count > 36u)
+    {
+        if (!_sc_rd_bool(r, &out->show_minor_grid, "DvzAxisStyle.show_minor_grid")) return false;
+    }
+    if (count > 37u)
+    {
+        for (uint32_t i = 0; i < 4u; i++)
+        {
+            {
+                uint64_t v = 0;
+                if (!_sc_rd_uint(r, 8, &v, "DvzAxisStyle.tick_label_color")) return false;
+                out->tick_label_color[i] = (uint8_t)v;
+            }
+        }
+    }
+    if (count > 38u)
+    {
+        for (uint32_t i = 0; i < 4u; i++)
+        {
+            {
+                uint64_t v = 0;
+                if (!_sc_rd_uint(r, 8, &v, "DvzAxisStyle.axis_label_color")) return false;
+                out->axis_label_color[i] = (uint8_t)v;
+            }
+        }
+    }
+    if (count > 39u)
+    {
+        for (uint32_t i = 0; i < 4u; i++)
+        {
+            {
+                uint64_t v = 0;
+                if (!_sc_rd_uint(r, 8, &v, "DvzAxisStyle.minor_grid_color")) return false;
+                out->minor_grid_color[i] = (uint8_t)v;
+            }
+        }
+    }
+    if (count > 40u)
+    {
+        if (!_sc_rd_f32(r, &out->minor_grid_width, "DvzAxisStyle.minor_grid_width")) return false;
+    }
+    if (count > 41u)
+    {
+        if (!_sc_dec_fields_DvzStrokeDash(r, &out->minor_grid_dash)) return false;
+    }
     out->struct_size = sizeof(DvzAxisStyle);
     return true;
 }
 
 static void _sc_enc_fields_DvzAxisStyle(DvzScWriter* w, const DvzAxisStyle* in)
 {
-    _sc_wr_u64(w, 34u);
+    _sc_wr_u64(w, 42u);
     _sc_wr_u64(w, (uint64_t)(in->flags));
     _sc_wr_f32(w, in->spine_width);
     _sc_wr_f32(w, in->major_tick_width);
@@ -408,6 +461,17 @@ static void _sc_enc_fields_DvzAxisStyle(DvzScWriter* w, const DvzAxisStyle* in)
     _sc_enc_fields_DvzStrokeDash(w, &in->minor_tick_dash);
     _sc_wr_i64(w, (int64_t)(in->major_tick_direction));
     _sc_wr_i64(w, (int64_t)(in->minor_tick_direction));
+    _sc_wr_u64(w, (in->has_tick_label_color) ? 1u : 0u);
+    _sc_wr_u64(w, (in->has_axis_label_color) ? 1u : 0u);
+    _sc_wr_u64(w, (in->show_minor_grid) ? 1u : 0u);
+    for (uint32_t i = 0; i < 4u; i++)
+        _sc_wr_u64(w, (uint64_t)(in->tick_label_color[i]));
+    for (uint32_t i = 0; i < 4u; i++)
+        _sc_wr_u64(w, (uint64_t)(in->axis_label_color[i]));
+    for (uint32_t i = 0; i < 4u; i++)
+        _sc_wr_u64(w, (uint64_t)(in->minor_grid_color[i]));
+    _sc_wr_f32(w, in->minor_grid_width);
+    _sc_enc_fields_DvzStrokeDash(w, &in->minor_grid_dash);
 }
 
 static void _sc_default_DvzAxisTickPolicy(DvzAxisTickPolicy* out)
