@@ -17,8 +17,12 @@ struct FragmentIn {
     @location(10) @interpolate(flat) nears: vec4f,
 }
 
+//#polar-include "polar_clip.wgsl"
 @fragment
 fn main(input: FragmentIn, @builtin(position) position: vec4f) -> @location(0) vec4f {
+//#polar     if (!dvz_polar_inside(position.xy)) {
+//#polar         discard;
+//#polar     }
     // Coverage uses the raster pixel, avoiding cancellation when huge proxy quads are clipped.
     let pixel = position.xy - viewport.rect.xy;
     var alpha = dvz_path_coverage(

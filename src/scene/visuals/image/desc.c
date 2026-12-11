@@ -63,6 +63,7 @@ bool _scene_image_visual_desc_from_metadata(
         out->image_color_role = meta->image_color_role;
     out->vbuf_ids[out->vbuf_count++] = uv_id;
     out->image_scaled = meta->image_scaled;
+    out->image_projected = meta->image_scaled && meta->image_projected;
     if (meta->image_scaled)
     {
         uint64_t warp_id = _scene_visual_desc_resource(emitter, meta->image_warp_id);

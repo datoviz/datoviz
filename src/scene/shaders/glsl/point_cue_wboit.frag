@@ -15,7 +15,12 @@ layout(location = 1) out float outWeight;
 
 #include "point_disc.glsl"
 
-void main() {
+#include "polar_clip.glsl"
+
+void main()
+{
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl).
+    DVZ_POLAR_CLIP_FRAGMENT();
     vec4 outColor;
     float dist = pointDiscDistance();
     float alpha = pointDiscCoverage(dist);

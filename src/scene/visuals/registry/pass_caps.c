@@ -434,6 +434,9 @@ void _scene_visual_pass_caps_apply_generated_role(
     case DVZ_GENERATED_VISUAL_BOUNDS_OVERLAY:
     case DVZ_GENERATED_VISUAL_AXES3D_LINE:
     case DVZ_GENERATED_VISUAL_AXES3D_TEXT:
+    case DVZ_GENERATED_VISUAL_POLAR_SPINE:
+    case DVZ_GENERATED_VISUAL_POLAR_MARKS:
+    case DVZ_GENERATED_VISUAL_POLAR_TEXT:
         generated_overlay = true;
         break;
     default:

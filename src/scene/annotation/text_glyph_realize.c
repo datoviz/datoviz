@@ -26,6 +26,7 @@
 #include "_scale_ticks.h"
 #include "_scene.h"
 #include "core/axis_scale_internal.h"
+#include "core/coord_transform_internal.h"
 #include "core/scene_notify_internal.h"
 #include "core/panel_layout_internal.h"
 #include "datoviz/scene.h"
@@ -142,11 +143,12 @@ static bool _text_data_panel_pixels(
 /**
  * Probe the current DATA -> figure pixel mapping of the text's placement domains.
  *
- * The mapping is a per-axis scale f followed by an affine map. The scale signature of the bound
- * domains identifies f, and the figure pixels of DATA points (1, 1) and (10, 10), which are valid
- * on linear, log and symlog axes and distinct after f, identify the affine map; any change to the
- * bound domains, their scales, panzoom or layout alters the probe. (Probing DATA 0 is undefined
- * on a log axis.)
+ * The mapping is a per-axis scale f (and any projection) followed by an affine map. The
+ * coordinate signature of the bound domains identifies them, and the figure pixels of DATA points
+ * (1, 1) and (10, 10), which are valid on linear, log and symlog axes and distinct after f,
+ * identify the affine map; any change to the bound domains, their scales, panzoom or layout alters
+ * the probe. (Probing DATA 0 is undefined on a log axis.) Projected panels probe the outer radius
+ * at two angles of the domain instead.
  *
  * @param text text object (panel and placement domains)
  * @param out output: figure pixels of (1, 1) then (10, 10), then the signature halves
@@ -159,18 +161,38 @@ static bool _text_data_probe(const DvzText* text, double out[DVZ_TEXT_DATA_PROBE
     DvzPanel* panel = text->panel;
     if (panel == NULL)
         return false;
-    const uint32_t dx = text->placement.domain_x;
-    const uint32_t dy = text->placement.domain_y;
-    const double one[2] = {1.0, 1.0};
-    const double ten[2] = {10.0, 10.0};
-    const uint64_t signature = _axis_scale_pair_signature(
-        _panel_axis_scale_at(panel, DVZ_DIM_X, dx), _panel_axis_scale_at(panel, DVZ_DIM_Y, dy));
+    // Projected panels refuse twin domains (AXES-2/polar mutual guard), so their text binds the
+    // primary domains.
+    const uint32_t bx = text->placement.domain_x;
+    const uint32_t by = text->placement.domain_y;
+    double one[2] = {1.0, 1.0};
+    double ten[2] = {10.0, 10.0};
+    DvzDataDomain dx = {0}, dy = {0};
+    if (bx == 0 && by == 0 && _panel_projected(panel) &&
+        _scene_panel_source_domains(panel, &dx, &dy))
+    {
+        // XA5: on a projected panel (1, 1) and (10, 10) can be hidden (below r_origin, outside a
+        // log radius). The outer radius at two angles of the domain always projects: r_max lies
+        // above r_origin, and distinct angles give distinct pixels; the signature covers the
+        // scales and r_origin.
+        const double span = dx.max - dx.min;
+        one[0] = dx.min + 0.25 * span;
+        one[1] = dy.max;
+        ten[0] = dx.min + 0.75 * span;
+        ten[1] = dy.max;
+    }
+    const uint64_t signature =
+        bx == 0 && by == 0
+            ? _panel_coord_signature(panel)
+            : _axis_scale_pair_signature(
+                  _panel_axis_scale_at(panel, DVZ_DIM_X, bx),
+                  _panel_axis_scale_at(panel, DVZ_DIM_Y, by));
     out[4] = (double)(uint32_t)(signature >> 32);
     out[5] = (double)(uint32_t)(signature & UINT32_MAX);
     return _scene_panel_domains_to_position(
-               panel, dx, dy, one, DVZ_PANEL_COORD_FIGURE_PX, &out[0]) &&
+               panel, bx, by, one, DVZ_PANEL_COORD_FIGURE_PX, &out[0]) &&
            _scene_panel_domains_to_position(
-               panel, dx, dy, ten, DVZ_PANEL_COORD_FIGURE_PX, &out[2]);
+               panel, bx, by, ten, DVZ_PANEL_COORD_FIGURE_PX, &out[2]);
 }
 
 

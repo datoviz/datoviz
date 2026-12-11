@@ -41,6 +41,9 @@ int test_scene(TstSuite* suite)
     test_scene_coord_foundation(suite);
     test_scene_axes_twin(suite);
     test_scene_panel_background(suite);
+    test_scene_coord_transform(suite);
+    test_scene_coord_image(suite);
+    test_scene_polar_axes(suite);
     test_scene_fly(suite);
     test_scene_turntable(suite);
     test_scene_axes3d(suite);

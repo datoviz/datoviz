@@ -12,8 +12,12 @@ layout(location = 3) in vec3 fragCameraPos;
 layout(location = 4) in float fragDepth;
 layout(location = 0) out vec4 outColor;
 
+#include "polar_clip.glsl"
+
 void main()
 {
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl).
+    DVZ_POLAR_CLIP_FRAGMENT();
     applyFragmentClip();
     vec4 shaded = evaluateSceneMaterial(fragColor, fragNormal, fragWorldPos, fragCameraPos);
     vec3 cue = vec3(fragDepth, length(fragCameraPos - fragWorldPos), length(fragWorldPos));

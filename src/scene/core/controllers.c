@@ -21,15 +21,17 @@
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_controllers.h"
-#include "controller_internal.h"
-#include "datoviz/math/_cglm.h"
 #include "_scene.h"
-#include "frame_demand_internal.h"
-#include "pan_anchor_internal.h"
+#include "annotation/polar_axes_internal.h"
+#include "controller_internal.h"
 #include "core/axis_scale_internal.h"
+#include "core/coord_transform_internal.h"
 #include "core/scene_notify_internal.h"
+#include "datoviz/math/_cglm.h"
 #include "datoviz/scene.h"
+#include "frame_demand_internal.h"
 #include "interaction/internal.h"
+#include "pan_anchor_internal.h"
 
 
 
@@ -62,6 +64,11 @@ static void _scene_controller_links_destroy_for_controller(DvzController* contro
 static DvzCamera* _scene_panel_ensure_camera(DvzPanel* panel)
 {
     ANN(panel);
+    if (panel->camera == NULL && _panel_projected(panel))
+    {
+        log_error("coord.projection.panel_3d: a projected panel cannot get a camera");
+        return NULL;
+    }
     if (panel->camera == NULL)
     {
         DvzCameraDesc camera_desc = dvz_camera_desc();
@@ -1185,10 +1192,8 @@ static bool _scene_panel_dispatch_pointer_controller(
  * @param ev pointer event in figure coordinates
  * @return whether any controller consumed the event
  */
-static bool _scene_panel_dispatch_pointer(DvzPanel* panel, const DvzPointerEvent* ev)
+static bool _scene_panel_dispatch_pointer_controllers(DvzPanel* panel, const DvzPointerEvent* ev)
 {
-    ANN(panel);
-    ANN(ev);
     DvzController* seen[3] = {0};
     uint32_t seen_count = 0;
     bool consumed = false;
@@ -1201,6 +1206,52 @@ static bool _scene_panel_dispatch_pointer(DvzPanel* panel, const DvzPointerEvent
         consumed =
             _scene_panel_dispatch_pointer_controller(panel, controller, ev) || consumed;
     }
+    return consumed;
+}
+
+
+
+/**
+ * Forward a polar zoom event to the panel's panzoom controllers with an isotropic zoom.
+ *
+ * @param panel the panel
+ * @param ev the zoom event rewritten about the pole
+ * @return whether a controller consumed it
+ */
+static bool _scene_polar_zoom_forward(DvzPanel* panel, const DvzPointerEvent* ev)
+{
+    int saved[3] = {0};
+    for (uint32_t dim = 0; dim < 3; dim++)
+    {
+        DvzController* c = panel->controllers[dim];
+        if (c != NULL && c->type == DVZ_CONTROLLER_TYPE_PANZOOM && c->panzoom != NULL)
+        {
+            saved[dim] = c->panzoom->flags;
+            c->panzoom->flags |= DVZ_PANZOOM_FLAGS_KEEP_ASPECT;
+        }
+    }
+    const bool consumed = _scene_panel_dispatch_pointer_controllers(panel, ev);
+    for (uint32_t dim = 0; dim < 3; dim++)
+    {
+        DvzController* c = panel->controllers[dim];
+        if (c != NULL && c->type == DVZ_CONTROLLER_TYPE_PANZOOM && c->panzoom != NULL)
+            c->panzoom->flags = saved[dim];
+    }
+    return consumed;
+}
+
+
+
+static bool _scene_panel_dispatch_pointer(DvzPanel* panel, const DvzPointerEvent* ev)
+{
+    ANN(panel);
+    ANN(ev);
+    // POLAR panels navigate through the polar gestures (zoom about the pole, rotation, radius
+    // labels); their controllers only see the rewritten zoom events, so they never pan.
+    const bool consumed =
+        panel->coord_transform.kind == DVZ_COORD_TRANSFORM_POLAR
+            ? _scene_polar_dispatch_pointer(panel, ev, _scene_polar_zoom_forward)
+            : _scene_panel_dispatch_pointer_controllers(panel, ev);
     if (panel->item_interaction != NULL)
     {
         bool inside = _scene_panel_pointer_targets(panel, ev, false);
@@ -1817,6 +1868,11 @@ DvzResult dvz_panel_set_camera_desc(DvzPanel* panel, const DvzCameraDesc* desc)
         return -1;
     if (_scene_panel_refuse_projection(panel, "a 3D camera"))
         return -1;
+    if (_panel_projected(panel))
+    {
+        log_error("coord.projection.panel_3d: a projected panel cannot get a camera");
+        return -1;
+    }
     if (panel->camera != NULL)
         dvz_camera_destroy(panel->camera);
     panel->camera = _dvz_camera(desc);

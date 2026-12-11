@@ -13,16 +13,14 @@ float hanningWeight(float x)
     return abs(x) < 1.0 ? 0.5 + 0.5 * cos(3.14159265358979 * x) : 0.0;
 }
 
-// Resample like Agg's span_image_resample_rgba_affine with the Hanning filter. The kernel radius
-// along each texture axis is the screen pixel footprint in texels, clamped to at least one texel,
+// Resample like Agg's span_image_resample_rgba_affine with the Hanning filter, at texel position
+// st with the screen-pixel gradients dx and dy in texels. The kernel radius along each texture
+// axis is the screen pixel footprint in texels, clamped to at least one texel,
 // so upsampling reduces to cosine interpolation between the two nearest texel centres. Edges are
 // clamped and colours are averaged with premultiplied alpha, like Matplotlib's RGBA stage.
-vec4 hanningResample(vec2 uv)
+vec4 hanningResampleTexels(vec2 st, vec2 dx, vec2 dy)
 {
     ivec2 size = textureSize(sampler2D(tex, samp), 0);
-    vec2 st = uv * vec2(size);
-    vec2 dx = dFdx(st);
-    vec2 dy = dFdy(st);
     vec2 scale = vec2(length(vec2(dx.x, dy.x)), length(vec2(dx.y, dy.y)));
     // Agg's scale limit (span_image_resample_affine::m_scale_limit).
     const float limit = 200.0;
@@ -55,4 +53,20 @@ vec4 hanningResample(vec2 uv)
     if (acc.a > 0.0)
         acc.rgb /= acc.a;
     return acc;
+}
+
+
+vec4 hanningResample(vec2 uv)
+{
+    vec2 st = uv * vec2(textureSize(sampler2D(tex, samp), 0));
+    return hanningResampleTexels(st, dFdx(st), dFdy(st));
+}
+
+
+// Hanning resampling with explicit texture-coordinate gradients per screen pixel (for mappings
+// whose implicit derivatives jump, such as the angle seam of a projected image).
+vec4 hanningResampleGrad(vec2 uv, vec2 duv_dx, vec2 duv_dy)
+{
+    vec2 size = vec2(textureSize(sampler2D(tex, samp), 0));
+    return hanningResampleTexels(uv * size, duv_dx * size, duv_dy * size);
 }

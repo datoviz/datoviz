@@ -171,7 +171,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:118._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:231._
+    _Declared in `include/datoviz/scene/types.h`:232._
 
 ## Diagnostic { #diagnostic }
 
@@ -319,7 +319,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:127._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:262._
+    _Declared in `include/datoviz/scene/types.h`:263._
 
 ## Emission { #emission }
 
@@ -499,7 +499,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:509._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:270._
+    _Declared in `include/datoviz/scene/types.h`:271._
 
 <a id="type-dvzframeplanemitter"></a>
 

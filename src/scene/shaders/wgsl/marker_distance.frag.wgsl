@@ -7,6 +7,7 @@ struct FragmentIn {
     @location(3) angle: f32,
     @location(4) @interpolate(flat) shape: u32,
     @location(5) tex_rect: vec4f,
+//#polar     @builtin(position) dvz_polar_position: vec4f,
 }
 
 @group(1) @binding(0) var tex: texture_2d<f32>;
@@ -29,8 +30,12 @@ fn screen_pixel_range(uv: vec2f) -> f32 {
     return max(0.5 * dot(unit_range, screen_tex_size), 1.0);
 }
 
+//#polar-include "polar_clip.wgsl"
 @fragment
 fn main(input: FragmentIn) -> @location(0) vec4f {
+//#polar     if (!dvz_polar_inside(input.dvz_polar_position.xy)) {
+//#polar         discard;
+//#polar     }
     let c = cos(input.angle);
     let s = sin(input.angle);
     let p = vec2f(

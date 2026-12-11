@@ -1104,6 +1104,10 @@ DVZ_EXPORT bool dvz_panel_transform_point(
 /**
  * Convert a position in a pixel or VIEW coordinate space to panel DATA coordinates.
  *
+ * On a panel with a coordinate projection the conversion inverts the affine fit, the projection
+ * and the scales in float64: POLAR returns (theta, r) with theta in
+ * `[theta_min, theta_min + 2 pi)` of the angle domain, and `(theta_min, r_origin)` at the pole.
+ *
  * @param panel the panel
  * @param from source coordinate space
  * @param in input point
@@ -1116,6 +1120,9 @@ DVZ_EXPORT bool dvz_panel_position_to_data(
 
 /**
  * Convert a panel DATA point to a position in another panel coordinate space.
+ *
+ * On a panel with a coordinate projection the point goes through the scales, the projection and
+ * the affine fit; points outside the projection's domain (POLAR `r < r_origin`) fail.
  *
  * @param panel the panel
  * @param to destination coordinate space
@@ -1386,12 +1393,39 @@ DVZ_EXPORT DvzResult dvz_panel_add_visual(
  * the domains it binds. A visual attached more than once to the panel is checked on every
  * attachment.
  *
+ * On a projected panel DATA attachments of points, markers, paths, glyphs, text and
+ * generated-quad images draw; paths and triangle primitives with DATA interpolation are
+ * tessellated, and segments, vectors, meshes, line or point primitives and primitives with item
+ * state are not drawn with DATA interpolation. After a frame that found
+ * a tessellation above its budget, the attachment reports false until a frame draws it again;
+ * `dvz_panel_visual_coord_state()` gives the reason and the per-build diagnostics.
+ *
  * @param panel the panel
  * @param visual a visual attached to the panel
  * @return whether every attachment of the visual on the panel is drawn; false when the visual is
  *     not attached to the panel
  */
 DVZ_EXPORT bool dvz_panel_visual_coord_supported(const DvzPanel* panel, const DvzVisual* visual);
+
+
+/**
+ * Return the draw state of an attached visual through the panel's coordinate chain.
+ *
+ * GPU-free. The state describes the last frame that built the attachment's geometry for the
+ * current view: DVZ_COORD_ATTACH_PENDING until then. On a projected panel it reports whether a
+ * DATA-interpolated attachment was not drawn because its tessellation exceeds the derived-vertex
+ * budget (4,000,000 vertices) or the capability buffer size (BUDGET_EXCEEDED), whether some
+ * tessellated edges stay above the pixel tolerance (DVZ_COORD_ATTACH_DEPTH_LIMITED with
+ * `worst_error_px`), and how many image items are not drawn (DVZ_COORD_ATTACH_ITEMS_HIDDEN with
+ * `hidden_items`). Unsupported families report UNSUPPORTED, as `dvz_panel_visual_coord_supported()`.
+ *
+ * @param panel the panel
+ * @param visual a visual attached to the panel
+ * @param out the state; `struct_size` must be at least `sizeof(DvzCoordAttachState)`
+ * @return false when an argument is NULL, the struct is too small or the visual is not attached
+ */
+DVZ_EXPORT bool dvz_panel_visual_coord_state(
+    const DvzPanel* panel, const DvzVisual* visual, DvzCoordAttachState* out);
 
 
 /**
@@ -1961,6 +1995,149 @@ DVZ_EXPORT bool
 dvz_axes3d_selection(const DvzAxes3D* axes, DvzDim dim, DvzAxes3DSelection* out);
 
 
+
+/**
+ * Return the polar axes of a panel, creating them on first use.
+ *
+ * The panel needs a POLAR coordinate projection (`dvz_panel_set_coord_transform`). The polar axes
+ * replace the Cartesian axes of the panel and draw:
+ *
+ * - the spine: the outer circle at the radius drawn at the spine, the two radial edges and the
+ *   arc of a sector, and an inner circle when `r_origin` is below the radius-domain minimum. It
+ *   is a DATA path with DATA interpolation, drawn above the data;
+ * - the grid: rings at the radius ticks and rays at the angle ticks, DATA paths with DATA
+ *   interpolation drawn below the data, with the style's GPU grid dash;
+ * - the angle labels outside the spine, upright and anchored on the outward normal, formatted in
+ *   degrees; angle tick marks when the angle style shows major ticks;
+ * - the radius labels along the ray at the radius-label angle (22.5 degrees by default), anchored
+ *   at their DATA position like DATA text.
+ *
+ * Angle ticks: every 45 degrees from the angle-domain minimum on a full circle, the 2D nice-step
+ * generator in degrees on a sector, thinned until the labels fit along the arc. Radius ticks: the
+ * 2D generators (linear, log decades or symlog) over the radius drawn, regenerated after a zoom.
+ * Label sizes are measured with the drawing font and reserve bands on the four sides of the plot,
+ * which keeps an equal aspect and the bounding box of the projected sector.
+ *
+ * Clearing the projection hides the polar axes and keeps their settings. The polar axes are owned
+ * by the panel and destroyed with it.
+ *
+ * @param panel the panel
+ * @return the panel-owned polar axes, or NULL when refused (the panel is unchanged)
+ */
+DVZ_EXPORT DvzPolarAxes* dvz_panel_polar_axes(DvzPanel* panel);
+
+
+/**
+ * Show or hide the polar axes.
+ *
+ * @param axes the polar axes
+ * @param visible whether the polar axes draw
+ * @return DVZ_OK on success, DVZ_ERROR on NULL input
+ */
+DVZ_EXPORT DvzResult dvz_polar_axes_set_visible(DvzPolarAxes* axes, bool visible);
+
+
+/**
+ * Set the automatic tick policy of the angle or radius ticks.
+ *
+ * The tick target follows the 2D rule: the larger of `target_count` and the pixel length divided
+ * by `min_pixel_spacing` plus one, at most 64. Angle (DVZ_DIM_X): the length is the outer arc; on
+ * a sector the target drives the nice-step generator in degrees, and a full circle always uses
+ * 45 degrees. Radius (DVZ_DIM_Y): the length is the drawn radius; `log_numticks` applies to log
+ * radius scales. Labels that overlap are thinned on both. Other fields are ignored. Refused:
+ * `target_count` outside [2, 64] or a negative `min_pixel_spacing`.
+ *
+ * @param axes the polar axes
+ * @param dim DVZ_DIM_X (angle) or DVZ_DIM_Y (radius)
+ * @param policy the tick policy, or NULL for the default
+ * @return DVZ_OK on success, DVZ_ERROR on invalid input
+ */
+DVZ_EXPORT DvzResult
+dvz_polar_axes_set_tick_policy(DvzPolarAxes* axes, DvzDim dim, const DvzAxisTickPolicy* policy);
+
+
+/**
+ * Set explicit angle or radius ticks.
+ *
+ * Angle values are in radians of the angle domain. Values outside the drawn range are not drawn.
+ * `labels` may be NULL to format the values (degrees for the angle).
+ *
+ * @param axes the polar axes
+ * @param dim DVZ_DIM_X (angle) or DVZ_DIM_Y (radius)
+ * @param ticks explicit ticks, or NULL to return to automatic ticks
+ * @return DVZ_OK on success, DVZ_ERROR on invalid input
+ */
+DVZ_EXPORT DvzResult
+dvz_polar_axes_set_ticks(DvzPolarAxes* axes, DvzDim dim, const DvzAxisTicks* ticks);
+
+
+/**
+ * Show or hide the angle rays (DVZ_DIM_X) or the radius rings (DVZ_DIM_Y) of the grid.
+ *
+ * @param axes the polar axes
+ * @param dim DVZ_DIM_X (rays) or DVZ_DIM_Y (rings)
+ * @param visible whether the grid draws
+ * @return DVZ_OK on success, DVZ_ERROR on invalid input
+ */
+DVZ_EXPORT DvzResult dvz_polar_axes_set_grid(DvzPolarAxes* axes, DvzDim dim, bool visible);
+
+
+/**
+ * Set the style of the angle (DVZ_DIM_X) or radius (DVZ_DIM_Y) guides.
+ *
+ * Used fields: `grid_width`, `grid_color` and `grid_dash` for the rays or rings;
+ * `tick_size_px`, `tick_gap_px` and `major_tick_color` for the labels;
+ * `show_tick_labels`; `show_major_ticks`, `major_tick_length` and `major_tick_width` for the
+ * angle tick marks. The angle style also carries the spine: `show_spine`, `spine_width` and
+ * `spine_color`. Plot margins, `reserve_px`, minor ticks and the radius tick marks are ignored.
+ * The default is `dvz_axis_style()` with the major tick marks hidden, as in Matplotlib.
+ *
+ * @param axes the polar axes
+ * @param dim DVZ_DIM_X (angle) or DVZ_DIM_Y (radius)
+ * @param style the style, or NULL for the default
+ * @return DVZ_OK on success, DVZ_ERROR on invalid input (the style is unchanged)
+ */
+DVZ_EXPORT DvzResult
+dvz_polar_axes_set_style(DvzPolarAxes* axes, DvzDim dim, const DvzAxisStyle* style);
+
+
+/**
+ * Set the angle of the ray that carries the radius labels.
+ *
+ * @param axes the polar axes
+ * @param theta the angle, in radians of the angle domain (Matplotlib default: 22.5 degrees)
+ * @return DVZ_OK on success, DVZ_ERROR on a non-finite angle
+ */
+DVZ_EXPORT DvzResult dvz_polar_axes_set_rlabel_angle(DvzPolarAxes* axes, double theta);
+
+
+/**
+ * Select the polar navigation gestures.
+ *
+ * Gestures act on panels connected to an input router (`dvz_panel_connect_input`). Zoom needs a
+ * panzoom controller bound to the panel: right-drag and wheel zoom about the pole, isotropically,
+ * and plain pan is disabled. A left-drag that starts within 4 degrees of the radius-label angle
+ * moves the radius labels; any other left-drag rotates the plot by changing `theta_offset` in the
+ * affine fit (the plot box keeps its size during the drag and is refitted at its end). Double
+ * click resets the zoom. No gesture re-projects data.
+ *
+ * @param axes the polar axes
+ * @param gestures a mask of `DvzPolarNavigation` values (all by default)
+ * @return DVZ_OK on success, DVZ_ERROR on unknown bits
+ */
+DVZ_EXPORT DvzResult dvz_polar_axes_set_navigation(DvzPolarAxes* axes, uint32_t gestures);
+
+
+/**
+ * Copy the state of the polar axes after the last prepared frame.
+ *
+ * @param axes the polar axes
+ * @param out output state (`struct_size` must be set)
+ * @return whether the state was written
+ */
+DVZ_EXPORT bool dvz_polar_axes_state(const DvzPolarAxes* axes, DvzPolarAxesState* out);
+
+
 /**
  * Return the current visible data domain for one panel dimension.
  *
@@ -1968,7 +2145,8 @@ dvz_axes3d_selection(const DvzAxes3D* axes, DvzDim dim, DvzAxes3DSelection* out)
  * endpoints preserve the active domain orientation, so reversed domains return reversed visible
  * endpoints. When no explicit domain has been configured, the default visual domain [-1, +1] is
  * used. Use this for data/pixel conversion; `dvz_panel_transform_point()` wraps the common point
- * conversions.
+ * conversions. A panel with a coordinate projection has no per-axis visible interval and returns
+ * false.
  *
  * @param panel the panel
  * @param dim axis dimension
@@ -2058,7 +2236,112 @@ DVZ_EXPORT DvzResult dvz_axis_scale_inverse(
 
 
 /**
+ * Return the default coordinate projection descriptor.
+ *
+ * Kind NONE, every parameter 0 except POLAR's r_origin slot (params[2]), which is NaN so a
+ * POLAR descriptor built from it uses the radius-domain minimum.
+ *
+ * @return coordinate projection descriptor
+ */
+DVZ_EXPORT DvzCoordTransformDesc dvz_coord_transform_desc(void);
+
+
+/**
+ * Set or clear the coordinate projection of a 2D panel.
+ *
+ * The projection runs after the per-axis scales, on the CPU in float64, for every DATA
+ * attachment: DATA -> local transform -> scales -> projection -> float32 rows -> affine fit ->
+ * pan/zoom -> clip. POLAR reads X as the angle in radians and Y as the radius:
+ * `rho = f_r(r) - f_r(r_origin)`, `(u, v) = (rho cos theta, rho sin theta)`; points with
+ * `rho < 0` are hidden and break runs. theta_offset and theta_direction rotate and mirror the
+ * projected plane inside the affine fit, so they never rebuild geometry; r_origin and scale
+ * changes do. Panel domains stay in DATA units (angle and radius); the plot fits the bounding box
+ * of the projected sector, with the panel's padding; a POLAR plot rectangle takes the aspect of
+ * that box, so the plot stays round in any panel shape. DATA attachments of a POLAR panel are
+ * clipped per fragment to the drawn region (the angle domain, the radii between the inner hole
+ * and the radius drawn at the spine), and item queries outside it miss; generated guides and
+ * non-DATA attachments are not clipped. CHORD attachments join projected vertices
+ * with straight segments. Paths attached with DATA interpolation follow the projection between
+ * vertices: they are tessellated on the CPU to 0.25 device pixel per zoom bucket (a bucket change
+ * rebuilds them once; pan does not), keep their authored query edge ids, and are not drawn above
+ * the vertex budget. Triangle primitives (list, strip or fan) attached with DATA interpolation
+ * are fills: each triangle is split in scaled space until its projected edges are within 0.25
+ * device pixel, edges shared by two triangles stay shared (no crack), colors and normals are
+ * interpolated, item queries return the source triangle, and a triangle with a corner outside the
+ * projection domain is not drawn (DVZ_COORD_ATTACH_ITEMS_HIDDEN). Segments, vectors, meshes, line
+ * or point primitives and primitives with item state have no tessellated form: with DATA
+ * interpolation they are not drawn on a projected panel. Images with generated quads are sampled
+ * on the GPU through the inverse projection and radius scale, linearly in DATA; items above one
+ * turn or entirely below r_origin are not drawn, item queries hit the drawn sector, and texture
+ * PIXEL/SAMPLE queries are declined.
+ *
+ * While a projection is set the panel's Cartesian axes are not drawn and reserve no band; their
+ * state is kept and restored when the projection is cleared. `dvz_panel_axis()` returns the kept
+ * axis, which accepts settings but stays undrawn until then; `dvz_panel_polar_axes()` draws the
+ * polar guides. Refused, with the panel unchanged: an invalid descriptor (unknown kind, flags,
+ * non-zero unused or reserved parameters, infinite parameters, theta_direction other than -1, 0
+ * or +1), a 3D panel (camera, DATA box or 3D axes), a panel linked to other panels by a
+ * controller, a nonlinear X (angle) scale, a reversed domain, an r_origin outside a log radius
+ * scale, or an explicit r_origin at or above the radius-domain maximum. Later domain or scale
+ * changes that would produce one of these states are refused too.
+ *
+ * @param panel the panel
+ * @param desc projection descriptor, or NULL (or kind NONE) to clear
+ * @return DVZ_OK on success, DVZ_ERROR otherwise
+ */
+DVZ_EXPORT DvzResult
+dvz_panel_set_coord_transform(DvzPanel* panel, const DvzCoordTransformDesc* desc);
+
+
+/**
+ * Return the coordinate projection of a panel.
+ *
+ * @param panel the panel
+ * @param out output descriptor; kind NONE when the panel has no projection
+ * @return whether the panel has a projection (false also on NULL arguments)
+ */
+DVZ_EXPORT bool dvz_panel_coord_transform(const DvzPanel* panel, DvzCoordTransformDesc* out);
+
+
+/**
+ * Apply the projection of a descriptor to points, in float64.
+ *
+ * This is Stage A of the panel chain, on scaled values and before the affine fit: POLAR maps
+ * (theta, r) to `(rho cos theta, rho sin theta)` with `rho = r - r_origin` (a NaN r_origin is
+ * read as 0 here) and does not apply theta_offset or theta_direction. Points with `rho < 0`,
+ * `|theta| > 1e6` or non-finite input map to NaN. NONE copies. `in_xy` and `out_xy` may alias.
+ *
+ * @param desc projection descriptor
+ * @param count number of points
+ * @param in_xy input points, 2 doubles each
+ * @param out_xy output points, 2 doubles each
+ * @return DVZ_OK on success, DVZ_ERROR on an invalid descriptor or NULL arrays
+ */
+DVZ_EXPORT DvzResult dvz_coord_transform_forward(
+    const DvzCoordTransformDesc* desc, uint64_t count, const double* in_xy, double* out_xy);
+
+
+/**
+ * Invert the projection of a descriptor, in float64.
+ *
+ * POLAR returns `theta = atan2(v, u)` in (-pi, pi] and `r = hypot(u, v) + r_origin` (a NaN
+ * r_origin is read as 0); the pole returns theta 0. Panel read-out instead reports theta in
+ * `[theta_min, theta_min + 2 pi)` of the angle domain. `in_xy` and `out_xy` may alias.
+ *
+ * @param desc projection descriptor
+ * @param count number of points
+ * @param in_xy input projected points, 2 doubles each
+ * @param out_xy output (theta, r) points, 2 doubles each
+ * @return DVZ_OK on success, DVZ_ERROR on an invalid descriptor or NULL arrays
+ */
+DVZ_EXPORT DvzResult dvz_coord_transform_inverse(
+    const DvzCoordTransformDesc* desc, uint64_t count, const double* in_xy, double* out_xy);
+
+
+/**
  * Return a panel-owned axis, creating its geometry visual on first use.
+ *
+ * Refused (NULL) on a panel with a coordinate projection.
  *
  * @param panel the panel
  * @param dim axis dimension

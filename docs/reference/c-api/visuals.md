@@ -609,7 +609,7 @@ _Declared in `include/datoviz/scene/plot.h`:250._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:451._
+    _Declared in `include/datoviz/scene/types.h`:452._
 
 ## Bars { #bars }
 
@@ -749,7 +749,7 @@ _Declared in `include/datoviz/scene/plot.h`:181._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:436._
+    _Declared in `include/datoviz/scene/types.h`:437._
 
 <a id="type-dvzbarsorientation"></a>
 
@@ -762,7 +762,7 @@ _Declared in `include/datoviz/scene/plot.h`:181._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:429._
+    _Declared in `include/datoviz/scene/types.h`:430._
 
 ## Bezier { #bezier }
 
@@ -817,7 +817,7 @@ void dvz_composite_destroy(
 | --- | --- | --- |
 | `composite` | [`DvzComposite`](visuals.md#type-dvzcomposite) * | the composite |
 
-_Declared in `include/datoviz/scene.h`:4438._
+_Declared in `include/datoviz/scene.h`:4721._
 
 #### `dvz_composite_visual()` { #dvz_composite_visual .dvz-api-function }
 
@@ -838,7 +838,7 @@ DvzVisual * dvz_composite_visual(
 | `composite` | [`DvzComposite`](visuals.md#type-dvzcomposite) * | the composite |
 | `role` | `const` `char` * | role name |
 
-_Declared in `include/datoviz/scene.h`:4472._
+_Declared in `include/datoviz/scene.h`:4755._
 
 #### `dvz_composite_visual_at()` { #dvz_composite_visual_at .dvz-api-function }
 
@@ -857,7 +857,7 @@ DvzVisual * dvz_composite_visual_at(
 | `composite` | [`DvzComposite`](visuals.md#type-dvzcomposite) * | the composite |
 | `index` | `uint32_t` | role index |
 
-_Declared in `include/datoviz/scene.h`:4457._
+_Declared in `include/datoviz/scene.h`:4740._
 
 #### `dvz_composite_visual_count()` { #dvz_composite_visual_count .dvz-api-function }
 
@@ -874,7 +874,7 @@ uint32_t dvz_composite_visual_count(
 | return | `uint32_t` | generated visual count |
 | `composite` | `const` [`DvzComposite`](visuals.md#type-dvzcomposite) * | the composite |
 
-_Declared in `include/datoviz/scene.h`:4447._
+_Declared in `include/datoviz/scene.h`:4730._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -904,7 +904,7 @@ DvzDepthCueDesc dvz_depth_cue_desc(void);
 | --- | --- | --- |
 | return | [`DvzDepthCueDesc`](visuals.md#type-dvzdepthcuedesc) | depth-cue descriptor |
 
-_Declared in `include/datoviz/scene.h`:3385._
+_Declared in `include/datoviz/scene.h`:3668._
 
 #### `dvz_visual_set_depth_cue()` { #dvz_visual_set_depth_cue .dvz-api-function }
 
@@ -925,7 +925,7 @@ DvzResult dvz_visual_set_depth_cue(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `desc` | `const` [`DvzDepthCueDesc`](visuals.md#type-dvzdepthcuedesc) * | the depth-cue descriptor, or NULL to disable depth cueing |
 
-_Declared in `include/datoviz/scene.h`:3400._
+_Declared in `include/datoviz/scene.h`:3683._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -948,7 +948,7 @@ _Declared in `include/datoviz/scene.h`:3400._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1336._
+    _Declared in `include/datoviz/scene/types.h`:1414._
 
 <a id="type-dvzdepthcuefalloff"></a>
 
@@ -961,7 +961,7 @@ _Declared in `include/datoviz/scene.h`:3400._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:530._
+    _Declared in `include/datoviz/scene/enums.h`:554._
 
 <a id="type-dvzdepthcuemetric"></a>
 
@@ -975,7 +975,7 @@ _Declared in `include/datoviz/scene.h`:3400._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:522._
+    _Declared in `include/datoviz/scene/enums.h`:546._
 
 <a id="type-dvzdepthcuemode"></a>
 
@@ -990,7 +990,7 @@ _Declared in `include/datoviz/scene.h`:3400._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:513._
+    _Declared in `include/datoviz/scene/enums.h`:537._
 
 ## Geometry { #geometry }
 
@@ -2065,7 +2065,7 @@ DvzVisual * dvz_glyph(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | variant flags |
 
-_Declared in `include/datoviz/scene.h`:4795._
+_Declared in `include/datoviz/scene.h`:5078._
 
 #### `dvz_glyph_set_atlas()` { #dvz_glyph_set_atlas .dvz-api-function }
 
@@ -2086,7 +2086,7 @@ DvzResult dvz_glyph_set_atlas(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the glyph visual |
 | `atlas` | `const` [`DvzTextAtlas`](scene.md#type-dvztextatlas) * | the text atlas |
 
-_Declared in `include/datoviz/scene.h`:4808._
+_Declared in `include/datoviz/scene.h`:5091._
 
 ## Graph { #graph }
 
@@ -2111,7 +2111,7 @@ DvzGraph * dvz_graph(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | reserved graph flags |
 
-_Declared in `include/datoviz/scene.h`:3854._
+_Declared in `include/datoviz/scene.h`:4137._
 
 #### `dvz_graph_composite()` { #dvz_graph_composite .dvz-api-function }
 
@@ -2132,7 +2132,7 @@ DvzComposite * dvz_graph_composite(
 | `graph` | [`DvzGraph`](visuals.md#type-dvzgraph) * | the source graph |
 | `flags` | `uint32_t` | reserved composite flags |
 
-_Declared in `include/datoviz/scene.h`:4051._
+_Declared in `include/datoviz/scene.h`:4334._
 
 #### `dvz_graph_destroy()` { #dvz_graph_destroy .dvz-api-function }
 
@@ -2148,7 +2148,7 @@ void dvz_graph_destroy(
 | --- | --- | --- |
 | `graph` | [`DvzGraph`](visuals.md#type-dvzgraph) * | the graph |
 
-_Declared in `include/datoviz/scene.h`:3862._
+_Declared in `include/datoviz/scene.h`:4145._
 
 #### `dvz_graph_edge_style()` { #dvz_graph_edge_style .dvz-api-function }
 
@@ -2162,7 +2162,7 @@ DvzGraphEdgeStyle dvz_graph_edge_style(void);
 | --- | --- | --- |
 | return | [`DvzGraphEdgeStyle`](visuals.md#type-dvzgraphedgestyle) | default graph edge style |
 
-_Declared in `include/datoviz/scene.h`:3870._
+_Declared in `include/datoviz/scene.h`:4153._
 
 #### `dvz_graph_set_edge_colors()` { #dvz_graph_set_edge_colors .dvz-api-function }
 
@@ -2185,7 +2185,7 @@ DvzResult dvz_graph_set_edge_colors(
 | `edge_count` | `uint32_t` | number of edges |
 | `colors` | `const` [`DvzColor`](runtime-utilities.md#type-dvzcolor) * | borrowed RGBA colors |
 
-_Declared in `include/datoviz/scene.h`:4024._
+_Declared in `include/datoviz/scene.h`:4307._
 
 #### `dvz_graph_set_edge_controls()` { #dvz_graph_set_edge_controls .dvz-api-function }
 
@@ -2212,7 +2212,7 @@ DvzResult dvz_graph_set_edge_controls(
 | `control0` | `const` [`dvec3`](runtime-math.md#type-dvec3) * | borrowed first control point array |
 | `control1` | `const` [`dvec3`](runtime-math.md#type-dvec3) * | borrowed second control point array |
 
-_Declared in `include/datoviz/scene.h`:3981._
+_Declared in `include/datoviz/scene.h`:4264._
 
 #### `dvz_graph_set_edge_count()` { #dvz_graph_set_edge_count .dvz-api-function }
 
@@ -2233,7 +2233,7 @@ DvzResult dvz_graph_set_edge_count(
 | `graph` | [`DvzGraph`](visuals.md#type-dvzgraph) * | the graph |
 | `edge_count` | `uint32_t` | number of edges |
 
-_Declared in `include/datoviz/scene.h`:3908._
+_Declared in `include/datoviz/scene.h`:4191._
 
 #### `dvz_graph_set_edge_endpoints()` { #dvz_graph_set_edge_endpoints .dvz-api-function }
 
@@ -2258,7 +2258,7 @@ DvzResult dvz_graph_set_edge_endpoints(
 | `edge_count` | `uint32_t` | number of edges |
 | `endpoints` | `const` `uint32_t` * | borrowed packed endpoint array: source0, target0, source1, target1, ... |
 
-_Declared in `include/datoviz/scene.h`:3923._
+_Declared in `include/datoviz/scene.h`:4206._
 
 #### `dvz_graph_set_edge_ids()` { #dvz_graph_set_edge_ids .dvz-api-function }
 
@@ -2281,7 +2281,7 @@ DvzResult dvz_graph_set_edge_ids(
 | `edge_count` | `uint32_t` | number of edges |
 | `ids` | `const` `uint64_t` * | borrowed user-id array |
 
-_Declared in `include/datoviz/scene.h`:3951._
+_Declared in `include/datoviz/scene.h`:4234._
 
 #### `dvz_graph_set_edge_style()` { #dvz_graph_set_edge_style .dvz-api-function }
 
@@ -2302,7 +2302,7 @@ DvzResult dvz_graph_set_edge_style(
 | `graph` | [`DvzGraph`](visuals.md#type-dvzgraph) * | the graph |
 | `style` | `const` [`DvzGraphEdgeStyle`](visuals.md#type-dvzgraphedgestyle) * | edge style descriptor |
 
-_Declared in `include/datoviz/scene.h`:3966._
+_Declared in `include/datoviz/scene.h`:4249._
 
 #### `dvz_graph_set_edge_widths()` { #dvz_graph_set_edge_widths .dvz-api-function }
 
@@ -2325,7 +2325,7 @@ DvzResult dvz_graph_set_edge_widths(
 | `edge_count` | `uint32_t` | number of edges |
 | `widths` | `const` `float` * | borrowed edge widths |
 
-_Declared in `include/datoviz/scene.h`:4038._
+_Declared in `include/datoviz/scene.h`:4321._
 
 #### `dvz_graph_set_node_colors()` { #dvz_graph_set_node_colors .dvz-api-function }
 
@@ -2348,7 +2348,7 @@ DvzResult dvz_graph_set_node_colors(
 | `node_count` | `uint32_t` | number of nodes |
 | `colors` | `const` [`DvzColor`](runtime-utilities.md#type-dvzcolor) * | borrowed RGBA colors |
 
-_Declared in `include/datoviz/scene.h`:3996._
+_Declared in `include/datoviz/scene.h`:4279._
 
 #### `dvz_graph_set_node_count()` { #dvz_graph_set_node_count .dvz-api-function }
 
@@ -2369,7 +2369,7 @@ DvzResult dvz_graph_set_node_count(
 | `graph` | [`DvzGraph`](visuals.md#type-dvzgraph) * | the graph |
 | `node_count` | `uint32_t` | number of nodes |
 
-_Declared in `include/datoviz/scene.h`:3883._
+_Declared in `include/datoviz/scene.h`:4166._
 
 #### `dvz_graph_set_node_ids()` { #dvz_graph_set_node_ids .dvz-api-function }
 
@@ -2392,7 +2392,7 @@ DvzResult dvz_graph_set_node_ids(
 | `node_count` | `uint32_t` | number of nodes |
 | `ids` | `const` `uint64_t` * | borrowed user-id array |
 
-_Declared in `include/datoviz/scene.h`:3937._
+_Declared in `include/datoviz/scene.h`:4220._
 
 #### `dvz_graph_set_node_positions()` { #dvz_graph_set_node_positions .dvz-api-function }
 
@@ -2415,7 +2415,7 @@ DvzResult dvz_graph_set_node_positions(
 | `node_count` | `uint32_t` | number of node positions to update |
 | `positions` | `const` [`dvec3`](runtime-math.md#type-dvec3) * | borrowed node positions |
 
-_Declared in `include/datoviz/scene.h`:3895._
+_Declared in `include/datoviz/scene.h`:4178._
 
 #### `dvz_graph_set_node_sizes()` { #dvz_graph_set_node_sizes .dvz-api-function }
 
@@ -2438,7 +2438,7 @@ DvzResult dvz_graph_set_node_sizes(
 | `node_count` | `uint32_t` | number of nodes |
 | `sizes` | `const` `float` * | borrowed node sizes |
 
-_Declared in `include/datoviz/scene.h`:4010._
+_Declared in `include/datoviz/scene.h`:4293._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -2464,7 +2464,7 @@ _Declared in `include/datoviz/scene.h`:4010._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:435._
+    _Declared in `include/datoviz/scene/enums.h`:459._
 
 <a id="type-dvzgraphedgestyle"></a>
 
@@ -2484,7 +2484,7 @@ _Declared in `include/datoviz/scene.h`:4010._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1221._
+    _Declared in `include/datoviz/scene/types.h`:1299._
 
 ## Image { #image }
 
@@ -2509,7 +2509,7 @@ DvzVisual * dvz_image(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | variant flags |
 
-_Declared in `include/datoviz/scene.h`:4644._
+_Declared in `include/datoviz/scene.h`:4927._
 
 #### `dvz_image_set_sampling()` { #dvz_image_set_sampling .dvz-api-function }
 
@@ -2530,7 +2530,7 @@ DvzResult dvz_image_set_sampling(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the image visual |
 | `sampling` | [`DvzImageSampling`](visuals.md#type-dvzimagesampling) | the image sampler filter mode |
 
-_Declared in `include/datoviz/scene.h`:4663._
+_Declared in `include/datoviz/scene.h`:4946._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -2546,7 +2546,7 @@ _Declared in `include/datoviz/scene.h`:4663._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:537._
+    _Declared in `include/datoviz/scene/enums.h`:561._
 
 ## Labels { #labels }
 
@@ -2571,7 +2571,7 @@ DvzVisual * dvz_labels(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | variant flags |
 
-_Declared in `include/datoviz/scene.h`:4678._
+_Declared in `include/datoviz/scene.h`:4961._
 
 #### `dvz_labels_clear_selected()` { #dvz_labels_clear_selected .dvz-api-function }
 
@@ -2588,7 +2588,7 @@ DvzResult dvz_labels_clear_selected(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | 0 on success, -1 on error |
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the labels visual |
 
-_Declared in `include/datoviz/scene.h`:4717._
+_Declared in `include/datoviz/scene.h`:5000._
 
 #### `dvz_labels_set_background()` { #dvz_labels_set_background .dvz-api-function }
 
@@ -2607,7 +2607,7 @@ DvzResult dvz_labels_set_background(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the labels visual |
 | `label_id` | [`DvzCategoryId`](scene.md#type-dvzcategoryid) | background label ID |
 
-_Declared in `include/datoviz/scene.h`:4698._
+_Declared in `include/datoviz/scene.h`:4981._
 
 #### `dvz_labels_set_boundary()` { #dvz_labels_set_boundary .dvz-api-function }
 
@@ -2630,7 +2630,7 @@ DvzResult dvz_labels_set_boundary(
 | `width_px` | `float` | boundary width in pixels |
 | `color` | [`DvzColor`](runtime-utilities.md#type-dvzcolor) | boundary color |
 
-_Declared in `include/datoviz/scene.h`:4742._
+_Declared in `include/datoviz/scene.h`:5025._
 
 #### `dvz_labels_set_fallback_seed()` { #dvz_labels_set_fallback_seed .dvz-api-function }
 
@@ -2649,7 +2649,7 @@ DvzResult dvz_labels_set_fallback_seed(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the labels visual |
 | `seed` | `uint32_t` | fallback-color seed |
 
-_Declared in `include/datoviz/scene.h`:4752._
+_Declared in `include/datoviz/scene.h`:5035._
 
 #### `dvz_labels_set_hidden()` { #dvz_labels_set_hidden .dvz-api-function }
 
@@ -2670,7 +2670,7 @@ DvzResult dvz_labels_set_hidden(
 | `ids` | `const` [`DvzCategoryId`](scene.md#type-dvzcategoryid) * | hidden label IDs, or NULL when count is 0 |
 | `count` | `uint32_t` | hidden label ID count |
 
-_Declared in `include/datoviz/scene.h`:4729._
+_Declared in `include/datoviz/scene.h`:5012._
 
 #### `dvz_labels_set_opacity()` { #dvz_labels_set_opacity .dvz-api-function }
 
@@ -2689,7 +2689,7 @@ DvzResult dvz_labels_set_opacity(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the labels visual |
 | `opacity` | `float` | opacity multiplier in [0, 1] |
 
-_Declared in `include/datoviz/scene.h`:4688._
+_Declared in `include/datoviz/scene.h`:4971._
 
 #### `dvz_labels_set_selected()` { #dvz_labels_set_selected .dvz-api-function }
 
@@ -2708,7 +2708,7 @@ DvzResult dvz_labels_set_selected(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the labels visual |
 | `label_id` | [`DvzCategoryId`](scene.md#type-dvzcategoryid) | selected label ID |
 
-_Declared in `include/datoviz/scene.h`:4708._
+_Declared in `include/datoviz/scene.h`:4991._
 
 #### `dvz_labels_set_slice_axis()` { #dvz_labels_set_slice_axis .dvz-api-function }
 
@@ -2727,7 +2727,7 @@ DvzResult dvz_labels_set_slice_axis(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the labels visual |
 | `axis` | [`DvzVolumeAxis`](visuals.md#type-dvzvolumeaxis) | slice axis |
 
-_Declared in `include/datoviz/scene.h`:4762._
+_Declared in `include/datoviz/scene.h`:5045._
 
 #### `dvz_labels_set_slice_position()` { #dvz_labels_set_slice_position .dvz-api-function }
 
@@ -2746,7 +2746,7 @@ DvzResult dvz_labels_set_slice_position(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the labels visual |
 | `position` | `double` | normalized slice position in [0, 1] |
 
-_Declared in `include/datoviz/scene.h`:4772._
+_Declared in `include/datoviz/scene.h`:5055._
 
 #### `dvz_labels_state()` { #dvz_labels_state .dvz-api-function }
 
@@ -2763,7 +2763,7 @@ const DvzLabelsState * dvz_labels_state(
 | return | `const` [`DvzLabelsState`](visuals.md#type-dvzlabelsstate) * | the labels state, or NULL on error |
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the labels visual |
 
-_Declared in `include/datoviz/scene.h`:4781._
+_Declared in `include/datoviz/scene.h`:5064._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -2789,7 +2789,7 @@ _Declared in `include/datoviz/scene.h`:4781._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1423._
+    _Declared in `include/datoviz/scene/types.h`:1501._
 
 ## Limb { #limb }
 
@@ -2808,7 +2808,7 @@ _Declared in `include/datoviz/scene.h`:4781._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1311._
+    _Declared in `include/datoviz/scene/types.h`:1389._
 
 ## Marker { #marker }
 
@@ -2833,7 +2833,7 @@ DvzVisual * dvz_marker(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | variant flags |
 
-_Declared in `include/datoviz/scene.h`:3660._
+_Declared in `include/datoviz/scene.h`:3943._
 
 #### `dvz_marker_set_style()` { #dvz_marker_set_style .dvz-api-function }
 
@@ -2854,7 +2854,7 @@ DvzResult dvz_marker_set_style(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the marker visual |
 | `style` | `const` [`DvzMarkerStyle`](visuals.md#type-dvzmarkerstyle) * | the marker style descriptor, or NULL to restore defaults |
 
-_Declared in `include/datoviz/scene.h`:3593._
+_Declared in `include/datoviz/scene.h`:3876._
 
 #### `dvz_marker_set_symbol()` { #dvz_marker_set_symbol .dvz-api-function }
 
@@ -2875,7 +2875,7 @@ DvzResult dvz_marker_set_symbol(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the marker visual |
 | `builtin` | [`DvzSymbolBuiltin`](visuals.md#type-dvzsymbolbuiltin) | the built-in symbol |
 
-_Declared in `include/datoviz/scene.h`:3567._
+_Declared in `include/datoviz/scene.h`:3850._
 
 #### `dvz_marker_set_symbols()` { #dvz_marker_set_symbols .dvz-api-function }
 
@@ -2896,7 +2896,7 @@ DvzResult dvz_marker_set_symbols(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the marker visual |
 | `symbols` | `const` [`DvzSymbolSet`](visuals.md#type-dvzsymbolset) * | the symbol set, or NULL to clear the binding |
 
-_Declared in `include/datoviz/scene.h`:3554._
+_Declared in `include/datoviz/scene.h`:3837._
 
 #### `dvz_marker_style()` { #dvz_marker_style .dvz-api-function }
 
@@ -2912,7 +2912,7 @@ DvzMarkerStyle dvz_marker_style(void);
 | --- | --- | --- |
 | return | [`DvzMarkerStyle`](visuals.md#type-dvzmarkerstyle) | default marker style descriptor |
 
-_Declared in `include/datoviz/scene.h`:3579._
+_Declared in `include/datoviz/scene.h`:3862._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -2946,7 +2946,7 @@ _Declared in `include/datoviz/scene.h`:3579._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:443._
+    _Declared in `include/datoviz/scene/enums.h`:467._
 
 <a id="type-dvzmarkerstyle"></a>
 
@@ -2962,7 +2962,7 @@ _Declared in `include/datoviz/scene.h`:3579._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1363._
+    _Declared in `include/datoviz/scene/types.h`:1441._
 
 ## Materials { #materials }
 
@@ -2982,7 +2982,7 @@ DvzMaterialDesc dvz_limb_material_desc(void);
 | --- | --- | --- |
 | return | [`DvzMaterialDesc`](visuals.md#type-dvzmaterialdesc) | default limb material descriptor |
 
-_Declared in `include/datoviz/scene.h`:3360._
+_Declared in `include/datoviz/scene.h`:3643._
 
 #### `dvz_material_desc()` { #dvz_material_desc .dvz-api-function }
 
@@ -2998,7 +2998,7 @@ DvzMaterialDesc dvz_material_desc(void);
 | --- | --- | --- |
 | return | [`DvzMaterialDesc`](visuals.md#type-dvzmaterialdesc) | default material descriptor |
 
-_Declared in `include/datoviz/scene.h`:3322._
+_Declared in `include/datoviz/scene.h`:3605._
 
 #### `dvz_phong_material_desc()` { #dvz_phong_material_desc .dvz-api-function }
 
@@ -3014,7 +3014,7 @@ DvzMaterialDesc dvz_phong_material_desc(void);
 | --- | --- | --- |
 | return | [`DvzMaterialDesc`](visuals.md#type-dvzmaterialdesc) | default Phong material descriptor |
 
-_Declared in `include/datoviz/scene.h`:3333._
+_Declared in `include/datoviz/scene.h`:3616._
 
 #### `dvz_standard_material_desc()` { #dvz_standard_material_desc .dvz-api-function }
 
@@ -3030,7 +3030,7 @@ DvzMaterialDesc dvz_standard_material_desc(void);
 | --- | --- | --- |
 | return | [`DvzMaterialDesc`](visuals.md#type-dvzmaterialdesc) | default standard material descriptor |
 
-_Declared in `include/datoviz/scene.h`:3349._
+_Declared in `include/datoviz/scene.h`:3632._
 
 #### `dvz_visual_set_material()` { #dvz_visual_set_material .dvz-api-function }
 
@@ -3051,7 +3051,7 @@ DvzResult dvz_visual_set_material(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `desc` | `const` [`DvzMaterialDesc`](visuals.md#type-dvzmaterialdesc) * | the material descriptor, or NULL to restore defaults |
 
-_Declared in `include/datoviz/scene.h`:3377._
+_Declared in `include/datoviz/scene.h`:3660._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -3073,7 +3073,7 @@ _Declared in `include/datoviz/scene.h`:3377._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1321._
+    _Declared in `include/datoviz/scene/types.h`:1399._
 
 <a id="type-dvzmaterialmodel"></a>
 
@@ -3089,7 +3089,7 @@ _Declared in `include/datoviz/scene.h`:3377._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:314._
+    _Declared in `include/datoviz/scene/enums.h`:338._
 
 <a id="type-dvzphongmaterial"></a>
 
@@ -3104,7 +3104,7 @@ _Declared in `include/datoviz/scene.h`:3377._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1290._
+    _Declared in `include/datoviz/scene/types.h`:1368._
 
 <a id="type-dvzstandardmaterial"></a>
 
@@ -3120,7 +3120,7 @@ _Declared in `include/datoviz/scene.h`:3377._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1300._
+    _Declared in `include/datoviz/scene/types.h`:1378._
 
 ## Mesh { #mesh }
 
@@ -3145,7 +3145,7 @@ DvzVisual * dvz_mesh(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | variant flags |
 
-_Declared in `include/datoviz/scene.h`:3806._
+_Declared in `include/datoviz/scene.h`:4089._
 
 #### `dvz_mesh_set_fragment_clip()` { #dvz_mesh_set_fragment_clip .dvz-api-function }
 
@@ -3170,7 +3170,7 @@ DvzResult dvz_mesh_set_fragment_clip(
 | `clip` | `const` [`vec2`](runtime-math.md#type-vec2) * | copied float32 [vertex_count,2] values, or NULL to clear |
 | `vertex_count` | `uint32_t` | exact position count, or zero when clearing |
 
-_Declared in `include/datoviz/scene.h`:3827._
+_Declared in `include/datoviz/scene.h`:4110._
 
 #### `dvz_mesh_set_geometry()` { #dvz_mesh_set_geometry .dvz-api-function }
 
@@ -3191,7 +3191,7 @@ DvzResult dvz_mesh_set_geometry(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the mesh visual |
 | `geometry` | `const` [`DvzGeometry`](visuals.md#type-dvzgeometry) * | the CPU geometry object |
 
-_Declared in `include/datoviz/scene.h`:3840._
+_Declared in `include/datoviz/scene.h`:4123._
 
 ## Path { #path }
 
@@ -3216,7 +3216,7 @@ DvzVisual * dvz_path(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | variant flags |
 
-_Declared in `include/datoviz/scene.h`:4486._
+_Declared in `include/datoviz/scene.h`:4769._
 
 #### `dvz_path_line_mode()` { #dvz_path_line_mode .dvz-api-function }
 
@@ -3233,7 +3233,7 @@ DvzPathLineMode dvz_path_line_mode(
 | return | [`DvzPathLineMode`](visuals.md#type-dvzpathlinemode) | the requested mode, or `DVZ_PATH_LINE_STROKED` for an invalid visual |
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the path visual |
 
-_Declared in `include/datoviz/scene.h`:4611._
+_Declared in `include/datoviz/scene.h`:4894._
 
 #### `dvz_path_set_caps()` { #dvz_path_set_caps .dvz-api-function }
 
@@ -3256,7 +3256,7 @@ DvzResult dvz_path_set_caps(
 | `start_cap` | [`DvzSegmentCap`](visuals.md#type-dvzsegmentcap) | cap applied to each open subpath start |
 | `end_cap` | [`DvzSegmentCap`](visuals.md#type-dvzsegmentcap) | cap applied to each open subpath end |
 
-_Declared in `include/datoviz/scene.h`:4501._
+_Declared in `include/datoviz/scene.h`:4784._
 
 #### `dvz_path_set_dash()` { #dvz_path_set_dash .dvz-api-function }
 
@@ -3279,7 +3279,7 @@ DvzResult dvz_path_set_dash(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the path visual |
 | `dash` | `const` [`DvzStrokeDash`](visuals.md#type-dvzstrokedash) * | the dash pattern, or NULL or `count == 0` for a solid stroke |
 
-_Declared in `include/datoviz/scene.h`:4563._
+_Declared in `include/datoviz/scene.h`:4846._
 
 #### `dvz_path_set_endpoint_gaps()` { #dvz_path_set_endpoint_gaps .dvz-api-function }
 
@@ -3302,7 +3302,7 @@ DvzResult dvz_path_set_endpoint_gaps(
 | `start_px` | `float` | start disk radius in logical pixels |
 | `end_px` | `float` | end disk radius in logical pixels |
 
-_Declared in `include/datoviz/scene.h`:4517._
+_Declared in `include/datoviz/scene.h`:4800._
 
 #### `dvz_path_set_join()` { #dvz_path_set_join .dvz-api-function }
 
@@ -3325,7 +3325,7 @@ DvzResult dvz_path_set_join(
 | `join` | [`DvzPathJoin`](visuals.md#type-dvzpathjoin) | the path join style |
 | `miter_limit` | `float` | positive finite miter limit |
 
-_Declared in `include/datoviz/scene.h`:4533._
+_Declared in `include/datoviz/scene.h`:4816._
 
 #### `dvz_path_set_line_mode()` { #dvz_path_set_line_mode .dvz-api-function }
 
@@ -3348,7 +3348,7 @@ DvzResult dvz_path_set_line_mode(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the path visual |
 | `mode` | [`DvzPathLineMode`](visuals.md#type-dvzpathlinemode) | the requested line mode |
 
-_Declared in `include/datoviz/scene.h`:4602._
+_Declared in `include/datoviz/scene.h`:4885._
 
 #### `dvz_path_set_subpaths()` { #dvz_path_set_subpaths .dvz-api-function }
 
@@ -3371,7 +3371,7 @@ DvzResult dvz_path_set_subpaths(
 | `subpath_count` | `uint32_t` | number of subpaths |
 | `lengths` | `const` `uint32_t` * | point count for each subpath |
 
-_Declared in `include/datoviz/scene.h`:4577._
+_Declared in `include/datoviz/scene.h`:4860._
 
 #### `dvz_stroke_dash()` { #dvz_stroke_dash .dvz-api-function }
 
@@ -3385,7 +3385,7 @@ DvzStrokeDash dvz_stroke_dash(void);
 | --- | --- | --- |
 | return | [`DvzStrokeDash`](visuals.md#type-dvzstrokedash) | the solid dash descriptor |
 
-_Declared in `include/datoviz/scene.h`:4541._
+_Declared in `include/datoviz/scene.h`:4824._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -3401,7 +3401,7 @@ _Declared in `include/datoviz/scene.h`:4541._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:364._
+    _Declared in `include/datoviz/scene/enums.h`:388._
 
 <a id="type-dvzpathlinemode"></a>
 
@@ -3416,7 +3416,7 @@ _Declared in `include/datoviz/scene.h`:4541._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:373._
+    _Declared in `include/datoviz/scene/enums.h`:397._
 
 <a id="type-dvzpathlinereason"></a>
 
@@ -3448,7 +3448,7 @@ _Declared in `include/datoviz/scene.h`:4541._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:387._
+    _Declared in `include/datoviz/scene/enums.h`:411._
 
 <a id="type-dvzpathlinestatus"></a>
 
@@ -3477,7 +3477,7 @@ _Declared in `include/datoviz/scene.h`:4541._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:539._
+    _Declared in `include/datoviz/scene/types.h`:540._
 
 <a id="type-dvzpathlinestatusflags"></a>
 
@@ -3492,7 +3492,7 @@ _Declared in `include/datoviz/scene.h`:4541._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:414._
+    _Declared in `include/datoviz/scene/enums.h`:438._
 
 <a id="type-dvzstrokedash"></a>
 
@@ -3507,7 +3507,7 @@ _Declared in `include/datoviz/scene.h`:4541._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:950._
+    _Declared in `include/datoviz/scene/types.h`:999._
 
 ## Pixel { #pixel }
 
@@ -3532,7 +3532,7 @@ DvzVisual * dvz_pixel(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | variant flags |
 
-_Declared in `include/datoviz/scene.h`:3642._
+_Declared in `include/datoviz/scene.h`:3925._
 
 ## Point { #point }
 
@@ -3557,7 +3557,7 @@ DvzVisual * dvz_point(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | variant flags |
 
-_Declared in `include/datoviz/scene.h`:3613._
+_Declared in `include/datoviz/scene.h`:3896._
 
 #### `dvz_point_set_style()` { #dvz_point_set_style .dvz-api-function }
 
@@ -3578,7 +3578,7 @@ DvzResult dvz_point_set_style(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the point visual |
 | `desc` | `const` [`DvzPointStyleDesc`](visuals.md#type-dvzpointstyledesc) * | the point style descriptor, or NULL to restore defaults |
 
-_Declared in `include/datoviz/scene.h`:3426._
+_Declared in `include/datoviz/scene.h`:3709._
 
 #### `dvz_point_style_desc()` { #dvz_point_style_desc .dvz-api-function }
 
@@ -3594,7 +3594,7 @@ DvzPointStyleDesc dvz_point_style_desc(void);
 | --- | --- | --- |
 | return | [`DvzPointStyleDesc`](visuals.md#type-dvzpointstyledesc) | default point style descriptor |
 
-_Declared in `include/datoviz/scene.h`:3412._
+_Declared in `include/datoviz/scene.h`:3695._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -3612,7 +3612,7 @@ _Declared in `include/datoviz/scene.h`:3412._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1352._
+    _Declared in `include/datoviz/scene/types.h`:1430._
 
 ## Polygon { #polygon }
 
@@ -3637,7 +3637,7 @@ DvzPolygon * dvz_polygon(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | reserved polygon flags |
 
-_Declared in `include/datoviz/scene.h`:4063._
+_Declared in `include/datoviz/scene.h`:4346._
 
 #### `dvz_polygon_composite()` { #dvz_polygon_composite .dvz-api-function }
 
@@ -3656,7 +3656,7 @@ DvzComposite * dvz_polygon_composite(
 | `polygon` | [`DvzPolygon`](visuals.md#type-dvzpolygon) * | the source polygon |
 | `flags` | `uint32_t` | reserved composite flags |
 
-_Declared in `include/datoviz/scene.h`:4213._
+_Declared in `include/datoviz/scene.h`:4496._
 
 #### `dvz_polygon_composite_set_order()` { #dvz_polygon_composite_set_order .dvz-api-function }
 
@@ -3677,7 +3677,7 @@ DvzResult dvz_polygon_composite_set_order(
 | `composite` | [`DvzComposite`](visuals.md#type-dvzcomposite) * | polygon or polygon-set view |
 | `order` | [`DvzPolygonOrder`](visuals.md#type-dvzpolygonorder) | overlap composition order |
 
-_Declared in `include/datoviz/scene.h`:4429._
+_Declared in `include/datoviz/scene.h`:4712._
 
 #### `dvz_polygon_desc()` { #dvz_polygon_desc .dvz-api-function }
 
@@ -3709,7 +3709,7 @@ void dvz_polygon_destroy(
 | --- | --- | --- |
 | `polygon` | [`DvzPolygon`](visuals.md#type-dvzpolygon) * | the polygon |
 
-_Declared in `include/datoviz/scene.h`:4071._
+_Declared in `include/datoviz/scene.h`:4354._
 
 #### `dvz_polygon_set_fill_color()` { #dvz_polygon_set_fill_color .dvz-api-function }
 
@@ -3728,7 +3728,7 @@ DvzResult dvz_polygon_set_fill_color(
 | `polygon` | [`DvzPolygon`](visuals.md#type-dvzpolygon) * | the polygon |
 | `color` | `const` [`DvzColor`](runtime-utilities.md#type-dvzcolor) | RGBA fill color |
 
-_Declared in `include/datoviz/scene.h`:4159._
+_Declared in `include/datoviz/scene.h`:4442._
 
 #### `dvz_polygon_set_geometry()` { #dvz_polygon_set_geometry .dvz-api-function }
 
@@ -3747,7 +3747,7 @@ DvzResult dvz_polygon_set_geometry(
 | `polygon` | [`DvzPolygon`](visuals.md#type-dvzpolygon) * | the polygon |
 | `desc` | `const` [`DvzPolygonDesc`](visuals.md#type-dvzpolygondesc) * | borrowed polygon descriptor |
 
-_Declared in `include/datoviz/scene.h`:4089._
+_Declared in `include/datoviz/scene.h`:4372._
 
 #### `dvz_polygon_set_hole()` { #dvz_polygon_set_hole .dvz-api-function }
 
@@ -3772,7 +3772,7 @@ DvzResult dvz_polygon_set_hole(
 | `xy` | `const` [`dvec2`](runtime-math.md#type-dvec2) * | borrowed XY vertex array |
 | `count` | `uint32_t` | number of hole ring vertices |
 
-_Declared in `include/datoviz/scene.h`:4116._
+_Declared in `include/datoviz/scene.h`:4399._
 
 #### `dvz_polygon_set_id()` { #dvz_polygon_set_id .dvz-api-function }
 
@@ -3791,7 +3791,7 @@ DvzResult dvz_polygon_set_id(
 | `polygon` | [`DvzPolygon`](visuals.md#type-dvzpolygon) * | the polygon |
 | `id` | `uint64_t` | stable user id |
 
-_Declared in `include/datoviz/scene.h`:4126._
+_Declared in `include/datoviz/scene.h`:4409._
 
 #### `dvz_polygon_set_outer()` { #dvz_polygon_set_outer .dvz-api-function }
 
@@ -3812,7 +3812,7 @@ DvzResult dvz_polygon_set_outer(
 | `xy` | `const` [`dvec2`](runtime-math.md#type-dvec2) * | borrowed XY vertex array |
 | `count` | `uint32_t` | number of outer ring vertices |
 
-_Declared in `include/datoviz/scene.h`:4100._
+_Declared in `include/datoviz/scene.h`:4383._
 
 #### `dvz_polygon_set_stroke_caps()` { #dvz_polygon_set_stroke_caps .dvz-api-function }
 
@@ -3833,7 +3833,7 @@ DvzResult dvz_polygon_set_stroke_caps(
 | `start_cap` | [`DvzSegmentCap`](visuals.md#type-dvzsegmentcap) | cap applied to each ring start |
 | `end_cap` | [`DvzSegmentCap`](visuals.md#type-dvzsegmentcap) | cap applied to each ring end |
 
-_Declared in `include/datoviz/scene.h`:4191._
+_Declared in `include/datoviz/scene.h`:4474._
 
 #### `dvz_polygon_set_stroke_color()` { #dvz_polygon_set_stroke_color .dvz-api-function }
 
@@ -3852,7 +3852,7 @@ DvzResult dvz_polygon_set_stroke_color(
 | `polygon` | [`DvzPolygon`](visuals.md#type-dvzpolygon) * | the polygon |
 | `color` | `const` [`DvzColor`](runtime-utilities.md#type-dvzcolor) | RGBA stroke color |
 
-_Declared in `include/datoviz/scene.h`:4169._
+_Declared in `include/datoviz/scene.h`:4452._
 
 #### `dvz_polygon_set_stroke_join()` { #dvz_polygon_set_stroke_join .dvz-api-function }
 
@@ -3873,7 +3873,7 @@ DvzResult dvz_polygon_set_stroke_join(
 | `join` | [`DvzPathJoin`](visuals.md#type-dvzpathjoin) | join style |
 | `miter_limit` | `float` | positive finite miter limit |
 
-_Declared in `include/datoviz/scene.h`:4203._
+_Declared in `include/datoviz/scene.h`:4486._
 
 #### `dvz_polygon_set_stroke_width_px()` { #dvz_polygon_set_stroke_width_px .dvz-api-function }
 
@@ -3892,7 +3892,7 @@ DvzResult dvz_polygon_set_stroke_width_px(
 | `polygon` | [`DvzPolygon`](visuals.md#type-dvzpolygon) * | the polygon |
 | `width` | `float` | stroke width in pixels |
 
-_Declared in `include/datoviz/scene.h`:4179._
+_Declared in `include/datoviz/scene.h`:4462._
 
 #### `dvz_polygon_set_style()` { #dvz_polygon_set_style .dvz-api-function }
 
@@ -3913,7 +3913,7 @@ DvzResult dvz_polygon_set_style(
 | `polygon` | [`DvzPolygon`](visuals.md#type-dvzpolygon) * | the polygon |
 | `style` | `const` [`DvzPolygonStyle`](visuals.md#type-dvzpolygonstyle) * | polygon style descriptor |
 
-_Declared in `include/datoviz/scene.h`:4149._
+_Declared in `include/datoviz/scene.h`:4432._
 
 #### `dvz_polygon_set_visible()` { #dvz_polygon_set_visible .dvz-api-function }
 
@@ -3932,7 +3932,7 @@ DvzResult dvz_polygon_set_visible(
 | `polygon` | [`DvzPolygon`](visuals.md#type-dvzpolygon) * | the polygon |
 | `visible` | `_Bool` | whether the polygon should render |
 
-_Declared in `include/datoviz/scene.h`:4136._
+_Declared in `include/datoviz/scene.h`:4419._
 
 #### `dvz_polygon_style()` { #dvz_polygon_style .dvz-api-function }
 
@@ -3946,7 +3946,7 @@ DvzPolygonStyle dvz_polygon_style(void);
 | --- | --- | --- |
 | return | [`DvzPolygonStyle`](visuals.md#type-dvzpolygonstyle) | default polygon style |
 
-_Declared in `include/datoviz/scene.h`:4079._
+_Declared in `include/datoviz/scene.h`:4362._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -3987,7 +3987,7 @@ _Declared in `include/datoviz/scene.h`:4079._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:428._
+    _Declared in `include/datoviz/scene/enums.h`:452._
 
 <a id="type-dvzpolygonring"></a>
 
@@ -4021,7 +4021,7 @@ _Declared in `include/datoviz/scene.h`:4079._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1205._
+    _Declared in `include/datoviz/scene/types.h`:1283._
 
 ## Polygons { #polygons }
 
@@ -4046,7 +4046,7 @@ DvzPolygons * dvz_polygons(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | reserved polygon-set flags |
 
-_Declared in `include/datoviz/scene.h`:4226._
+_Declared in `include/datoviz/scene.h`:4509._
 
 #### `dvz_polygons_add_region()` { #dvz_polygons_add_region .dvz-api-function }
 
@@ -4065,7 +4065,7 @@ uint32_t dvz_polygons_add_region(
 | `set` | [`DvzPolygons`](visuals.md#type-dvzpolygons) * | the polygon set |
 | `desc` | `const` [`DvzPolygonDesc`](visuals.md#type-dvzpolygondesc) * | borrowed polygon descriptor |
 
-_Declared in `include/datoviz/scene.h`:4244._
+_Declared in `include/datoviz/scene.h`:4527._
 
 #### `dvz_polygons_composite()` { #dvz_polygons_composite .dvz-api-function }
 
@@ -4084,7 +4084,7 @@ DvzComposite * dvz_polygons_composite(
 | `set` | [`DvzPolygons`](visuals.md#type-dvzpolygons) * | the polygon set |
 | `flags` | `uint32_t` | reserved composite flags |
 
-_Declared in `include/datoviz/scene.h`:4415._
+_Declared in `include/datoviz/scene.h`:4698._
 
 #### `dvz_polygons_destroy()` { #dvz_polygons_destroy .dvz-api-function }
 
@@ -4100,7 +4100,7 @@ void dvz_polygons_destroy(
 | --- | --- | --- |
 | `set` | [`DvzPolygons`](visuals.md#type-dvzpolygons) * | the polygon set |
 
-_Declared in `include/datoviz/scene.h`:4234._
+_Declared in `include/datoviz/scene.h`:4517._
 
 #### `dvz_polygons_set_region_fill_color()` { #dvz_polygons_set_region_fill_color .dvz-api-function }
 
@@ -4121,7 +4121,7 @@ DvzResult dvz_polygons_set_region_fill_color(
 | `polygon_index` | `uint32_t` | polygon index |
 | `color` | `const` [`DvzColor`](runtime-utilities.md#type-dvzcolor) | RGBA fill color |
 
-_Declared in `include/datoviz/scene.h`:4317._
+_Declared in `include/datoviz/scene.h`:4600._
 
 #### `dvz_polygons_set_region_fill_colors()` { #dvz_polygons_set_region_fill_colors .dvz-api-function }
 
@@ -4144,7 +4144,7 @@ DvzResult dvz_polygons_set_region_fill_colors(
 | `polygon_count` | `uint32_t` | number of regions to update |
 | `colors` | `const` [`DvzColor`](runtime-utilities.md#type-dvzcolor) * | RGBA fill colors |
 
-_Declared in `include/datoviz/scene.h`:4330._
+_Declared in `include/datoviz/scene.h`:4613._
 
 #### `dvz_polygons_set_region_geometry()` { #dvz_polygons_set_region_geometry .dvz-api-function }
 
@@ -4165,7 +4165,7 @@ DvzResult dvz_polygons_set_region_geometry(
 | `polygon_index` | `uint32_t` | polygon index |
 | `desc` | `const` [`DvzPolygonDesc`](visuals.md#type-dvzpolygondesc) * | borrowed polygon descriptor |
 
-_Declared in `include/datoviz/scene.h`:4255._
+_Declared in `include/datoviz/scene.h`:4538._
 
 #### `dvz_polygons_set_region_id()` { #dvz_polygons_set_region_id .dvz-api-function }
 
@@ -4186,7 +4186,7 @@ DvzResult dvz_polygons_set_region_id(
 | `polygon_index` | `uint32_t` | polygon index |
 | `id` | `uint64_t` | stable user id |
 
-_Declared in `include/datoviz/scene.h`:4268._
+_Declared in `include/datoviz/scene.h`:4551._
 
 #### `dvz_polygons_set_region_ids()` { #dvz_polygons_set_region_ids .dvz-api-function }
 
@@ -4209,7 +4209,7 @@ DvzResult dvz_polygons_set_region_ids(
 | `polygon_count` | `uint32_t` | number of regions to update |
 | `ids` | `const` `uint64_t` * | borrowed stable user id array |
 
-_Declared in `include/datoviz/scene.h`:4280._
+_Declared in `include/datoviz/scene.h`:4563._
 
 #### `dvz_polygons_set_region_stroke_color()` { #dvz_polygons_set_region_stroke_color .dvz-api-function }
 
@@ -4230,7 +4230,7 @@ DvzResult dvz_polygons_set_region_stroke_color(
 | `polygon_index` | `uint32_t` | polygon index |
 | `color` | `const` [`DvzColor`](runtime-utilities.md#type-dvzcolor) | RGBA stroke color |
 
-_Declared in `include/datoviz/scene.h`:4342._
+_Declared in `include/datoviz/scene.h`:4625._
 
 #### `dvz_polygons_set_region_stroke_colors()` { #dvz_polygons_set_region_stroke_colors .dvz-api-function }
 
@@ -4253,7 +4253,7 @@ DvzResult dvz_polygons_set_region_stroke_colors(
 | `polygon_count` | `uint32_t` | number of regions to update |
 | `colors` | `const` [`DvzColor`](runtime-utilities.md#type-dvzcolor) * | RGBA stroke colors |
 
-_Declared in `include/datoviz/scene.h`:4355._
+_Declared in `include/datoviz/scene.h`:4638._
 
 #### `dvz_polygons_set_region_stroke_width_px()` { #dvz_polygons_set_region_stroke_width_px .dvz-api-function }
 
@@ -4274,7 +4274,7 @@ DvzResult dvz_polygons_set_region_stroke_width_px(
 | `polygon_index` | `uint32_t` | polygon index |
 | `width` | `float` | stroke width in pixels |
 
-_Declared in `include/datoviz/scene.h`:4368._
+_Declared in `include/datoviz/scene.h`:4651._
 
 #### `dvz_polygons_set_region_stroke_widths_px()` { #dvz_polygons_set_region_stroke_widths_px .dvz-api-function }
 
@@ -4297,7 +4297,7 @@ DvzResult dvz_polygons_set_region_stroke_widths_px(
 | `polygon_count` | `uint32_t` | number of regions to update |
 | `widths` | `const` `float` * | stroke widths in pixels |
 
-_Declared in `include/datoviz/scene.h`:4380._
+_Declared in `include/datoviz/scene.h`:4663._
 
 #### `dvz_polygons_set_region_visibilities()` { #dvz_polygons_set_region_visibilities .dvz-api-function }
 
@@ -4320,7 +4320,7 @@ DvzResult dvz_polygons_set_region_visibilities(
 | `polygon_count` | `uint32_t` | number of regions to update |
 | `visible` | `const` `_Bool` * | borrowed visibility array |
 
-_Declared in `include/datoviz/scene.h`:4305._
+_Declared in `include/datoviz/scene.h`:4588._
 
 #### `dvz_polygons_set_region_visible()` { #dvz_polygons_set_region_visible .dvz-api-function }
 
@@ -4341,7 +4341,7 @@ DvzResult dvz_polygons_set_region_visible(
 | `polygon_index` | `uint32_t` | polygon index |
 | `visible` | `_Bool` | whether the region should render |
 
-_Declared in `include/datoviz/scene.h`:4293._
+_Declared in `include/datoviz/scene.h`:4576._
 
 #### `dvz_polygons_set_stroke_caps()` { #dvz_polygons_set_stroke_caps .dvz-api-function }
 
@@ -4362,7 +4362,7 @@ DvzResult dvz_polygons_set_stroke_caps(
 | `start_cap` | [`DvzSegmentCap`](visuals.md#type-dvzsegmentcap) | cap applied to each ring start |
 | `end_cap` | [`DvzSegmentCap`](visuals.md#type-dvzsegmentcap) | cap applied to each ring end |
 
-_Declared in `include/datoviz/scene.h`:4393._
+_Declared in `include/datoviz/scene.h`:4676._
 
 #### `dvz_polygons_set_stroke_join()` { #dvz_polygons_set_stroke_join .dvz-api-function }
 
@@ -4383,7 +4383,7 @@ DvzResult dvz_polygons_set_stroke_join(
 | `join` | [`DvzPathJoin`](visuals.md#type-dvzpathjoin) | join style |
 | `miter_limit` | `float` | positive finite miter limit |
 
-_Declared in `include/datoviz/scene.h`:4405._
+_Declared in `include/datoviz/scene.h`:4688._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -4422,7 +4422,7 @@ DvzVisual * dvz_primitive(
 | `topology` | [`DvzPrimitiveTopology`](drp2.md#type-dvzprimitivetopology) | primitive topology, fixed at construction time |
 | `flags` | `uint32_t` | variant flags |
 
-_Declared in `include/datoviz/scene.h`:3789._
+_Declared in `include/datoviz/scene.h`:4072._
 
 ## Segment { #segment }
 
@@ -4447,7 +4447,7 @@ DvzVisual * dvz_segment(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | variant flags |
 
-_Declared in `include/datoviz/scene.h`:3703._
+_Declared in `include/datoviz/scene.h`:3986._
 
 #### `dvz_segment_set_caps()` { #dvz_segment_set_caps .dvz-api-function }
 
@@ -4470,7 +4470,7 @@ DvzResult dvz_segment_set_caps(
 | `start_cap` | [`DvzSegmentCap`](visuals.md#type-dvzsegmentcap) | cap applied to `position_start` |
 | `end_cap` | [`DvzSegmentCap`](visuals.md#type-dvzsegmentcap) | cap applied to `position_end` |
 
-_Declared in `include/datoviz/scene.h`:3718._
+_Declared in `include/datoviz/scene.h`:4001._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -4489,7 +4489,7 @@ _Declared in `include/datoviz/scene.h`:3718._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:345._
+    _Declared in `include/datoviz/scene/enums.h`:369._
 
 ## Sphere { #sphere }
 
@@ -4514,7 +4514,7 @@ DvzVisual * dvz_sphere(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | variant flags |
 
-_Declared in `include/datoviz/scene.h`:3674._
+_Declared in `include/datoviz/scene.h`:3957._
 
 #### `dvz_sphere_set_mode()` { #dvz_sphere_set_mode .dvz-api-function }
 
@@ -4535,7 +4535,7 @@ DvzResult dvz_sphere_set_mode(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the sphere visual |
 | `mode` | [`DvzSphereMode`](visuals.md#type-dvzspheremode) | the rendering mode |
 
-_Declared in `include/datoviz/scene.h`:3688._
+_Declared in `include/datoviz/scene.h`:3971._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -4550,7 +4550,7 @@ _Declared in `include/datoviz/scene.h`:3688._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:331._
+    _Declared in `include/datoviz/scene/enums.h`:355._
 
 <a id="type-dvzspheremode"></a>
 
@@ -4563,7 +4563,7 @@ _Declared in `include/datoviz/scene.h`:3688._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:338._
+    _Declared in `include/datoviz/scene/enums.h`:362._
 
 ## Splat { #splat }
 
@@ -4588,7 +4588,7 @@ DvzVisual * dvz_splat(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | variant flags |
 
-_Declared in `include/datoviz/scene.h`:3628._
+_Declared in `include/datoviz/scene.h`:3911._
 
 ## Symbol { #symbol }
 
@@ -4621,7 +4621,7 @@ DvzSymbolId dvz_symbol_bitmap(
 | `height` | `uint32_t` | source height in pixels |
 | `desc` | `const` [`DvzSymbolImageDesc`](visuals.md#type-dvzsymbolimagedesc) * | optional image source options |
 
-_Declared in `include/datoviz/scene.h`:3481._
+_Declared in `include/datoviz/scene.h`:3764._
 
 #### `dvz_symbol_builtin()` { #dvz_symbol_builtin .dvz-api-function }
 
@@ -4642,7 +4642,7 @@ DvzSymbolId dvz_symbol_builtin(
 | `symbols` | [`DvzSymbolSet`](visuals.md#type-dvzsymbolset) * | the symbol set |
 | `builtin` | [`DvzSymbolBuiltin`](visuals.md#type-dvzsymbolbuiltin) | the built-in symbol |
 
-_Declared in `include/datoviz/scene.h`:3453._
+_Declared in `include/datoviz/scene.h`:3736._
 
 #### `dvz_symbol_image_desc()` { #dvz_symbol_image_desc .dvz-api-function }
 
@@ -4658,7 +4658,7 @@ DvzSymbolImageDesc dvz_symbol_image_desc(void);
 | --- | --- | --- |
 | return | [`DvzSymbolImageDesc`](visuals.md#type-dvzsymbolimagedesc) | default symbol image descriptor |
 
-_Declared in `include/datoviz/scene.h`:3464._
+_Declared in `include/datoviz/scene.h`:3747._
 
 #### `dvz_symbol_msdf()` { #dvz_symbol_msdf .dvz-api-function }
 
@@ -4687,7 +4687,7 @@ DvzSymbolId dvz_symbol_msdf(
 | `height` | `uint32_t` | source height in pixels |
 | `desc` | `const` [`DvzSymbolImageDesc`](visuals.md#type-dvzsymbolimagedesc) * | optional image source options |
 
-_Declared in `include/datoviz/scene.h`:3519._
+_Declared in `include/datoviz/scene.h`:3802._
 
 #### `dvz_symbol_sdf()` { #dvz_symbol_sdf .dvz-api-function }
 
@@ -4716,7 +4716,7 @@ DvzSymbolId dvz_symbol_sdf(
 | `height` | `uint32_t` | source height in pixels |
 | `desc` | `const` [`DvzSymbolImageDesc`](visuals.md#type-dvzsymbolimagedesc) * | optional image source options |
 
-_Declared in `include/datoviz/scene.h`:3500._
+_Declared in `include/datoviz/scene.h`:3783._
 
 #### `dvz_symbol_set()` { #dvz_symbol_set .dvz-api-function }
 
@@ -4737,7 +4737,7 @@ DvzSymbolSet * dvz_symbol_set(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | reserved flags |
 
-_Declared in `include/datoviz/scene.h`:3440._
+_Declared in `include/datoviz/scene.h`:3723._
 
 #### `dvz_symbol_svg_path()` { #dvz_symbol_svg_path .dvz-api-function }
 
@@ -4766,7 +4766,7 @@ DvzSymbolId dvz_symbol_svg_path(
 | `height` | `uint32_t` | generated atlas source height in pixels |
 | `desc` | `const` [`DvzSymbolImageDesc`](visuals.md#type-dvzsymbolimagedesc) * | optional image source options |
 
-_Declared in `include/datoviz/scene.h`:3539._
+_Declared in `include/datoviz/scene.h`:3822._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -4800,7 +4800,7 @@ _Declared in `include/datoviz/scene.h`:3539._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:469._
+    _Declared in `include/datoviz/scene/enums.h`:493._
 
 <a id="type-dvzsymbolid"></a>
 
@@ -4810,7 +4810,7 @@ _Declared in `include/datoviz/scene.h`:3539._
     typedef uint32_t DvzSymbolId;
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:114._
+    _Declared in `include/datoviz/scene/types.h`:115._
 
 <a id="type-dvzsymbolimagedesc"></a>
 
@@ -4825,7 +4825,7 @@ _Declared in `include/datoviz/scene.h`:3539._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1374._
+    _Declared in `include/datoviz/scene/types.h`:1452._
 
 <a id="type-dvzsymbolset"></a>
 
@@ -4851,7 +4851,7 @@ _Declared in `include/datoviz/scene.h`:3539._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:495._
+    _Declared in `include/datoviz/scene/enums.h`:519._
 
 ## Tessellate { #tessellate }
 
@@ -5035,7 +5035,7 @@ DvzVisual * dvz_vector(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | variant flags |
 
-_Declared in `include/datoviz/scene.h`:3746._
+_Declared in `include/datoviz/scene.h`:4029._
 
 #### `dvz_vector_set_style()` { #dvz_vector_set_style .dvz-api-function }
 
@@ -5056,7 +5056,7 @@ DvzResult dvz_vector_set_style(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the vector visual |
 | `style` | `const` [`DvzVectorStyle`](visuals.md#type-dvzvectorstyle) * | style descriptor, or NULL for defaults |
 
-_Declared in `include/datoviz/scene.h`:3759._
+_Declared in `include/datoviz/scene.h`:4042._
 
 #### `dvz_vector_set_subpaths()` { #dvz_vector_set_subpaths .dvz-api-function }
 
@@ -5079,7 +5079,7 @@ DvzResult dvz_vector_set_subpaths(
 | `subpath_count` | `uint32_t` | number of subpaths |
 | `lengths` | `const` `uint32_t` * | point count for each subpath |
 
-_Declared in `include/datoviz/scene.h`:3773._
+_Declared in `include/datoviz/scene.h`:4056._
 
 #### `dvz_vector_style()` { #dvz_vector_style .dvz-api-function }
 
@@ -5095,7 +5095,7 @@ DvzVectorStyle dvz_vector_style(void);
 | --- | --- | --- |
 | return | [`DvzVectorStyle`](visuals.md#type-dvzvectorstyle) | default vector style descriptor |
 
-_Declared in `include/datoviz/scene.h`:3729._
+_Declared in `include/datoviz/scene.h`:4012._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -5111,7 +5111,7 @@ _Declared in `include/datoviz/scene.h`:3729._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:356._
+    _Declared in `include/datoviz/scene/enums.h`:380._
 
 <a id="type-dvzvectorstyle"></a>
 
@@ -5130,7 +5130,7 @@ _Declared in `include/datoviz/scene.h`:3729._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1191._
+    _Declared in `include/datoviz/scene/types.h`:1269._
 
 ## Visual { #visual }
 
@@ -5151,7 +5151,7 @@ float dvz_visual_alpha_cutoff(
 | return | `float` | effective-alpha cutoff |
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 
-_Declared in `include/datoviz/scene.h`:2662._
+_Declared in `include/datoviz/scene.h`:2945._
 
 #### `dvz_visual_alpha_mode()` { #dvz_visual_alpha_mode .dvz-api-function }
 
@@ -5168,7 +5168,7 @@ DvzAlphaMode dvz_visual_alpha_mode(
 | return | [`DvzAlphaMode`](visuals.md#type-dvzalphamode) | the alpha handling mode |
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 
-_Declared in `include/datoviz/scene.h`:2740._
+_Declared in `include/datoviz/scene.h`:3023._
 
 #### `dvz_visual_attach_desc()` { #dvz_visual_attach_desc .dvz-api-function }
 
@@ -5184,7 +5184,7 @@ DvzVisualAttachDesc dvz_visual_attach_desc(void);
 | --- | --- | --- |
 | return | [`DvzVisualAttachDesc`](visuals.md#type-dvzvisualattachdesc) | default visual attachment descriptor |
 
-_Declared in `include/datoviz/scene.h`:1337._
+_Declared in `include/datoviz/scene.h`:1344._
 
 #### `dvz_visual_attr_count()` { #dvz_visual_attr_count .dvz-api-function }
 
@@ -5201,7 +5201,7 @@ uint32_t dvz_visual_attr_count(
 | return | `uint32_t` | the number of supported public attributes, or 0 when visual is NULL |
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 
-_Declared in `include/datoviz/scene.h`:2551._
+_Declared in `include/datoviz/scene.h`:2834._
 
 #### `dvz_visual_attr_format()` { #dvz_visual_attr_format .dvz-api-function }
 
@@ -5222,7 +5222,7 @@ DvzVisualAttrFormat dvz_visual_attr_format(
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `attr_name` | `const` `char` * | attribute name |
 
-_Declared in `include/datoviz/scene.h`:2899._
+_Declared in `include/datoviz/scene.h`:3182._
 
 #### `dvz_visual_attr_info()` { #dvz_visual_attr_info .dvz-api-function }
 
@@ -5245,7 +5245,7 @@ DvzResult dvz_visual_attr_info(
 | `index` | `uint32_t` | attribute index in [0, `dvz_visual_attr_count()`) |
 | `out` | [`DvzVisualAttrInfo`](visuals.md#type-dvzvisualattrinfo) * | output attribute metadata |
 
-_Declared in `include/datoviz/scene.h`:2566._
+_Declared in `include/datoviz/scene.h`:2849._
 
 #### `dvz_visual_attr_mutability()` { #dvz_visual_attr_mutability .dvz-api-function }
 
@@ -5266,7 +5266,7 @@ DvzVisualAttrMutability dvz_visual_attr_mutability(
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `attr_name` | `const` `char` * | attribute name |
 
-_Declared in `include/datoviz/scene.h`:2867._
+_Declared in `include/datoviz/scene.h`:3150._
 
 #### `dvz_visual_attr_source()` { #dvz_visual_attr_source .dvz-api-function }
 
@@ -5287,7 +5287,7 @@ DvzVisualAttrSource dvz_visual_attr_source(
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `attr_name` | `const` `char` * | attribute name |
 
-_Declared in `include/datoviz/scene.h`:2839._
+_Declared in `include/datoviz/scene.h`:3122._
 
 #### `dvz_visual_attr_supported()` { #dvz_visual_attr_supported .dvz-api-function }
 
@@ -5306,7 +5306,7 @@ _Bool dvz_visual_attr_supported(
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `attr_name` | `const` `char` * | public attribute name |
 
-_Declared in `include/datoviz/scene.h`:2576._
+_Declared in `include/datoviz/scene.h`:2859._
 
 #### `dvz_visual_blend_mode()` { #dvz_visual_blend_mode .dvz-api-function }
 
@@ -5323,7 +5323,7 @@ DvzBlendMode dvz_visual_blend_mode(
 | return | [`DvzBlendMode`](scene.md#type-dvzblendmode) | the visual blend mode |
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 
-_Declared in `include/datoviz/scene.h`:2701._
+_Declared in `include/datoviz/scene.h`:2984._
 
 #### `dvz_visual_bounds()` { #dvz_visual_bounds .dvz-api-function }
 
@@ -5344,7 +5344,7 @@ DvzResult dvz_visual_bounds(
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `out` | [`DvzBounds`](scene.md#type-dvzbounds) * | output bounding box |
 
-_Declared in `include/datoviz/scene.h`:3004._
+_Declared in `include/datoviz/scene.h`:3287._
 
 #### `dvz_visual_clear_item_range()` { #dvz_visual_clear_item_range .dvz-api-function }
 
@@ -5361,7 +5361,7 @@ DvzResult dvz_visual_clear_item_range(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK if the item range was cleared, DVZ_ERROR otherwise |
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 
-_Declared in `include/datoviz/scene.h`:2977._
+_Declared in `include/datoviz/scene.h`:3260._
 
 #### `dvz_visual_clear_transform()` { #dvz_visual_clear_transform .dvz-api-function }
 
@@ -5378,7 +5378,7 @@ DvzResult dvz_visual_clear_transform(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | 0 on success, -1 on error |
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 
-_Declared in `include/datoviz/scene.h`:2810._
+_Declared in `include/datoviz/scene.h`:3093._
 
 #### `dvz_visual_data()` { #dvz_visual_data .dvz-api-function }
 
@@ -5401,7 +5401,7 @@ DvzResult dvz_visual_data(
 | `attr_name` | `const` `char` * | attribute name |
 | `out` | [`DvzVisualDataView`](visuals.md#type-dvzvisualdataview) * | output data view |
 
-_Declared in `include/datoviz/scene.h`:2950._
+_Declared in `include/datoviz/scene.h`:3233._
 
 #### `dvz_visual_depth_test()` { #dvz_visual_depth_test .dvz-api-function }
 
@@ -5418,7 +5418,7 @@ _Bool dvz_visual_depth_test(
 | return | `_Bool` | whether depth testing is enabled |
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 
-_Declared in `include/datoviz/scene.h`:2622._
+_Declared in `include/datoviz/scene.h`:2905._
 
 #### `dvz_visual_destroy()` { #dvz_visual_destroy .dvz-api-function }
 
@@ -5434,7 +5434,7 @@ void dvz_visual_destroy(
 | --- | --- | --- |
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 
-_Declared in `include/datoviz/scene.h`:2515._
+_Declared in `include/datoviz/scene.h`:2798._
 
 #### `dvz_visual_family()` { #dvz_visual_family .dvz-api-function }
 
@@ -5451,7 +5451,7 @@ DvzSceneVisualFamily dvz_visual_family(
 | return | [`DvzSceneVisualFamily`](visuals.md#type-dvzscenevisualfamily) | the visual family, or DVZ_SCENE_VISUAL_FAMILY_NONE when visual is NULL |
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 
-_Declared in `include/datoviz/scene.h`:2533._
+_Declared in `include/datoviz/scene.h`:2816._
 
 #### `dvz_visual_family_name()` { #dvz_visual_family_name .dvz-api-function }
 
@@ -5468,7 +5468,7 @@ const char * dvz_visual_family_name(
 | return | `const` `char` * | the family name, or "none" for unknown/none |
 | `family` | [`DvzSceneVisualFamily`](visuals.md#type-dvzscenevisualfamily) | the visual family |
 
-_Declared in `include/datoviz/scene.h`:2542._
+_Declared in `include/datoviz/scene.h`:2825._
 
 #### `dvz_visual_get_item_range()` { #dvz_visual_get_item_range .dvz-api-function }
 
@@ -5489,7 +5489,7 @@ _Bool dvz_visual_get_item_range(
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `out` | [`DvzItemRange`](scene.md#type-dvzitemrange) * | output item range |
 
-_Declared in `include/datoviz/scene.h`:2990._
+_Declared in `include/datoviz/scene.h`:3273._
 
 #### `dvz_visual_get_transform()` { #dvz_visual_get_transform .dvz-api-function }
 
@@ -5510,7 +5510,7 @@ DvzResult dvz_visual_get_transform(
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `out` | [`mat4`](runtime-math.md#type-mat4) | output local model transform |
 
-_Declared in `include/datoviz/scene.h`:2801._
+_Declared in `include/datoviz/scene.h`:3084._
 
 #### `dvz_visual_has_transform()` { #dvz_visual_has_transform .dvz-api-function }
 
@@ -5527,7 +5527,7 @@ _Bool dvz_visual_has_transform(
 | return | `_Bool` | whether a non-default local transform is retained |
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 
-_Declared in `include/datoviz/scene.h`:2789._
+_Declared in `include/datoviz/scene.h`:3072._
 
 #### `dvz_visual_id()` { #dvz_visual_id .dvz-api-function }
 
@@ -5544,7 +5544,7 @@ DvzId dvz_visual_id(
 | return | [`DvzId`](runtime-math.md#type-dvzid) | the scene-local identity, or DVZ_ID_NONE when visual is NULL |
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 
-_Declared in `include/datoviz/scene.h`:2524._
+_Declared in `include/datoviz/scene.h`:2807._
 
 #### `dvz_visual_set_alpha_cutoff()` { #dvz_visual_set_alpha_cutoff .dvz-api-function }
 
@@ -5565,7 +5565,7 @@ DvzResult dvz_visual_set_alpha_cutoff(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `cutoff` | `float` | effective-alpha cutoff |
 
-_Declared in `include/datoviz/scene.h`:2653._
+_Declared in `include/datoviz/scene.h`:2936._
 
 #### `dvz_visual_set_alpha_mode()` { #dvz_visual_set_alpha_mode .dvz-api-function }
 
@@ -5586,7 +5586,7 @@ DvzResult dvz_visual_set_alpha_mode(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `mode` | [`DvzAlphaMode`](visuals.md#type-dvzalphamode) | the alpha handling mode |
 
-_Declared in `include/datoviz/scene.h`:2638._
+_Declared in `include/datoviz/scene.h`:2921._
 
 #### `dvz_visual_set_attr_buffer()` { #dvz_visual_set_attr_buffer .dvz-api-function }
 
@@ -5615,7 +5615,7 @@ DvzResult dvz_visual_set_attr_buffer(
 | `byte_offset` | `uint64_t` | byte offset into the buffer |
 | `item_count` | `uint32_t` | number of attribute items |
 
-_Declared in `include/datoviz/scene.h`:3308._
+_Declared in `include/datoviz/scene.h`:3591._
 
 #### `dvz_visual_set_attr_format()` { #dvz_visual_set_attr_format .dvz-api-function }
 
@@ -5640,7 +5640,7 @@ DvzResult dvz_visual_set_attr_format(
 | `attr_name` | `const` `char` * | attribute name |
 | `format` | [`DvzVisualAttrFormat`](visuals.md#type-dvzvisualattrformat) | requested attribute storage format |
 
-_Declared in `include/datoviz/scene.h`:2885._
+_Declared in `include/datoviz/scene.h`:3168._
 
 #### `dvz_visual_set_attr_mutability()` { #dvz_visual_set_attr_mutability .dvz-api-function }
 
@@ -5663,7 +5663,7 @@ DvzResult dvz_visual_set_attr_mutability(
 | `attr_name` | `const` `char` * | attribute name |
 | `mutability` | [`DvzVisualAttrMutability`](visuals.md#type-dvzvisualattrmutability) | the expected update frequency |
 
-_Declared in `include/datoviz/scene.h`:2853._
+_Declared in `include/datoviz/scene.h`:3136._
 
 #### `dvz_visual_set_attr_source()` { #dvz_visual_set_attr_source .dvz-api-function }
 
@@ -5686,7 +5686,7 @@ DvzResult dvz_visual_set_attr_source(
 | `attr_name` | `const` `char` * | attribute name |
 | `source` | [`DvzVisualAttrSource`](visuals.md#type-dvzvisualattrsource) | the semantic attribute source |
 
-_Declared in `include/datoviz/scene.h`:2825._
+_Declared in `include/datoviz/scene.h`:3108._
 
 #### `dvz_visual_set_blend_mode()` { #dvz_visual_set_blend_mode .dvz-api-function }
 
@@ -5707,7 +5707,7 @@ DvzResult dvz_visual_set_blend_mode(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `mode` | [`DvzBlendMode`](scene.md#type-dvzblendmode) | the visual blend mode |
 
-_Declared in `include/datoviz/scene.h`:2677._
+_Declared in `include/datoviz/scene.h`:2960._
 
 #### `dvz_visual_set_buffer()` { #dvz_visual_set_buffer .dvz-api-function }
 
@@ -5730,7 +5730,7 @@ DvzResult dvz_visual_set_buffer(
 | `slot_name` | `const` `char` * | the semantic slot name |
 | `buffer` | [`DvzSceneBuffer`](scene.md#type-dvzscenebuffer) * | the buffer, or NULL to clear the binding |
 
-_Declared in `include/datoviz/scene.h`:3271._
+_Declared in `include/datoviz/scene.h`:3554._
 
 #### `dvz_visual_set_data()` { #dvz_visual_set_data .dvz-api-function }
 
@@ -5774,7 +5774,7 @@ DvzResult dvz_visual_set_data(
 
 Related: [`dvz_visual_set_data_many()`](#dvz_visual_set_data_many), [`dvz_visual_set_data_range()`](#dvz_visual_set_data_range).
 
-_Declared in `include/datoviz/scene.h`:2934._
+_Declared in `include/datoviz/scene.h`:3217._
 
 #### `dvz_visual_set_data_many()` { #dvz_visual_set_data_many .dvz-api-function }
 
@@ -5799,7 +5799,7 @@ DvzResult dvz_visual_set_data_many(
 
 Related: [`dvz_visual_set_data()`](#dvz_visual_set_data).
 
-_Declared in `include/datoviz/scene.h`:3077._
+_Declared in `include/datoviz/scene.h`:3360._
 
 #### `dvz_visual_set_data_range()` { #dvz_visual_set_data_range .dvz-api-function }
 
@@ -5828,7 +5828,7 @@ DvzResult dvz_visual_set_data_range(
 
 Related: [`dvz_visual_set_data()`](#dvz_visual_set_data).
 
-_Declared in `include/datoviz/scene.h`:3099._
+_Declared in `include/datoviz/scene.h`:3382._
 
 #### `dvz_visual_set_depth_test()` { #dvz_visual_set_depth_test .dvz-api-function }
 
@@ -5849,7 +5849,7 @@ DvzResult dvz_visual_set_depth_test(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `enabled` | `_Bool` | true to depth-test, false to ignore scene depth |
 
-_Declared in `include/datoviz/scene.h`:2613._
+_Declared in `include/datoviz/scene.h`:2896._
 
 #### `dvz_visual_set_field()` { #dvz_visual_set_field .dvz-api-function }
 
@@ -5918,7 +5918,7 @@ DvzResult dvz_visual_set_index_data(
 | `indices` | `const` [`DvzIndex`](runtime-math.md#type-dvzindex) * | index array |
 | `index_count` | `uint32_t` | number of indices |
 
-_Declared in `include/datoviz/scene.h`:3287._
+_Declared in `include/datoviz/scene.h`:3570._
 
 #### `dvz_visual_set_item_range()` { #dvz_visual_set_item_range .dvz-api-function }
 
@@ -5941,7 +5941,7 @@ DvzResult dvz_visual_set_item_range(
 | `first_item` | `uint32_t` | first logical item in the active range |
 | `item_count` | `uint32_t` | number of logical items in the active range; zero is valid |
 
-_Declared in `include/datoviz/scene.h`:2968._
+_Declared in `include/datoviz/scene.h`:3251._
 
 #### `dvz_visual_set_item_state_buffer()` { #dvz_visual_set_item_state_buffer .dvz-api-function }
 
@@ -6010,7 +6010,7 @@ DvzResult dvz_visual_set_paint(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `enabled` | `_Bool` | whether to participate in paint composition |
 
-_Declared in `include/datoviz/scene.h`:2692._
+_Declared in `include/datoviz/scene.h`:2975._
 
 #### `dvz_visual_set_query_capabilities()` { #dvz_visual_set_query_capabilities .dvz-api-function }
 
@@ -6073,7 +6073,7 @@ DvzResult dvz_visual_set_shader_desc(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `desc` | `const` [`DvzVisualShaderDesc`](visuals.md#type-dvzvisualshaderdesc) * | shader descriptor, or NULL to clear the future shader slot |
 
-_Declared in `include/datoviz/scene.h`:2767._
+_Declared in `include/datoviz/scene.h`:3050._
 
 #### `dvz_visual_set_strings()` { #dvz_visual_set_strings .dvz-api-function }
 
@@ -6098,7 +6098,7 @@ DvzResult dvz_visual_set_strings(
 | `strings` | `const` `char` *`const` * | string array |
 | `item_count` | `uint32_t` | number of strings |
 
-_Declared in `include/datoviz/scene.h`:3052._
+_Declared in `include/datoviz/scene.h`:3335._
 
 #### `dvz_visual_set_target_link_keys()` { #dvz_visual_set_target_link_keys .dvz-api-function }
 
@@ -6146,7 +6146,7 @@ DvzResult dvz_visual_set_transform(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `transform` | [`mat4`](runtime-math.md#type-mat4) | local model transform |
 
-_Declared in `include/datoviz/scene.h`:2780._
+_Declared in `include/datoviz/scene.h`:3063._
 
 #### `dvz_visual_set_transform_desc()` { #dvz_visual_set_transform_desc .dvz-api-function }
 
@@ -6169,7 +6169,7 @@ DvzResult dvz_visual_set_transform_desc(
 
 Related: [`dvz_visual_set_transform()`](#dvz_visual_set_transform).
 
-_Declared in `include/datoviz/scene.h`:2754._
+_Declared in `include/datoviz/scene.h`:3037._
 
 #### `dvz_visual_set_visible()` { #dvz_visual_set_visible .dvz-api-function }
 
@@ -6188,7 +6188,7 @@ DvzResult dvz_visual_set_visible(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `visible` | `_Bool` | true to show, false to hide |
 
-_Declared in `include/datoviz/scene.h`:2599._
+_Declared in `include/datoviz/scene.h`:2882._
 
 #### `dvz_visual_shader_desc()` { #dvz_visual_shader_desc .dvz-api-function }
 
@@ -6204,7 +6204,7 @@ DvzVisualShaderDesc dvz_visual_shader_desc(void);
 | --- | --- | --- |
 | return | [`DvzVisualShaderDesc`](visuals.md#type-dvzvisualshaderdesc) | default visual shader descriptor |
 
-_Declared in `include/datoviz/scene.h`:1359._
+_Declared in `include/datoviz/scene.h`:1366._
 
 #### `dvz_visual_transform_desc()` { #dvz_visual_transform_desc .dvz-api-function }
 
@@ -6220,7 +6220,7 @@ DvzVisualTransformDesc dvz_visual_transform_desc(void);
 | --- | --- | --- |
 | return | [`DvzVisualTransformDesc`](visuals.md#type-dvzvisualtransformdesc) | default visual transform descriptor |
 
-_Declared in `include/datoviz/scene.h`:1348._
+_Declared in `include/datoviz/scene.h`:1355._
 
 #### `dvz_visual_validate()` { #dvz_visual_validate .dvz-api-function }
 
@@ -6241,7 +6241,7 @@ _Bool dvz_visual_validate(
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `report` | [`DvzDiagnosticReport`](frame-plan.md#type-dvzdiagnosticreport) * | output diagnostic report (nullable) |
 
-_Declared in `include/datoviz/scene.h`:2589._
+_Declared in `include/datoviz/scene.h`:2872._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -6259,7 +6259,7 @@ _Declared in `include/datoviz/scene.h`:2589._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:297._
+    _Declared in `include/datoviz/scene/enums.h`:321._
 
 <a id="type-dvzscenevisualfamily"></a>
 
@@ -6286,7 +6286,7 @@ _Declared in `include/datoviz/scene.h`:2589._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:590._
+    _Declared in `include/datoviz/scene/enums.h`:614._
 
 <a id="type-dvzshapeaspect"></a>
 
@@ -6300,7 +6300,7 @@ _Declared in `include/datoviz/scene.h`:2589._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:505._
+    _Declared in `include/datoviz/scene/enums.h`:529._
 
 <a id="type-dvzvisual"></a>
 
@@ -6331,7 +6331,7 @@ _Declared in `include/datoviz/scene.h`:2589._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1455._
+    _Declared in `include/datoviz/scene/types.h`:1533._
 
 <a id="type-dvzvisualattrformat"></a>
 
@@ -6345,7 +6345,7 @@ _Declared in `include/datoviz/scene.h`:2589._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:694._
+    _Declared in `include/datoviz/scene/enums.h`:718._
 
 <a id="type-dvzvisualattrinfo"></a>
 
@@ -6361,7 +6361,7 @@ _Declared in `include/datoviz/scene.h`:2589._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1516._
+    _Declared in `include/datoviz/scene/types.h`:1594._
 
 <a id="type-dvzvisualattrmutability"></a>
 
@@ -6433,7 +6433,7 @@ _Declared in `include/datoviz/scene.h`:2589._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1495._
+    _Declared in `include/datoviz/scene/types.h`:1573._
 
 <a id="type-dvzvisualdataview"></a>
 
@@ -6450,7 +6450,7 @@ _Declared in `include/datoviz/scene.h`:2589._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1504._
+    _Declared in `include/datoviz/scene/types.h`:1582._
 
 <a id="type-dvzvisualshaderdesc"></a>
 
@@ -6474,7 +6474,7 @@ _Declared in `include/datoviz/scene.h`:2589._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:313._
+    _Declared in `include/datoviz/scene/types.h`:314._
 
 <a id="type-dvzvisualshaderkind"></a>
 
@@ -6488,7 +6488,7 @@ _Declared in `include/datoviz/scene.h`:2589._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:247._
+    _Declared in `include/datoviz/scene/enums.h`:271._
 
 <a id="type-dvzvisualshadersource"></a>
 
@@ -6503,7 +6503,7 @@ _Declared in `include/datoviz/scene.h`:2589._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:255._
+    _Declared in `include/datoviz/scene/enums.h`:279._
 
 <a id="type-dvzvisualtransformdesc"></a>
 
@@ -6522,7 +6522,7 @@ _Declared in `include/datoviz/scene.h`:2589._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:300._
+    _Declared in `include/datoviz/scene/types.h`:301._
 
 <a id="type-dvzvisualtransformkind"></a>
 
@@ -6591,7 +6591,7 @@ DvzVisual * dvz_volume(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `flags` | `uint32_t` | variant flags |
 
-_Declared in `include/datoviz/scene.h`:4822._
+_Declared in `include/datoviz/scene.h`:5105._
 
 #### `dvz_volume_clear_clipping()` { #dvz_volume_clear_clipping .dvz-api-function }
 
@@ -6608,7 +6608,7 @@ DvzResult dvz_volume_clear_clipping(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | 0 on success, -1 on error |
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the volume visual |
 
-_Declared in `include/datoviz/scene.h`:4983._
+_Declared in `include/datoviz/scene.h`:5266._
 
 #### `dvz_volume_clear_clipping_plane()` { #dvz_volume_clear_clipping_plane .dvz-api-function }
 
@@ -6625,7 +6625,7 @@ DvzResult dvz_volume_clear_clipping_plane(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | 0 on success, -1 on error |
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the volume visual |
 
-_Declared in `include/datoviz/scene.h`:4974._
+_Declared in `include/datoviz/scene.h`:5257._
 
 #### `dvz_volume_set_alpha_stops()` { #dvz_volume_set_alpha_stops .dvz-api-function }
 
@@ -6646,7 +6646,7 @@ DvzResult dvz_volume_set_alpha_stops(
 | `stops` | `const` [`DvzVolumeAlphaStop`](visuals.md#type-dvzvolumealphastop) * | alpha stops sorted or unsorted by position |
 | `count` | `uint32_t` | number of stops, at most 8 |
 
-_Declared in `include/datoviz/scene.h`:4936._
+_Declared in `include/datoviz/scene.h`:5219._
 
 #### `dvz_volume_set_axis_mapping()` { #dvz_volume_set_axis_mapping .dvz-api-function }
 
@@ -6669,7 +6669,7 @@ DvzResult dvz_volume_set_axis_mapping(
 | `axis_order` | `const` `uint32_t`[3] | texture-axis source order, a permutation of 0, 1, 2 |
 | `axis_flip` | `const` `_Bool`[3] | optional per-texture-axis flips |
 
-_Declared in `include/datoviz/scene.h`:4913._
+_Declared in `include/datoviz/scene.h`:5196._
 
 #### `dvz_volume_set_bounds()` { #dvz_volume_set_bounds .dvz-api-function }
 
@@ -6692,7 +6692,7 @@ DvzResult dvz_volume_set_bounds(
 | `bounds_min` | `const` `double`[3] | minimum object-space coordinate |
 | `bounds_max` | `const` `double`[3] | maximum object-space coordinate |
 
-_Declared in `include/datoviz/scene.h`:4898._
+_Declared in `include/datoviz/scene.h`:5181._
 
 #### `dvz_volume_set_clipping_box()` { #dvz_volume_set_clipping_box .dvz-api-function }
 
@@ -6713,7 +6713,7 @@ DvzResult dvz_volume_set_clipping_box(
 | `clip_min` | `const` `double`[3] | minimum normalized clip coordinate |
 | `clip_max` | `const` `double`[3] | maximum normalized clip coordinate |
 
-_Declared in `include/datoviz/scene.h`:4949._
+_Declared in `include/datoviz/scene.h`:5232._
 
 #### `dvz_volume_set_clipping_plane()` { #dvz_volume_set_clipping_plane .dvz-api-function }
 
@@ -6738,7 +6738,7 @@ DvzResult dvz_volume_set_clipping_plane(
 | `normal` | `const` `double`[3] | non-zero clipping plane normal |
 | `keep_positive` | `_Bool` | whether to keep the positive side of the plane |
 
-_Declared in `include/datoviz/scene.h`:4964._
+_Declared in `include/datoviz/scene.h`:5247._
 
 #### `dvz_volume_set_opacity()` { #dvz_volume_set_opacity .dvz-api-function }
 
@@ -6757,7 +6757,7 @@ DvzResult dvz_volume_set_opacity(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the volume visual |
 | `opacity` | `float` | opacity multiplier in [0, 1] |
 
-_Declared in `include/datoviz/scene.h`:4832._
+_Declared in `include/datoviz/scene.h`:5115._
 
 #### `dvz_volume_set_render_mode()` { #dvz_volume_set_render_mode .dvz-api-function }
 
@@ -6776,7 +6776,7 @@ DvzResult dvz_volume_set_render_mode(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the volume visual |
 | `mode` | [`DvzVolumeRenderMode`](visuals.md#type-dvzvolumerendermode) | the render mode |
 
-_Declared in `include/datoviz/scene.h`:4853._
+_Declared in `include/datoviz/scene.h`:5136._
 
 #### `dvz_volume_set_sampling()` { #dvz_volume_set_sampling .dvz-api-function }
 
@@ -6795,7 +6795,7 @@ DvzResult dvz_volume_set_sampling(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the volume visual |
 | `sampling` | [`DvzVolumeSamplingMode`](visuals.md#type-dvzvolumesamplingmode) | the sampling mode |
 
-_Declared in `include/datoviz/scene.h`:4843._
+_Declared in `include/datoviz/scene.h`:5126._
 
 #### `dvz_volume_set_slice_axis()` { #dvz_volume_set_slice_axis .dvz-api-function }
 
@@ -6814,7 +6814,7 @@ DvzResult dvz_volume_set_slice_axis(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the volume visual |
 | `axis` | [`DvzVolumeAxis`](visuals.md#type-dvzvolumeaxis) | axis normal for slicing planes (X/Y/Z) |
 
-_Declared in `include/datoviz/scene.h`:4863._
+_Declared in `include/datoviz/scene.h`:5146._
 
 #### `dvz_volume_set_slice_position()` { #dvz_volume_set_slice_position .dvz-api-function }
 
@@ -6833,7 +6833,7 @@ DvzResult dvz_volume_set_slice_position(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the volume visual |
 | `position` | `double` | slice position in [0, 1], where 0 is the minimum axis coordinate |
 
-_Declared in `include/datoviz/scene.h`:4873._
+_Declared in `include/datoviz/scene.h`:5156._
 
 #### `dvz_volume_set_step_count()` { #dvz_volume_set_step_count .dvz-api-function }
 
@@ -6852,7 +6852,7 @@ DvzResult dvz_volume_set_step_count(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the volume visual |
 | `step_count` | `uint32_t` | number of raymarch samples |
 
-_Declared in `include/datoviz/scene.h`:4883._
+_Declared in `include/datoviz/scene.h`:5166._
 
 #### `dvz_volume_set_value_range()` { #dvz_volume_set_value_range .dvz-api-function }
 
@@ -6873,7 +6873,7 @@ DvzResult dvz_volume_set_value_range(
 | `min` | `double` | minimum scalar value mapped to 0 |
 | `max` | `double` | maximum scalar value mapped to 1 |
 
-_Declared in `include/datoviz/scene.h`:4925._
+_Declared in `include/datoviz/scene.h`:5208._
 
 #### `dvz_volume_state()` { #dvz_volume_state .dvz-api-function }
 
@@ -6890,7 +6890,7 @@ const DvzVolumeState * dvz_volume_state(
 | return | `const` [`DvzVolumeState`](visuals.md#type-dvzvolumestate) * | the volume state, or NULL on error |
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the volume visual |
 
-_Declared in `include/datoviz/scene.h`:4992._
+_Declared in `include/datoviz/scene.h`:5275._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -6905,7 +6905,7 @@ _Declared in `include/datoviz/scene.h`:4992._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1384._
+    _Declared in `include/datoviz/scene/types.h`:1462._
 
 <a id="type-dvzvolumeaxis"></a>
 
@@ -6919,7 +6919,7 @@ _Declared in `include/datoviz/scene.h`:4992._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:561._
+    _Declared in `include/datoviz/scene/enums.h`:585._
 
 <a id="type-dvzvolumerendermode"></a>
 
@@ -6933,7 +6933,7 @@ _Declared in `include/datoviz/scene.h`:4992._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:552._
+    _Declared in `include/datoviz/scene/enums.h`:576._
 
 <a id="type-dvzvolumesamplingmode"></a>
 
@@ -6946,7 +6946,7 @@ _Declared in `include/datoviz/scene.h`:4992._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:545._
+    _Declared in `include/datoviz/scene/enums.h`:569._
 
 <a id="type-dvzvolumestate"></a>
 
@@ -6979,4 +6979,4 @@ _Declared in `include/datoviz/scene.h`:4992._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1392._
+    _Declared in `include/datoviz/scene/types.h`:1470._

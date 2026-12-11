@@ -17,6 +17,7 @@
 #include <math.h>
 #include "_assertions.h"
 #include "axis_internal.h"
+#include "polar_axes_internal.h"
 
 
 
@@ -322,6 +323,8 @@ void _scene_panel_measure_natural(DvzPanel* panel)
             overhang.top_px = fmaxf(overhang.top_px, axis->measure_overhang_hi_px);
         }
     }
+    // Polar axes: the measured label bands of the last prepared frame.
+    (void)_scene_panel_polar_reserve_add(panel, &band);
     panel->natural_band = band;
     panel->natural_overhang = overhang;
     panel->natural_valid = true;
@@ -393,5 +396,7 @@ void _scene_panel_refresh_axis_reserve(DvzPanel* panel)
             reserve.right_px = fmaxf(
                 reserve.right_px, x_axis->rotated_overhang_hi_px + AXIS_ROTATED_OVERHANG_PAD_PX);
     }
+    // Polar axes replace the hidden Cartesian axes of a projected panel: their measured labels.
+    (void)_scene_panel_polar_reserve_add(panel, &reserve);
     _scene_panel_set_axis_reserve(panel, &reserve);
 }

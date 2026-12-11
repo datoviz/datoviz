@@ -24,6 +24,7 @@
 #include "_scene.h"
 #include "annotation/axis_internal.h"
 #include "core/axis_scale_internal.h"
+#include "core/coord_transform_internal.h"
 #include "core/scene_notify_internal.h"
 #include "datoviz/scene.h"
 
@@ -183,8 +184,7 @@ static void _scene_panel_set_ordered_span(
  * @param out_y output Y domain
  * @return whether the domains were resolved
  */
-static bool _scene_panel_source_domains(
-    const DvzPanel* panel, DvzDataDomain* out_x, DvzDataDomain* out_y)
+bool _scene_panel_source_domains(const DvzPanel* panel, DvzDataDomain* out_x, DvzDataDomain* out_y)
 {
     ANN(panel);
     ANN(out_x);
@@ -249,6 +249,13 @@ DvzResult dvz_panel_set_view2d(DvzPanel* panel, const DvzPanelView2DDesc* desc)
         log_error("axis.twin_aspect: equal aspect is refused on a panel with a twin domain");
         return -1;
     }
+    // Validate both requested domains before any change, so a refusal (for example the POLAR
+    // r_origin guard on Y) leaves the view settings and the X domain unchanged (PA2).
+    if ((desc->has_domain_x &&
+         !_panel_domain_settable(panel, DVZ_DIM_X, desc->domain_x[0], desc->domain_x[1])) ||
+        (desc->has_domain_y &&
+         !_panel_domain_settable(panel, DVZ_DIM_Y, desc->domain_y[0], desc->domain_y[1])))
+        return -1;
 
     panel->view2d = *desc;
     panel->view2d_enabled = true;
@@ -374,6 +381,11 @@ DvzResult dvz_panel_set_view3d_desc(DvzPanel* panel, const DvzPanelView3DDesc* d
     }
     if (!_panel_view3d_desc_validate(desc))
         return -1;
+    if (_panel_projected(panel))
+    {
+        log_error("coord.projection.panel_3d: a projected panel cannot get a 3D view");
+        return -1;
+    }
     DvzCameraDesc camera = {
         DVZ_STRUCT_INIT_FIELDS(DvzCameraDesc),
         .view = desc->view,
@@ -619,6 +631,10 @@ bool _scene_panel_view2d_resolve(const DvzPanel* panel, DvzPanelView2DResolved* 
     out->scaled_y[0] = -1.0;
     out->scaled_y[1] = +1.0;
     glm_mat4_identity(out->data_to_view);
+    // A reused output never keeps the projected state of an earlier resolve.
+    out->projected = false;
+    out->theta_min = 0.0;
+    out->rho_max = 0.0;
 
     DvzDataDomain source_x = {0};
     DvzDataDomain source_y = {0};
@@ -638,6 +654,28 @@ bool _scene_panel_view2d_resolve(const DvzPanel* panel, DvzPanelView2DResolved* 
         return false;
     }
 
+    // Projected panels fit the bounding box of the projected sector, after the theta rotation
+    // and mirror, instead of the scaled domains.
+    DvzCoordProjectedFit fit = {0};
+    const bool projected = _panel_projected(panel);
+    if (projected)
+    {
+        const double sx[2] = {xmin, xmax};
+        const double sy[2] = {ymin, ymax};
+        if (!_panel_projected_fit(panel, sx, sy, &fit))
+            return false;
+        // A rotation drag keeps the box of its start: the plot is refitted when it ends.
+        if (panel->polar_fit_frozen)
+            memcpy(fit.box, panel->polar_frozen_box, sizeof(fit.box));
+        out->projected = true;
+        out->theta_min = fit.theta_min;
+        out->rho_max = fit.rho_max;
+        xmin = fit.box[0];
+        xmax = fit.box[1];
+        ymin = fit.box[2];
+        ymax = fit.box[3];
+    }
+
     const bool x_reversed = xmax < xmin;
     const bool y_reversed = ymax < ymin;
     double x_span = fabs(xmax - xmin);
@@ -651,8 +689,10 @@ bool _scene_panel_view2d_resolve(const DvzPanel* panel, DvzPanelView2DResolved* 
         y_span = fabs(ymax - ymin);
     }
 
+    // Projected panels always keep an equal aspect (a circle stays round).
     const bool equal_aspect =
-        panel->view2d_enabled && panel->view2d.aspect == DVZ_PANEL_VIEW2D_ASPECT_EQUAL;
+        projected ||
+        (panel->view2d_enabled && panel->view2d.aspect == DVZ_PANEL_VIEW2D_ASPECT_EQUAL);
     if (equal_aspect)
     {
         DvzRect plot = {0};
@@ -696,10 +736,20 @@ bool _scene_panel_view2d_resolve(const DvzPanel* panel, DvzPanelView2DResolved* 
         }
     }
 
-    out->scaled_x[0] = xmin;
-    out->scaled_x[1] = xmax;
-    out->scaled_y[0] = ymin;
-    out->scaled_y[1] = ymax;
+    if (projected)
+    {
+        out->scaled_x[0] = source_x.min;
+        out->scaled_x[1] = source_x.max;
+        out->scaled_y[0] = source_y.min;
+        out->scaled_y[1] = source_y.max;
+    }
+    else
+    {
+        out->scaled_x[0] = xmin;
+        out->scaled_x[1] = xmax;
+        out->scaled_y[0] = ymin;
+        out->scaled_y[1] = ymax;
+    }
 
     const double data_x_span = (double)out->view_extent[1] - (double)out->view_extent[0];
     const double data_y_span = (double)out->view_extent[3] - (double)out->view_extent[2];
@@ -715,6 +765,20 @@ bool _scene_panel_view2d_resolve(const DvzPanel* panel, DvzPanelView2DResolved* 
         return false;
     }
 
+    if (projected)
+    {
+        // VIEW = fit * R(theta_offset) * diag(1, theta_direction) * (u, v).
+        const double c = cos(fit.theta_offset);
+        const double sn = sin(fit.theta_offset);
+        const double dir = fit.theta_direction;
+        out->data_to_view[0][0] = (float)(sx * c);
+        out->data_to_view[1][0] = (float)(-sx * sn * dir);
+        out->data_to_view[0][1] = (float)(sy * sn);
+        out->data_to_view[1][1] = (float)(sy * c * dir);
+        out->data_to_view[3][0] = (float)tx;
+        out->data_to_view[3][1] = (float)ty;
+        return true;
+    }
     out->data_to_view[0][0] = (float)sx;
     out->data_to_view[1][1] = (float)sy;
     out->data_to_view[3][0] = (float)tx;

@@ -1,6 +1,7 @@
 struct FragmentIn {
     @location(0) uv: vec2f,
     @location(1) color: vec4f,
+//#polar     @builtin(position) dvz_polar_position: vec4f,
 }
 
 #include "color.wgsl"
@@ -29,6 +30,7 @@ fn distanceOpacity(uv: vec2f, sd: f32) -> f32 {
     return clamp(screenPxDistance + 0.5, 0.0, 1.0);
 }
 
+//#polar-include "polar_clip.wgsl"
 @fragment
 fn main(input: FragmentIn) -> @location(0) vec4f {
     let texel = textureSample(tex, samp, input.uv);
@@ -47,5 +49,8 @@ fn main(input: FragmentIn) -> @location(0) vec4f {
         opacity = distanceOpacity(input.uv, texel.a);
     }
     let color = semantic_color_to_linear(input.color);
+//#polar     if (!dvz_polar_inside(input.dvz_polar_position.xy)) {
+//#polar         discard;
+//#polar     }
     return vec4f(color.rgb, scene_opaque_alpha(color.a) * opacity);
 }

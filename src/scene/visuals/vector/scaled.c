@@ -68,8 +68,8 @@ static bool _vector_scaled_straight(DvzVisual* visual, DvzScaledBuild* build)
         float* scaled = (float*)dvz_calloc(capacity * 3, sizeof(float));
         if (scaled == NULL)
             return false;
-        _scaled_build_apply(
-            visual, _scaled_build_scales(build), rows[k], scaled, cache->item_count, 3);
+        _scaled_build_apply_chain(
+            visual, _scaled_build_chain(build), rows[k], scaled, cache->item_count, 3);
         DvzVisualUploadPayload* payload = _scaled_build_add(
             build, names[k], scaled, NULL, 3 * sizeof(float), cache->item_count);
         if (payload == NULL)
@@ -116,7 +116,7 @@ static bool _vector_scaled_curved(DvzVisual* visual, DvzScaledBuild* build)
     float* scaled = (float*)dvz_calloc(count * 3, sizeof(float));
     if (scaled == NULL)
         return false;
-    _scaled_build_apply(visual, _scaled_build_scales(build), position, scaled, count, 3);
+    _scaled_build_apply_chain(visual, _scaled_build_chain(build), position, scaled, count, 3);
     bool ok = _path_stroke_cache_build(visual, cache, scaled);
     dvz_free(scaled);
     if (!ok)

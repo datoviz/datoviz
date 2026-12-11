@@ -33,6 +33,17 @@
 /*************************************************************************************************/
 
 typedef struct DvzVisualFamilyOps DvzVisualFamilyOps;
+
+/* How a family's edges follow DATA interpolation on a projected panel (ARCH-XFORM-1 X2). */
+typedef enum
+{
+    /* Anchors or sampled images: no edges, interpolation has no effect. */
+    DVZ_COORD_EDGES_NONE = 0,
+    /* Polylines tessellated on the CPU in the zoom bucket. */
+    DVZ_COORD_EDGES_TESSELLATED = 1,
+    /* Straight edges only: DATA interpolation is refused on projected panels. */
+    DVZ_COORD_EDGES_CHORD_ONLY = 2,
+} DvzCoordEdges;
 typedef struct DvzVisualLowering DvzVisualLowering;
 
 typedef bool (*DvzVisualFamilyLoweringFn)(
@@ -179,6 +190,10 @@ struct DvzVisualFamilyOps
     // The family draws through generated visuals whose own attachments follow the coordinate
     // chain (text realised as glyph anchors), so it needs no scaled build of its own.
     bool scaled_via_generated;
+    DvzCoordEdges coord_edges;
+    // Why a DATA-interpolated attachment of this visual has no tessellated form on a projected
+    // panel (a family with coord_edges TESSELLATED that tessellates only some sources), or NULL.
+    const char* (*coord_data_refusal)(const DvzVisual* visual);
     bool upload_position_topology;
     bool upload_material_params;
     bool skip_visual_uploads;

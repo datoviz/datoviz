@@ -8,6 +8,7 @@ struct FragmentIn {
     @location(3) @interpolate(flat) warp_y: vec4f,
     @location(4) @interpolate(flat) data_rect: vec4f,
     @location(5) @interpolate(flat) uv_rect: vec4f,
+//#polar     @builtin(position) dvz_polar_position: vec4f,
 }
 
 // Inverse axis scale: scaled value to DATA value (log: 10^s; symlog: Matplotlib's inverse).
@@ -34,6 +35,7 @@ fn axis_uv(warp: vec4f, s: f32, d0: f32, d1: f32, u0: f32, u1: f32, linear_uv: f
     return mix(u0, u1, t);
 }
 
+//#polar-include "polar_clip.wgsl"
 @fragment
 fn main(input: FragmentIn) -> @location(0) vec4f {
     let uv = vec2f(
@@ -49,5 +51,8 @@ fn main(input: FragmentIn) -> @location(0) vec4f {
         texel = hanning_resample(uv, duv_dx, duv_dy);
     }
     let color = sampled_texture_color_to_linear(texel, texture_params);
+//#polar     if (!dvz_polar_inside(input.dvz_polar_position.xy)) {
+//#polar         discard;
+//#polar     }
     return vec4f(color.rgb, scene_opaque_alpha(color.a));
 }

@@ -235,6 +235,9 @@ static bool _snapshot_visible_domain_dim(
     ANN(resolved);
     ANN(extent);
     ANN(out);
+    // A projected panel has no per-axis visible interval.
+    if (resolved->projected)
+        return false;
     uint32_t lo_idx = dim == DVZ_DIM_X ? 0 : 2;
     uint32_t hi_idx = dim == DVZ_DIM_X ? 1 : 3;
     float a_view = _snapshot_inverse_panzoom_coord(extent, lo_idx, hi_idx, -1.0f);

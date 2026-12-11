@@ -30,6 +30,9 @@
 #include "_compat.h"
 #include "_log.h"
 #include "_overflow.h"
+#include "_scene.h"
+#include "primitive/internal.h"
+#include "core/coord_transform_internal.h"
 
 
 
@@ -73,6 +76,59 @@ static bool _primitive_query_eligible(
 
 
 /**
+ * Replace the de-indexed query triangles of a DATA-interpolated fill by its tessellation.
+ *
+ * @param ctx the query build context
+ * @param scratch the query scratch holding source rows and ids
+ * @param vertex_count in: source rows; out: derived rows
+ * @param topology output draw topology
+ * @param out_replaced whether the rows were replaced by projected rows
+ * @return false on allocation failure
+ */
+static bool _primitive_query_fill(
+    const DvzSceneQueryBuildContext* ctx, DvzSceneQueryScratch* scratch, uint64_t* vertex_count,
+    uint32_t* topology, bool* out_replaced)
+{
+    *out_replaced = false;
+    const DvzPanelAttach* attach = _scene_query_resolve_attach(ctx->panel, ctx->visual, ctx->attach);
+    if (attach == NULL || !_attach_coord_tessellates(ctx->panel, attach) ||
+        *topology != DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST)
+        return true;
+    DvzCoordChain chain = {0};
+    _attach_coord_chain(ctx->panel, attach, &chain);
+    float* rows = NULL;
+    uint32_t* ids = NULL;
+    uint64_t count = 0;
+    if (!_scene_primitive_query_fill(
+            ctx->visual, &chain, (const float*)scratch->query_positions, scratch->query_ids,
+            *vertex_count, &rows, &ids, &count))
+        return false;
+    if (rows == NULL)
+    {
+        // Nothing drawn (above the budget): one degenerate triangle with the miss id.
+        count = 3;
+        rows = (float*)dvz_calloc(3 * count, sizeof(float));
+        ids = (uint32_t*)dvz_calloc(count, sizeof(uint32_t));
+        if (rows == NULL || ids == NULL)
+        {
+            dvz_free(rows);
+            dvz_free(ids);
+            return false;
+        }
+    }
+    dvz_free(scratch->query_positions);
+    dvz_free(scratch->query_ids);
+    scratch->query_positions = (vec3*)rows;
+    scratch->query_ids = ids;
+    *vertex_count = count;
+    *topology = DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    *out_replaced = true;
+    return true;
+}
+
+
+
+/**
  * Build a primitive-family r32uint item query plan.
  *
  * @param ctx build context
@@ -106,6 +162,16 @@ static bool _primitive_query_build(
         return false;
     }
 
+    _scene_query_primitive_validity(
+        ctx->visual, vertex_count, topology, out_plan->scratch.query_ids, vertex_count);
+    // A DATA-interpolated fill on a projected panel draws its tessellated triangles; each keeps
+    // the id of its source triangle (XA4).
+    bool projected_fill = false;
+    if (!_primitive_query_fill(ctx, &out_plan->scratch, &vertex_count, &topology, &projected_fill))
+    {
+        _scene_query_scratch_destroy(&out_plan->scratch);
+        return false;
+    }
     uint64_t position_bytes = 0;
     uint64_t id_bytes = 0;
     if (
@@ -117,8 +183,6 @@ static bool _primitive_query_build(
         return false;
     }
 
-    _scene_query_primitive_validity(
-        ctx->visual, vertex_count, topology, out_plan->scratch.query_ids, vertex_count);
     if (!_dvz_scene_query_encode_ids(ctx, out_plan->scratch.query_ids, vertex_count))
     {
         log_error("primitive query identity token range overflow");
@@ -136,9 +200,10 @@ static bool _primitive_query_build(
     out_plan->scratch.plan = owned ? plan : NULL;
     // Nonlinear axes: the query draws the attachment's scaled geometry, like the render.
     bool ok = plan != NULL &&
-              _scene_query_scale_inplace(
-                  ctx->panel, ctx->visual, ctx->attach, (float*)out_plan->scratch.query_positions,
-                  position_bytes / sizeof(vec3), 3);
+              (projected_fill ||
+               _scene_query_scale_inplace(
+                   ctx->panel, ctx->visual, ctx->attach,
+                   (float*)out_plan->scratch.query_positions, position_bytes / sizeof(vec3), 3));
     DvzFramePlanUploadDesc position_upload = dvz_frame_plan_upload_desc();
     position_upload.resource_id = position_id;
     position_upload.byte_size = position_bytes;

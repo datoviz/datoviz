@@ -612,6 +612,7 @@ static void _scene_panel_reset(DvzPanel* panel, bool detach_grid)
     panel->grid = NULL;
     _scene_panel_axes3d_release(panel);
     _scene_panel_extra_axes_release(panel);
+    _scene_panel_polar_axes_release(panel);
     panel->grid_cell = (DvzGridCell){0};
     if (panel->camera != NULL)
     {

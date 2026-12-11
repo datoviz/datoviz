@@ -23,6 +23,7 @@
 #include "_time_utils.h"
 #include "internal.h"
 #include "_visual_internal.h"
+#include "core/coord_transform_internal.h"
 #include "scene_emit/panel_render_plan.h"
 #include "scene_emit/path_envelope_layout.h"
 #include "scene_emit/visual_lowering.h"
@@ -141,6 +142,21 @@ static void _query_executor_reset_for_schema(
 
 
 
+/**
+ * Return whether an attachment draws with the polar clip.
+ *
+ * @param panel the panel
+ * @param attach the attachment
+ * @return whether its DATA draws discard outside the polar drawn sector
+ */
+static bool _query_attach_polar_clipped(const DvzPanel* panel, const DvzPanelAttach* attach)
+{
+    DvzPolarClip clip = {0};
+    return _panel_polar_clip(panel, attach, &clip);
+}
+
+
+
 /*************************************************************************************************/
 /*  Functions                                                                                    */
 /*************************************************************************************************/
@@ -178,6 +194,18 @@ static bool _query_process_pending_scoped(
     {
         out_result->status = DVZ_QUERY_STATUS_OUTSIDE_PANEL;
         return true;
+    }
+
+    // Polar clip (ARCH-POLAR-1): outside the drawn sector of a POLAR panel, the clipped DATA
+    // draws cover nothing, exactly like the fragment test of their polar variant.
+    bool polar_outside = false;
+    DvzPolarFrame polar_frame = {0};
+    if (_panel_polar_frame(pending->panel, &polar_frame))
+    {
+        const double fpx[2] = {
+            (double)pending->panel->desc.x * (double)figure->width + pending->x,
+            (double)pending->panel->desc.y * (double)figure->height + pending->y};
+        polar_outside = !_polar_frame_contains_px(&polar_frame, fpx);
     }
 
     uint32_t capability = _dvz_scene_query_target_capability(pending->request.target);
@@ -219,7 +247,8 @@ static bool _query_process_pending_scoped(
     /* Several world visuals answering an item or face target, or a navigation-depth request,
      * are arbitrated on GPU depth by one request-centred identity pass, with foreground
      * nonselectable content as blockers. */
-    if (_dvz_scene_query_identity_process(
+    if (!polar_outside &&
+        _dvz_scene_query_identity_process(
             figure, runtime, executor, caps, pending, request_ndc, out_result->profile, layouts,
             out_result, out_attach))
     {
@@ -243,7 +272,8 @@ static bool _query_process_pending_scoped(
             if (visual == NULL || !visual->visible || visual->paint ||
                 attach->controller_mode == DVZ_CONTROLLER_FIXED ||
                 (visual->query_capabilities & capability) == 0 ||
-                !_dvz_scene_query_material_contributes(visual))
+                !_dvz_scene_query_material_contributes(visual) ||
+                (polar_outside && _query_attach_polar_clipped(pending->panel, attach)))
                 continue;
             const DvzSceneQueryFamilyOps* ops = _dvz_scene_query_family_ops_for_attach(
                 pending->panel, visual, attach, &pending->request);
@@ -268,6 +298,8 @@ static bool _query_process_pending_scoped(
         if (visual == NULL || !visual->visible || visual->paint)
             continue;
         if (attach->controller_mode == DVZ_CONTROLLER_FIXED)
+            continue;
+        if (polar_outside && _query_attach_polar_clipped(pending->panel, attach))
             continue;
         if (!pending->navigation_depth && (visual->query_capabilities & capability) == 0)
             continue;

@@ -177,6 +177,58 @@ static void _mvp_uniform_copy(DvzMVP* dst, const DvzMVP* src)
 
 
 
+/* Extended viewport uniform of polar-clipped draws (polar_clip.glsl): the raster viewport, then the
+ * attachment pixel -> projected plane affine and the drawn annular sector. */
+typedef struct DvzScenePolarViewportUniform
+{
+    DvzSceneViewportUniform rect;
+    float affine[4]; /* m00, m01, m10, m11 */
+    float offset[4]; /* t0, t1, rho_in, rho_view */
+    float sector[4]; /* theta0, extent, full, 0 */
+} DvzScenePolarViewportUniform;
+
+
+
+/**
+ * Fill the polar clip fields of an extended viewport uniform for one attachment.
+ *
+ * The metadata maps figure fractions (y down) to the projected plane; attachment pixels map to
+ * figure fractions through the attachment origin in the global framebuffer grid.
+ *
+ * @param meta the visual metadata (polar_clip set)
+ * @param cfg emission configuration carrying the global target extent
+ * @param raster_target actual attachment facts
+ * @param out the uniform, rect already set
+ */
+static void _polar_viewport_uniform(
+    const DvzFramePlanVisualMeta* meta, const DvzFramePlanEmitConfig* cfg,
+    DvzSceneRasterTarget raster_target, DvzScenePolarViewportUniform* out)
+{
+    ANN(meta);
+    ANN(out);
+    uint32_t tw = 0, th = 0;
+    _scene_raster_emit_extent(cfg, &tw, &th);
+    const double sx = tw > 0 ? (double)tw : 1.0;
+    const double sy = th > 0 ? (double)th : 1.0;
+    const double ox = (double)raster_target.origin_x;
+    const double oy = (double)raster_target.origin_y;
+    const double(*m)[3] = meta->polar_fig_to_uv;
+    for (uint32_t r = 0; r < 2; r++)
+    {
+        out->affine[2 * r + 0] = (float)(m[r][0] / sx);
+        out->affine[2 * r + 1] = (float)(m[r][1] / sy);
+        out->offset[r] = (float)(m[r][0] * ox / sx + m[r][1] * oy / sy + m[r][2]);
+    }
+    out->offset[2] = (float)meta->polar_region[0];
+    out->offset[3] = (float)meta->polar_region[1];
+    out->sector[0] = (float)meta->polar_region[2];
+    out->sector[1] = (float)meta->polar_region[3];
+    out->sector[2] = meta->polar_full ? 1.0f : 0.0f;
+    out->sector[3] = 0.0f;
+}
+
+
+
 /**
  * Resolve one scene-common bind group for a panel/controller-mode pair.
  *
@@ -190,6 +242,7 @@ static void _mvp_uniform_copy(DvzMVP* dst, const DvzMVP* src)
  * @param mvp_flags extra MVP flags to OR into the uploaded uniform
  * @param override_mvp optional visual MVP override
  * @param override_viewport optional effective raster viewport
+ * @param polar optional polar clip uniform (rect overwritten): binds the extended viewport
  * @param out_bg_id the resolved bind group id
  * @return whether the common bind group was resolved
  */
@@ -197,7 +250,8 @@ static bool _resolve_common_set(
     DvzFramePlanEmitter* emitter, DvzDrp2CommandStream* stream, const DvzFramePlanNode* render,
     uint64_t common_bgl_id, const char* mode_tag, DvzFramePlanViewportRect viewport_rect,
     bool fixed, uint32_t mvp_flags, const DvzMVP* override_mvp,
-    const DvzSceneViewportUniform* override_viewport, uint64_t* out_bg_id)
+    const DvzSceneViewportUniform* override_viewport, DvzScenePolarViewportUniform* polar,
+    uint64_t* out_bg_id)
 {
     ANN(emitter);
     ANN(stream);
@@ -212,15 +266,19 @@ static bool _resolve_common_set(
         viewport_rect == DVZ_FRAME_PLAN_VIEWPORT_PLOT     ? "plot" :
         viewport_rect == DVZ_FRAME_PLAN_VIEWPORT_TARGET   ? "target" :
                                                             "panel";
+    // Polar-clipped draws bind their own extended viewport buffer and bind group.
+    const char* polar_tag = polar != NULL ? "_pc" : "";
+    const uint64_t viewport_size =
+        polar != NULL ? sizeof(DvzScenePolarViewportUniform) : sizeof(DvzSceneViewportUniform);
     dvz_snprintf(
-        mvp_buf_key, sizeof(mvp_buf_key), "_common_mvp_buf_%s_%s_%s",
-        render->u.render.panel_id, mode_tag, viewport_tag);
+        mvp_buf_key, sizeof(mvp_buf_key), "_common_mvp_buf_%s_%s_%s%s",
+        render->u.render.panel_id, mode_tag, viewport_tag, polar_tag);
     dvz_snprintf(
-        viewport_buf_key, sizeof(viewport_buf_key), "_common_viewport_buf_%s_%s_%s",
-        render->u.render.panel_id, mode_tag, viewport_tag);
+        viewport_buf_key, sizeof(viewport_buf_key), "_common_viewport_buf_%s_%s_%s%s",
+        render->u.render.panel_id, mode_tag, viewport_tag, polar_tag);
     dvz_snprintf(
-        bg_key, sizeof(bg_key), "_common_bg_%s_%s_%s", render->u.render.panel_id, mode_tag,
-        viewport_tag);
+        bg_key, sizeof(bg_key), "_common_bg_%s_%s_%s%s", render->u.render.panel_id, mode_tag,
+        viewport_tag, polar_tag);
 
     bool is_new = false;
     uint32_t usage = DVZ_DRP2_BUFFER_USAGE_UNIFORM | DVZ_DRP2_BUFFER_USAGE_MAP_WRITE |
@@ -238,9 +296,8 @@ static bool _resolve_common_set(
     if (viewport_buf_id == 0)
         return false;
     bool viewport_buf_new = is_new;
-    if (viewport_buf_new && !dvz_drp2_stream_create_buffer(
-                                stream, viewport_buf_id,
-                                sizeof(DvzSceneViewportUniform), usage))
+    if (viewport_buf_new &&
+        !dvz_drp2_stream_create_buffer(stream, viewport_buf_id, viewport_size, usage))
         return false;
 
     uint64_t bg_id = _obj_id(emitter, bg_key, &is_new);
@@ -263,7 +320,7 @@ static bool _resolve_common_set(
                 .resource_kind = DVZ_DRP2_BINDING_RESOURCE_BUFFER,
                 .resource_id = viewport_buf_id,
                 .offset = 0,
-                .size = sizeof(DvzSceneViewportUniform),
+                .size = viewport_size,
             },
         };
         if (!dvz_drp2_stream_create_bind_group_entries(
@@ -295,8 +352,15 @@ static bool _resolve_common_set(
     if (!dvz_drp2_stream_write_buffer_bytes(
             stream, mvp_buf_id, 0, sizeof(DvzMVP), &local_mvp))
         return false;
-    if (!dvz_drp2_stream_write_buffer_bytes(
-            stream, viewport_buf_id, 0, sizeof(DvzSceneViewportUniform), &local_viewport))
+    if (polar != NULL)
+    {
+        polar->rect = local_viewport;
+        if (!dvz_drp2_stream_write_buffer_bytes(
+                stream, viewport_buf_id, 0, sizeof(DvzScenePolarViewportUniform), polar))
+            return false;
+    }
+    else if (!dvz_drp2_stream_write_buffer_bytes(
+                 stream, viewport_buf_id, 0, sizeof(DvzSceneViewportUniform), &local_viewport))
         return false;
 
     *out_bg_id = bg_id;
@@ -424,9 +488,14 @@ bool _scene_common_bindings_resolve_visual_set(
     DvzPanelDesc raster =
         _render_viewport_rect(render, viewport_rect, cfg, raster_target);
     DvzSceneViewportUniform viewport = {raster.x, raster.y, raster.width, raster.height};
+    const DvzFramePlanVisualMeta* meta = &render->u.render.visual_metadata[visual_index];
+    DvzScenePolarViewportUniform polar = {0};
+    const bool polar_clip = meta->has_metadata && meta->polar_clip;
+    if (polar_clip)
+        _polar_viewport_uniform(meta, cfg, raster_target, &polar);
     return _resolve_common_set(
         emitter, stream, render, common_bgl_id, tag, viewport_rect, fixed, flags, override_mvp,
-        &viewport, out_bg_id);
+        &viewport, polar_clip ? &polar : NULL, out_bg_id);
 }
 
 
@@ -488,7 +557,7 @@ bool _scene_common_bindings_resolve_single_set(
     uint64_t common_bg_id = 0;
     ok = ok && _resolve_common_set(
                    emitter, stream, render, common_bgl_id, tag, viewport_rect, fixed, mvp_flags,
-                   override_mvp, NULL, &common_bg_id);
+                   override_mvp, NULL, NULL, &common_bg_id);
 
     if (!ok)
         return false;

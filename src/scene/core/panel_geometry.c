@@ -15,12 +15,14 @@
 
 #include <math.h>
 #include <stdbool.h>
+#include <string.h>
 
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_controllers.h"
 #include "_scene.h"
 #include "core/axis_scale_internal.h"
+#include "core/coord_transform_internal.h"
 #include "controller_internal.h"
 #include "datoviz/math/_cglm.h"
 #include "datoviz/scene.h"
@@ -187,7 +189,12 @@ bool _scene_panel_apply_plot_aspect(const DvzPanel* panel, DvzPanelReserve* rese
 {
     ANN(panel);
     ANN(reserve);
-    const float aspect = panel->plot_aspect;
+    float aspect = panel->plot_aspect;
+    float anchor[2] = {panel->plot_anchor[0], panel->plot_anchor[1]};
+    // A polar panel without an explicit plot aspect keeps the box of its projected sector,
+    // centered (Matplotlib `adjustable='box'`, anchor 'C').
+    if ((!(aspect > 0.0f) || !isfinite(aspect)) && _panel_polar_box_aspect(panel, &aspect))
+        anchor[0] = anchor[1] = 0.5f;
     if (!(aspect > 0.0f) || !isfinite(aspect))
         return false;
     float width = 0.0f;
@@ -208,15 +215,15 @@ bool _scene_panel_apply_plot_aspect(const DvzPanel* panel, DvzPanelReserve* rese
     if (plot_w > aspect * plot_h + 0.01f)
     {
         const float slack = plot_w - aspect * plot_h;
-        reserve->left_px += panel->plot_anchor[0] * slack;
-        reserve->right_px += (1.0f - panel->plot_anchor[0]) * slack;
+        reserve->left_px += anchor[0] * slack;
+        reserve->right_px += (1.0f - anchor[0]) * slack;
         return true;
     }
     if (plot_h > plot_w / aspect + 0.01f)
     {
         const float slack = plot_h - plot_w / aspect;
-        reserve->top_px += panel->plot_anchor[1] * slack;
-        reserve->bottom_px += (1.0f - panel->plot_anchor[1]) * slack;
+        reserve->top_px += anchor[1] * slack;
+        reserve->bottom_px += (1.0f - anchor[1]) * slack;
         return true;
     }
     return false;
@@ -830,6 +837,65 @@ static bool _panel_coord_view_extent(const DvzPanel* panel, float out[4])
 }
 
 
+/**
+ * Map one DATA point of a projected panel to VIEW through a coordinate chain: scales and
+ * projection in float64, then the stored float32 affine fit evaluated in float64.
+ */
+static bool _panel_coord_projected_data_to_view(
+    const DvzPanelView2DResolved* resolved, const DvzCoordChain* chain, const double data[2],
+    double view[2])
+{
+    double uv[2] = {0};
+    _coord_chain_forward(chain, data, uv);
+    const mat4* m = &resolved->data_to_view;
+    view[0] = (double)(*m)[0][0] * uv[0] + (double)(*m)[1][0] * uv[1] + (double)(*m)[3][0];
+    view[1] = (double)(*m)[0][1] * uv[0] + (double)(*m)[1][1] * uv[1] + (double)(*m)[3][1];
+    return _panel_coord_finite2(view);
+}
+
+
+/**
+ * Invert one VIEW point of a projected panel to DATA through a coordinate chain: the float32
+ * affine fit inverted in float64, the projection inverse (angle in [theta_min, theta_min + 2 pi),
+ * theta_min at the pole), then the inverse scales.
+ */
+static bool _panel_coord_projected_view_to_data(
+    const DvzPanelView2DResolved* resolved, const DvzCoordChain* chain, const double view[2],
+    double data[2])
+{
+    const mat4* m = &resolved->data_to_view;
+    const double a = (double)(*m)[0][0], b = (double)(*m)[1][0];
+    const double c = (double)(*m)[0][1], d = (double)(*m)[1][1];
+    const double det = a * d - b * c;
+    if (!isfinite(det) || fabs(det) <= PANEL_COORD_EPS * PANEL_COORD_EPS)
+        return false;
+    const double x = view[0] - (double)(*m)[3][0];
+    const double y = view[1] - (double)(*m)[3][1];
+    const double uv[2] = {(d * x - b * y) / det, (a * y - c * x) / det};
+    double scaled[2] = {0};
+    _coord_projection_inverse(
+        &chain->projection, resolved->theta_min, DVZ_COORD_POLAR_POLE_REL * resolved->rho_max, uv,
+        scaled);
+    data[0] = _axis_scale_inverse(&chain->scales[0], scaled[0]);
+    data[1] = _axis_scale_inverse(&chain->scales[1], scaled[1]);
+    return _panel_coord_finite2(data);
+}
+
+
+/**
+ * Return the coordinate chain of a panel's primary domains.
+ */
+static bool _panel_coord_primary_chain(const DvzPanel* panel, DvzCoordChain* out)
+{
+    const DvzAxisScaleDesc linear = dvz_axis_scale_desc();
+    const DvzAxisScaleDesc* sx = _panel_axis_scale(panel, DVZ_DIM_X);
+    const DvzAxisScaleDesc* sy = _panel_axis_scale(panel, DVZ_DIM_Y);
+    out->scales[0] = sx != NULL ? *sx : linear;
+    out->scales[1] = sy != NULL ? *sy : linear;
+    return _panel_projection_resolve(panel, &out->projection);
+}
+
+
 static bool _panel_coord_data_to_view(const DvzPanel* panel, const double data[2], double view[2])
 {
     if (panel == NULL || !_panel_coord_finite2(data) || view == NULL)
@@ -837,6 +903,12 @@ static bool _panel_coord_data_to_view(const DvzPanel* panel, const double data[2
     DvzPanelView2DResolved resolved = {0};
     if (!_scene_panel_view2d_resolve(panel, &resolved))
         return false;
+    if (resolved.projected)
+    {
+        DvzCoordChain chain = {0};
+        return _panel_coord_primary_chain(panel, &chain) &&
+               _panel_coord_projected_data_to_view(&resolved, &chain, data, view);
+    }
     const double sx = (double)resolved.data_to_view[0][0];
     const double sy = (double)resolved.data_to_view[1][1];
     const double tx = (double)resolved.data_to_view[3][0];
@@ -854,6 +926,12 @@ static bool _panel_coord_view_to_data(const DvzPanel* panel, const double view[2
     DvzPanelView2DResolved resolved = {0};
     if (!_scene_panel_view2d_resolve(panel, &resolved))
         return false;
+    if (resolved.projected)
+    {
+        DvzCoordChain chain = {0};
+        return _panel_coord_primary_chain(panel, &chain) &&
+               _panel_coord_projected_view_to_data(&resolved, &chain, view, data);
+    }
     const double sx = (double)resolved.data_to_view[0][0];
     const double sy = (double)resolved.data_to_view[1][1];
     const double tx = (double)resolved.data_to_view[3][0];
@@ -925,6 +1003,158 @@ _panel_coord_plot_px_to_data(const DvzPanel* panel, const double plot_px[2], dou
     return _panel_coord_plot_px_to_view(panel, plot_px, view) &&
            _panel_coord_view_to_data(panel, view, data);
 }
+
+
+
+/*************************************************************************************************/
+/*  Polar frame                                                                                  */
+/*************************************************************************************************/
+
+void _polar_frame_uv_to_px(const DvzPolarFrame* frame, const double uv[2], double px[2])
+{
+    ANN(frame);
+    const double(*m)[3] = frame->uv_to_px;
+    const double u = uv[0], v = uv[1];
+    px[0] = m[0][0] * u + m[0][1] * v + m[0][2];
+    px[1] = m[1][0] * u + m[1][1] * v + m[1][2];
+}
+
+
+
+void _polar_frame_px_to_uv(const DvzPolarFrame* frame, const double px[2], double uv[2])
+{
+    ANN(frame);
+    const double(*m)[3] = frame->px_to_uv;
+    const double x = px[0], y = px[1];
+    uv[0] = m[0][0] * x + m[0][1] * y + m[0][2];
+    uv[1] = m[1][0] * x + m[1][1] * y + m[1][2];
+}
+
+
+
+bool _polar_frame_contains_px(const DvzPolarFrame* frame, const double px[2])
+{
+    ANN(frame);
+    double uv[2] = {0};
+    _polar_frame_px_to_uv(frame, px, uv);
+    const double rho = hypot(uv[0], uv[1]);
+    if (!(rho >= frame->rho_in) || !(rho <= frame->rho_view))
+        return false;
+    if (frame->full)
+        return true;
+    const double two_pi = 6.283185307179586476925286766559;
+    double d = fmod(atan2(uv[1], uv[0]) - frame->theta[0], two_pi);
+    if (d < 0.0)
+        d += two_pi;
+    return d <= frame->theta[1] - frame->theta[0];
+}
+
+
+
+bool _panel_polar_frame(const DvzPanel* panel, DvzPolarFrame* out)
+{
+    ANN(out);
+    memset(out, 0, sizeof(*out));
+    if (panel == NULL || panel->coord_transform.kind != DVZ_COORD_TRANSFORM_POLAR)
+        return false;
+    DvzPanelView2DResolved resolved = {0};
+    if (!_scene_panel_view2d_resolve(panel, &resolved) || !resolved.projected)
+        return false;
+    if (!_panel_coord_primary_chain(panel, &out->chain))
+        return false;
+    DvzRect plot = {0};
+    float extent[4] = {0};
+    if (!dvz_panel_plot_rect_px(panel, &plot) || !_panel_coord_rect_valid(&plot) ||
+        !_panel_coord_view_extent(panel, extent))
+        return false;
+    out->plot = plot;
+
+    // uv -> VIEW (the stored float32 affine fit, in float64) -> figure logical pixels.
+    mat4* d = &resolved.data_to_view;
+    const double ex = (double)extent[1] - (double)extent[0];
+    const double ey = (double)extent[3] - (double)extent[2];
+    const double kx = (double)plot.width / ex;
+    const double ky = -(double)plot.height / ey;
+    const double bx = (double)plot.x - (double)extent[0] * kx;
+    const double by = (double)plot.y + (double)extent[3] * (double)plot.height / ey;
+    double(*m)[3] = out->uv_to_px;
+    m[0][0] = kx * (double)(*d)[0][0];
+    m[0][1] = kx * (double)(*d)[1][0];
+    m[0][2] = kx * (double)(*d)[3][0] + bx;
+    m[1][0] = ky * (double)(*d)[0][1];
+    m[1][1] = ky * (double)(*d)[1][1];
+    m[1][2] = ky * (double)(*d)[3][1] + by;
+    const double det = m[0][0] * m[1][1] - m[0][1] * m[1][0];
+    if (!isfinite(det) || !(fabs(det) > 0.0))
+        return false;
+    double(*n)[3] = out->px_to_uv;
+    n[0][0] = m[1][1] / det;
+    n[0][1] = -m[0][1] / det;
+    n[1][0] = -m[1][0] / det;
+    n[1][1] = m[0][0] / det;
+    n[0][2] = -(n[0][0] * m[0][2] + n[0][1] * m[1][2]);
+    n[1][2] = -(n[1][0] * m[0][2] + n[1][1] * m[1][2]);
+    out->px_per_unit = sqrt(fabs(det));
+    out->pole_px[0] = m[0][2];
+    out->pole_px[1] = m[1][2];
+
+    // Drawn region: the scaled angle domain and the annulus above r_origin.
+    const double rho0 = out->chain.projection.rho0;
+    out->theta[0] = resolved.scaled_x[0];
+    out->theta[1] = resolved.scaled_x[1];
+    out->full = out->theta[1] - out->theta[0] >= 6.283185307179586 * (1.0 - 1e-12);
+    out->rho_in = fmax(0.0, resolved.scaled_y[0] - rho0);
+    out->rho_max = resolved.scaled_y[1] - rho0;
+    const double zx = ((double)resolved.view_extent[1] - (double)resolved.view_extent[0]) / ex;
+    const double zy = ((double)resolved.view_extent[3] - (double)resolved.view_extent[2]) / ey;
+    out->zoom = sqrt(fabs(zx * zy));
+    if (!(out->rho_max > 0.0) || !isfinite(out->zoom) || !(out->zoom > 0.0))
+        return false;
+    out->rho_view = out->rho_max / out->zoom;
+    out->r_in = _axis_scale_inverse(&out->chain.scales[1], out->rho_in + rho0);
+    out->r_view = _axis_scale_inverse(&out->chain.scales[1], out->rho_view + rho0);
+    const DvzCoordTransformDesc* desc = &panel->coord_transform;
+    out->theta_offset = desc->params[DVZ_COORD_POLAR_THETA_OFFSET];
+    out->theta_direction = desc->params[DVZ_COORD_POLAR_THETA_DIRECTION] < 0.0 ? -1.0 : 1.0;
+    return isfinite(out->r_in) && isfinite(out->r_view) && isfinite(out->rho_view);
+}
+
+
+bool _panel_polar_clip(const DvzPanel* panel, const DvzPanelAttach* attach, DvzPolarClip* out)
+{
+    ANN(out);
+    memset(out, 0, sizeof(*out));
+    if (panel == NULL || attach == NULL || panel->figure == NULL ||
+        attach->coord_space != DVZ_VISUAL_COORD_DATA ||
+        panel->coord_transform.kind != DVZ_COORD_TRANSFORM_POLAR)
+        return false;
+    if (attach->has_generated_role && attach->generated_role != DVZ_GENERATED_VISUAL_DATA_DEFAULT)
+        return false;
+    DvzPolarFrame frame = {0};
+    if (!_panel_polar_frame(panel, &frame))
+        return false;
+    // Figure fraction -> figure logical pixels -> projected plane.
+    const double fw = (double)panel->figure->width;
+    const double fh = (double)panel->figure->height;
+    if (!(fw > 0.0) || !(fh > 0.0))
+        return false;
+    for (uint32_t r = 0; r < 2; r++)
+    {
+        out->fig_to_uv[r][0] = frame.px_to_uv[r][0] * fw;
+        out->fig_to_uv[r][1] = frame.px_to_uv[r][1] * fh;
+        out->fig_to_uv[r][2] = frame.px_to_uv[r][2];
+    }
+    const double two_pi = 6.283185307179586476925286766559;
+    out->rho_in = frame.rho_in;
+    out->rho_view = frame.rho_view;
+    out->theta0 = fmod(frame.theta[0], two_pi);
+    if (out->theta0 < 0.0)
+        out->theta0 += two_pi;
+    out->extent = frame.theta[1] - frame.theta[0];
+    out->full = frame.full;
+    return true;
+}
+
 
 
 static bool _panel_coord_to_figure(
@@ -1091,6 +1321,13 @@ bool _scene_panel_attach_viewport_to_data(
     const double v = (figure_px[1] - viewport[1]) / viewport[3];
     const double view_x = (double)extent[0] + u * ((double)extent[1] - (double)extent[0]);
     const double view_y = (double)extent[3] - v * ((double)extent[3] - (double)extent[2]);
+    if (resolved.projected)
+    {
+        DvzCoordChain chain = {0};
+        _attach_coord_chain(panel, attach, &chain);
+        const double view[2] = {view_x, view_y};
+        return _panel_coord_projected_view_to_data(&resolved, &chain, view, out_data);
+    }
     const double sx = (double)resolved.data_to_view[0][0];
     const double sy = (double)resolved.data_to_view[1][1];
     const double tx = (double)resolved.data_to_view[3][0];

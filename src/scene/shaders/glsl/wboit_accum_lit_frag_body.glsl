@@ -14,8 +14,12 @@ layout(location = 4) in float fragDepth;
 layout(location = 0) out vec4 outAccum;
 layout(location = 1) out float outWeight;
 
+#include "polar_clip.glsl"
+
 void main()
 {
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl).
+    DVZ_POLAR_CLIP_FRAGMENT();
     applyFragmentClip();
     vec3 n = normalize(fragNormal);
     if (!gl_FrontFacing)

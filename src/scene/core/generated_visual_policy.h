@@ -315,6 +315,54 @@ _scene_generated_visual_policy(DvzGeneratedVisualRole role)
             .depth_test = false,
             .alpha_mode = DVZ_ALPHA_BLENDED,
         };
+    case DVZ_GENERATED_VISUAL_POLAR_GRID:
+        // Polar grid rings and rays: DATA paths with DATA interpolation, below the data.
+        return (DvzGeneratedVisualPolicy){
+            .role = role,
+            .z_layer = -10,
+            .controller_mode = DVZ_CONTROLLER_APPLY,
+            .coord_space = DVZ_VISUAL_COORD_DATA,
+            .clip_rect = DVZ_FRAME_PLAN_CLIP_RECT_PLOT,
+            .viewport_rect = DVZ_FRAME_PLAN_VIEWPORT_PLOT,
+            .depth_test = false,
+            .alpha_mode = DVZ_ALPHA_OPAQUE,
+        };
+    case DVZ_GENERATED_VISUAL_POLAR_SPINE:
+        // Polar spine: DATA path with DATA interpolation, overlay phase above the data. It may
+        // reach past the plot box by half its width, so it clips to the panel.
+        return (DvzGeneratedVisualPolicy){
+            .role = role,
+            .z_layer = 999,
+            .controller_mode = DVZ_CONTROLLER_APPLY,
+            .coord_space = DVZ_VISUAL_COORD_DATA,
+            .clip_rect = DVZ_FRAME_PLAN_CLIP_RECT_PANEL,
+            .viewport_rect = DVZ_FRAME_PLAN_VIEWPORT_PLOT,
+            .depth_test = false,
+            .alpha_mode = DVZ_ALPHA_OPAQUE,
+        };
+    case DVZ_GENERATED_VISUAL_POLAR_MARKS:
+        // Angle tick marks: panel pixels, overlay phase.
+        return (DvzGeneratedVisualPolicy){
+            .role = role,
+            .z_layer = 1000,
+            .controller_mode = DVZ_CONTROLLER_FIXED,
+            .coord_space = DVZ_VISUAL_COORD_PANEL_PIXEL,
+            .clip_rect = DVZ_FRAME_PLAN_CLIP_RECT_PANEL,
+            .viewport_rect = DVZ_FRAME_PLAN_VIEWPORT_PANEL,
+            .depth_test = false,
+            .alpha_mode = DVZ_ALPHA_OPAQUE,
+        };
+    case DVZ_GENERATED_VISUAL_POLAR_TEXT:
+        return (DvzGeneratedVisualPolicy){
+            .role = role,
+            .z_layer = 1001,
+            .controller_mode = DVZ_CONTROLLER_FIXED,
+            .coord_space = DVZ_VISUAL_COORD_PANEL_PIXEL,
+            .clip_rect = DVZ_FRAME_PLAN_CLIP_RECT_PANEL,
+            .viewport_rect = DVZ_FRAME_PLAN_VIEWPORT_PANEL,
+            .depth_test = false,
+            .alpha_mode = DVZ_ALPHA_BLENDED,
+        };
     case DVZ_GENERATED_VISUAL_DATA_DEFAULT:
     default:
         return (DvzGeneratedVisualPolicy){

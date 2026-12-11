@@ -206,6 +206,8 @@ struct DvzSceneResolvedShaderStage
     bool use_spirv;
     // Fragment stage of an ASSOCIATED_OPAQUE draw: emit the DVZ_OPAQUE_ALPHA_ONE variant.
     bool opaque_alpha_one;
+    // Fragment stage of a polar-clipped DATA draw: emit the DVZ_POLAR_CLIP variant.
+    bool polar_clip;
 };
 
 

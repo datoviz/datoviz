@@ -1,7 +1,6 @@
 # Non-Linear Coordinate Transforms
 
-Status: CPU-side pre-projection is the supported v0.4 pattern. Scene-managed nonlinear transforms
-and GPU projection pre-passes are deferred future work.
+Status: the scene-managed `POLAR` projection runs on the CPU in F64; see [Coordinate Transform Stage](../pipeline/TRANSFORM_PIPELINE.md#coordinate-transform-stage), which wins over this page where they differ. Other entries, GPU projection pre-passes and `dvz_projection_register()` are deferred; for them, CPU-side pre-projection remains the supported pattern.
 
 This document defines how the scene layer handles non-linear coordinate projections
 such as geographic projections and polar coordinates.
@@ -15,7 +14,7 @@ cannot be expressed as a matrix multiply.
 
 Examples:
 - geographic projections: Mercator, equirectangular, orthographic globe
-- polar / radial coordinates: (r, θ) → (x, y)
+- polar coordinates: (θ, r) → (x, y), with the angle on X and the radius on Y; this is the native `POLAR` projection
 - custom nonlinear spatial axes; log and symlog 2D axes are native, see [Per-Axis Scales](../pipeline/TRANSFORM_PIPELINE.md#per-axis-scales)
 - custom user-defined projections
 
@@ -117,7 +116,7 @@ path:
 | `DVZ_COORD_TRANSFORM_MERCATOR` | web Mercator (EPSG:3857) |
 | `DVZ_COORD_TRANSFORM_EQUIRECTANGULAR` | equirectangular (plate carrée) |
 | `DVZ_COORD_TRANSFORM_ORTHOGRAPHIC_GEO` | orthographic globe |
-| `DVZ_COORD_TRANSFORM_POLAR` | polar (r, θ) → (x, y) |
+| `DVZ_COORD_TRANSFORM_POLAR` | polar (θ, r) → (x, y); installed on the CPU path, see [Coordinate Transform Stage](../pipeline/TRANSFORM_PIPELINE.md#coordinate-transform-stage) |
 
 Additional built-in projections may be added without breaking the contract.
 
@@ -128,7 +127,7 @@ Additional built-in projections may be added without breaking the contract.
 | `MERCATOR` | center_lon | center_lat | — | — |
 | `EQUIRECTANGULAR` | center_lon | center_lat | scale_x | scale_y |
 | `ORTHOGRAPHIC` | center_lon | center_lat | — | — |
-| `POLAR` | origin_x | origin_y | — | — |
+| `POLAR` | theta_offset | theta_direction | r_origin | — |
 
 All unused entries are zero-initialized. Geographic coordinates are in degrees; angles in
 radians. Entries 4–7 are reserved for future use.
@@ -139,6 +138,8 @@ visual and is deferred to v0.4+.
 
 
 ### Custom GPU Projections
+
+Deferred: `dvz_projection_register()` does not exist. The sketch below describes the deferred GPU path only.
 
 A user-supplied compute shader can be registered as a named projection:
 
@@ -156,7 +157,9 @@ This uses the same compute shader registration infrastructure as custom visual f
 
 ### Interaction With Picking
 
-The picking compute shader reads the same derived position buffer used by the render pass.
+On the native `POLAR` path, item queries draw the attachment's projected geometry on the GPU, like the draw. A CPU test of the polar clip region makes a query outside the drawn region miss. Attachments that are unsupported or over their derived-geometry budget draw nothing and are not queried. Generated guides are not queryable.
+
+The rest of this section applies to the deferred GPU pre-pass only. The picking compute shader reads the same derived position buffer used by the render pass.
 Pick coordinates are screen-space and are already consistent with the projected positions.
 No special handling is needed for non-linear projections in the picking path.
 

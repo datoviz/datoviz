@@ -24,6 +24,8 @@
 #include "_visual_internal.h"
 #include "stroke/internal.h"
 
+#include "core/coord_transform_internal.h"
+
 
 /*************************************************************************************************/
 /*  Macros                                                                                       */
@@ -527,19 +529,226 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
 
 
 /**
- * Build one path-stroke bundle into a given cache from given vec3 positions.
+ * Fill a stroke view with the retained rows of a path or curved vector.
  *
- * The retained visual supplies colors, widths, subpaths and gaps; `position` replaces the
- * retained positions when not NULL (the per-attachment scaled geometry of nonlinear axes) and
- * must hold one vec3 per retained point. Non-finite positions break finite runs exactly like
- * non-finite retained positions.
+ * The visual must have passed `_path_stroke_source_counts()`.
+ *
+ * @param visual the path or curved vector visual
+ * @param position replacement vec3 positions (one per retained point), or NULL
+ * @param out the view
+ */
+static void
+_path_stroke_view_source(const DvzVisual* visual, const float* position, DvzPathStrokeView* out)
+{
+    ANN(visual);
+    ANN(out);
+    dvz_memset(out, sizeof(*out), 0, sizeof(*out));
+    const DvzVisualAttr* pos = &visual->attrs[_attr_index(visual, "position")];
+    out->position = position != NULL ? position : (const float*)pos->data;
+    out->color = (const DvzColor*)visual->attrs[_attr_index(visual, "color")].data;
+    out->line_width = (const float*)visual->attrs[_attr_index(visual, "line_width")].data;
+    out->point_count = pos->item_count;
+    out->subpath_lengths = visual->type == DVZ_VISUAL_TYPE_VECTOR
+                               ? _visual_family_state(visual)->vector.subpath_lengths
+                               : _visual_family_state(visual)->path.subpath_lengths;
+    out->subpath_count = visual->type == DVZ_VISUAL_TYPE_VECTOR
+                             ? _visual_family_state(visual)->vector.subpath_count
+                             : _visual_family_state(visual)->path.subpath_count;
+}
+
+
+
+/**
+ * Return the derived upload bytes of a stroke with the given vertex and index counts: the
+ * attributes written by `_path_stroke_cache_build_view()` and the index buffer.
+ *
+ * @param vertex_count derived vertex count
+ * @param index_count derived index count
+ * @param out_bytes output byte count
+ * @return false when the byte count overflows
+ */
+bool _path_stroke_derived_bytes(uint64_t vertex_count, uint64_t index_count, uint64_t* out_bytes)
+{
+    ANN(out_bytes);
+    const uint64_t per_vertex = 4 * 3 * sizeof(float) + sizeof(DvzColor) +
+                                DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float) + sizeof(uint32_t) +
+                                DVZ_PATH_VERTEX_DATA_FLOATS * sizeof(float);
+    uint64_t vbytes = 0, ibytes = 0;
+    return !_dvz_mul_u64_overflows(vertex_count, per_vertex, &vbytes) &&
+           !_dvz_mul_u64_overflows(index_count, sizeof(uint32_t), &ibytes) &&
+           !_dvz_add_u64_overflows(vbytes, ibytes, out_bytes);
+}
+
+
+
+/**
+ * Return the derived vertex and index counts of a stroke view.
+ *
+ * @param view the view (subpath lengths sum to its point count)
+ * @param out_vertex_count output vertex count
+ * @param out_index_count output index count
+ * @return false when the counts overflow
+ */
+bool _path_stroke_view_counts(
+    const DvzPathStrokeView* view, uint64_t* out_vertex_count, uint64_t* out_index_count)
+{
+    ANN(view);
+    ANN(out_vertex_count);
+    ANN(out_index_count);
+    uint64_t segment_count = 0;
+    if (view->subpath_count > 0)
+    {
+        for (uint32_t i = 0; i < view->subpath_count; i++)
+            if (view->subpath_lengths[i] >= 2)
+                segment_count += view->subpath_lengths[i] - 1;
+    }
+    else if (view->point_count >= 2)
+    {
+        segment_count = view->point_count - 1;
+    }
+    // Reserve one inert placeholder segment for paths without finite edges.
+    segment_count = segment_count > 0 ? segment_count : 1;
+    return !_dvz_mul_u64_overflows(segment_count, 4, out_vertex_count) &&
+           !_dvz_mul_u64_overflows(segment_count, 6, out_index_count) &&
+           *out_vertex_count <= UINT32_MAX;
+}
+
+
+
+/**
+ * Build a tessellated stroke view of a path for a projected DATA-interpolated attachment.
+ *
+ * Positions follow the projection between source vertices (`_coord_tessellate_polyline`); colors
+ * and widths are interpolated along each source edge at the added rows' parameters. Above the
+ * tessellation budget `tess->poly.budget_exceeded` is set and the view is empty.
+ *
+ * @param visual the path visual
+ * @param chain the attachment chain, with `tessellate` set
+ * @param tess the owned tessellation storage (free with `_path_stroke_tess_free`)
+ * @param out the view, borrowing `tess`
+ * @return false on allocation failure
+ */
+bool _path_stroke_view_tessellate(
+    const DvzVisual* visual, const DvzCoordChain* chain, DvzPathStrokeTess* tess,
+    DvzPathStrokeView* out)
+{
+    ANN(visual);
+    ANN(chain);
+    ANN(tess);
+    ANN(out);
+    dvz_memset(tess, sizeof(*tess), 0, sizeof(*tess));
+    dvz_memset(out, sizeof(*out), 0, sizeof(*out));
+    const int pos_idx = _attr_index(visual, "position");
+    if (pos_idx < 0 || visual->attrs[pos_idx].data == NULL)
+        return true;
+    DvzPathStrokeView src = {0};
+    src.position = (const float*)visual->attrs[pos_idx].data;
+    src.point_count = visual->attrs[pos_idx].item_count;
+    src.subpath_lengths = visual->type == DVZ_VISUAL_TYPE_VECTOR
+                              ? _visual_family_state(visual)->vector.subpath_lengths
+                              : _visual_family_state(visual)->path.subpath_lengths;
+    src.subpath_count = visual->type == DVZ_VISUAL_TYPE_VECTOR
+                            ? _visual_family_state(visual)->vector.subpath_count
+                            : _visual_family_state(visual)->path.subpath_count;
+    // Thin paths may have no widths; colors and widths are interpolated when present.
+    const int color_idx = _attr_index(visual, "color");
+    const int width_idx = _attr_index(visual, "line_width");
+    if (color_idx >= 0 && visual->attrs[color_idx].data != NULL &&
+        visual->attrs[color_idx].item_count == src.point_count)
+        src.color = (const DvzColor*)visual->attrs[color_idx].data;
+    if (width_idx >= 0 && visual->attrs[width_idx].data != NULL &&
+        visual->attrs[width_idx].item_count == src.point_count)
+        src.line_width = (const float*)visual->attrs[width_idx].data;
+    const bool has_color = src.color != NULL;
+    const bool has_width = src.line_width != NULL;
+    if (!_coord_tessellate_polyline(
+            visual, chain, src.position, src.point_count, src.subpath_lengths, src.subpath_count,
+            &tess->poly))
+        return false;
+    if (tess->poly.budget_exceeded || tess->poly.count == 0)
+        return true;
+    const uint64_t n = tess->poly.count;
+    tess->line_width = has_width ? (float*)dvz_calloc(n, sizeof(float)) : NULL;
+    tess->color = has_color ? (DvzColor*)dvz_calloc(n, sizeof(DvzColor)) : NULL;
+    if ((has_width && tess->line_width == NULL) || (has_color && tess->color == NULL))
+    {
+        _path_stroke_tess_free(tess);
+        return false;
+    }
+    for (uint64_t k = 0; k < n; k++)
+    {
+        const uint64_t r = tess->poly.src_row[k];
+        const float t = tess->poly.src_t[k];
+        if (t == 0.0f)
+        {
+            if (has_width)
+                tess->line_width[k] = src.line_width[r];
+            if (has_color)
+                tess->color[k] = src.color[r];
+            continue;
+        }
+        if (has_width)
+            tess->line_width[k] =
+                src.line_width[r] + t * (src.line_width[r + 1] - src.line_width[r]);
+        if (has_color)
+        {
+            const DvzColor a = src.color[r];
+            const DvzColor b = src.color[r + 1];
+            tess->color[k] = (DvzColor){
+                (uint8_t)lroundf((float)a.r + t * ((float)b.r - (float)a.r)),
+                (uint8_t)lroundf((float)a.g + t * ((float)b.g - (float)a.g)),
+                (uint8_t)lroundf((float)a.b + t * ((float)b.b - (float)a.b)),
+                (uint8_t)lroundf((float)a.a + t * ((float)b.a - (float)a.a)),
+            };
+        }
+    }
+    out->position = tess->poly.position;
+    out->color = tess->color;
+    out->line_width = tess->line_width;
+    out->point_count = n;
+    out->subpath_lengths = tess->poly.subpath_lengths;
+    out->subpath_count = tess->poly.subpath_count;
+    out->src_row = tess->poly.src_row;
+    return true;
+}
+
+
+
+/**
+ * Release the storage of a tessellated stroke view.
+ *
+ * @param tess the storage
+ */
+void _path_stroke_tess_free(DvzPathStrokeTess* tess)
+{
+    if (tess == NULL)
+        return;
+    _coord_tess_polyline_free(&tess->poly);
+    dvz_free(tess->color);
+    dvz_free(tess->line_width);
+    tess->color = NULL;
+    tess->line_width = NULL;
+}
+
+
+
+/**
+ * Build one path-stroke bundle into a given cache from a stroke view.
+ *
+ * The retained visual is validated first (unusable attributes set `invalid_skip`) and supplies
+ * the endpoint gaps. `view` replaces the retained rows when not NULL: scaled positions of a
+ * nonlinear axis, or a tessellated projected polyline whose rows keep their source edge. Its
+ * subpath lengths must sum to its point count. Non-finite positions break finite runs exactly
+ * like non-finite retained positions, and the path distance only restarts at a run start, so
+ * dashes run continuously through tessellated rows.
  *
  * @param visual the path or curved vector visual
  * @param cache the destination bundle cache
- * @param position optional replacement positions, or NULL for the retained ones
+ * @param view optional replacement rows, or NULL for the retained ones
  * @return whether the cache is ready for upload
  */
-bool _path_stroke_cache_build(DvzVisual* visual, DvzPathGpuCache* cache, const float* position)
+bool _path_stroke_cache_build_view(
+    DvzVisual* visual, DvzPathGpuCache* cache, const DvzPathStrokeView* view)
 {
     ANN(visual);
     ANN(cache);
@@ -548,12 +757,19 @@ bool _path_stroke_cache_build(DvzVisual* visual, DvzPathGpuCache* cache, const f
     uint64_t index_count = 0;
     if (!_path_stroke_source_counts(visual, true, &point_count, &vertex_count, &index_count))
         return _path_stroke_cache_invalid(cache);
-    const uint32_t* subpath_lengths = visual->type == DVZ_VISUAL_TYPE_VECTOR
-                                          ? _visual_family_state(visual)->vector.subpath_lengths
-                                          : _visual_family_state(visual)->path.subpath_lengths;
-    uint32_t subpath_count = visual->type == DVZ_VISUAL_TYPE_VECTOR
-                                 ? _visual_family_state(visual)->vector.subpath_count
-                                 : _visual_family_state(visual)->path.subpath_count;
+    DvzPathStrokeView source = {0};
+    if (view == NULL)
+    {
+        _path_stroke_view_source(visual, NULL, &source);
+        view = &source;
+    }
+    else if (!_path_stroke_view_counts(view, &vertex_count, &index_count))
+    {
+        log_error("path visual segment count is too large");
+        return _path_stroke_cache_invalid(cache);
+    }
+    point_count = view->point_count;
+    ANN(view->color);
 
     cache->invalid_skip = false;
     if (!_path_stroke_cache_resize(
@@ -581,10 +797,11 @@ bool _path_stroke_cache_build(DvzVisual* visual, DvzPathGpuCache* cache, const f
         return false;
     }
 
-    if (position == NULL)
-        position = (const float*)visual->attrs[_attr_index(visual, "position")].data;
-    const DvzColor* color = (const DvzColor*)visual->attrs[_attr_index(visual, "color")].data;
-    const float* line_width = (const float*)visual->attrs[_attr_index(visual, "line_width")].data;
+    const float* position = view->position;
+    const DvzColor* color = view->color;
+    const float* line_width = view->line_width;
+    const uint32_t* subpath_lengths = view->subpath_lengths;
+    const uint32_t subpath_count = view->subpath_count;
 
     uint64_t segment = 0;
     uint64_t offset = 0;
@@ -691,4 +908,28 @@ bool _path_stroke_cache_build(DvzVisual* visual, DvzPathGpuCache* cache, const f
     cache->dirty = false;
     cache->content_serial++;
     return true;
+}
+
+
+
+/**
+ * Build one path-stroke bundle into a given cache from given vec3 positions.
+ *
+ * The retained visual supplies colors, widths, subpaths and gaps; `position` replaces the
+ * retained positions when not NULL (the per-attachment scaled geometry of nonlinear axes) and
+ * must hold one vec3 per retained point.
+ *
+ * @param visual the path or curved vector visual
+ * @param cache the destination bundle cache
+ * @param position optional replacement positions, or NULL for the retained ones
+ * @return whether the cache is ready for upload
+ */
+bool _path_stroke_cache_build(DvzVisual* visual, DvzPathGpuCache* cache, const float* position)
+{
+    ANN(visual);
+    if (position == NULL || !_path_stroke_source_usable(visual))
+        return _path_stroke_cache_build_view(visual, cache, NULL);
+    DvzPathStrokeView view = {0};
+    _path_stroke_view_source(visual, position, &view);
+    return _path_stroke_cache_build_view(visual, cache, &view);
 }

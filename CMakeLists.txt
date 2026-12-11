@@ -465,7 +465,7 @@ set(SHADERS_C "${CMAKE_BINARY_DIR}/_shaders.c")
 # Fragment shaders drawn with the alpha-one variant by transparent output. Keep this list in sync
 # with _scene_builtin_shader_alpha_coverage_contract() in src/scene/shaders/registry.c.
 set(DVZ_OPAQUE_ALPHA_FRAGMENTS
-    glyph.frag image.frag image_scaled.frag labels_sint.frag labels_uint.frag marker.frag marker_bitmap.frag
+    glyph.frag image.frag image_projected.frag image_scaled.frag labels_sint.frag labels_uint.frag marker.frag marker_bitmap.frag
     marker_distance.frag marker_item_state.frag mesh_textured.frag path.frag path_dash.frag path_envelope.frag
     pixel.frag
     pixel_cue.frag pixel_item_state.frag point.frag point_cue.frag point_cue_style.frag
@@ -474,6 +474,16 @@ set(DVZ_OPAQUE_ALPHA_FRAGMENTS
     volume_labels_sint_composite.frag volume_labels_sint_slice.frag
     volume_labels_uint_composite.frag volume_labels_uint_slice.frag volume_mip.frag
     volume_slice.frag)
+# Fragment shaders with the polar clip hook (ARCH-POLAR-1). Keep this list in sync with
+# _scene_builtin_shader_polar_clip() in src/scene/shaders/registry.c.
+set(DVZ_POLAR_CLIP_FRAGMENTS
+    glyph.frag image.frag image_projected.frag image_scaled.frag marker.frag marker_bitmap.frag
+    marker_distance.frag marker_item_state.frag path.frag path_dash.frag path_envelope.frag
+    pixel.frag pixel_cue.frag pixel_item_state.frag point.frag point_cue.frag point_cue_style.frag
+    point_cue_style_wboit.frag point_cue_wboit.frag point_item_state.frag point_style.frag
+    point_style_wboit.frag point_wboit.frag primitive.frag primitive_clip.frag primitive_lit.frag
+    primitive_lit_clip.frag segment.frag wboit_accum.frag wboit_accum_clip.frag
+    wboit_accum_lit.frag wboit_accum_lit_clip.frag)
 if(DVZ_GLSLC_EXECUTABLE)
     set(SPIRV_DIR       "${CMAKE_BINARY_DIR}/shaders")
     file(MAKE_DIRECTORY "${SPIRV_DIR}")
@@ -567,6 +577,41 @@ if(DVZ_GLSLC_EXECUTABLE)
                     DEPENDS ${GLSL_INCLUDES}
                 )
                 list(APPEND SPIRV_OUTPUTS "${alpha_spv_out}")
+            endforeach()
+        endif()
+        # DATA draws on POLAR panels compile the polar clip fragments with DVZ_POLAR_CLIP, also
+        # combined with the alpha-one variant when the fragment carries both hooks.
+        list(FIND DVZ_POLAR_CLIP_FRAGMENTS "${shader_name}" _dvz_polar_index)
+        if(NOT _dvz_polar_index EQUAL -1)
+            set(_dvz_polar_alpha_modes OFF)
+            if(NOT _dvz_alpha_index EQUAL -1)
+                list(APPEND _dvz_polar_alpha_modes ON)
+            endif()
+            foreach(_dvz_polar_alpha IN LISTS _dvz_polar_alpha_modes)
+                foreach(_dvz_polar_legacy IN ITEMS OFF ON)
+                    set(polar_defines DVZ_POLAR_CLIP=1)
+                    set(polar_suffix "")
+                    if(_dvz_polar_legacy)
+                        list(APPEND polar_defines DVZ_LEGACY_SRGB_BLEND=1)
+                        set(polar_suffix ".legacy")
+                    endif()
+                    set(polar_suffix "${polar_suffix}.polar")
+                    if(_dvz_polar_alpha)
+                        list(APPEND polar_defines DVZ_OPAQUE_ALPHA_ONE=1)
+                        set(polar_suffix "${polar_suffix}.alpha1")
+                    endif()
+                    set(polar_spv_out "${SPIRV_DIR}/${shader_name}${polar_suffix}.spv")
+                    dvz_compile_glsl(
+                        SOURCE "${glsl_src}"
+                        OUTPUT "${polar_spv_out}"
+                        STAGE "${shader_stage}"
+                        PROFILE "${shader_profile}"
+                        INCLUDE_DIRS "${GLSL_SOURCE_DIR}"
+                        DEFINES ${polar_defines}
+                        DEPENDS ${GLSL_INCLUDES}
+                    )
+                    list(APPEND SPIRV_OUTPUTS "${polar_spv_out}")
+                endforeach()
             endforeach()
         endif()
     endforeach()

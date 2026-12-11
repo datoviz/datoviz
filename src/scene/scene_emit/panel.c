@@ -33,6 +33,7 @@
 #include "_technique.h"
 #include "_visual_internal.h"
 #include "_visual_pipeline.h"
+#include "core/coord_transform_internal.h"
 #include "core/generated_visual_policy.h"
 #include "datoviz/drp2/runtime.h"
 #include "domain/buffer_internal.h"
@@ -745,6 +746,18 @@ static bool _scene_append_visual_to_render_pass(
     metadata.clip_rect = _scene_visual_clip_rect(panel, visual, attach);
     metadata.viewport_rect = _scene_visual_viewport_rect(panel, visual, attach);
     metadata.source_attach_serial = attach->attach_serial;
+    // DATA draws on a POLAR panel discard outside the drawn sector (polar fragment variants).
+    DvzPolarClip polar_clip = {0};
+    if (_panel_polar_clip(panel, attach, &polar_clip))
+    {
+        metadata.polar_clip = true;
+        metadata.polar_full = polar_clip.full;
+        memcpy(metadata.polar_fig_to_uv, polar_clip.fig_to_uv, sizeof(polar_clip.fig_to_uv));
+        metadata.polar_region[0] = polar_clip.rho_in;
+        metadata.polar_region[1] = polar_clip.rho_view;
+        metadata.polar_region[2] = polar_clip.theta0;
+        metadata.polar_region[3] = polar_clip.extent;
+    }
     if (!_scene_resource_key_panel_lights(
             node->u.render.panel_id, metadata.panel_lights_id,
             sizeof(metadata.panel_lights_id)))

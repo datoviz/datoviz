@@ -191,10 +191,17 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_family_ops_for_attach(
     ANN(panel);
     ANN(visual);
     ANN(request);
-    // An attachment that does not draw on this panel's nonlinear axes cannot be queried there.
+    // An attachment that does not draw on this panel's nonlinear axes cannot be queried there:
+    // neither an unsupported one nor one whose derived geometry exceeded the vertex or byte
+    // budget (PA4: the render draws nothing, so a query must not hit it).
     const DvzPanelAttach* attach = _scene_query_resolve_attach(panel, visual, routed);
-    if (attach != NULL && !_scene_scale_stage_coord_supported(panel, attach, visual))
-        return NULL;
+    if (attach != NULL)
+    {
+        DvzCoordTessReport report = {0};
+        const uint32_t state = _scene_scale_stage_attach_state(panel, attach, visual, &report);
+        if (state == DVZ_COORD_ATTACH_UNSUPPORTED || state == DVZ_COORD_ATTACH_BUDGET_EXCEEDED)
+            return NULL;
+    }
     for (uint32_t i = 0; i < _dvz_scene_query_registry_count(); i++)
     {
         const DvzSceneQueryFamilyOps* ops = _dvz_scene_query_registry_get(i);

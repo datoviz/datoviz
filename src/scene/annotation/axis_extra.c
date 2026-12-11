@@ -33,6 +33,7 @@
 #include "_scene.h"
 #include "axis_internal.h"
 #include "core/axis_scale_internal.h"
+#include "core/coord_transform_internal.h"
 #include "core/scene_notify_internal.h"
 #include "datoviz/scene.h"
 
@@ -217,7 +218,8 @@ bool _scene_panel_refuse_projection(const DvzPanel* panel, const char* what)
 
 
 /**
- * Return whether a panel has a 3D view, a DATA box or 3D axes (projected for ARCH-AXES-2 v1).
+ * Return whether a panel has a 3D view, a DATA box, 3D axes or a coordinate projection such as
+ * POLAR (projected for ARCH-AXES-2 v1).
  *
  * @param panel the panel
  * @return whether extra 2D axes are refused
@@ -227,7 +229,7 @@ static bool _axis_panel_projected(const DvzPanel* panel)
     ANN(panel);
     return panel->camera != NULL || panel->axes3d != NULL || panel->has_data_box3d ||
            panel->arcball != NULL || panel->turntable != NULL || panel->fly != NULL ||
-           panel->active_view_kind == DVZ_PANEL_VIEW_KIND_3D;
+           panel->active_view_kind == DVZ_PANEL_VIEW_KIND_3D || _panel_projected(panel);
 }
 
 

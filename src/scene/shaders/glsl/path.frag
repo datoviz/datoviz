@@ -37,8 +37,12 @@ layout(set = 1, binding = 0) uniform SceneMaterial {
     vec4 depthCueExtra;
 } material;
 
+#include "polar_clip.glsl"
+
 void main()
 {
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl).
+    DVZ_POLAR_CLIP_FRAGMENT();
     // Coverage uses the raster pixel, avoiding cancellation when huge proxy quads are clipped.
     vec2 pixel = gl_FragCoord.xy - viewport.rect.xy;
     float alpha = dvz_path_coverage(

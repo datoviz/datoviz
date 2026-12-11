@@ -14,6 +14,9 @@ struct MVP {
 
 struct Viewport {
     rect: vec4f,
+//#polar     polar_affine: vec4f,
+//#polar     polar_offset: vec4f,
+//#polar     polar_sector: vec4f,
 }
 
 @group(0) @binding(0) var<uniform> mvp: MVP;

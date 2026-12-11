@@ -56,6 +56,9 @@ int test_scene_grid_paint(TstSuite* suite);
 int test_scene_coord_foundation(TstSuite* suite);
 int test_scene_axes_twin(TstSuite* suite);
 int test_scene_panel_background(TstSuite* suite);
+int test_scene_coord_transform(TstSuite* suite);
+int test_scene_coord_image(TstSuite* suite);
+int test_scene_polar_axes(TstSuite* suite);
 
 int test_axis_domain_and_ticks(TstContext* suite, const TstCase* item);
 

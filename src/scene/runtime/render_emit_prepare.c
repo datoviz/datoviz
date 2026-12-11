@@ -25,6 +25,7 @@
 #include "_compat.h"
 #include "_frame_plan_runtime_internal.h"
 #include "_frame_plan_runtime_upload.h"
+#include "_log.h"
 #include "_scene.h"
 #include "_scene_common_bindings.h"
 #include "_scene_resource_key.h"
@@ -460,6 +461,39 @@ bool _emitter_prepare_render_multi(
                     shader.fragment_key, sizeof(shader.fragment_key), report, "_alpha1") ||
                 !_runtime_key_appendf(
                     shader.pipeline_key, sizeof(shader.pipeline_key), report, "_alpha1"))
+            {
+                _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
+                ok = false;
+                break;
+            }
+        }
+
+        // DATA draws on a POLAR panel use the polar clip fragment variant; a fragment without
+        // the hook is refused rather than drawn outside the polar region.
+        const DvzFramePlanVisualMeta* visual_meta = &render->u.render.visual_metadata[i];
+        if (visual_meta->has_metadata && visual_meta->polar_clip && !render->u.render.picking)
+        {
+            if (!shader.has_fragment_builtin ||
+                !_scene_builtin_shader_polar_clip(
+                    (DvzSceneBuiltinShader)shader.fragment_builtin))
+            {
+                log_warn(
+                    "coord.polar.clip_unsupported: fragment %s has no polar clip variant; the "
+                    "draw of %s on the polar panel is refused",
+                    shader.fragment_key, render->u.render.visuals[i]);
+                _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
+                continue;
+            }
+            shader.polar_clip = true;
+            // The polar variant has no stable built-in identity: like define variants, it drops
+            // the identity and streams its own source.
+            shader.builtin_family = NULL;
+            shader.builtin_variant = NULL;
+            shader.builtin_version = 0;
+            if (!_runtime_key_appendf(
+                    shader.fragment_key, sizeof(shader.fragment_key), report, "_polar") ||
+                !_runtime_key_appendf(
+                    shader.pipeline_key, sizeof(shader.pipeline_key), report, "_polar"))
             {
                 _shader_glsl_variant_destroy(scene_occlusion_fragment_glsl);
                 ok = false;

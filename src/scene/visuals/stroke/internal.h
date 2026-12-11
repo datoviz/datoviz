@@ -21,6 +21,7 @@
 
 #include "_scene.h"
 #include "_visual_pipeline.h"
+#include "core/coord_transform_internal.h"
 #include "stroke/cache.h"
 #include "stroke/dash.h"
 #include "stroke/derived_upload.h"
@@ -99,6 +100,40 @@ void _path_stroke_link_neighbours(
 bool _path_stroke_source_usable(const DvzVisual* visual);
 bool _path_stroke_cache_rebuild(DvzVisual* visual);
 bool _path_stroke_cache_build(DvzVisual* visual, DvzPathGpuCache* cache, const float* position);
+
+// A stroke view: the rows a stroked path bundle or query geometry is built from. Untessellated
+// views are the retained rows (positions optionally scaled); tessellated views (projected panels
+// with DATA interpolation) add rows along each source edge and record the source row starting the
+// edge of every row, so query ids stay the authored edge ids.
+typedef struct DvzPathStrokeView
+{
+    const float* position;           // vec3 per row
+    const DvzColor* color;           // per row; may be NULL for query geometry
+    const float* line_width;         // per row
+    uint64_t point_count;            // rows
+    const uint32_t* subpath_lengths; // per subpath, summing to point_count
+    uint32_t subpath_count;          // 0: one implicit subpath
+    const uint64_t* src_row;         // tessellated views: source row starting each row's edge
+} DvzPathStrokeView;
+
+// Owned storage of a tessellated stroke view.
+typedef struct DvzPathStrokeTess
+{
+    DvzCoordTessPolyline poly;
+    DvzColor* color;
+    float* line_width;
+} DvzPathStrokeTess;
+
+bool _path_stroke_derived_bytes(uint64_t vertex_count, uint64_t index_count, uint64_t* out_bytes);
+
+bool _path_stroke_view_counts(
+    const DvzPathStrokeView* view, uint64_t* out_vertex_count, uint64_t* out_index_count);
+bool _path_stroke_view_tessellate(
+    const DvzVisual* visual, const DvzCoordChain* chain, DvzPathStrokeTess* tess,
+    DvzPathStrokeView* out);
+void _path_stroke_tess_free(DvzPathStrokeTess* tess);
+bool _path_stroke_cache_build_view(
+    DvzVisual* visual, DvzPathGpuCache* cache, const DvzPathStrokeView* view);
 bool _path_stroke_bundle_payloads(
     const DvzPathGpuCache* cache, DvzVisualUploadPayload* out_payloads, uint32_t* out_count);
 bool _path_stroke_upload_payloads(

@@ -620,74 +620,37 @@ bool _stroke_quad_query_geometry(
 
 
 /**
- * Build temporary GPU stroke buffers from explicit or source positions.
+ * Build temporary GPU stroke buffers from a stroke view.
+ *
+ * Query ids are the authored edge ids, also for tessellated views whose rows record their source
+ * edge.
  *
  * @param visual path or vector visual
- * @param position_in positions to build from, or NULL for the visual's source positions
+ * @param view the rows to build from (subpath lengths sum to the point count)
  * @param scratch output scratch plan storage
  * @param out_vertex_count output derived vertex count
  * @param out_index_count output derived index count
  * @return true when derived buffers were created
  */
-static bool _path_stroke_query_geometry_rows(
-    const DvzVisual* visual, const float* position_in, DvzSceneQueryScratch* scratch,
+static bool _path_stroke_query_geometry_view(
+    const DvzVisual* visual, const DvzPathStrokeView* view, DvzSceneQueryScratch* scratch,
     uint64_t* out_vertex_count, uint64_t* out_index_count)
 {
     ANN(visual);
+    ANN(view);
     ANN(scratch);
     ANN(out_vertex_count);
     ANN(out_index_count);
-
-    const DvzVisualAttr* pos_attr = NULL;
-    const DvzVisualAttr* width_attr = NULL;
-    if (!_stroke_query_attr(visual, "position", sizeof(vec3), &pos_attr) ||
-        !_stroke_query_attr(visual, "line_width", sizeof(float), &width_attr))
-    {
-        return false;
-    }
-    uint64_t point_count = pos_attr->item_count;
-    if (width_attr->item_count != point_count || point_count < 2)
-        return false;
-
-    const uint32_t* subpath_lengths = visual->type == DVZ_VISUAL_TYPE_VECTOR
-                                          ? _visual_family_state(visual)->vector.subpath_lengths
-                                          : _visual_family_state(visual)->path.subpath_lengths;
-    uint32_t subpath_count = visual->type == DVZ_VISUAL_TYPE_VECTOR
-                                 ? _visual_family_state(visual)->vector.subpath_count
-                                 : _visual_family_state(visual)->path.subpath_count;
-
-    uint64_t segment_count = 0;
-    uint64_t consumed = 0;
-    if (subpath_count > 0)
-    {
-        for (uint32_t i = 0; i < subpath_count; i++)
-        {
-            uint32_t length = subpath_lengths[i];
-            consumed += length;
-            if (length >= 2)
-                segment_count += length - 1;
-        }
-        if (consumed != point_count)
-        {
-            log_error("path query request subpath lengths must sum to the path point count");
-            return false;
-        }
-    }
-    else
-    {
-        segment_count = point_count - 1;
-    }
-
-    // Reserve one inert placeholder segment for paths without finite edges.
-    segment_count = segment_count > 0 ? segment_count : 1;
     uint64_t vertex_count = 0;
     uint64_t index_count = 0;
-    if (_dvz_mul_u64_overflows(segment_count, 4, &vertex_count) ||
-        _dvz_mul_u64_overflows(segment_count, 6, &index_count) || vertex_count > UINT32_MAX)
+    if (!_path_stroke_view_counts(view, &vertex_count, &index_count))
     {
         log_error("path query request buffer size overflow");
         return false;
     }
+    const uint64_t point_count = view->point_count;
+    const uint32_t* subpath_lengths = view->subpath_lengths;
+    const uint32_t subpath_count = view->subpath_count;
 
     if (!_stroke_query_alloc(
             "path", (void**)&scratch->query_position_start, vertex_count, 3 * sizeof(float)) ||
@@ -713,15 +676,9 @@ static bool _path_stroke_query_geometry_rows(
         return false;
     }
 
-    const float* position =
-        position_in != NULL ? position_in : (const float*)pos_attr->data;
-    const float* line_width = (const float*)width_attr->data;
-    const DvzVisualAttr* color_attr = NULL;
-    const DvzColor* colors =
-        _stroke_query_attr(visual, "color", sizeof(DvzColor), &color_attr) &&
-                color_attr->item_count == point_count
-            ? (const DvzColor*)color_attr->data
-            : NULL;
+    const float* position = view->position;
+    const float* line_width = view->line_width;
+    const DvzColor* colors = view->color;
     uint64_t segment = 0;
     uint64_t authored_segment = 0;
     uint64_t offset = 0;
@@ -740,11 +697,15 @@ static bool _path_stroke_query_geometry_rows(
             use_gaps ? _visual_family_state(visual)->path.gap_end_px : 0.0f, disks);
         float cumulative = 0.0f;
         const uint64_t first_segment = segment;
+        // Tessellated rows record their source edge: the subpath's first row is a source row.
+        const uint64_t sub_base = authored_segment;
+        const uint64_t sub_src0 = view->src_row != NULL ? view->src_row[offset] : 0;
         for (uint32_t i = 0; i + 1 < length; i++)
         {
             // Query IDs keep the authored edge numbering across omitted edges.
-            uint64_t segment_id = authored_segment++;
             uint64_t i0 = offset + i;
+            uint64_t segment_id = view->src_row != NULL ? sub_base + (view->src_row[i0] - sub_src0)
+                                                        : authored_segment++;
             uint64_t i1 = i0 + 1;
             uint64_t rows[4] = {0};
             bool run_start = false;
@@ -800,6 +761,8 @@ static bool _path_stroke_query_geometry_rows(
         }
         _path_stroke_link_neighbours(
             scratch->query_line_width, scratch->query_path_flags, first_segment, segment, closed);
+        if (view->src_row != NULL)
+            authored_segment = sub_base + (view->src_row[offset + length - 1] - sub_src0);
         offset += length;
     }
 
@@ -830,6 +793,62 @@ static bool _path_stroke_query_geometry_rows(
 
 
 /**
+ * Fill a query stroke view with a visual's retained rows, or replacement positions.
+ *
+ * @param visual path or vector visual
+ * @param position replacement vec3 positions, or NULL for the retained ones
+ * @param out the view
+ * @return false when the retained rows cannot be queried
+ */
+static bool _path_stroke_query_view_source(
+    const DvzVisual* visual, const float* position, DvzPathStrokeView* out)
+{
+    ANN(visual);
+    ANN(out);
+    dvz_memset(out, sizeof(*out), 0, sizeof(*out));
+    const DvzVisualAttr* pos_attr = NULL;
+    const DvzVisualAttr* width_attr = NULL;
+    if (!_stroke_query_attr(visual, "position", sizeof(vec3), &pos_attr) ||
+        !_stroke_query_attr(visual, "line_width", sizeof(float), &width_attr))
+    {
+        return false;
+    }
+    uint64_t point_count = pos_attr->item_count;
+    if (width_attr->item_count != point_count || point_count < 2)
+        return false;
+    const uint32_t* subpath_lengths = visual->type == DVZ_VISUAL_TYPE_VECTOR
+                                          ? _visual_family_state(visual)->vector.subpath_lengths
+                                          : _visual_family_state(visual)->path.subpath_lengths;
+    uint32_t subpath_count = visual->type == DVZ_VISUAL_TYPE_VECTOR
+                                 ? _visual_family_state(visual)->vector.subpath_count
+                                 : _visual_family_state(visual)->path.subpath_count;
+    if (subpath_count > 0)
+    {
+        uint64_t consumed = 0;
+        for (uint32_t i = 0; i < subpath_count; i++)
+            consumed += subpath_lengths[i];
+        if (consumed != point_count)
+        {
+            log_error("path query request subpath lengths must sum to the path point count");
+            return false;
+        }
+    }
+    const DvzVisualAttr* color_attr = NULL;
+    out->position = position != NULL ? position : (const float*)pos_attr->data;
+    out->color = _stroke_query_attr(visual, "color", sizeof(DvzColor), &color_attr) &&
+                         color_attr->item_count == point_count
+                     ? (const DvzColor*)color_attr->data
+                     : NULL;
+    out->line_width = (const float*)width_attr->data;
+    out->point_count = point_count;
+    out->subpath_lengths = subpath_lengths;
+    out->subpath_count = subpath_count;
+    return true;
+}
+
+
+
+/**
  * Build temporary GPU stroke buffers for one stroked path or curved-vector visual.
  *
  * @param visual path or vector visual
@@ -842,8 +861,10 @@ bool _path_stroke_query_geometry(
     const DvzVisual* visual, DvzSceneQueryScratch* scratch, uint64_t* out_vertex_count,
     uint64_t* out_index_count)
 {
-    return _path_stroke_query_geometry_rows(
-        visual, NULL, scratch, out_vertex_count, out_index_count);
+    DvzPathStrokeView view = {0};
+    return _path_stroke_query_view_source(visual, NULL, &view) &&
+           _path_stroke_query_geometry_view(
+               visual, &view, scratch, out_vertex_count, out_index_count);
 }
 
 
@@ -853,7 +874,9 @@ bool _path_stroke_query_geometry(
  *
  * On a log or symlog axis the render rebuilds runs, joins, caps and endpoint-gap disks from the
  * scaled positions, so a masked sample ends a run. The query builds from the same scaled
- * positions to draw the same geometry. On linear axes it uses the source positions.
+ * positions to draw the same geometry. On a projected panel with DATA interpolation it builds
+ * from the same tessellated rows as the render, with the authored edge ids. On linear axes it
+ * uses the source positions.
  *
  * @param ctx build context
  * @param scratch output scratch plan storage
@@ -868,20 +891,43 @@ bool _path_stroke_query_geometry_scaled(
     ANN(ctx);
     ANN(ctx->visual);
     const DvzVisual* visual = ctx->visual;
-    if (!_scene_query_attach_scaled(ctx->panel, visual, ctx->attach))
-        return _path_stroke_query_geometry_rows(
-            visual, NULL, scratch, out_vertex_count, out_index_count);
-    const DvzVisualAttr* pos_attr = NULL;
-    if (!_stroke_query_attr(visual, "position", sizeof(vec3), &pos_attr))
+    DvzPathStrokeView view = {0};
+    if (!_path_stroke_query_view_source(visual, NULL, &view))
         return false;
-    const uint64_t count = pos_attr->item_count;
+    if (!_scene_query_attach_scaled(ctx->panel, visual, ctx->attach))
+        return _path_stroke_query_geometry_view(
+            visual, &view, scratch, out_vertex_count, out_index_count);
+
+    const DvzPanelAttach* attach = _scene_query_resolve_attach(ctx->panel, visual, ctx->attach);
+    DvzCoordChain chain = {0};
+    if (attach != NULL)
+        _attach_coord_chain(ctx->panel, attach, &chain);
+    if (chain.tessellate)
+    {
+        DvzPathStrokeTess tess = {0};
+        DvzPathStrokeView tview = {0};
+        if (!_path_stroke_view_tessellate(visual, &chain, &tess, &tview))
+            return false;
+        // Above the budget the render draws nothing; the empty view builds the inert geometry
+        // without item ids, so the query misses too.
+        bool ok = _path_stroke_query_geometry_view(
+            visual, &tview, scratch, out_vertex_count, out_index_count);
+        _path_stroke_tess_free(&tess);
+        return ok;
+    }
+
+    const uint64_t count = view.point_count;
     float* scaled = NULL;
     if (!_stroke_query_alloc("path", (void**)&scaled, count, 3 * sizeof(float)))
         return false;
-    dvz_memcpy(scaled, count * 3 * sizeof(float), pos_attr->data, count * 3 * sizeof(float));
-    bool ok = _scene_query_scale_inplace(ctx->panel, visual, ctx->attach, scaled, count, 3) &&
-              _path_stroke_query_geometry_rows(
-                  visual, scaled, scratch, out_vertex_count, out_index_count);
+    dvz_memcpy(scaled, count * 3 * sizeof(float), view.position, count * 3 * sizeof(float));
+    bool ok = _scene_query_scale_inplace(ctx->panel, visual, ctx->attach, scaled, count, 3);
+    if (ok)
+    {
+        view.position = scaled;
+        ok = _path_stroke_query_geometry_view(
+            visual, &view, scratch, out_vertex_count, out_index_count);
+    }
     dvz_free(scaled);
     return ok;
 }

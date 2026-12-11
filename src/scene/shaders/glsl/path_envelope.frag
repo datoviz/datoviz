@@ -19,8 +19,12 @@ layout(location = 4) flat in ivec2 fragCaps;
 
 layout(location = 0) out vec4 outColor;
 
+#include "polar_clip.glsl"
+
 void main()
 {
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl).
+    DVZ_POLAR_CLIP_FRAGMENT();
     float alpha = dvz_stroke_alpha(fragCoord.y, fragLineWidth);
     if (fragCoord.x < 0.0)
         alpha = dvz_stroke_cap_alpha(fragCaps.x, -fragCoord.x, fragCoord.y, fragLineWidth);

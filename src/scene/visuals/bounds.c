@@ -30,6 +30,7 @@
 #include "_overflow.h"
 #include "_scene.h"
 #include "core/axis_scale_internal.h"
+#include "core/coord_transform_internal.h"
 #include "core/generated_visual_policy.h"
 #include "core/scene_notify_internal.h"
 #include "scene_emit/scale_build.h"
@@ -607,6 +608,36 @@ static bool _bounds_project_screen(
                 return false;
             lo[d] = fmin(minpos, hi[d]);
         }
+    }
+
+    // Projected panels: the scaled box maps to a sector; its extreme points bound it on screen
+    // (the attachment MVP carries the rotation and mirror of the affine fit).
+    if (scaled && _panel_projected(panel))
+    {
+        DvzCoordChain chain = {0};
+        _attach_coord_chain(panel, attach, &chain);
+        const double sx[2] = {
+            _axis_scale_forward(&chain.scales[0], lo[0]),
+            _axis_scale_forward(&chain.scales[0], hi[0])};
+        const double sy[2] = {
+            _axis_scale_forward(&chain.scales[1], lo[1]),
+            _axis_scale_forward(&chain.scales[1], hi[1])};
+        const DvzCoordTransformDesc* desc = &panel->coord_transform;
+        double points[DVZ_COORD_EXTREME_POINTS][2];
+        const uint32_t n = _coord_projection_extreme_points(
+            &chain.projection, desc->params[DVZ_COORD_POLAR_THETA_OFFSET],
+            desc->params[DVZ_COORD_POLAR_THETA_DIRECTION], sx, sy, points);
+        for (uint32_t i = 0; i < n; i++)
+            for (uint32_t z = 0; z < 2; z++)
+                _bounds_include_screen_point(
+                    &mvp, panel, points[i][0], points[i][1],
+                    z == 0 ? visual_bounds->min[2] : visual_bounds->max[2], out);
+        if (!out->valid)
+            return false;
+        out->dims = 2;
+        out->min[2] = 0.0;
+        out->max[2] = 0.0;
+        return true;
     }
 
     for (uint32_t x = 0; x < 2; x++)

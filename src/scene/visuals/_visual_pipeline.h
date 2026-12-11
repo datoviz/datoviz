@@ -135,6 +135,8 @@ typedef struct DvzSceneVisualDesc
     bool image_pixel_space;
     // Nonlinear-axis image: a third vertex buffer carries the inverse-sampling rows.
     bool image_scaled;
+    // Projected-panel image: the inverse-sampling rows invert the panel projection.
+    bool image_projected;
     bool image_nearest_sampler;
     bool image_hanning_sampler;
     DvzColorRole image_color_role;
@@ -241,6 +243,8 @@ typedef struct DvzSceneVisualShaderDesc
     uint32_t builtin_pipeline_version;
     // Transparent output: the fragment stage writes alpha 1 for surviving OPAQUE/MASK fragments.
     bool opaque_alpha_one;
+    // DATA draw on a POLAR panel: the fragment stage discards outside the drawn sector.
+    bool polar_clip;
     // Typed built-in identity of the fragment source (a DvzSceneBuiltinShader value). Derived
     // define variants keep it; a replacement by another built-in updates it; anything else
     // leaves has_fragment_builtin false.

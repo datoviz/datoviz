@@ -5,6 +5,7 @@ struct FragmentIn {
     @location(1) corner: vec2f,
     @location(2) cue: vec3f,
     @location(3) size: f32,
+//#polar     @builtin(position) dvz_polar_position: vec4f,
 }
 
 fn point_disc_distance(corner: vec2f, size: f32) -> f32 {
@@ -18,8 +19,12 @@ fn point_disc_coverage(dist: f32) -> f32 {
     return 1.0 - smoothstep(-aa, aa, dist);
 }
 
+//#polar-include "polar_clip.wgsl"
 @fragment
 fn main(input: FragmentIn) -> @location(0) vec4f {
+//#polar     if (!dvz_polar_inside(input.dvz_polar_position.xy)) {
+//#polar         discard;
+//#polar     }
     let dist = point_disc_distance(input.corner, input.size);
     let aa = max(fwidth(dist), 1e-6);
     let outer = point_disc_coverage(dist);

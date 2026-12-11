@@ -1,0 +1,2712 @@
+/*
+ * Copyright (c) 2021 Cyrille Rossant and contributors. All rights reserved.
+ * Licensed under the MIT license. See LICENSE file in the project root for details.
+ * SPDX-License-Identifier: MIT
+ */
+
+
+/*************************************************************************************************/
+/*  ARCH-POLAR-1 tests: polar guides (P2), polar clip (P3), navigation (P4), images (P5) */
+/*************************************************************************************************/
+
+/*
+ * The guide checks compare the prepared ticks and label boxes with an analytic oracle built from
+ * the plot rectangle only: on a full circle with an equal aspect and no padding, the pole is the
+ * plot center and the outer spine radius is half the plot side. The GPU checks classify every
+ * pixel of a capture with the same oracle and require the DATA draws to stay inside the drawn
+ * annular sector. Set DVZ_TEST_POLAR_SHOTS to a directory to write the captures as PNG files.
+ */
+
+
+
+/*************************************************************************************************/
+/*  Includes                                                                                     */
+/*************************************************************************************************/
+
+#include <inttypes.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "_alloc.h"
+#include "_assertions.h"
+#include "_compat.h"
+#include "_log.h"
+#include "_scene.h"
+#include "annotation/polar_axes_internal.h"
+#include "core/axis_scale_internal.h"
+#include "core/coord_transform_internal.h"
+#include "core/generated_visual_policy.h"
+#include "shaders/_shader_registry.h"
+#include "datoviz/controller/panzoom.h"
+#include "datoviz/input/router.h"
+#include "datoviz/scene.h"
+#include "datoviz/scene/text.h"
+#include "domain/field_internal.h"
+#include "test_scene.h"
+#include "testing.h"
+
+#if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
+#include "datoviz/app.h"
+#include "datoviz/canvas.h"
+#include "datoviz/fileio/fileio.h"
+#endif
+
+
+
+/*************************************************************************************************/
+/*  Helpers                                                                                      */
+/*************************************************************************************************/
+
+#define PA_PI 3.14159265358979323846
+
+
+static int _pa_view(DvzPanel* panel, double t0, double t1, double r0, double r1)
+{
+    DvzPanelView2DDesc view = dvz_panel_view2d_desc();
+    view.mode = DVZ_PANEL_VIEW2D_CONTAIN;
+    view.aspect = DVZ_PANEL_VIEW2D_ASPECT_EQUAL;
+    view.padding = 0.0;
+    view.has_domain_x = true;
+    view.has_domain_y = true;
+    view.domain_x[0] = t0;
+    view.domain_x[1] = t1;
+    view.domain_y[0] = r0;
+    view.domain_y[1] = r1;
+    AT(dvz_panel_set_view2d(panel, &view) == DVZ_OK);
+    return 0;
+}
+
+
+static DvzCoordTransformDesc _pa_polar(double offset, double direction, double origin)
+{
+    DvzCoordTransformDesc desc = dvz_coord_transform_desc();
+    desc.kind = DVZ_COORD_TRANSFORM_POLAR;
+    desc.params[0] = offset;
+    desc.params[1] = direction;
+    desc.params[2] = origin;
+    return desc;
+}
+
+
+/* Emit one CPU frame (runs the guide prepare and the layout) at a user scale. */
+static float PA_USER_SCALE = 1.0f;
+
+static int _pa_emit(DvzFigure* figure)
+{
+    DvzDiagnosticReport report = {0};
+    dvz_diagnostic_report_init(&report);
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.supports_color_blending = true;
+    DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+    cfg.user_scale = PA_USER_SCALE;
+    DvzSceneFrameArtifact* artifact = dvz_figure_emit_frame(figure, &caps, &report, &cfg);
+    for (uint32_t i = 0; artifact == NULL && i < report.count; i++)
+        log_error("emission diagnostic: %s", report.messages[i]);
+    AT(artifact != NULL);
+    dvz_scene_frame_artifact_destroy(artifact);
+    return 0;
+}
+
+
+/* Emit until the reserve fixed point is stable (at most a few frames). */
+static int _pa_settle(DvzFigure* figure, DvzPolarAxes* axes)
+{
+    for (uint32_t i = 0; i < 4; i++)
+    {
+        AT(_pa_emit(figure) == 0);
+        if (axes->overlay_valid)
+            return 0;
+    }
+    AT(axes->overlay_valid);
+    return 0;
+}
+
+
+/* Full-circle oracle: pole and outer radius (figure px) from the plot rectangle alone. */
+typedef struct
+{
+    double pole[2];
+    double radius;
+    double offset, dir;
+    double r_lo, r_hi; /* DATA radius at the pole and at the spine (linear radius) */
+} PaOracle;
+
+
+static void _pa_oracle(const DvzPanel* panel, PaOracle* o)
+{
+    DvzRect plot = {0};
+    (void)dvz_panel_plot_rect_px(panel, &plot);
+    float x = 0, y = 0, w = 0, h = 0;
+    _scene_panel_pixel_rect(panel, &x, &y, &w, &h);
+    o->pole[0] = x + plot.x + 0.5 * plot.width;
+    o->pole[1] = y + plot.y + 0.5 * plot.height;
+    o->radius = 0.5 * fmin(plot.width, plot.height);
+}
+
+
+static void _pa_oracle_px(const PaOracle* o, double theta, double r, double out[2])
+{
+    const double phi = o->offset + o->dir * theta;
+    const double s = o->radius * (r - o->r_lo) / (o->r_hi - o->r_lo);
+    out[0] = o->pole[0] + s * cos(phi);
+    out[1] = o->pole[1] - s * sin(phi);
+}
+
+
+/* Ray-exit placement of a w x h box beyond an anchor along a unit direction (independent). */
+static void _pa_beyond(const double a[2], const double n[2], double w, double h, double out[2])
+{
+    const double tx = fabs(n[0]) > 1e-12 ? 0.5 * w / fabs(n[0]) : INFINITY;
+    const double ty = fabs(n[1]) > 1e-12 ? 0.5 * h / fabs(n[1]) : INFINITY;
+    const double t = fmin(tx, ty);
+    out[0] = a[0] + n[0] * t;
+    out[1] = a[1] + n[1] * t;
+}
+
+
+static bool _pa_nice_step(double step)
+{
+    const double e = pow(10.0, floor(log10(step) + 1e-9));
+    const double m = step / e;
+    return fabs(m - 1.0) < 1e-9 || fabs(m - 2.0) < 1e-9 || fabs(m - 2.5) < 1e-9 ||
+           fabs(m - 5.0) < 1e-9 || fabs(m - 10.0) < 1e-9;
+}
+
+
+
+/*************************************************************************************************/
+/*  P2: refusals and setters                                                                     */
+/*************************************************************************************************/
+
+static int test_polar_guides_refusals(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 400, 400, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    AT(_pa_view(panel, 0.0, 2 * PA_PI, 0.0, 1.0) == 0);
+
+    // A Cartesian panel has no polar axes.
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_polar_axes(panel) == NULL);
+    AT(panel->polar_axes == NULL);
+
+    // A reversed radius domain is refused (GSP_POLAR_R_REVERSED), the panel stays Cartesian.
+    AT(_pa_view(panel, 0.0, 2 * PA_PI, 1.0, 0.0) == 0);
+    DvzCoordTransformDesc polar = _pa_polar(0.0, 1.0, NAN);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_set_coord_transform(panel, &polar) != DVZ_OK);
+    AT(panel->coord_transform.kind == DVZ_COORD_TRANSFORM_NONE);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_polar_axes(panel) == NULL);
+
+    AT(_pa_view(panel, 0.0, 2 * PA_PI, 0.0, 1.0) == 0);
+    AT(dvz_panel_set_coord_transform(panel, &polar) == DVZ_OK);
+    DvzPolarAxes* axes = dvz_panel_polar_axes(panel);
+    AT(axes != NULL);
+    AT(dvz_panel_polar_axes(panel) == axes);
+
+    // Invalid arguments leave the settings unchanged.
+    DvzAxisTickPolicy policy = dvz_axis_tick_policy();
+    const DvzAxisTickPolicy before = axes->tick_policy[1];
+    policy.target_count = 1;
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_polar_axes_set_tick_policy(axes, DVZ_DIM_Y, &policy) != DVZ_OK);
+    policy.target_count = 65;
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_polar_axes_set_tick_policy(axes, DVZ_DIM_Y, &policy) != DVZ_OK);
+    AT(memcmp(&before, &axes->tick_policy[1], sizeof(before)) == 0);
+    policy.target_count = 4;
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_polar_axes_set_tick_policy(axes, DVZ_DIM_Z, &policy) != DVZ_OK);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_polar_axes_set_rlabel_angle(axes, NAN) != DVZ_OK);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_polar_axes_set_navigation(axes, 0x08u) != DVZ_OK);
+    AT(axes->navigation == DVZ_POLAR_NAV_ALL);
+
+    // A twin X or Y domain (domain 1) is refused on the projected panel; nothing is attached.
+    DvzVisual* twin = dvz_point(scene, 0);
+    DvzVisualAttachDesc twin_desc = dvz_visual_attach_desc();
+    twin_desc.domain_y = 1;
+    const uint32_t attached = panel->visual_count;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_add_visual(panel, twin, &twin_desc) != DVZ_OK);
+    twin_desc.domain_y = 0;
+    twin_desc.domain_x = 1;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_add_visual(panel, twin, &twin_desc) != DVZ_OK);
+    AT(panel->visual_count == attached);
+    double values[65] = {0};
+    for (uint32_t i = 0; i < 65; i++)
+        values[i] = (double)i / 64.0;
+    DvzAxisTicks ticks = {DVZ_STRUCT_INIT_FIELDS(DvzAxisTicks)};
+    ticks.values = values;
+    ticks.count = 65;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_polar_axes_set_ticks(axes, DVZ_DIM_Y, &ticks) != DVZ_OK);
+    AT(!axes->explicit_ticks[1]);
+    DvzAxisStyle style = dvz_axis_style();
+    style.tick_size_px = -1.0f;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_polar_axes_set_style(axes, DVZ_DIM_X, &style) != DVZ_OK);
+
+    // Valid setters are applied.
+    AT(dvz_polar_axes_set_tick_policy(axes, DVZ_DIM_Y, &policy) == DVZ_OK);
+    AT(axes->tick_policy[1].target_count == 4);
+    AT(dvz_polar_axes_set_rlabel_angle(axes, 1.0) == DVZ_OK);
+    AT(dvz_polar_axes_set_navigation(axes, DVZ_POLAR_NAV_ZOOM) == DVZ_OK);
+    DvzPolarAxesState state = {.struct_size = sizeof(state)};
+    AT(dvz_polar_axes_state(axes, &state));
+    AT(state.rlabel_angle == 1.0 && state.navigation == DVZ_POLAR_NAV_ZOOM);
+    // A truncated state struct is refused.
+    DvzPolarAxesState small = {.struct_size = 8};
+    AT(!dvz_polar_axes_state(axes, &small));
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  P2: full-circle guides against the analytic oracle                                           */
+/*************************************************************************************************/
+
+static int _pa_full_circle(TstContext* suite, double offset, double dir, uint32_t fw, uint32_t fh)
+{
+    (void)suite;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, fw, fh, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    AT(_pa_view(panel, 0.0, 2 * PA_PI, 0.0, 1.0) == 0);
+    DvzCoordTransformDesc polar = _pa_polar(offset, dir, NAN);
+    AT(dvz_panel_set_coord_transform(panel, &polar) == DVZ_OK);
+    DvzPolarAxes* axes = dvz_panel_polar_axes(panel);
+    AT(axes != NULL);
+    AT(_pa_settle(figure, axes) == 0);
+
+    DvzPolarAxesState state = {.struct_size = sizeof(state)};
+    AT(dvz_polar_axes_state(axes, &state));
+    AT(state.status == DVZ_POLAR_AXES_STATUS_OK);
+    AT(state.r_view == 1.0);
+    AT(state.flags == 0); // the native font measured every label
+
+    // Angle ticks: the eight multiples of 45 degrees, Matplotlib ThetaFormatter labels.
+    AT(state.theta_tick_count == 8);
+    static const char* deg[8] = {"0°", "45°", "90°", "135°", "180°", "225°", "270°", "315°"};
+    for (uint32_t i = 0; i < 8; i++)
+    {
+        AT(fabs(axes->ticks[0].values[i] - i * PA_PI / 4) < 1e-12);
+        AT(strcmp(axes->ticks[0].labels[i], deg[i]) == 0);
+    }
+    // Radius ticks: nice step, inside (0, 1], the origin tick dropped (RadialLocator).
+    const DvzPolarTicks* rt = &axes->ticks[1];
+    AT(rt->count >= 2 && state.r_tick_count == rt->count);
+    const double step = rt->values[1] - rt->values[0];
+    AT(_pa_nice_step(step));
+    for (uint32_t i = 0; i < rt->count; i++)
+    {
+        AT(rt->values[i] > 0.0 && rt->values[i] <= 1.0 + 1e-12);
+        AT(fabs(rt->values[i] / step - round(rt->values[i] / step)) < 1e-9);
+        AT(i == 0 || fabs(rt->values[i] - rt->values[i - 1] - step) < 1e-9);
+    }
+    AT(fabs(rt->values[rt->count - 1] + step - 1.0) > 1e-9 || rt->values[rt->count - 1] > 1.0);
+
+    // The plot box is square (equal aspect) and inside the panel.
+    DvzRect plot = {0};
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    AT(fabs(plot.width - plot.height) <= 1.0);
+    PaOracle o = {.offset = offset, .dir = dir, .r_lo = 0.0, .r_hi = 1.0};
+    _pa_oracle(panel, &o);
+
+    // Angle labels: beyond the spine by gap + spine/2 + tick length, touching that point.
+    const DvzAxisStyle* st = &axes->style[0];
+    const double d = st->tick_gap_px + (st->show_spine ? 0.5 * st->spine_width : 0.0) +
+                     (st->show_major_ticks ? st->major_tick_length : 0.0);
+    float px = 0, py = 0, pw = 0, ph = 0;
+    _scene_panel_pixel_rect(panel, &px, &py, &pw, &ph);
+    double worst = 0.0;
+    for (uint32_t i = 0; i < 8; i++)
+    {
+        double p[2] = {0};
+        _pa_oracle_px(&o, axes->ticks[0].values[i], 1.0, p);
+        const double n[2] = {(p[0] - o.pole[0]) / o.radius, (p[1] - o.pole[1]) / o.radius};
+        const double a[2] = {p[0] + n[0] * d, p[1] + n[1] * d};
+        const double* sz = axes->label_size[0][i];
+        AT(sz[0] > 0.0 && sz[1] > 0.0);
+        double c[2] = {0};
+        _pa_beyond(a, n, sz[0], sz[1], c);
+        const double* got = axes->label_center[0][i];
+        worst = fmax(worst, fmax(fabs(got[0] - c[0]), fabs(got[1] - c[1])));
+        // Every label box lies in the panel (the reserve made room for it).
+        AT(got[0] - 0.5 * sz[0] >= px - 0.5 && got[0] + 0.5 * sz[0] <= px + pw + 0.5);
+        AT(got[1] - 0.5 * sz[1] >= py - 0.5 && got[1] + 0.5 * sz[1] <= py + ph + 0.5);
+    }
+    // Radius labels: bottom-left corner at the DATA point on the radius-label ray.
+    for (uint32_t i = 0; i < rt->count; i++)
+    {
+        double p[2] = {0};
+        _pa_oracle_px(&o, axes->rlabel_angle, rt->values[i], p);
+        const double* sz = axes->label_size[1][i];
+        const double* got = axes->label_center[1][i];
+        AT(sz[0] > 0.0);
+        worst = fmax(
+            worst, fmax(fabs(got[0] - (p[0] + 0.5 * sz[0])), fabs(got[1] - (p[1] - 0.5 * sz[1]))));
+    }
+    log_info(
+        "polar guides full circle (offset %.3g, dir %+.0f, %ux%u): plot %.1fx%.1f, %u r ticks "
+        "(step %g), worst label offset %.3g px",
+        offset, dir, fw, fh, plot.width, plot.height, rt->count, step, worst);
+    AT(worst <= 1e-3);
+
+    // The "0°" label sits on the screen direction of the offset.
+    const double* c0 = axes->label_center[0][0];
+    const double phi = atan2(-(c0[1] - o.pole[1]), c0[0] - o.pole[0]);
+    AT(fabs(remainder(phi - offset, 2 * PA_PI)) < 0.2);
+    // Direction: the 90° label is a quarter turn from it in the direction's sense.
+    const double* c2 = axes->label_center[0][2];
+    const double phi2 = atan2(-(c2[1] - o.pole[1]), c2[0] - o.pole[0]);
+    AT(fabs(remainder(phi2 - (offset + dir * PA_PI / 2), 2 * PA_PI)) < 0.2);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+static int test_polar_guides_full_circle(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    AT(_pa_full_circle(suite, 0.0, 1.0, 400, 400) == 0);
+    AT(_pa_full_circle(suite, PA_PI / 2, -1.0, 400, 400) == 0);
+    // Narrow and wide panels: the disc stays round and centered, the labels fit.
+    AT(_pa_full_circle(suite, 0.3, 1.0, 640, 260) == 0);
+    AT(_pa_full_circle(suite, 0.3, -1.0, 260, 640) == 0);
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  P2: sectors, holes and log radius                                                            */
+/*************************************************************************************************/
+
+static int test_polar_guides_sector(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 420, 360, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    // Quarter sector with a hole: r in [0.5, 2] drawn from r_origin 0.25.
+    AT(_pa_view(panel, 0.0, PA_PI / 2, 0.5, 2.0) == 0);
+    DvzCoordTransformDesc polar = _pa_polar(0.4, -1.0, 0.25);
+    AT(dvz_panel_set_coord_transform(panel, &polar) == DVZ_OK);
+    DvzPolarAxes* axes = dvz_panel_polar_axes(panel);
+    AT(_pa_settle(figure, axes) == 0);
+
+    DvzPolarFrame frame = {0};
+    AT(_panel_polar_frame(panel, &frame));
+    AT(!frame.full && fabs(frame.rho_in - 0.25) < 1e-12 && frame.r_in == 0.5);
+
+    // Angle ticks: nice degrees inside the sector, labels with the degree sign.
+    const DvzPolarTicks* tt = &axes->ticks[0];
+    AT(tt->count >= 2);
+    for (uint32_t i = 0; i < tt->count; i++)
+    {
+        const double deg = tt->values[i] * 180.0 / PA_PI;
+        AT(tt->values[i] >= -1e-12 && tt->values[i] <= PA_PI / 2 + 1e-12);
+        AT(fabs(deg / 15.0 - round(deg / 15.0)) < 1e-9 ||
+           fabs(deg / 10.0 - round(deg / 10.0)) < 1e-9);
+        char want[32];
+        dvz_snprintf(want, sizeof(want), "%.0f°", deg);
+        AT(strcmp(tt->labels[i], want) == 0);
+    }
+    // Radius ticks inside [r_min, r_max]; no origin drop on a sector.
+    const DvzPolarTicks* rt = &axes->ticks[1];
+    AT(rt->count >= 2);
+    for (uint32_t i = 0; i < rt->count; i++)
+        AT(rt->values[i] >= 0.5 - 1e-12 && rt->values[i] <= 2.0 + 1e-12);
+
+    // Radius labels sit outside the sector, next to the start edge (theta_max for dir -1).
+    for (uint32_t i = 0; i < rt->count; i++)
+    {
+        const double* c = axes->label_center[1][i];
+        double edge[2] = {0}, uv[2] = {0};
+        AT(dvz_panel_data_to_position(
+            panel, DVZ_PANEL_COORD_FIGURE_PX, (const double[2]){PA_PI / 2, rt->values[i]}, edge));
+        _polar_frame_px_to_uv(&frame, c, uv);
+        const double ang = atan2(uv[1], uv[0]);
+        AT(!_polar_frame_contains_px(&frame, c));
+        AT(ang > PA_PI / 2 - 1e-9 || ang < -PA_PI / 2); // beyond the start edge
+        AT(hypot(c[0] - edge[0], c[1] - edge[1]) < 60.0);
+    }
+    // Angle labels lie outside the outer arc.
+    for (uint32_t i = 0; i < tt->count; i++)
+    {
+        double uv[2] = {0};
+        _polar_frame_px_to_uv(&frame, axes->label_center[0][i], uv);
+        AT(hypot(uv[0], uv[1]) > frame.rho_view);
+    }
+    log_info("polar sector: %u angle ticks, %u radius ticks", tt->count, rt->count);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+static int test_polar_guides_log(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 400, 400, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    AT(_pa_view(panel, 0.0, 2 * PA_PI, 1.0, 1000.0) == 0);
+    DvzAxisScaleDesc log = dvz_axis_scale_desc();
+    log.kind = DVZ_AXIS_SCALE_LOG;
+    AT(dvz_panel_set_scale(panel, DVZ_DIM_Y, &log) == DVZ_OK);
+    DvzCoordTransformDesc polar = _pa_polar(0.0, 1.0, NAN);
+    AT(dvz_panel_set_coord_transform(panel, &polar) == DVZ_OK);
+    DvzPolarAxes* axes = dvz_panel_polar_axes(panel);
+    AT(_pa_settle(figure, axes) == 0);
+    // Decades; the origin decade (r = 1) is dropped on a full circle without a hole.
+    const DvzPolarTicks* rt = &axes->ticks[1];
+    AT(rt->count == 3);
+    AT(fabs(rt->values[0] - 10.0) < 1e-9 && fabs(rt->values[1] - 100.0) < 1e-9 &&
+       fabs(rt->values[2] - 1000.0) < 1e-9);
+    // The label of 100 sits at the middle of the radius (log), on the label ray.
+    PaOracle o = {.offset = 0.0, .dir = 1.0, .r_lo = 0.0, .r_hi = 3.0};
+    _pa_oracle(panel, &o);
+    double p[2] = {0};
+    _pa_oracle_px(&o, axes->rlabel_angle, 2.0, p);
+    const double* c = axes->label_center[1][1];
+    const double* sz = axes->label_size[1][1];
+    AT(fabs(c[0] - 0.5 * sz[0] - p[0]) < 1e-3 && fabs(c[1] + 0.5 * sz[1] - p[1]) < 1e-3);
+    log_info("polar log radius ticks: %s %s %s", rt->labels[0], rt->labels[1], rt->labels[2]);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  P2/P3: caching, user scale, lifecycle and clip metadata                                     */
+/*************************************************************************************************/
+
+/* z_layer of the panel background slot, or INT32_MIN when the panel has none. */
+static int32_t _pa_background_z(const DvzPanel* panel)
+{
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+        if (panel->background_visual != NULL && panel->visuals[i].visual == panel->background_visual)
+            return panel->visuals[i].z_layer;
+    return INT32_MIN;
+}
+
+
+static int test_polar_guides_lifecycle(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 400, 400, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    AT(_pa_view(panel, 0.0, 2 * PA_PI, 0.0, 1.0) == 0);
+    DvzVisual* points = dvz_point(scene, 0);
+    vec3 pos[1] = {{1.0f, 0.5f, 0.0f}};
+    const DvzColor color[1] = {{0, 255, 0, 255}};
+    const float size[1] = {8.0f};
+    AT(dvz_visual_set_data(points, "position", pos, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(points, "color", color, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(points, "size", size, 1) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, points, NULL) == DVZ_OK);
+    AT(dvz_panel_set_background_color(panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+    DvzCoordTransformDesc polar = _pa_polar(0.0, 1.0, NAN);
+    AT(dvz_panel_set_coord_transform(panel, &polar) == DVZ_OK);
+    DvzPolarAxes* axes = dvz_panel_polar_axes(panel);
+    AT(_pa_settle(figure, axes) == 0);
+    // PA7: the background keeps its bottom-most policy z (below the polar grid) without any
+    // polar-local lowering, before and after the projection is cleared.
+    const int32_t bg_z =
+        _scene_generated_visual_policy(DVZ_GENERATED_VISUAL_PANEL_BACKGROUND).z_layer;
+    AT(bg_z < _scene_generated_visual_policy(DVZ_GENERATED_VISUAL_POLAR_GRID).z_layer);
+    AT(_pa_background_z(panel) == bg_z);
+
+    // The DATA attachment is polar-clipped; the generated guides are not.
+    DvzPanelAttach* data_attach = NULL;
+    uint32_t clipped = 0, guides = 0;
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+    {
+        DvzPolarClip clip = {0};
+        const bool on = _panel_polar_clip(panel, &panel->visuals[i], &clip);
+        if (panel->visuals[i].has_generated_role)
+        {
+            guides++;
+            AT(!on);
+            continue;
+        }
+        data_attach = &panel->visuals[i];
+        AT(on && clip.full && clip.rho_in == 0.0 && clip.rho_view == 1.0);
+        clipped++;
+    }
+    AT(clipped == 1 && guides >= 4 && data_attach != NULL);
+
+    // An unchanged frame rebuilds nothing.
+    const uint64_t rev = axes->revision, geo = axes->geometry_rebuilds;
+    AT(_pa_emit(figure) == 0);
+    AT(axes->revision == rev && axes->geometry_rebuilds == geo);
+
+    // A user scale scales the measured labels and the reserve.
+    const double w1 = axes->label_size[0][0][0];
+    PA_USER_SCALE = 2.0f;
+    AT(_pa_settle(figure, axes) == 0);
+    PA_USER_SCALE = 1.0f;
+    AT(axes->revision > rev);
+    AT(fabs(axes->label_size[0][0][0] / w1 - 2.0) < 0.05);
+    AT(_pa_settle(figure, axes) == 0);
+
+    // Clearing the projection hides the guides and leaves no stale clip.
+    AT(dvz_panel_set_coord_transform(panel, NULL) == DVZ_OK);
+    AT(_pa_emit(figure) == 0);
+    DvzPolarAxesState state = {.struct_size = sizeof(state)};
+    AT(dvz_polar_axes_state(axes, &state));
+    AT(state.status == DVZ_POLAR_AXES_STATUS_NO_POLAR);
+    DvzPolarClip clip = {0};
+    AT(!_panel_polar_clip(panel, data_attach, &clip));
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+        AT(!_panel_polar_clip(panel, &panel->visuals[i], &clip));
+    AT(_pa_background_z(panel) == bg_z);
+    DvzRect plot = {0};
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    AT(fabs(plot.width - 400) < 1e-3 && fabs(plot.height - 400) < 1e-3); // reserve released
+
+    // Setting it again restores them with the kept settings.
+    AT(dvz_polar_axes_set_rlabel_angle(axes, 0.5) == DVZ_OK);
+    AT(dvz_panel_set_coord_transform(panel, &polar) == DVZ_OK);
+    AT(_pa_settle(figure, axes) == 0);
+    AT(dvz_polar_axes_state(axes, &state));
+    AT(state.status == DVZ_POLAR_AXES_STATUS_OK && state.rlabel_angle == 0.5);
+
+    // Hidden guides keep their settings and release their reserve.
+    AT(dvz_polar_axes_set_visible(axes, false) == DVZ_OK);
+    AT(_pa_emit(figure) == 0);
+    AT(_pa_emit(figure) == 0);
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    AT(fabs(plot.width - 400) < 1e-3);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/* PA1: lit and fragment-clip primitives on a POLAR panel draw with their polar clip variant. A
+ * figure with polar axes, a lit DATA fill, a lit CHORD triangle and a Cartesian neighbour panel
+ * emits every frame, and both lit attachments report DRAWN. (Before, the lit fragment had no
+ * polar variant: its draw was dropped at emit time and the whole frame failed.) */
+static int test_polar_lit_fill_emits(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 800, 400, 0);
+    DvzPanel* cart = dvz_panel(figure, &(DvzPanelDesc){0, 0, 0.5f, 1});
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.5f, 0, 0.5f, 1});
+    AT(_pa_view(panel, 0.0, 2 * PA_PI, 0.0, 1.0) == 0);
+    DvzCoordTransformDesc polar = _pa_polar(0.0, 1.0, NAN);
+    AT(dvz_panel_set_coord_transform(panel, &polar) == DVZ_OK);
+    DvzPolarAxes* axes = dvz_panel_polar_axes(panel);
+    AT(axes != NULL);
+    DvzVisual* lit[2] = {NULL, NULL};
+    for (uint32_t k = 0; k < 2; k++)
+    {
+        lit[k] = dvz_primitive(scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+        vec3 pos[3] = {{0.2f, 0.2f, 0}, {1.4f, 0.9f, 0}, {2.6f, 0.5f, 0}};
+        vec3 normal[3] = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}};
+        const DvzColor c[3] = {{0, 255, 0, 255}, {0, 255, 0, 255}, {0, 255, 0, 255}};
+        AT(dvz_visual_set_data(lit[k], "position", pos, 3) == DVZ_OK);
+        AT(dvz_visual_set_data(lit[k], "normal", normal, 3) == DVZ_OK);
+        AT(dvz_visual_set_data(lit[k], "color", c, 3) == DVZ_OK);
+        DvzMaterialDesc material = dvz_material_desc();
+        material.model = DVZ_MATERIAL_MODEL_PHONG;
+        AT(dvz_visual_set_material(lit[k], &material) == DVZ_OK);
+        DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+        attach.interpolation =
+            k == 0 ? DVZ_COORD_INTERPOLATION_DATA : DVZ_COORD_INTERPOLATION_CHORD;
+        AT(dvz_panel_add_visual(panel, lit[k], &attach) == DVZ_OK);
+    }
+    DvzVisual* points = dvz_point(scene, 0);
+    vec3 ppos[1] = {{0.5f, 0.5f, 0}};
+    const float size[1] = {8.0f};
+    const DvzColor pcolor[1] = {{255, 0, 0, 255}};
+    AT(dvz_visual_set_data(points, "position", ppos, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(points, "size", size, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(points, "color", pcolor, 1) == DVZ_OK);
+    AT(dvz_panel_add_visual(cart, points, NULL) == DVZ_OK);
+    for (uint32_t f = 0; f < 3; f++)
+        AT(_pa_emit(figure) == 0);
+    for (uint32_t k = 0; k < 2; k++)
+    {
+        DvzCoordAttachState state = {.struct_size = sizeof(state)};
+        AT(dvz_panel_visual_coord_state(panel, lit[k], &state));
+        AT(state.status == DVZ_COORD_ATTACH_DRAWN);
+        AT(dvz_panel_visual_coord_supported(panel, lit[k]));
+    }
+    // The fragment selection agrees: the lit and fragment-clip variants have polar variants.
+    AT(_scene_builtin_shader_polar_clip(DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT));
+    AT(_scene_builtin_shader_polar_clip(DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT_CLIP));
+    AT(_scene_builtin_shader_polar_clip(DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_CLIP));
+    AT(_scene_builtin_shader_polar_clip(DVZ_SCENE_BUILTIN_SHADER_WBOIT_ACCUM_LIT));
+    AT(_scene_builtin_shader_polar_clip(DVZ_SCENE_BUILTIN_SHADER_POINT_DEPTH_CUE));
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  XA5: unclipped DATA text on projected radius domains */
+/*************************************************************************************************/
+
+static int _pa_text_route(double r0, double r1, bool log_r)
+{
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 400, 400, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    AT(_pa_view(panel, 0.0, 2 * PA_PI, r0, r1) == 0);
+    if (log_r)
+    {
+        DvzAxisScaleDesc log = dvz_axis_scale_desc();
+        log.kind = DVZ_AXIS_SCALE_LOG;
+        AT(dvz_panel_set_scale(panel, DVZ_DIM_Y, &log) == DVZ_OK);
+    }
+    DvzCoordTransformDesc polar = _pa_polar(0.0, 1.0, NAN);
+    AT(dvz_panel_set_coord_transform(panel, &polar) == DVZ_OK);
+    // Text anchored on the outer ring, so its glyphs extend outside the plot rectangle.
+    DvzText* text = dvz_text(panel, 0);
+    AT(text != NULL);
+    DvzTextPlacement placement = dvz_text_placement();
+    placement.mode = DVZ_TEXT_PLACEMENT_DATA;
+    placement.flags = DVZ_TEXT_PLACEMENT_FLAGS_NO_PLOT_CLIP;
+    placement.position[0] = 0.0;
+    placement.position[1] = r1;
+    AT(dvz_text_set_placement(text, &placement) == DVZ_OK);
+    AT(dvz_text_set_string(text, "outside label") == DVZ_OK);
+    AT(_pa_emit(figure) == 0);
+    AT(text->visual != NULL);
+    const DvzPanelAttach* attach = NULL;
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+        if (panel->visuals[i].visual == text->visual)
+            attach = &panel->visuals[i];
+    AT(attach != NULL);
+    log_info(
+        "unclipped DATA text r [%g, %g]%s: probe %d, coord space %d", r0, r1, log_r ? " log" : "",
+        text->visual_data_probe_set, (int)attach->coord_space);
+    AT(text->visual_data_probe_set);
+    AT(attach->coord_space == DVZ_VISUAL_COORD_PANEL_PIXEL);
+    // The anchor is the projected outer-ring point (theta 0: right of the pole).
+    double px[2] = {0};
+    AT(dvz_panel_data_to_position(
+        panel, DVZ_PANEL_COORD_FIGURE_PX, (const double[2]){0.0, r1}, px));
+    DvzRect plot = {0};
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    AT(fabs(px[0] - (plot.x + plot.width)) < 1.0);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+static int test_polar_text_unclipped_route(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    AT(_pa_text_route(2.0, 10.0, false) == 0);
+    AT(_pa_text_route(100.0, 1000.0, true) == 0);
+    AT(_pa_text_route(0.0, 10.0, false) == 0);
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  XA4: DATA-interpolated triangle fills (polar bars)                                           */
+/*************************************************************************************************/
+
+#define PA_BARS 8u
+
+
+/* Polar bars as a triangle list: bar b spans [theta_b, theta_b + width] x [r0, height_b]. */
+static uint32_t _pa_bars(vec3* pos, DvzColor* color, double r0)
+{
+    uint32_t n = 0;
+    for (uint32_t b = 0; b < PA_BARS; b++)
+    {
+        const double t0 = b * 2 * PA_PI / PA_BARS + 0.05, t1 = t0 + 0.6;
+        const double h = 0.35 + 0.08 * b;
+        const double q[6][2] = {{t0, r0}, {t1, r0}, {t1, h}, {t0, r0}, {t1, h}, {t0, h}};
+        for (uint32_t k = 0; k < 6; k++, n++)
+        {
+            pos[n][0] = (float)q[k][0];
+            pos[n][1] = (float)q[k][1];
+            pos[n][2] = 0;
+            color[n] = dvz_color_rgba((uint8_t)(30 * b), 120, 200, 255);
+        }
+    }
+    return n;
+}
+
+
+typedef struct
+{
+    float a[3], b[3];
+} PaEdge;
+
+
+static int _pa_float3_cmp(const float* a, const float* b)
+{
+    for (uint32_t i = 0; i < 3; i++)
+        if (a[i] != b[i])
+            return a[i] < b[i] ? -1 : 1;
+    return 0;
+}
+
+
+static int _pa_edge_cmp(const void* pa, const void* pb)
+{
+    const PaEdge* a = (const PaEdge*)pa;
+    const PaEdge* b = (const PaEdge*)pb;
+    const int c = _pa_float3_cmp(a->a, b->a);
+    return c != 0 ? c : _pa_float3_cmp(a->b, b->b);
+}
+
+
+/* Whether a projected point lies on the outline of one bar (scaled domain, within eps). */
+static bool _pa_on_bar_outline(const DvzCoordProjection* proj, const float* p, double r0)
+{
+    double s[2] = {0};
+    const double uv[2] = {p[0], p[1]};
+    _coord_projection_inverse(proj, 0.0, 1e-9, uv, s);
+    const double eps = 1e-5;
+    if (hypot(uv[0], uv[1]) < eps)
+        return true; // the pole
+    for (uint32_t b = 0; b < PA_BARS; b++)
+    {
+        const double t0 = b * 2 * PA_PI / PA_BARS + 0.05, t1 = t0 + 0.6;
+        const double h = 0.35 + 0.08 * b;
+        double t = s[0];
+        while (t < t0 - 1e-4)
+            t += 2 * PA_PI;
+        while (t > t1 + 1e-4)
+            t -= 2 * PA_PI;
+        const bool in_t = t >= t0 - 1e-4 && t <= t1 + 1e-4;
+        const bool in_r = s[1] >= r0 - eps && s[1] <= h + eps;
+        if (in_t && in_r &&
+            (fabs(t - t0) < 1e-4 || fabs(t - t1) < 1e-4 || fabs(s[1] - r0) < eps ||
+             fabs(s[1] - h) < eps))
+            return true;
+    }
+    return false;
+}
+
+
+static int _pa_fill_case(TstContext* suite, double origin)
+{
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 400, 400, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    AT(_pa_view(panel, 0.0, 2 * PA_PI, 0.0, 1.0) == 0);
+    DvzCoordTransformDesc polar = _pa_polar(0.3, -1.0, origin);
+    AT(dvz_panel_set_coord_transform(panel, &polar) == DVZ_OK);
+
+    vec3 pos[6 * PA_BARS];
+    DvzColor color[6 * PA_BARS];
+    const uint32_t n = _pa_bars(pos, color, 0.0);
+    DvzVisual* bars = dvz_primitive(scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+    AT(dvz_visual_set_data(bars, "position", pos, n) == DVZ_OK);
+    AT(dvz_visual_set_data(bars, "color", color, n) == DVZ_OK);
+    DvzVisualAttachDesc desc = dvz_visual_attach_desc();
+    desc.interpolation = DVZ_COORD_INTERPOLATION_DATA;
+    AT(dvz_panel_add_visual(panel, bars, &desc) == DVZ_OK);
+    AT(_pa_emit(figure) == 0);
+
+    DvzCoordAttachState st = {.struct_size = sizeof(st)};
+    AT(dvz_panel_visual_coord_state(panel, bars, &st));
+    AT(st.status == DVZ_COORD_ATTACH_DRAWN);
+    AT((st.flags & DVZ_COORD_ATTACH_TESSELLATED) != 0);
+    AT((st.flags & DVZ_COORD_ATTACH_ITEMS_HIDDEN) == 0);
+    AT(st.source_rows == n && st.derived_vertices > n);
+    AT(dvz_panel_visual_coord_supported(panel, bars));
+
+    // The render variant and an independent call of the tessellator agree.
+    const DvzPanelAttach* attach = NULL;
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+        if (panel->visuals[i].visual == bars)
+            attach = &panel->visuals[i];
+    AT(attach != NULL);
+    DvzCoordChain chain = {0};
+    _attach_coord_chain(panel, attach, &chain);
+    AT(chain.tessellate);
+    DvzCoordTessFill fill = {0};
+    AT(_coord_tessellate_triangles(bars, &chain, (const float*)pos, n, NULL, n / 3, &fill));
+    AT(fill.vertex_count == st.derived_vertices && !fill.budget_exceeded && fill.hidden == 0);
+
+    // Watertight: every edge of a non-degenerate derived triangle is shared by two triangles,
+    // except the edges on the outline of a bar.
+    const uint64_t tri = fill.index_count / 3;
+    PaEdge* edges = (PaEdge*)dvz_calloc(3 * tri, sizeof(PaEdge));
+    AT(edges != NULL);
+    uint64_t ne = 0;
+    double area = 0.0;
+    for (uint64_t t = 0; t < tri; t++)
+    {
+        const float* v[3];
+        for (uint32_t k = 0; k < 3; k++)
+            v[k] = &fill.position[3 * (uint64_t)fill.index[3 * t + k]];
+        if (_pa_float3_cmp(v[0], v[1]) == 0 || _pa_float3_cmp(v[1], v[2]) == 0 ||
+            _pa_float3_cmp(v[0], v[2]) == 0)
+            continue;
+        area += 0.5 * fabs(
+                          ((double)v[1][0] - v[0][0]) * ((double)v[2][1] - v[0][1]) -
+                          ((double)v[2][0] - v[0][0]) * ((double)v[1][1] - v[0][1]));
+        for (uint32_t k = 0; k < 3; k++)
+        {
+            const float* a = v[k];
+            const float* b = v[(k + 1) % 3];
+            const bool swap = _pa_float3_cmp(a, b) > 0;
+            memcpy(edges[ne].a, swap ? b : a, sizeof(float) * 3);
+            memcpy(edges[ne].b, swap ? a : b, sizeof(float) * 3);
+            ne++;
+        }
+    }
+    qsort(edges, ne, sizeof(PaEdge), _pa_edge_cmp);
+    uint64_t outline = 0, shared = 0, bad = 0;
+    for (uint64_t i = 0; i < ne;)
+    {
+        uint64_t j = i + 1;
+        while (j < ne && _pa_edge_cmp(&edges[i], &edges[j]) == 0)
+            j++;
+        const uint64_t mult = j - i;
+        if (mult == 2)
+            shared++;
+        else if (
+            mult == 1 && _pa_on_bar_outline(&chain.projection, edges[i].a, 0.0) &&
+            _pa_on_bar_outline(&chain.projection, edges[i].b, 0.0))
+            outline++;
+        else
+            bad++;
+        i = j;
+    }
+    dvz_free(edges);
+
+    // Area of the derived triangles against the exact annular sectors.
+    const double rho0 = chain.projection.rho0;
+    double exact = 0.0, perimeter = 0.0;
+    for (uint32_t b = 0; b < PA_BARS; b++)
+    {
+        const double h = 0.35 + 0.08 * b;
+        const double ra = 0.0 - rho0, rb = h - rho0;
+        exact += 0.5 * 0.6 * (rb * rb - ra * ra);
+        perimeter += 0.6 * (ra + rb) + 2 * (rb - ra);
+    }
+    const double tol = DVZ_COORD_TESS_TOLERANCE_PX / chain.px_per_unit;
+    log_info(
+        "polar fill (r_origin %g): %u source rows -> %" PRIu64 " vertices, %" PRIu64
+        " triangles; edges: %" PRIu64 " shared, %" PRIu64 " on the outline, %" PRIu64
+        " unmatched; area %.6f vs %.6f (bound %.2e)",
+        origin, n, fill.vertex_count, tri, shared, outline, bad, area, exact, perimeter * tol);
+    AT(bad == 0 && outline > 0 && shared > 0);
+    AT(area <= exact + 1e-6 && exact - area <= perimeter * tol);
+    _coord_tess_fill_free(&fill);
+
+    // A query on the GPU-free path is not available here; the budget and refusals are.
+    const uint64_t previous = _coord_tessellation_set_budget(64);
+    AT(_pa_emit(figure) == 0);
+    AT(dvz_panel_visual_coord_state(panel, bars, &st));
+    AT(st.status == DVZ_COORD_ATTACH_BUDGET_EXCEEDED && st.derived_vertices == 0);
+    AT(!dvz_panel_visual_coord_supported(panel, bars));
+    _coord_tessellation_set_budget(previous);
+    AT(_pa_emit(figure) == 0);
+    AT(dvz_panel_visual_coord_state(panel, bars, &st));
+    AT(st.status == DVZ_COORD_ATTACH_DRAWN);
+
+    // A bar reaching below the radius origin is hidden, the others stay drawn.
+    if (isnan(origin))
+    {
+        pos[0][1] = pos[3][1] = -0.2f;
+        pos[1][1] = -0.2f;
+        AT(dvz_visual_set_data(bars, "position", pos, n) == DVZ_OK);
+        AT(_pa_emit(figure) == 0);
+        AT(dvz_panel_visual_coord_state(panel, bars, &st));
+        log_info("bar below the radius origin: status %u, %u hidden", st.status, st.hidden_items);
+        AT(st.status == DVZ_COORD_ATTACH_DRAWN);
+        AT((st.flags & DVZ_COORD_ATTACH_ITEMS_HIDDEN) != 0 && st.hidden_items == 2);
+    }
+
+    // A strip and an indexed list of the same wedge fill like the triangle list.
+    {
+        const vec3 strip_pos[4] = {
+            {0.1f, 0.2f, 0}, {0.1f, 0.6f, 0}, {1.9f, 0.2f, 0}, {1.9f, 0.6f, 0}};
+        DvzColor strip_col[4];
+        for (uint32_t i = 0; i < 4; i++)
+            strip_col[i] = dvz_color_rgba(255, 0, 0, 255);
+        DvzVisual* strip = dvz_primitive(scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, 0);
+        AT(dvz_visual_set_data(strip, "position", strip_pos, 4) == DVZ_OK);
+        AT(dvz_visual_set_data(strip, "color", strip_col, 4) == DVZ_OK);
+        AT(dvz_panel_add_visual(panel, strip, &desc) == DVZ_OK);
+        DvzVisual* indexed = dvz_primitive(scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+        AT(dvz_visual_set_data(indexed, "position", strip_pos, 4) == DVZ_OK);
+        AT(dvz_visual_set_data(indexed, "color", strip_col, 4) == DVZ_OK);
+        const DvzIndex idx[6] = {0, 2, 3, 0, 3, 1};
+        AT(dvz_visual_set_index_data(indexed, idx, 6) == DVZ_OK);
+        AT(dvz_panel_add_visual(panel, indexed, &desc) == DVZ_OK);
+        AT(_pa_emit(figure) == 0);
+        DvzCoordAttachState a = {.struct_size = sizeof(a)}, b = {.struct_size = sizeof(b)};
+        AT(dvz_panel_visual_coord_state(panel, strip, &a));
+        AT(dvz_panel_visual_coord_state(panel, indexed, &b));
+        log_info(
+            "strip fill: status %u, %" PRIu64 " vertices; indexed fill: status %u, %" PRIu64
+            " vertices",
+            a.status, a.derived_vertices, b.status, b.derived_vertices);
+        AT(a.status == DVZ_COORD_ATTACH_DRAWN && b.status == DVZ_COORD_ATTACH_DRAWN);
+        // Same wedge, same edges: the same derived size.
+        AT(a.derived_vertices > 4 && a.derived_vertices == b.derived_vertices);
+    }
+
+    // Lines and item state have no fill: refused, not drawn; CHORD still draws them.
+    DvzVisual* lines = dvz_primitive(scene, DVZ_PRIMITIVE_TOPOLOGY_LINE_LIST, 0);
+    AT(dvz_visual_set_data(lines, "position", pos, 6) == DVZ_OK);
+    AT(dvz_visual_set_data(lines, "color", color, 6) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, lines, &desc) == DVZ_OK);
+    AT(_pa_emit(figure) == 0);
+    AT(dvz_panel_visual_coord_state(panel, lines, &st));
+    AT(st.status == DVZ_COORD_ATTACH_UNSUPPORTED);
+    AT(!dvz_panel_visual_coord_supported(panel, lines));
+    DvzVisual* chord = dvz_primitive(scene, DVZ_PRIMITIVE_TOPOLOGY_LINE_LIST, 0);
+    AT(dvz_visual_set_data(chord, "position", pos, 6) == DVZ_OK);
+    AT(dvz_visual_set_data(chord, "color", color, 6) == DVZ_OK);
+    DvzVisualAttachDesc chord_desc = dvz_visual_attach_desc();
+    AT(dvz_panel_add_visual(panel, chord, &chord_desc) == DVZ_OK);
+    AT(_pa_emit(figure) == 0);
+    AT(dvz_panel_visual_coord_supported(panel, chord));
+    (void)suite;
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+static int test_polar_fill_wedges(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    AT(_pa_fill_case(suite, NAN) == 0);
+    AT(_pa_fill_case(suite, -0.4) == 0); // a hole of 0.4 at the pole
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  P1: forward and read-out samples for the Matplotlib parity check                             */
+/*************************************************************************************************/
+
+/*
+ * Each configuration maps 10k seeded (theta, r) samples to plot-normalized coordinates (0..1,
+ * y up) and reads them back. The read-out must round-trip here; with DVZ_POLAR_PARITY_OUT set,
+ * the samples are written for tools/polar_parity.py, which compares them with Matplotlib.
+ */
+typedef struct
+{
+    const char* name;
+    double t0, t1, r0, r1, offset, dir, origin;
+    bool log_r;
+} PaParity;
+
+
+static int test_polar_parity_samples(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    static const PaParity cfg[] = {
+        {"full", 0.0, 2 * PA_PI, 0.0, 1.0, 0.0, 1.0, NAN, false},
+        {"offset_cw_hole", 0.0, 2 * PA_PI, 0.2, 2.0, PA_PI / 2, -1.0, -0.5, false},
+        {"sector", 0.3, 2.2, 0.5, 2.0, 0.0, 1.0, 0.0, false},
+        {"sector_cw", -0.4, 1.1, 1.0, 3.0, 0.7, -1.0, 0.5, false},
+        {"log", 0.0, 2 * PA_PI, 1.0, 1000.0, 0.0, 1.0, NAN, true},
+    };
+    const char* dir = getenv("DVZ_POLAR_PARITY_OUT");
+    for (uint32_t c = 0; c < DVZ_ARRAY_COUNT(cfg); c++)
+    {
+        const PaParity* k = &cfg[c];
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 400, 400, 0);
+        DvzPanel* panel = dvz_panel_full(figure);
+        AT(_pa_view(panel, k->t0, k->t1, k->r0, k->r1) == 0);
+        if (k->log_r)
+        {
+            DvzAxisScaleDesc log = dvz_axis_scale_desc();
+            log.kind = DVZ_AXIS_SCALE_LOG;
+            AT(dvz_panel_set_scale(panel, DVZ_DIM_Y, &log) == DVZ_OK);
+        }
+        DvzCoordTransformDesc polar = _pa_polar(k->offset, k->dir, k->origin);
+        AT(dvz_panel_set_coord_transform(panel, &polar) == DVZ_OK);
+        AT(_pa_emit(figure) == 0);
+        DvzRect plot = {0};
+        AT(dvz_panel_plot_rect_px(panel, &plot));
+        float qx = 0, qy = 0, qw = 0, qh = 0;
+        _scene_panel_pixel_rect(panel, &qx, &qy, &qw, &qh);
+        FILE* fp = NULL;
+        if (dir != NULL && dir[0] != '\0')
+        {
+            char path[1024];
+            dvz_snprintf(path, sizeof(path), "%s/parity_%s.csv", dir, k->name);
+            fp = fopen(path, "w");
+            AT(fp != NULL);
+            fprintf(
+                fp,
+                "# t0=%.17g t1=%.17g r0=%.17g r1=%.17g offset=%.17g dir=%.17g origin=%.17g "
+                "log=%d plot_w=%.17g plot_h=%.17g\n",
+                k->t0, k->t1, k->r0, k->r1, k->offset, k->dir, k->origin, k->log_r ? 1 : 0,
+                (double)plot.width, (double)plot.height);
+            fprintf(fp, "theta,r,nx,ny,theta_back,r_back\n");
+        }
+        uint64_t seed = 12345 + c;
+        double worst_t = 0, worst_r = 0;
+        for (uint32_t i = 0; i < 10000; i++)
+        {
+            seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+            const double u = (double)(seed >> 11) / 9007199254740992.0;
+            seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+            const double v = (double)(seed >> 11) / 9007199254740992.0;
+            const double theta = k->t0 + u * (k->t1 - k->t0);
+            const double r =
+                k->log_r ? k->r0 * pow(k->r1 / k->r0, v) : k->r0 + v * (k->r1 - k->r0);
+            double px[2] = {0}, back[2] = {0};
+            AT(dvz_panel_data_to_position(
+                panel, DVZ_PANEL_COORD_FIGURE_PX, (const double[2]){theta, r}, px));
+            AT(dvz_panel_position_to_data(panel, DVZ_PANEL_COORD_FIGURE_PX, px, back));
+            const double nx = (px[0] - qx - plot.x) / plot.width;
+            const double ny = 1.0 - (px[1] - qy - plot.y) / plot.height;
+            // Read-out: the angle comes back in the domain's turn (unwrapped), r exactly.
+            worst_t = fmax(worst_t, fabs(remainder(back[0] - theta, 2 * PA_PI)));
+            worst_r = fmax(worst_r, fabs(back[1] - r) / fmax(1.0, fabs(r)));
+            if (fp != NULL)
+                fprintf(
+                    fp, "%.17g,%.17g,%.17g,%.17g,%.17g,%.17g\n", theta, r, nx, ny, back[0],
+                    back[1]);
+        }
+        if (fp != NULL)
+            fclose(fp);
+        log_info(
+            "polar parity %s: plot %.1fx%.1f, read-out worst |dtheta| %.2e rad, |dr|/r %.2e",
+            k->name, plot.width, plot.height, worst_t, worst_r);
+        // Figure pixels are float32 rows: the read-out is within float32 of the source.
+        AT(worst_t < 1e-4 && worst_r < 1e-4);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  P4: navigation gestures through the input router                                             */
+/*************************************************************************************************/
+
+typedef struct
+{
+    DvzScene* scene;
+    DvzFigure* figure;
+    DvzPanel* panel;
+    DvzPolarAxes* axes;
+    DvzPanzoom* pz;
+    DvzInputRouter* router;
+    DvzVisual* path;
+} PaNav;
+
+
+static int
+_pa_nav_ex(PaNav* n, double t0, double t1, double r0, double r1, bool log_r, bool settle)
+{
+    memset(n, 0, sizeof(*n));
+    n->scene = dvz_scene();
+    n->figure = dvz_figure(n->scene, 400, 400, 0);
+    n->panel = dvz_panel_full(n->figure);
+    AT(_pa_view(n->panel, t0, t1, r0, r1) == 0);
+    if (log_r)
+    {
+        DvzAxisScaleDesc log = dvz_axis_scale_desc();
+        log.kind = DVZ_AXIS_SCALE_LOG;
+        AT(dvz_panel_set_scale(n->panel, DVZ_DIM_Y, &log) == DVZ_OK);
+    }
+    DvzCoordTransformDesc polar = _pa_polar(0.0, 1.0, NAN);
+    AT(dvz_panel_set_coord_transform(n->panel, &polar) == DVZ_OK);
+    n->axes = dvz_panel_polar_axes(n->panel);
+    AT(n->axes != NULL);
+    DvzController* controller = dvz_panzoom(n->scene, NULL);
+    AT(dvz_panel_bind_controller(n->panel, controller, DVZ_DIM_MASK_XY) == DVZ_OK);
+    n->pz = dvz_controller_panzoom(controller);
+    n->router = dvz_input_router();
+    AT(n->router != NULL);
+    AT(dvz_panel_connect_input(n->panel, n->router) == DVZ_OK);
+    // A DATA-interpolated spiral: tessellated, so any re-projection would rebuild it.
+    n->path = dvz_path(n->scene, 0);
+    enum
+    {
+        N = 32
+    };
+    vec3 pos[N];
+    DvzColor c[N];
+    float w[N];
+    for (uint32_t i = 0; i < N; i++)
+    {
+        const double u = (double)i / (N - 1);
+        pos[i][0] = (float)(t0 + (t1 - t0) * u);
+        pos[i][1] =
+            (float)(log_r ? r0 * pow(r1 / r0, 0.2 + 0.7 * u) : r0 + (r1 - r0) * (0.2 + 0.7 * u));
+        pos[i][2] = 0;
+        c[i] = dvz_color_rgba(0, 255, 0, 255);
+        w[i] = 2.0f;
+    }
+    AT(dvz_visual_set_data(n->path, "position", pos, N) == DVZ_OK);
+    AT(dvz_visual_set_data(n->path, "color", c, N) == DVZ_OK);
+    AT(dvz_visual_set_data(n->path, "line_width", w, N) == DVZ_OK);
+    DvzVisualAttachDesc desc = dvz_visual_attach_desc();
+    desc.interpolation = DVZ_COORD_INTERPOLATION_DATA;
+    AT(dvz_panel_add_visual(n->panel, n->path, &desc) == DVZ_OK);
+    // A GPU test creates its view first: a CPU emission would consume the resource creations.
+    if (settle)
+        AT(_pa_settle(n->figure, n->axes) == 0);
+    return 0;
+}
+
+
+static int _pa_nav(PaNav* n, double t0, double t1, double r0, double r1, bool log_r)
+{
+    return _pa_nav_ex(n, t0, t1, r0, r1, log_r, true);
+}
+
+
+static void _pa_nav_free(PaNav* n)
+{
+    // Unsubscribe the panel before its router goes away.
+    if (n->router != NULL && n->panel != NULL)
+        (void)dvz_panel_connect_input(n->panel, NULL);
+    if (n->router != NULL)
+        dvz_input_router_destroy(n->router);
+    if (n->scene != NULL)
+        dvz_scene_destroy(n->scene);
+    memset(n, 0, sizeof(*n));
+}
+
+
+static void _pa_ptr(
+    PaNav* n, DvzPointerEventType type, DvzPointerButton button, const double pos[2],
+    const double press[2], double wheel)
+{
+    DvzInputEvent event = {.type = DVZ_INPUT_EVENT_POINTER};
+    DvzPointerEvent* p = &event.content.pointer;
+    p->type = type;
+    p->button = button;
+    p->pos[0] = (float)pos[0];
+    p->pos[1] = (float)pos[1];
+    p->window_size[0] = 400.0f;
+    p->window_size[1] = 400.0f;
+    p->content_scale = 1.0f;
+    if (type == DVZ_POINTER_EVENT_WHEEL)
+    {
+        p->content.w.dir[0] = 0.0f;
+        p->content.w.dir[1] = (float)wheel;
+    }
+    else if (press != NULL)
+    {
+        p->content.d.press_pos[0] = (float)press[0];
+        p->content.d.press_pos[1] = (float)press[1];
+        p->content.d.last_pos[0] = (float)pos[0];
+        p->content.d.last_pos[1] = (float)pos[1];
+        p->content.d.shift[0] = (float)(pos[0] - press[0]);
+        p->content.d.shift[1] = (float)(pos[1] - press[1]);
+        p->content.d.is_press_valid = true;
+    }
+    dvz_input_emit_event(n->router, &event);
+}
+
+
+/* Figure pixel at a screen angle (degrees, y up) and a fraction of the spine radius. */
+static void _pa_screen_px(const DvzPolarFrame* f, double deg, double frac, double out[2])
+{
+    const double R = f->rho_view * f->px_per_unit * frac;
+    out[0] = f->pole_px[0] + R * cos(deg * PA_PI / 180.0);
+    out[1] = f->pole_px[1] - R * sin(deg * PA_PI / 180.0);
+}
+
+
+/* A 400-step rotation drag: theta_offset follows the pointer, nothing is re-tessellated. */
+static int _pa_rotation(TstContext* suite, bool sector)
+{
+    (void)suite;
+    PaNav n = {0};
+    AT(_pa_nav(&n, 0.0, sector ? PA_PI / 2 : 2 * PA_PI, 0.0, 1.0, false) == 0);
+    DvzPolarFrame f = {0};
+    AT(_panel_polar_frame(n.panel, &f));
+    DvzRect plot0 = {0};
+    AT(dvz_panel_plot_rect_px(n.panel, &plot0));
+    const uint64_t builds = _coord_tessellation_build_count();
+    const uint64_t rev = n.axes->revision;
+    int32_t bucket0 = INT32_MIN;
+    AT(_panel_coord_bucket(n.panel, &bucket0, NULL));
+    double press[2] = {0}, pos[2] = {0};
+    // Start away from the radius-label band (22.5 degrees).
+    _pa_screen_px(&f, sector ? 60.0 : 120.0, 0.6, press);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_PRESS, DVZ_POINTER_BUTTON_LEFT, press, NULL, 0);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG_START, DVZ_POINTER_BUTTON_LEFT, press, press, 0);
+    AT(n.axes->drag == DVZ_POLAR_DRAG_ROTATE && n.panel->polar_fit_frozen);
+    double expected = 0.0;
+    for (uint32_t i = 1; i <= 400; i++)
+    {
+        const double sweep = 225.0 * i / 400.0;
+        _pa_screen_px(&f, (sector ? 60.0 : 120.0) + sweep, 0.6, pos);
+        _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG, DVZ_POINTER_BUTTON_LEFT, pos, press, 0);
+        AT(_pa_emit(n.figure) == 0);
+        int32_t bucket = INT32_MIN;
+        AT(_panel_coord_bucket(n.panel, &bucket, NULL) && bucket == bucket0);
+        expected = remainder(sweep * PA_PI / 180.0, 2 * PA_PI);
+        AT(fabs(remainder(n.panel->coord_transform.params[0] - expected, 2 * PA_PI)) < 1e-4);
+        // The plot box keeps its size during the drag.
+        DvzRect plot = {0};
+        AT(dvz_panel_plot_rect_px(n.panel, &plot));
+        AT(fabs(plot.width - plot0.width) < 1e-3 && fabs(plot.height - plot0.height) < 1e-3);
+    }
+    const uint64_t during = _coord_tessellation_build_count() - builds;
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG_STOP, DVZ_POINTER_BUTTON_LEFT, pos, press, 0);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_RELEASE, DVZ_POINTER_BUTTON_LEFT, pos, NULL, 0);
+    AT(n.axes->drag == DVZ_POLAR_DRAG_NONE && !n.panel->polar_fit_frozen);
+    AT(_pa_settle(n.figure, n.axes) == 0);
+    const uint64_t after = _coord_tessellation_build_count() - builds;
+    DvzRect plot1 = {0};
+    AT(dvz_panel_plot_rect_px(n.panel, &plot1));
+    log_info(
+        "polar rotation drag (%s): 400 frames, offset %.4f rad, re-tessellations %" PRIu64
+        " during, %" PRIu64 " after the refit; overlay revisions %" PRIu64
+        "; plot %.1fx%.1f -> %.1fx%.1f",
+        sector ? "sector" : "full circle", n.panel->coord_transform.params[0], during, after,
+        n.axes->revision - rev, plot0.width, plot0.height, plot1.width, plot1.height);
+    AT(during == 0 && after == 0);
+    AT(n.axes->revision > rev + 100); // the labels follow the rotation
+    // The "0°" label moved with the offset.
+    AT(_panel_polar_frame(n.panel, &f));
+    const double* c0 = n.axes->label_center[0][0];
+    const double phi = atan2(-(c0[1] - f.pole_px[1]), c0[0] - f.pole_px[0]);
+    const double want = sector ? n.panel->coord_transform.params[0] : expected;
+    if (!sector)
+        AT(fabs(remainder(phi - want, 2 * PA_PI)) < 0.25);
+    if (sector)
+        AT(fabs(plot1.width / plot1.height - plot0.width / plot0.height) > 1e-3); // refitted
+    _pa_nav_free(&n);
+    return 0;
+}
+
+
+static int test_polar_nav_rotation(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    AT(_pa_rotation(suite, false) == 0);
+    AT(_pa_rotation(suite, true) == 0);
+    return 0;
+}
+
+
+static int test_polar_nav_rlabel_zoom_pan(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    PaNav n = {0};
+    AT(_pa_nav(&n, 0.0, 2 * PA_PI, 0.0, 1.0, false) == 0);
+    DvzPolarFrame f = {0};
+    AT(_panel_polar_frame(n.panel, &f));
+
+    // Radius-label drag: press within 4 degrees of 22.5 degrees, move to 60 degrees.
+    double press[2] = {0}, pos[2] = {0};
+    const uint64_t builds = _coord_tessellation_build_count();
+    _pa_screen_px(&f, 24.0, 0.5, press);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG_START, DVZ_POINTER_BUTTON_LEFT, press, press, 0);
+    AT(n.axes->drag == DVZ_POLAR_DRAG_RLABEL && !n.panel->polar_fit_frozen);
+    _pa_screen_px(&f, 61.5, 0.5, pos);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG, DVZ_POINTER_BUTTON_LEFT, pos, press, 0);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG_STOP, DVZ_POINTER_BUTTON_LEFT, pos, press, 0);
+    AT(_pa_settle(n.figure, n.axes) == 0);
+    DvzPolarAxesState st = {.struct_size = sizeof(st)};
+    AT(dvz_polar_axes_state(n.axes, &st));
+    log_info(
+        "rlabel drag: angle %.4f deg, %" PRIu64 " re-tessellations",
+        st.rlabel_angle * 180.0 / PA_PI, _coord_tessellation_build_count() - builds);
+    AT(_coord_tessellation_build_count() == builds);
+    AT(fabs(st.rlabel_angle - 60.0 * PA_PI / 180.0) < 1e-4);
+    AT(n.panel->coord_transform.params[0] == 0.0);
+    // The radius labels moved to the new ray.
+    const double* c = n.axes->label_center[1][0];
+    const double* sz = n.axes->label_size[1][0];
+    double q[2] = {0};
+    AT(dvz_panel_data_to_position(
+        n.panel, DVZ_PANEL_COORD_FIGURE_PX,
+        (const double[2]){st.rlabel_angle, n.axes->ticks[1].values[0]}, q));
+    AT(fabs(c[0] - 0.5 * sz[0] - q[0]) < 1e-3 && fabs(c[1] + 0.5 * sz[1] - q[1]) < 1e-3);
+
+    // Wheel zoom away from the pole: the pole stays, the radius drawn shrinks, the circle stays
+    // round, the radius ticks follow.
+    AT(_panel_polar_frame(n.panel, &f));
+    const double pole0[2] = {f.pole_px[0], f.pole_px[1]};
+    _pa_screen_px(&f, 200.0, 0.7, pos);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_WHEEL, DVZ_POINTER_BUTTON_NONE, pos, NULL, 2.0);
+    AT(_pa_settle(n.figure, n.axes) == 0);
+    AT(_panel_polar_frame(n.panel, &f));
+    log_info(
+        "wheel zoom: pole (%.3f, %.3f) -> (%.3f, %.3f), r_view %.4f", pole0[0], pole0[1],
+        f.pole_px[0], f.pole_px[1], f.r_view);
+    AT(fabs(f.pole_px[0] - pole0[0]) < 1e-2 && fabs(f.pole_px[1] - pole0[1]) < 1e-2);
+    AT(f.r_view < 0.95);
+    AT(fabs(fabs(f.uv_to_px[0][0]) - fabs(f.uv_to_px[1][1])) < 1e-6 * fabs(f.uv_to_px[0][0]));
+    for (uint32_t i = 0; i < n.axes->ticks[1].count; i++)
+        AT(n.axes->ticks[1].values[i] <= f.r_view + 1e-12);
+
+    // Right-drag zoom (started off the pole) keeps the pole too.
+    const double r_before = f.r_view;
+    _pa_screen_px(&f, 300.0, 0.5, press);
+    pos[0] = press[0] + 40;
+    pos[1] = press[1] - 40;
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG_START, DVZ_POINTER_BUTTON_RIGHT, press, press, 0);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG, DVZ_POINTER_BUTTON_RIGHT, pos, press, 0);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG_STOP, DVZ_POINTER_BUTTON_RIGHT, pos, press, 0);
+    AT(_pa_settle(n.figure, n.axes) == 0);
+    AT(_panel_polar_frame(n.panel, &f));
+    log_info("right-drag zoom: r_view %.4f -> %.4f", r_before, f.r_view);
+    AT(fabs(f.r_view - r_before) > 1e-3);
+    AT(fabs(f.pole_px[0] - pole0[0]) < 1e-2 && fabs(f.pole_px[1] - pole0[1]) < 1e-2);
+
+    // Double click resets the zoom.
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DOUBLE_CLICK, DVZ_POINTER_BUTTON_LEFT, pos, NULL, 0);
+    AT(_pa_settle(n.figure, n.axes) == 0);
+    AT(_panel_polar_frame(n.panel, &f));
+    AT(fabs(f.r_view - 1.0) < 1e-6);
+
+    // Pan is locked: with rotation disabled, a left-drag changes neither the pan nor the offset.
+    AT(dvz_polar_axes_set_navigation(n.axes, DVZ_POLAR_NAV_ZOOM) == DVZ_OK);
+    _pa_screen_px(&f, 140.0, 0.5, press);
+    pos[0] = press[0] + 60;
+    pos[1] = press[1] + 30;
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG_START, DVZ_POINTER_BUTTON_LEFT, press, press, 0);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG, DVZ_POINTER_BUTTON_LEFT, pos, press, 0);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG_STOP, DVZ_POINTER_BUTTON_LEFT, pos, press, 0);
+    DvzPanzoomState pzs = {0};
+    AT(dvz_panzoom_state(n.pz, &pzs));
+    AT(pzs.pan[0] == 0.0f && pzs.pan[1] == 0.0f);
+    AT(n.panel->coord_transform.params[0] == 0.0);
+    // With zoom disabled too, the wheel does nothing.
+    AT(dvz_polar_axes_set_navigation(n.axes, 0) == DVZ_OK);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_WHEEL, DVZ_POINTER_BUTTON_NONE, pos, NULL, 2.0);
+    AT(dvz_panzoom_state(n.pz, &pzs));
+    AT(pzs.zoom[0] == 1.0f && pzs.zoom[1] == 1.0f);
+    _pa_nav_free(&n);
+    return 0;
+}
+
+
+/* Log radius: a 10x zoom about the pole regenerates the radius decades. */
+static int test_polar_nav_log_zoom(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    PaNav n = {0};
+    AT(_pa_nav(&n, 0.0, 2 * PA_PI, 1.0, 1e4, true) == 0);
+    const DvzPolarTicks before = n.axes->ticks[1];
+    AT(before.count == 4); // 10, 100, 1000, 10000
+    AT(dvz_panzoom_zoom(n.pz, (vec2){2.0f, 2.0f}) == DVZ_OK);
+    AT(_pa_settle(n.figure, n.axes) == 0);
+    DvzPolarFrame f = {0};
+    AT(_panel_polar_frame(n.panel, &f));
+    const DvzPolarTicks* after = &n.axes->ticks[1];
+    log_info(
+        "log radius zoom x2: r_view %.4g, %u -> %u radius ticks (last %s)", f.r_view, before.count,
+        after->count, after->count > 0 ? after->labels[after->count - 1] : "");
+    AT(fabs(f.r_view - 100.0) < 1e-6 * 100.0);
+    AT(after->count >= 1 && after->values[after->count - 1] <= f.r_view * (1 + 1e-12));
+    AT(after->count != before.count);
+    _pa_nav_free(&n);
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  GPU: polar clip per family, queries, DPR, no stale clip                                      */
+/*************************************************************************************************/
+
+#if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
+
+#define PG_W 320u
+#define PG_H 320u
+
+typedef struct
+{
+    DvzScene* scene;
+    DvzFigure* figure;
+    DvzPanel* panel;
+    DvzApp* app;
+    DvzView* view;
+    uint32_t fw, fh; /* physical capture size */
+    float dpr;
+    uint8_t* rgba;
+} PgGpu;
+
+
+static int _pg_app(TstContext* suite, PgGpu* g)
+{
+    g->app = dvz_app(g->scene);
+    if (g->app == NULL)
+    {
+        tst_skip(suite, "GPU app creation failed");
+        return 0;
+    }
+    g->view = dvz_view_offscreen(g->app, g->figure, PG_W, PG_H);
+    if (g->view == NULL)
+        return -1;
+    g->fw = PG_W;
+    g->fh = PG_H;
+    g->dpr = 1.0f;
+    return 1;
+}
+
+
+static int _pg_frame(PgGpu* g, const char* shot)
+{
+    for (uint32_t pass = 0; pass < 2; pass++)
+    {
+        AT(dvz_view_request_frame(g->view) == DVZ_OK);
+        AT(dvz_view_render_once(g->view) == DVZ_CANVAS_FRAME_READY);
+    }
+    dvz_free(g->rgba);
+    g->rgba = NULL;
+    uint32_t width = 0, height = 0;
+    AT(dvz_canvas_capture_rgba(dvz_view_canvas(g->view), &width, &height, &g->rgba) == DVZ_OK);
+    AT(g->rgba != NULL);
+    g->fw = width;
+    g->fh = height;
+    const char* dir = getenv("DVZ_TEST_POLAR_SHOTS");
+    if (shot != NULL && dir != NULL && dir[0] != '\0')
+    {
+        char path[1024];
+        dvz_snprintf(path, sizeof(path), "%s/%s.png", dir, shot);
+        if (dvz_write_png(path, width, height, g->rgba) != 0)
+            log_warn("cannot write %s", path);
+    }
+    return 0;
+}
+
+
+static void _pg_free(PgGpu* g)
+{
+    dvz_free(g->rgba);
+    if (g->app != NULL)
+        dvz_app_destroy(g->app);
+    if (g->scene != NULL)
+        dvz_scene_destroy(g->scene);
+    *g = (PgGpu){0};
+}
+
+
+/* Region class of a figure logical pixel: 1 inside, 0 outside, -1 within `margin` of the edge. */
+static int _pg_region(const DvzPolarFrame* f, double x, double y, double margin)
+{
+    double uv[2] = {0};
+    _polar_frame_px_to_uv(f, (const double[2]){x, y}, uv);
+    const double rho = hypot(uv[0], uv[1]);
+    const double m = margin / f->px_per_unit;
+    double dist = fmin(rho - f->rho_in, f->rho_view - rho); // signed distance to the arcs
+    if (!f->full)
+    {
+        // Angular distance to the sector, converted to an arc length at this radius.
+        double a = atan2(uv[1], uv[0]) - f->theta[0];
+        a = a - 2 * PA_PI * floor(a / (2 * PA_PI));
+        const double ext = f->theta[1] - f->theta[0];
+        const double in = fmin(a, ext - a);
+        const double out = a > ext ? fmin(a - ext, 2 * PA_PI - a) : 0.0;
+        const double ad = a <= ext ? in : -out;
+        dist = fmin(dist, rho * sin(fmin(fabs(ad), PA_PI / 2)) * (ad >= 0 ? 1.0 : -1.0));
+    }
+    if (dist > m)
+        return 1;
+    if (dist < -m)
+        return 0;
+    return -1;
+}
+
+
+/* Classify a capture: colored pixels outside the region and background pixels inside it. */
+static int _pg_check(
+    const PgGpu* g, const DvzPolarFrame* f, const char* label, bool expect_fill, uint32_t* lit_in)
+{
+    uint32_t out_lit = 0, in_lit = 0, in_dark = 0, inside = 0;
+    const double s = (double)g->fw / (double)g->figure->width; // physical per logical px
+    for (uint32_t y = 0; y < g->fh; y++)
+        for (uint32_t x = 0; x < g->fw; x++)
+        {
+            const double lx = (x + 0.5) / s, ly = (y + 0.5) / s;
+            // Stay inside the plot rectangle: the scissor already clips beyond it.
+            if (lx < f->plot.x + 1 || ly < f->plot.y + 1 || lx > f->plot.x + f->plot.width - 1 ||
+                ly > f->plot.y + f->plot.height - 1)
+                continue;
+            const int r = _pg_region(f, lx, ly, 1.5);
+            if (r < 0)
+                continue;
+            const uint8_t* p = &g->rgba[4 * ((size_t)y * g->fw + x)];
+            const bool lit = p[1] > 120 && p[0] < 100;
+            if (r == 0)
+                out_lit += lit;
+            else
+            {
+                inside++;
+                in_lit += lit;
+                in_dark += !lit;
+            }
+        }
+    log_info(
+        "polar clip %s: inside %u (lit %u, unlit %u), lit outside %u", label, inside, in_lit,
+        in_dark, out_lit);
+    AT(out_lit == 0);
+    AT(in_lit > 0);
+    if (expect_fill)
+        AT(in_dark == 0);
+    if (lit_in != NULL)
+        *lit_in = in_lit;
+    return 0;
+}
+
+
+typedef enum
+{
+    PG_POINT,
+    PG_MARKER,
+    PG_SEGMENT,
+    PG_PATH,
+    PG_PRIMITIVE,
+    PG_PIXEL,
+    PG_IMAGE,
+    PG_TEXT,
+    PG_PRIMITIVE_LIT,
+    PG_POINT_CUE,
+    PG_FAMILY_COUNT,
+} PgFamily;
+
+static const char* PG_NAMES[PG_FAMILY_COUNT] = {
+    "point", "marker", "segment", "path", "primitive", "pixel", "image", "text",
+    "primitive_lit", "point_cue"};
+
+
+/* A green item covering (or crossing) the whole region and its surroundings. */
+static int _pg_family(PgGpu* g, PgFamily fam, double r_max, bool* fill)
+{
+    const DvzColor green = dvz_color_rgba(0, 255, 0, 255);
+    DvzScene* scene = g->scene;
+    DvzVisual* v = NULL;
+    *fill = true;
+    switch (fam)
+    {
+    case PG_POINT:
+    case PG_MARKER:
+    {
+        // One huge item at the middle of the region.
+        vec3 pos[1] = {{(float)(PA_PI / 4), (float)(0.6 * r_max), 0}};
+        const float size[1] = {2000.0f};
+        if (fam == PG_POINT)
+        {
+            v = dvz_point(scene, 0);
+            AT(dvz_visual_set_data(v, "size", size, 1) == DVZ_OK);
+        }
+        else
+        {
+            v = dvz_marker(scene, 0);
+            const uint32_t symbol[1] = {DVZ_SYMBOL_SQUARE};
+            const float angle[1] = {0.0f};
+            AT(dvz_visual_set_data(v, "diameter_px", size, 1) == DVZ_OK);
+            AT(dvz_visual_set_data(v, "angle", angle, 1) == DVZ_OK);
+            AT(dvz_visual_set_data(v, "symbol", symbol, 1) == DVZ_OK);
+        }
+        AT(dvz_visual_set_data(v, "position", pos, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(v, "color", &green, 1) == DVZ_OK);
+        break;
+    }
+    case PG_SEGMENT:
+    {
+        // Thick radial segments crossing the arcs, chords across the sector edges.
+        *fill = false;
+        v = dvz_segment(scene, 0);
+        vec3 a[8], b[8];
+        DvzColor c[8];
+        float w[8];
+        for (uint32_t i = 0; i < 8; i++)
+        {
+            const double t = -0.5 + i * 2 * PA_PI / 8;
+            a[i][0] = (float)t, a[i][1] = 0.0f, a[i][2] = 0;
+            b[i][0] = (float)t, b[i][1] = (float)(2.0 * r_max), b[i][2] = 0;
+            c[i] = green;
+            w[i] = 18.0f;
+        }
+        AT(dvz_visual_set_data(v, "position_start", a, 8) == DVZ_OK);
+        AT(dvz_visual_set_data(v, "position_end", b, 8) == DVZ_OK);
+        AT(dvz_visual_set_data(v, "color", c, 8) == DVZ_OK);
+        AT(dvz_visual_set_data(v, "line_width", w, 8) == DVZ_OK);
+        break;
+    }
+    case PG_PATH:
+    {
+        // A thick spiral from the pole to beyond r_max, DATA-interpolated.
+        *fill = false;
+        v = dvz_path(scene, 0);
+        enum
+        {
+            N = 64
+        };
+        vec3 pos[N];
+        DvzColor c[N];
+        float w[N];
+        for (uint32_t i = 0; i < N; i++)
+        {
+            const double u = (double)i / (N - 1);
+            pos[i][0] = (float)(-1.0 + 4 * PA_PI * u);
+            pos[i][1] = (float)(1.3 * r_max * u);
+            pos[i][2] = 0;
+            c[i] = green;
+            w[i] = 16.0f;
+        }
+        AT(dvz_visual_set_data(v, "position", pos, N) == DVZ_OK);
+        AT(dvz_visual_set_data(v, "color", c, N) == DVZ_OK);
+        AT(dvz_visual_set_data(v, "line_width", w, N) == DVZ_OK);
+        break;
+    }
+    case PG_PRIMITIVE:
+    {
+        // A chord triangle around the whole disc.
+        v = dvz_primitive(scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+        vec3 pos[3];
+        DvzColor c[3] = {green, green, green};
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            pos[i][0] = (float)(i * 2 * PA_PI / 3);
+            pos[i][1] = (float)(8.0 * r_max);
+            pos[i][2] = 0;
+        }
+        DvzMaterialDesc material = dvz_material_desc();
+        material.model = DVZ_MATERIAL_MODEL_UNLIT;
+        AT(dvz_visual_set_data(v, "position", pos, 3) == DVZ_OK);
+        AT(dvz_visual_set_data(v, "color", c, 3) == DVZ_OK);
+        AT(dvz_visual_set_material(v, &material) == DVZ_OK);
+        break;
+    }
+    case PG_PIXEL:
+    {
+        // A dense lattice of 3 px pixels over the projected plane and beyond.
+        *fill = false;
+        v = dvz_pixel(scene, 0);
+        enum
+        {
+            M = 48
+        };
+        vec3* pos = (vec3*)dvz_calloc(M * M, sizeof(vec3));
+        DvzColor* c = (DvzColor*)dvz_calloc(M * M, sizeof(DvzColor));
+        for (uint32_t i = 0; i < M; i++)
+            for (uint32_t j = 0; j < M; j++)
+            {
+                pos[i * M + j][0] = (float)(2 * PA_PI * i / M);
+                pos[i * M + j][1] = (float)(1.4 * r_max * j / (M - 1));
+                c[i * M + j] = green;
+            }
+        AT(dvz_visual_set_data(v, "position", pos, M * M) == DVZ_OK);
+        AT(dvz_visual_set_data(v, "color", c, M * M) == DVZ_OK);
+        float* psize = (float*)dvz_calloc(M * M, sizeof(float));
+        for (uint32_t k = 0; k < M * M; k++)
+            psize[k] = 3.0f;
+        AT(dvz_visual_set_data(v, "pixel_size_px", psize, M * M) == DVZ_OK);
+        dvz_free(psize);
+        dvz_free(pos);
+        dvz_free(c);
+        break;
+    }
+    case PG_IMAGE:
+    {
+        // One image item over a full turn, from the pole to twice r_max.
+        v = dvz_image(scene, 0);
+        vec3 position[1] = {{0.0f, 0.0f, 0.0f}};
+        vec2 extent[1] = {{(float)(2 * PA_PI), (float)(2.0 * r_max)}};
+        vec2 anchor[1] = {{-1.0f, -1.0f}};
+        const uint8_t texels[4] = {0, 255, 0, 255};
+        AT(dvz_visual_set_data(v, "position", position, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(v, "extent", extent, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(v, "anchor", anchor, 1) == DVZ_OK);
+        AT(_scene_visual_set_texture_rgba8(v, texels, 1, 1, 4) == DVZ_OK);
+        break;
+    }
+    case PG_TEXT:
+    {
+        // Large clipped DATA text across the outer arc.
+        *fill = false;
+        DvzText* text = dvz_text(g->panel, 0);
+        AT(text != NULL);
+        DvzTextPlacement placement = dvz_text_placement();
+        placement.mode = DVZ_TEXT_PLACEMENT_DATA;
+        placement.position[0] = PA_PI / 4;
+        placement.position[1] = 0.95 * r_max;
+        AT(dvz_text_set_placement(text, &placement) == DVZ_OK);
+        DvzTextStyle style = dvz_text_style();
+        style.size_px = 90.0f;
+        memcpy(style.color, (uint8_t[4]){0, 255, 0, 255}, 4);
+        AT(dvz_text_set_style(text, &style) == DVZ_OK);
+        AT(dvz_text_set_string(text, "MMMM") == DVZ_OK);
+        return 0;
+    }
+    case PG_PRIMITIVE_LIT:
+    {
+        // PA1: a chord triangle with normals around the whole disc selects the lit fragment,
+        // which carries the polar clip hook (an UNLIT material keeps the full color).
+        *fill = true;
+        v = dvz_primitive(scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+        vec3 pos[3];
+        vec3 normal[3];
+        DvzColor c[3] = {green, green, green};
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            pos[i][0] = (float)(i * 2 * PA_PI / 3);
+            pos[i][1] = (float)(8.0 * r_max);
+            pos[i][2] = 0;
+            normal[i][0] = 0.0f, normal[i][1] = 0.0f, normal[i][2] = 1.0f;
+        }
+        DvzMaterialDesc material = dvz_material_desc();
+        material.model = DVZ_MATERIAL_MODEL_UNLIT;
+        AT(dvz_visual_set_data(v, "position", pos, 3) == DVZ_OK);
+        AT(dvz_visual_set_data(v, "normal", normal, 3) == DVZ_OK);
+        AT(dvz_visual_set_data(v, "color", c, 3) == DVZ_OK);
+        AT(dvz_visual_set_material(v, &material) == DVZ_OK);
+        break;
+    }
+    case PG_POINT_CUE:
+    {
+        // PA1: a depth-cued point (no fade) selects the depth-cue fragment.
+        *fill = false;
+        v = dvz_point(scene, 0);
+        vec3 pos[1] = {{(float)(PA_PI / 4), (float)(0.6 * r_max), 0}};
+        const float size[1] = {2000.0f};
+        AT(dvz_visual_set_data(v, "size", size, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(v, "position", pos, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(v, "color", &green, 1) == DVZ_OK);
+        DvzDepthCueDesc cue = dvz_depth_cue_desc();
+        cue.strength = 0.0f;
+        AT(dvz_visual_set_depth_cue(v, &cue) == DVZ_OK);
+        break;
+    }
+    default:
+        return 1;
+    }
+    AT(v != NULL);
+    AT(dvz_panel_add_visual(g->panel, v, NULL) == DVZ_OK);
+    AT(dvz_panel_visual_coord_supported(g->panel, v));
+    return 0;
+}
+
+
+/* Build one clip scene: a quarter-plus sector with a hole, or a full circle. */
+static int _pg_scene(PgGpu* g, bool sector, double offset, double dir)
+{
+    g->scene = dvz_scene();
+    g->figure = dvz_figure(g->scene, PG_W, PG_H, 0);
+    g->panel = dvz_panel_full(g->figure);
+    AT(dvz_panel_set_background_color(g->panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+    if (sector)
+    {
+        AT(_pa_view(g->panel, 0.3, 2.2, 0.5, 2.0) == 0);
+    }
+    else
+    {
+        AT(_pa_view(g->panel, 0.0, 2 * PA_PI, 0.0, 2.0) == 0);
+    }
+    DvzCoordTransformDesc polar = _pa_polar(offset, dir, sector ? 0.0 : NAN);
+    AT(dvz_panel_set_coord_transform(g->panel, &polar) == DVZ_OK);
+    return 0;
+}
+
+
+static int test_polar_gpu_clip_families(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    for (uint32_t shape = 0; shape < 2; shape++)
+    {
+        for (uint32_t fam = 0; fam < PG_FAMILY_COUNT; fam++)
+        {
+            PgGpu g = {0};
+            AT(_pg_scene(&g, shape == 1, shape == 1 ? 0.9 : 0.0, shape == 1 ? -1.0 : 1.0) == 0);
+            bool fill = true;
+            AT(_pg_family(&g, (PgFamily)fam, 2.0, &fill) == 0);
+            const int ready = _pg_app(suite, &g);
+            AT(ready >= 0);
+            if (ready == 0)
+            {
+                _pg_free(&g);
+                return 0;
+            }
+            char name[96];
+            dvz_snprintf(
+                name, sizeof(name), "polar_clip_%s_%s", shape ? "sector" : "circle",
+                PG_NAMES[fam]);
+            AT(_pg_frame(&g, name) == 0);
+            DvzPolarFrame f = {0};
+            AT(_panel_polar_frame(g.panel, &f));
+            AT(_pg_check(&g, &f, name, fill, NULL) == 0);
+            _pg_free(&g);
+        }
+    }
+    return 0;
+}
+
+
+/*
+ * Queries outside the drawn region miss even where a covering item would be hit; inside they
+ * hit. Clearing the projection removes the clip (no stale uniform); a DPR 2 frame clips on the
+ * same logical region.
+ */
+static int _pg_query(PgGpu* g, double x, double y, DvzQueryResult* out)
+{
+    static uint64_t request_id = 9100;
+    request_id++;
+    AT(dvz_panel_query_px(
+           g->panel, x, y,
+           &(DvzQueryRequest){
+               DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = request_id,
+               .target = DVZ_SCENE_TARGET_ITEM}) == DVZ_OK);
+    AT(dvz_view_render_once(g->view) == DVZ_CANVAS_FRAME_READY);
+    DvzQueryResult result = {0};
+    AT(dvz_scene_poll_query(g->scene, &result));
+    AT(result.request_id == request_id);
+    *out = result;
+    return 0;
+}
+
+
+static int test_polar_gpu_query_lifecycle(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    PgGpu g = {0};
+    AT(_pg_scene(&g, true, 0.9, -1.0) == 0);
+    DvzVisual* points = dvz_point(g.scene, 0);
+    vec3 pos[1] = {{(float)(PA_PI / 4), 1.2f, 0}};
+    const float size[1] = {2000.0f};
+    const DvzColor green = dvz_color_rgba(0, 255, 0, 255);
+    AT(dvz_visual_set_data(points, "position", pos, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(points, "size", size, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(points, "color", &green, 1) == DVZ_OK);
+    AT(dvz_visual_set_query_capabilities(points, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    AT(dvz_panel_add_visual(g.panel, points, NULL) == DVZ_OK);
+    DvzPolarAxes* axes = dvz_panel_polar_axes(g.panel);
+    AT(axes != NULL);
+    const int ready = _pg_app(suite, &g);
+    AT(ready >= 0);
+    if (ready == 0)
+    {
+        _pg_free(&g);
+        return 0;
+    }
+    AT(_pg_frame(&g, "polar_query_sector") == 0);
+    DvzPolarFrame f = {0};
+    AT(_panel_polar_frame(g.panel, &f));
+
+    // Probes in the region and in the hole (DATA points), then two probes found in the plot box
+    // outside the region (PA3): one beyond the outer arc, one beside the angular edge. None may
+    // be skipped.
+    double probes_px[4][2] = {{0}};
+    const bool in[4] = {true, true, false, false};
+    const double data_probes[3][2] = {{1.2, 1.0}, {1.6, 1.8}, {1.2, 0.2}};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        // The projected point of (theta, r), computed even outside the domain.
+        const double rho = data_probes[i][1] - f.chain.projection.rho0;
+        const double uv[2] = {rho * cos(data_probes[i][0]), rho * sin(data_probes[i][0])};
+        _polar_frame_uv_to_px(&f, uv, probes_px[i]);
+    }
+    {
+        // Scan the plot box for pixels clearly outside the region (6 px from any edge).
+        bool beyond_found = false, beside_found = false;
+        const double y1 = f.plot.y + f.plot.height - 4, x1 = f.plot.x + f.plot.width - 4;
+        for (double y = f.plot.y + 4; y < y1 && !(beyond_found && beside_found); y += 2)
+            for (double x = f.plot.x + 4; x < x1; x += 2)
+            {
+                if (_pg_region(&f, x, y, 6.0) != 0)
+                    continue;
+                double uv[2] = {0};
+                _polar_frame_px_to_uv(&f, (const double[2]){x, y}, uv);
+                const double rho = hypot(uv[0], uv[1]);
+                if (!beyond_found && rho > f.rho_view)
+                {
+                    probes_px[2][0] = x, probes_px[2][1] = y;
+                    beyond_found = true;
+                }
+                else if (!beside_found && rho > f.rho_in && rho < f.rho_view)
+                {
+                    probes_px[3][0] = x, probes_px[3][1] = y;
+                    beside_found = true;
+                }
+            }
+        AT(beyond_found && beside_found);
+    }
+    float qx = 0, qy = 0, qw = 0, qh = 0;
+    _scene_panel_pixel_rect(g.panel, &qx, &qy, &qw, &qh);
+    {
+        // The hole probe: DATA r = 0.2, below r_in.
+        const double rho = data_probes[2][1] - f.chain.projection.rho0;
+        const double uv[2] = {rho * cos(data_probes[2][0]), rho * sin(data_probes[2][0])};
+        double hole[2] = {0};
+        _polar_frame_uv_to_px(&f, uv, hole);
+        AT(hole[0] >= f.plot.x + 2 && hole[1] >= f.plot.y + 2 &&
+           hole[0] <= f.plot.x + f.plot.width - 2 && hole[1] <= f.plot.y + f.plot.height - 2);
+        AT(_pg_region(&f, hole[0], hole[1], 2.0) == 0);
+        DvzQueryResult r = {0};
+        AT(_pg_query(&g, hole[0] - qx, hole[1] - qy, &r) == 0);
+        log_info("polar query hole probe (%.1f, %.1f): hit %d", hole[0], hole[1], r.hit);
+        AT(!r.hit);
+    }
+    const char* labels[4] = {"region", "region", "beyond the outer arc", "beside the sector"};
+    for (uint32_t i = 0; i < 4; i++)
+    {
+        const double* px = probes_px[i];
+        AT(px[0] >= f.plot.x + 2 && px[1] >= f.plot.y + 2 &&
+           px[0] <= f.plot.x + f.plot.width - 2 && px[1] <= f.plot.y + f.plot.height - 2);
+        AT(_pg_region(&f, px[0], px[1], 2.0) == (in[i] ? 1 : 0));
+        DvzQueryResult r = {0};
+        AT(_pg_query(&g, px[0] - qx, px[1] - qy, &r) == 0);
+        log_info(
+            "polar query probe %u %s (%.1f, %.1f): hit %d", i, labels[i], px[0], px[1], r.hit);
+        AT(r.hit == in[i]);
+    }
+
+    // DPR 2: the same logical region is clipped.
+    AT(dvz_view_resize_scaled(g.view, PG_W / 2, PG_H / 2, 2.0f) == DVZ_OK);
+    AT(_pg_frame(&g, "polar_query_sector_dpr2") == 0);
+    AT(_panel_polar_frame(g.panel, &f));
+    AT(_pg_check(&g, &f, "dpr2", true, NULL) == 0);
+    AT(dvz_view_resize_scaled(g.view, PG_W, PG_H, 1.0f) == DVZ_OK);
+
+    // No stale clip: without the projection, the point covers the whole plot box.
+    AT(dvz_panel_set_coord_transform(g.panel, NULL) == DVZ_OK);
+    AT(_pg_frame(&g, "polar_query_cleared") == 0);
+    DvzRect plot = {0};
+    AT(dvz_panel_plot_rect_px(g.panel, &plot));
+    uint32_t dark = 0;
+    for (uint32_t y = (uint32_t)plot.y + 2; y + 2 < (uint32_t)(plot.y + plot.height); y++)
+        for (uint32_t x = (uint32_t)plot.x + 2; x + 2 < (uint32_t)(plot.x + plot.width); x++)
+            dark += g.rgba[4 * ((size_t)y * g.fw + x) + 1] < 120;
+    log_info("polar cleared: %u unlit pixels in the plot box", dark);
+    AT(dark == 0);
+    _pg_free(&g);
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  GPU: projected image sampling (P5; XA6, XA7, XA8) */
+/*************************************************************************************************/
+
+/* One image item (x0, x1) x (y0, y1) with an RGBA texture on the panel. */
+static DvzVisual* _pg_image(
+    PgGpu* g, double x0, double x1, double y0, double y1, const uint8_t* texels, uint32_t tw,
+    uint32_t th, DvzImageSampling sampling)
+{
+    DvzVisual* v = dvz_image(g->scene, 0);
+    vec3 position[1] = {{(float)x0, (float)y0, 0.0f}};
+    vec2 extent[1] = {{(float)(x1 - x0), (float)(y1 - y0)}};
+    vec2 anchor[1] = {{-1.0f, -1.0f}};
+    if (v == NULL || dvz_visual_set_data(v, "position", position, 1) != DVZ_OK ||
+        dvz_visual_set_data(v, "extent", extent, 1) != DVZ_OK ||
+        dvz_visual_set_data(v, "anchor", anchor, 1) != DVZ_OK ||
+        _scene_visual_set_texture_rgba8(v, texels, tw, th, (DvzSize)tw * th * 4) != DVZ_OK ||
+        dvz_image_set_sampling(v, sampling) != DVZ_OK ||
+        dvz_panel_add_visual(g->panel, v, NULL) != DVZ_OK)
+        return NULL;
+    return v;
+}
+
+
+/* Float64 texture coordinates (tx, ty) of a figure pixel for an image item; false outside. */
+static bool _pg_image_tc(
+    const PgGpu* g, double x0, double x1, double y0, double y1, double lx, double ly, double tc[2])
+{
+    double data[2] = {0};
+    if (!dvz_panel_position_to_data(
+            g->panel, DVZ_PANEL_COORD_FIGURE_PX, (const double[2]){lx, ly}, data))
+        return false;
+    // Read-out returns theta in [theta_min, theta_min + 2 pi): bring it to the item.
+    double t = data[0];
+    while (t < x0)
+        t += 2 * PA_PI;
+    while (t >= x0 + 2 * PA_PI)
+        t -= 2 * PA_PI;
+    tc[0] = (t - x0) / (x1 - x0);
+    const DvzAxisScaleDesc* sc = _panel_axis_scale(g->panel, DVZ_DIM_Y);
+    if (sc != NULL && sc->kind == DVZ_AXIS_SCALE_LOG)
+        tc[1] = (log10(data[1]) - log10(y0)) / (log10(y1) - log10(y0));
+    else
+        tc[1] = (data[1] - y0) / (y1 - y0);
+    return tc[0] >= 0.0 && tc[0] <= 1.0 && tc[1] >= 0.0 && tc[1] <= 1.0;
+}
+
+
+/*
+ * XA6: HANNING on a partial sector (start edge) and on a full turn (seam) with a smooth periodic
+ * texture matches the cosine interpolation of the texels everywhere the texture is upsampled,
+ * including the start-edge and seam pixels where implicit derivatives jump.
+ */
+static int _pg_hanning_case(TstContext* suite, bool full, int* skipped)
+{
+    enum
+    {
+        TW = 64,
+        TH = 8
+    };
+    static uint8_t tex[TW * TH * 4];
+    for (uint32_t j = 0; j < TH; j++)
+        for (uint32_t i = 0; i < TW; i++)
+        {
+            uint8_t* t = &tex[4 * (j * TW + i)];
+            t[0] = (uint8_t)lround(255.0 * 0.5 * (1.0 - cos(2 * PA_PI * (i + 0.5) / TW)));
+            t[1] = (uint8_t)lround(255.0 * (j + 0.5) / TH);
+            t[2] = 0;
+            t[3] = 255;
+        }
+    PgGpu g = {0};
+    AT(_pg_scene(&g, false, 0.4, 1.0) == 0);
+    const double x0 = full ? 0.0 : 0.3, x1 = full ? 2 * PA_PI : 2.0, y0 = 0.6, y1 = 2.0;
+    AT(_pg_image(&g, x0, x1, y0, y1, tex, TW, TH, DVZ_IMAGE_SAMPLING_HANNING) != NULL);
+    const int ready = _pg_app(suite, &g);
+    AT(ready >= 0);
+    if (ready == 0)
+    {
+        *skipped = 1;
+        _pg_free(&g);
+        return 0;
+    }
+    AT(_pg_frame(&g, full ? "polar_image_hanning_full" : "polar_image_hanning_sector") == 0);
+    DvzPolarFrame f = {0};
+    AT(_panel_polar_frame(g.panel, &f));
+    uint32_t checked = 0, edge = 0, bad = 0;
+    double worst = 0.0;
+    for (uint32_t y = 0; y < g.fh; y++)
+        for (uint32_t x = 0; x < g.fw; x++)
+        {
+            const double lx = x + 0.5, ly = y + 0.5;
+            double tc[2] = {0};
+            if (!_pg_image_tc(&g, x0, x1, y0, y1, lx, ly, tc))
+                continue;
+            // Stay 1.5 px inside the radial edges (clamped kernels) and, on a sector, the far
+            // angular edge; the start edge and the seam are the pixels under test.
+            double uv[2] = {0};
+            _polar_frame_px_to_uv(&f, (const double[2]){lx, ly}, uv);
+            const double rho_px = hypot(uv[0], uv[1]) * f.px_per_unit;
+            const double ra = (y0 - f.chain.projection.rho0) * f.px_per_unit;
+            const double rb = (y1 - f.chain.projection.rho0) * f.px_per_unit;
+            if (rho_px < ra + 1.5 || rho_px > rb - 1.5)
+                continue;
+            if (!full && (1.0 - tc[0]) * (x1 - x0) * rho_px < 1.5)
+                continue;
+            // Reference: cosine (Hanning) interpolation between the two nearest texel centers.
+            const double sx = tc[0] * TW - 0.5;
+            const double fx = floor(sx);
+            const double w1 = 0.5 - 0.5 * cos(PA_PI * (sx - fx)), w0 = 1.0 - w1;
+            int32_t i0 = (int32_t)fx, i1 = i0 + 1;
+            i0 = i0 < 0 ? 0 : (i0 > TW - 1 ? TW - 1 : i0);
+            i1 = i1 < 0 ? 0 : (i1 > TW - 1 ? TW - 1 : i1);
+            const double want = w0 * tex[4 * i0] + w1 * tex[4 * i1];
+            const uint8_t* p = &g.rgba[4 * ((size_t)y * g.fw + x)];
+            const double err = fabs((double)p[0] - want);
+            const bool near_edge = tc[0] * (x1 - x0) * rho_px < 2.0 ||
+                                   (full && (1.0 - tc[0]) * (x1 - x0) * rho_px < 2.0);
+            edge += near_edge;
+            checked++;
+            worst = fmax(worst, err);
+            if (err > 6.0)
+            {
+                if (bad < 6)
+                    log_warn(
+                        "hanning %s: pixel (%u, %u) R %u, reference %.1f (tx %.4f)",
+                        full ? "full" : "sector", x, y, p[0], want, tc[0]);
+                bad++;
+            }
+        }
+    log_info(
+        "polar hanning %s: %u pixels (%u at the start edge or seam), worst |dR| %.2f, %u above 6",
+        full ? "full turn" : "sector", checked, edge, worst, bad);
+    AT(checked > 2000 && edge > 20);
+    AT(bad == 0);
+    _pg_free(&g);
+    return 0;
+}
+
+
+/*
+ * XA7 and XA8: NEAREST rows of a 1 x 4096 log-radius image over [1e6, 1.001e6], and columns of a
+ * 4096 x 1 full-turn image, against the float64 reference: the sampled texel lies within
+ * `bound` texels of the reference position at every pixel with rho >= 1e-3 rho_max.
+ */
+/* Fragment position precision allowed by the image precision check (device pixels). */
+#define PG_POS_EPS_PX 1e-3
+
+
+static int _pg_precision_case(TstContext* suite, bool log_r, double* out_worst, int* skipped)
+{
+    const uint32_t n = 4096;
+    uint8_t* tex = (uint8_t*)dvz_calloc(n * 4, 1);
+    ANN(tex);
+    for (uint32_t i = 0; i < n; i++)
+    {
+        tex[4 * i + 0] = (uint8_t)(4 * (i % 64));
+        tex[4 * i + 1] = (uint8_t)(4 * (i / 64));
+        tex[4 * i + 2] = 0;
+        tex[4 * i + 3] = 255;
+    }
+    PgGpu g = {0};
+    g.scene = dvz_scene();
+    g.figure = dvz_figure(g.scene, PG_W, PG_H, 0);
+    g.panel = dvz_panel_full(g.figure);
+    AT(dvz_panel_set_background_color(g.panel, dvz_color_rgba(0, 0, 255, 255)) == DVZ_OK);
+    const double y0 = log_r ? 1e6 : 0.0, y1 = log_r ? 1.001e6 : 1.0;
+    AT(_pa_view(g.panel, 0.0, 2 * PA_PI, y0, y1) == 0);
+    if (log_r)
+    {
+        DvzAxisScaleDesc log = dvz_axis_scale_desc();
+        log.kind = DVZ_AXIS_SCALE_LOG;
+        AT(dvz_panel_set_scale(g.panel, DVZ_DIM_Y, &log) == DVZ_OK);
+    }
+    DvzCoordTransformDesc polar = _pa_polar(0.0, 1.0, log_r ? 1e6 : NAN);
+    AT(dvz_panel_set_coord_transform(g.panel, &polar) == DVZ_OK);
+    AT(_pg_image(
+           &g, 0.0, 2 * PA_PI, y0, y1, tex, log_r ? 1 : n, log_r ? n : 1,
+           DVZ_IMAGE_SAMPLING_NEAREST) != NULL);
+    dvz_free(tex);
+    const int ready = _pg_app(suite, &g);
+    AT(ready >= 0);
+    if (ready == 0)
+    {
+        *skipped = 1;
+        _pg_free(&g);
+        return 0;
+    }
+    AT(_pg_frame(&g, log_r ? "polar_image_log_rows" : "polar_image_turn_columns") == 0);
+    DvzPolarFrame f = {0};
+    AT(_panel_polar_frame(g.panel, &f));
+    double worst = 0.0, worst_excess = 0.0, max_density = 0.0;
+    uint32_t checked = 0;
+    for (uint32_t y = 0; y < g.fh; y++)
+        for (uint32_t x = 0; x < g.fw; x++)
+        {
+            const double lx = x + 0.5, ly = y + 0.5;
+            double tc[2] = {0};
+            if (!_pg_image_tc(&g, 0.0, 2 * PA_PI, y0, y1, lx, ly, tc))
+                continue;
+            double uv[2] = {0};
+            _polar_frame_px_to_uv(&f, (const double[2]){lx, ly}, uv);
+            if (hypot(uv[0], uv[1]) < 1e-3 * f.rho_max ||
+                hypot(uv[0], uv[1]) > f.rho_view - 2.0 / f.px_per_unit)
+                continue;
+            const uint8_t* p = &g.rgba[4 * ((size_t)y * g.fw + x)];
+            if (p[2] > 128)
+                continue; // background
+            const int32_t idx = (int32_t)lround(p[0] / 4.0) + 64 * (int32_t)lround(p[1] / 4.0);
+            const double ref = (log_r ? tc[1] : tc[0]) * n;
+            // Distance from the reference position to the sampled texel's interval.
+            const double err = ref < idx ? idx - ref : (ref > idx + 1 ? ref - (idx + 1) : 0.0);
+            // On a full turn, the seam wraps column 0 next to column n - 1.
+            const double err_wrap =
+                log_r ? err : fmin(err, fabs(fmod(err + n / 2.0, (double)n) - n / 2.0));
+            worst = fmax(worst, err_wrap);
+            // Texels per device pixel here: rows across the radius, columns along the arc. A
+            // fragment position known to PG_POS_EPS_PX adds that many pixels of texels.
+            const double rho_px = hypot(uv[0], uv[1]) * f.px_per_unit;
+            const double density =
+                log_r ? n / (f.rho_view * f.px_per_unit) : n / (2 * PA_PI * rho_px);
+            worst_excess = fmax(worst_excess, err_wrap - PG_POS_EPS_PX * density);
+            max_density = fmax(max_density, density);
+            checked++;
+        }
+    log_info(
+        "polar image %s: %u pixels, worst distance to the sampled texel %.3f texel (up to %.1f "
+        "texels per pixel); minus %.0e px of position: %.3f texel",
+        log_r ? "log radius [1e6, 1.001e6], 4096 rows" : "full turn, 4096 columns", checked, worst,
+        max_density, PG_POS_EPS_PX, worst_excess);
+    AT(checked > 10000);
+    *out_worst = worst_excess;
+    _pg_free(&g);
+    return 0;
+}
+
+
+static int test_polar_gpu_image_sampling(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    int skipped = 0;
+    AT(_pg_hanning_case(suite, false, &skipped) == 0);
+    if (skipped)
+        return 0;
+    AT(_pg_hanning_case(suite, true, &skipped) == 0);
+    double worst_log = 0.0, worst_turn = 0.0;
+    AT(_pg_precision_case(suite, true, &worst_log, &skipped) == 0);
+    AT(_pg_precision_case(suite, false, &worst_turn, &skipped) == 0);
+    // F4 on this device: within half a texel of the float64 reference, plus the texels covered
+    // by PG_POS_EPS_PX of fragment position where several texels share one pixel (XA8).
+    AT(worst_log <= 0.5);
+    AT(worst_turn <= 0.5);
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  GPU: DATA-interpolated polar bars (XA4), dashed rings, gesture frames (P4) */
+/*************************************************************************************************/
+
+/* Distance margin of the bar oracle: tessellation tolerance plus the rasterizer subpixel step. */
+#define PF_MARGIN (DVZ_COORD_TESS_TOLERANCE_PX + 1.0 / 64.0)
+
+
+/*
+ * Signed distance (logical px, positive inside) of a point to the drawn bars, from the plot
+ * rectangle alone: the pole is the plot centre, rho = 1 lies at zoom * radius, the spine clips at
+ * radius. Distances outside are lower bounds.
+ */
+static double _pf_signed(const PaOracle* o, double zoom, double x, double y)
+{
+    const double dx = x - o->pole[0], dy = o->pole[1] - y;
+    const double rho = hypot(dx, dy);
+    const double Rz = o->radius * zoom;
+    const double theta = (atan2(dy, dx) - o->offset) / o->dir;
+    const double r = rho / Rz;
+    double best_in = -INFINITY, best_out = INFINITY;
+    for (uint32_t b = 0; b < PA_BARS; b++)
+    {
+        const double t0 = b * 2 * PA_PI / PA_BARS + 0.05, t1 = t0 + 0.6;
+        const double h = 0.35 + 0.08 * b;
+        const double t = t0 + fmod(fmod(theta - t0, 2 * PA_PI) + 2 * PA_PI, 2 * PA_PI);
+        if (t <= t1)
+        {
+            if (r <= h)
+                best_in = fmax(
+                    best_in, fmin(Rz * h - rho, rho * sin(fmin(fmin(t - t0, t1 - t), PA_PI / 2))));
+            else
+                best_out = fmin(best_out, rho - Rz * h);
+        }
+        else
+        {
+            const double a = fmin(t - t1, t0 + 2 * PA_PI - t);
+            best_out = fmin(best_out, rho * sin(fmin(a, PA_PI / 2)));
+        }
+    }
+    const double spine = o->radius - rho;
+    if (best_in > -INFINITY)
+        return spine > 0 ? fmin(best_in, spine) : spine;
+    return -fmax(best_out == INFINITY ? 0.0 : best_out, -spine);
+}
+
+
+/* Compare a capture with the bar oracle; pixels within PF_MARGIN of an edge are skipped. */
+static int _pf_check(const PgGpu* g, const PaOracle* o, double zoom, const char* label)
+{
+    DvzRect plot = {0};
+    AT(dvz_panel_plot_rect_px(g->panel, &plot));
+    float px0 = 0, py0 = 0, pw = 0, ph = 0;
+    _scene_panel_pixel_rect(g->panel, &px0, &py0, &pw, &ph);
+    plot.x += px0;
+    plot.y += py0;
+    const double s = (double)g->fw / (double)g->figure->width;
+    uint64_t checked = 0, near = 0, wrong = 0;
+    double worst = 0.0;
+    for (uint32_t y = 0; y < g->fh; y++)
+        for (uint32_t x = 0; x < g->fw; x++)
+        {
+            const double lx = (x + 0.5) / s, ly = (y + 0.5) / s;
+            if (lx < plot.x + 1 || ly < plot.y + 1 || lx > plot.x + plot.width - 1 ||
+                ly > plot.y + plot.height - 1)
+                continue;
+            const double d = _pf_signed(o, zoom, lx, ly) * s; // physical px
+            if (fabs(d) <= PF_MARGIN)
+                continue;
+            const uint8_t* p = &g->rgba[4 * ((size_t)y * g->fw + x)];
+            const bool lit = p[0] > 127;
+            checked++;
+            near += fabs(d) < 1.5;
+            if (lit != (d > 0))
+            {
+                wrong++;
+                worst = fmax(worst, fabs(d));
+            }
+        }
+    log_info(
+        "polar fill %s: %" PRIu64 " pixels checked (%" PRIu64
+        " within 1.5 px of an edge), %" PRIu64 " misclassified beyond %.3f px (worst %.3f px)",
+        label, checked, near, wrong, PF_MARGIN, worst);
+    AT(near > 100);
+    AT(wrong == 0);
+    return 0;
+}
+
+
+static int test_polar_gpu_fill_wedges(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    PgGpu g = {0};
+    g.scene = dvz_scene();
+    g.figure = dvz_figure(g.scene, PG_W, PG_H, 0);
+    g.panel = dvz_panel_full(g.figure);
+    AT(dvz_panel_set_background_color(g.panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+    AT(_pa_view(g.panel, 0.0, 2 * PA_PI, 0.0, 1.0) == 0);
+    DvzCoordTransformDesc polar = _pa_polar(0.3, -1.0, NAN);
+    AT(dvz_panel_set_coord_transform(g.panel, &polar) == DVZ_OK);
+    DvzController* controller = dvz_panzoom(g.scene, NULL);
+    AT(dvz_panel_bind_controller(g.panel, controller, DVZ_DIM_MASK_XY) == DVZ_OK);
+    DvzPanzoom* pz = dvz_controller_panzoom(controller);
+
+    vec3 pos[6 * PA_BARS];
+    DvzColor color[6 * PA_BARS];
+    const uint32_t n = _pa_bars(pos, color, 0.0);
+    for (uint32_t i = 0; i < n; i++)
+        color[i] = dvz_color_rgba(255, 255, 255, 255);
+    DvzVisual* bars = dvz_primitive(g.scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+    AT(dvz_visual_set_data(bars, "position", pos, n) == DVZ_OK);
+    AT(dvz_visual_set_data(bars, "color", color, n) == DVZ_OK);
+    AT(dvz_visual_set_query_capabilities(bars, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    DvzVisualAttachDesc desc = dvz_visual_attach_desc();
+    desc.interpolation = DVZ_COORD_INTERPOLATION_DATA;
+    AT(dvz_panel_add_visual(g.panel, bars, &desc) == DVZ_OK);
+    const int app = _pg_app(suite, &g);
+    AT(app >= 0);
+    if (app == 0)
+    {
+        _pg_free(&g);
+        return 0;
+    }
+
+    PaOracle o = {.offset = 0.3, .dir = -1.0, .r_lo = 0.0, .r_hi = 1.0};
+    const double zooms[3] = {1.0, 1.9, 3.9};
+    for (uint32_t k = 0; k < 3; k++)
+    {
+        AT(dvz_panzoom_zoom(pz, (vec2){(float)zooms[k], (float)zooms[k]}) == DVZ_OK);
+        char shot[64];
+        dvz_snprintf(shot, sizeof(shot), "polar_fill_zoom%u", k);
+        AT(_pg_frame(&g, shot) == 0);
+        _pa_oracle(g.panel, &o);
+        DvzCoordAttachState st = {.struct_size = sizeof(st)};
+        AT(dvz_panel_visual_coord_state(g.panel, bars, &st));
+        log_info(
+            "polar fill zoom %.1f: bucket %d, %" PRIu64 " derived vertices", zooms[k], st.bucket,
+            st.derived_vertices);
+        AT(st.status == DVZ_COORD_ATTACH_DRAWN);
+        char label[32];
+        dvz_snprintf(label, sizeof(label), "zoom %.1f", zooms[k]);
+        AT(_pf_check(&g, &o, zooms[k], label) == 0);
+    }
+
+    // Item queries return the source triangle of the bar under the pointer; outside, a miss.
+    AT(dvz_panzoom_zoom(pz, (vec2){1.0f, 1.0f}) == DVZ_OK);
+    AT(_pg_frame(&g, NULL) == 0);
+    _pa_oracle(g.panel, &o);
+    const uint32_t bar = 3;
+    const double tm = bar * 2 * PA_PI / PA_BARS + 0.35, h = 0.35 + 0.08 * bar;
+    const double probe_r[3] = {0.5 * h, h - 3.0 / o.radius, h + 3.0 / o.radius};
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        double px[2] = {0};
+        _pa_oracle_px(&o, tm, probe_r[i], px);
+        float qx = 0, qy = 0, qw = 0, qh = 0;
+        _scene_panel_pixel_rect(g.panel, &qx, &qy, &qw, &qh);
+        DvzQueryResult r = {0};
+        AT(_pg_query(&g, px[0] - qx, px[1] - qy, &r) == 0);
+        log_info(
+            "polar fill query r=%.4f (%.1f, %.1f): status %d, hit %d, item %" PRIu64, probe_r[i],
+            px[0], px[1], (int)r.status, r.hit, r.raw_id);
+        AT(r.hit == (i < 2));
+        if (i < 2)
+            AT(r.raw_id / 2 == bar);
+    }
+
+    // Wide aspect and DPR 2: the same oracle, from the new plot rectangle.
+    AT(dvz_view_resize(g.view, 480, 260) == DVZ_OK);
+    AT(_pg_frame(&g, "polar_fill_wide") == 0);
+    _pa_oracle(g.panel, &o);
+    AT(_pf_check(&g, &o, 1.0, "wide 480x260") == 0);
+    AT(dvz_view_resize_scaled(g.view, 200, 300, 2.0f) == DVZ_OK);
+    AT(_pg_frame(&g, "polar_fill_tall_dpr2") == 0);
+    _pa_oracle(g.panel, &o);
+    AT(_pf_check(&g, &o, 1.0, "tall 200x300 dpr2") == 0);
+    _pg_free(&g);
+    return 0;
+}
+
+
+/* Mean dash period (logical px) along a circle of the capture, from the starts of lit runs. */
+static double _pf_dash_period(const PgGpu* g, const double pole[2], double radius, uint32_t* runs)
+{
+    const double s = (double)g->fw / (double)g->figure->width;
+    const double step = 0.1;
+    const uint32_t count = (uint32_t)(2 * PA_PI * radius / step);
+    double first = -1, last = -1;
+    uint32_t n = 0;
+    bool prev = true; // start inside a run: the first run is partial
+    for (uint32_t i = 0; i < count; i++)
+    {
+        // The brightest pixel across the 1.5 px stroke: one truncated pixel can split a dash.
+        const double a = i * step / radius;
+        bool lit = false;
+        for (int j = -4; j <= 4 && !lit; j++)
+        {
+            const double rr = radius + 0.3 * j;
+            const double x = (pole[0] + rr * cos(a)) * s, y = (pole[1] - rr * sin(a)) * s;
+            if (x < 0 || y < 0 || (uint32_t)x >= g->fw || (uint32_t)y >= g->fh)
+                continue;
+            lit = g->rgba[4 * ((size_t)(uint32_t)y * g->fw + (uint32_t)x)] > 127;
+        }
+        if (lit && !prev)
+        {
+            if (first < 0)
+                first = i * step;
+            last = i * step;
+            n++;
+        }
+        prev = lit;
+    }
+    *runs = n;
+    return n > 1 ? (last - first) / (n - 1) : 0.0;
+}
+
+
+static int test_polar_gpu_dashed_rings(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    PgGpu g = {0};
+    g.scene = dvz_scene();
+    g.figure = dvz_figure(g.scene, PG_W, PG_H, 0);
+    g.panel = dvz_panel_full(g.figure);
+    AT(dvz_panel_set_background_color(g.panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+    AT(_pa_view(g.panel, 0.0, 2 * PA_PI, 0.0, 1.0) == 0);
+    DvzCoordTransformDesc polar = _pa_polar(0.0, 1.0, NAN);
+    AT(dvz_panel_set_coord_transform(g.panel, &polar) == DVZ_OK);
+    DvzPolarAxes* axes = dvz_panel_polar_axes(g.panel);
+    AT(axes != NULL);
+    AT(dvz_polar_axes_set_grid(axes, DVZ_DIM_X, false) == DVZ_OK);
+    DvzAxisStyle style = dvz_axis_style();
+    memcpy(style.grid_color, (uint8_t[4]){255, 255, 255, 255}, 4);
+    style.grid_width = 1.5f;
+    style.grid_dash.count = 2;
+    style.grid_dash.pattern_px[0] = 6.0f;
+    style.grid_dash.pattern_px[1] = 4.0f;
+    style.show_spine = false;
+    style.show_tick_labels = false;
+    AT(dvz_polar_axes_set_style(axes, DVZ_DIM_Y, &style) == DVZ_OK);
+    DvzController* controller = dvz_panzoom(g.scene, NULL);
+    AT(dvz_panel_bind_controller(g.panel, controller, DVZ_DIM_MASK_XY) == DVZ_OK);
+    DvzPanzoom* pz = dvz_controller_panzoom(controller);
+    const int app = _pg_app(suite, &g);
+    AT(app >= 0);
+    if (app == 0)
+    {
+        _pg_free(&g);
+        return 0;
+    }
+
+    const double zooms[3] = {1.0, 1.9, 3.9};
+    for (uint32_t k = 0; k < 3; k++)
+    {
+        AT(dvz_panzoom_zoom(pz, (vec2){(float)zooms[k], (float)zooms[k]}) == DVZ_OK);
+        char shot[64];
+        dvz_snprintf(shot, sizeof(shot), "polar_dashed_rings_zoom%u", k);
+        AT(_pg_frame(&g, shot) == 0);
+        AT(_pg_frame(&g, shot) == 0); // the guides settle after one layout frame
+        PaOracle o = {0};
+        _pa_oracle(g.panel, &o);
+        DvzVisual* guides[3] = {axes->rays, axes->rings, axes->spine};
+        for (uint32_t v = 0; v < 3; v++)
+        {
+            DvzCoordAttachState cs = {.struct_size = sizeof(cs)};
+            const bool known =
+                guides[v] != NULL && dvz_panel_visual_coord_state(g.panel, guides[v], &cs);
+            log_info(
+                "dashed rings guide %u: known %d status %d rows %" PRIu64 " derived %" PRIu64
+                " hidden %u",
+                v, known, (int)cs.status, cs.source_rows, cs.derived_vertices, cs.hidden_items);
+        }
+        // The ring of largest pixel radius inside the plot circle.
+        const DvzPolarTicks* rt = &axes->ticks[1];
+        double ring = 0, value = 0;
+        for (uint32_t i = 0; i < rt->count; i++)
+        {
+            const double px = o.radius * zooms[k] * rt->values[i];
+            if (px < o.radius - 4 && px > ring)
+            {
+                ring = px;
+                value = rt->values[i];
+            }
+        }
+        AT(ring > 40);
+        uint32_t runs = 0;
+        const double period = _pf_dash_period(&g, o.pole, ring, &runs);
+        log_info(
+            "dashed ring zoom %.1f: pole (%.2f, %.2f), ring r=%g at %.1f px, %u dashes, period "
+            "%.3f px (pattern 10)",
+            zooms[k], o.pole[0], o.pole[1], value, ring, runs, period);
+        AT(runs > 10);
+        AT(fabs(period - 10.0) < 0.25);
+    }
+    _pg_free(&g);
+    return 0;
+}
+
+
+/* Count non-background pixels in a logical box (centre, size) of the capture. */
+static uint32_t
+_pf_ink(const PgGpu* g, const double c[2], const double size[2], const uint8_t bg[3])
+{
+    const double s = (double)g->fw / (double)g->figure->width;
+    uint32_t ink = 0;
+    for (double y = c[1] - 0.5 * size[1]; y < c[1] + 0.5 * size[1]; y += 1.0 / s)
+        for (double x = c[0] - 0.5 * size[0]; x < c[0] + 0.5 * size[0]; x += 1.0 / s)
+        {
+            const uint32_t xi = (uint32_t)(x * s), yi = (uint32_t)(y * s);
+            if (x < 0 || y < 0 || xi >= g->fw || yi >= g->fh)
+                continue;
+            const uint8_t* p = &g->rgba[4 * ((size_t)yi * g->fw + xi)];
+            ink += abs(p[0] - bg[0]) + abs(p[1] - bg[1]) + abs(p[2] - bg[2]) > 90;
+        }
+    return ink;
+}
+
+
+static int test_polar_gpu_gesture_frames(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    PaNav n = {0};
+    AT(_pa_nav_ex(&n, 0.0, 2 * PA_PI, 0.0, 1.0, false, false) == 0);
+    // The default labels are light: a black background gives them full contrast.
+    const uint8_t bg[3] = {0, 0, 0};
+    AT(dvz_panel_set_background_color(n.panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+    PgGpu g = {.scene = n.scene, .figure = n.figure, .panel = n.panel};
+    const int app = _pg_app(suite, &g);
+    AT(app >= 0);
+    if (app == 0)
+    {
+        (void)dvz_panel_connect_input(n.panel, NULL);
+        dvz_input_router_destroy(n.router);
+        _pg_free(&g);
+        return 0;
+    }
+    // The figure is 400 x 400; render it at that size. The view connects the panel to its own
+    // router: drive the gestures through the test router instead.
+    AT(dvz_view_resize(g.view, 400, 400) == DVZ_OK);
+    AT(dvz_panel_connect_input(n.panel, n.router) == DVZ_OK);
+    AT(_pg_frame(&g, "polar_gesture_start") == 0);
+    double old_center[8][2];
+    for (uint32_t i = 0; i < 8; i++)
+        memcpy(old_center[i], n.axes->label_center[0][i], sizeof(old_center[i]));
+
+    // A 30 degree rotation drag over 30 rendered frames.
+    DvzPolarFrame f = {0};
+    AT(_panel_polar_frame(n.panel, &f));
+    double press[2] = {0}, pos[2] = {0};
+    _pa_screen_px(&f, 120.0, 0.6, press);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG_START, DVZ_POINTER_BUTTON_LEFT, press, press, 0);
+    const uint64_t builds = _coord_tessellation_build_count();
+    for (uint32_t i = 1; i <= 30; i++)
+    {
+        _pa_screen_px(&f, 120.0 + i, 0.6, pos);
+        _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG, DVZ_POINTER_BUTTON_LEFT, pos, press, 0);
+        AT(_pg_frame(&g, i == 15 ? "polar_gesture_mid" : NULL) == 0);
+    }
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG_STOP, DVZ_POINTER_BUTTON_LEFT, pos, press, 0);
+    AT(_pg_frame(&g, "polar_gesture_rotated") == 0);
+    AT(_pg_frame(&g, NULL) == 0);
+    const uint64_t rebuilds = _coord_tessellation_build_count() - builds;
+    // Every angle label moved with the 30 degree offset: ink at the new boxes, little at the old.
+    uint32_t moved = 0;
+    for (uint32_t i = 0; i < n.axes->ticks[0].count && i < 8; i++)
+    {
+        const uint32_t ink_new =
+            _pf_ink(&g, n.axes->label_center[0][i], n.axes->label_size[0][i], bg);
+        const uint32_t ink_old = _pf_ink(&g, old_center[i], n.axes->label_size[0][i], bg);
+        log_debug(
+            "gesture label %u: capture %ux%u figure %.0f, size %.1fx%.1f, new (%.1f, %.1f) ink "
+            "%u, old (%.1f, %.1f) ink %u",
+            i, g.fw, g.fh, (double)g.figure->width, n.axes->label_size[0][i][0],
+            n.axes->label_size[0][i][1], n.axes->label_center[0][i][0],
+            n.axes->label_center[0][i][1], ink_new, old_center[i][0], old_center[i][1], ink_old);
+        // The spine may cross an old box: a few stroke pixels, far below a label's ink.
+        moved += ink_new > 20 && 4 * ink_old < ink_new;
+    }
+    log_info(
+        "gesture frames: offset %.4f rad, %u of %u angle labels moved, %" PRIu64
+        " re-tessellations",
+        n.panel->coord_transform.params[0], moved, n.axes->ticks[0].count, rebuilds);
+    AT(fabs(n.panel->coord_transform.params[0] - PA_PI / 6) < 1e-3);
+    AT(moved == n.axes->ticks[0].count);
+    AT(rebuilds == 0);
+
+    // Radius-label drag to 60 degrees: the labels are drawn along the new ray.
+    AT(_panel_polar_frame(n.panel, &f));
+    const double screen = 22.5 + 30.0; // the ray rotates with the offset
+    _pa_screen_px(&f, screen + 1.0, 0.5, press);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG_START, DVZ_POINTER_BUTTON_LEFT, press, press, 0);
+    AT(n.axes->drag == DVZ_POLAR_DRAG_RLABEL);
+    _pa_screen_px(&f, screen + 38.5, 0.5, pos);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG, DVZ_POINTER_BUTTON_LEFT, pos, press, 0);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_DRAG_STOP, DVZ_POINTER_BUTTON_LEFT, pos, press, 0);
+    AT(_pg_frame(&g, "polar_gesture_rlabel") == 0);
+    AT(_pg_frame(&g, NULL) == 0);
+    uint32_t inked = 0;
+    for (uint32_t i = 0; i < n.axes->ticks[1].count; i++)
+        inked += _pf_ink(&g, n.axes->label_center[1][i], n.axes->label_size[1][i], bg) > 4;
+    log_info(
+        "gesture rlabel: angle %.3f deg, %u of %u radius labels inked",
+        n.axes->rlabel_angle * 180 / PA_PI, inked, n.axes->ticks[1].count);
+    AT(fabs(n.axes->rlabel_angle * 180 / PA_PI - 60.0) < 1e-3);
+    AT(inked == n.axes->ticks[1].count);
+
+    // Unsubscribe the panel from the test router before the router and the app go away.
+    AT(dvz_panel_connect_input(n.panel, NULL) == DVZ_OK);
+    dvz_input_router_destroy(n.router);
+    n.router = NULL;
+    _pg_free(&g);
+    return 0;
+}
+
+#endif
+
+
+
+/*************************************************************************************************/
+/*  Registration                                                                                 */
+/*************************************************************************************************/
+
+int test_scene_polar_axes(TstSuite* suite)
+{
+    TST_MODULE(suite, "scene");
+    TST_GROUP("polar");
+    const char* tags = "scene";
+    TST_CASE(test_polar_guides_refusals);
+    TST_CASE(test_polar_guides_full_circle);
+    TST_CASE(test_polar_guides_sector);
+    TST_CASE(test_polar_guides_log);
+    TST_CASE(test_polar_guides_lifecycle);
+    TST_CASE(test_polar_lit_fill_emits);
+    TST_CASE(test_polar_text_unclipped_route);
+    TST_CASE(test_polar_fill_wedges);
+    TST_CASE(test_polar_parity_samples);
+    TST_CASE(test_polar_nav_rotation);
+    TST_CASE(test_polar_nav_rlabel_zoom_pan);
+    TST_CASE(test_polar_nav_log_zoom);
+#if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
+    const char* gpu_names[] = {"test_polar_gpu_clip_families",  "test_polar_gpu_query_lifecycle",
+                               "test_polar_gpu_image_sampling", "test_polar_gpu_fill_wedges",
+                               "test_polar_gpu_dashed_rings",   "test_polar_gpu_gesture_frames"};
+    TstFunction gpu_fns[] = {test_polar_gpu_clip_families,  test_polar_gpu_query_lifecycle,
+                             test_polar_gpu_image_sampling, test_polar_gpu_fill_wedges,
+                             test_polar_gpu_dashed_rings,   test_polar_gpu_gesture_frames};
+    for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(gpu_fns); i++)
+    {
+        TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);
+        desc.tags = "scene";
+        desc.resources = TST_RES_CPU | TST_RES_GPU | TST_RES_VULKAN;
+        desc.isolation = TST_ISOLATION_PROCESS;
+        desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
+        tst_suite_add_case(suite, desc);
+    }
+#endif
+    (void)tags;
+    return 0;
+}

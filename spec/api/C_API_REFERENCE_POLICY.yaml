@@ -146,6 +146,7 @@ pages:
       - colorbar
       - colormap
       - controller
+      - coord
       - datetime
       - diagnostic
       - field
@@ -174,6 +175,7 @@ pages:
       - panzoom
       - placement
       - pinned
+      - polar
       - query
       - reference
       - sampled
@@ -196,6 +198,7 @@ pages:
       guide_line: Guide Line
       guide_span: Guide Span
       overlay_card: Overlay Card
+      polar_axes: Polar Axes
       reference_grid: Reference Grid
       scale_bar: Scale Bar
       text_atlas: Text Atlas

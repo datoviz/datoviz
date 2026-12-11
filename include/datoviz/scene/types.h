@@ -104,6 +104,7 @@ typedef struct DvzBars              DvzBars;
 typedef struct DvzBand              DvzBand;
 typedef struct DvzAxis              DvzAxis;
 typedef struct DvzAxes3D            DvzAxes3D;
+typedef struct DvzPolarAxes         DvzPolarAxes;
 typedef struct DvzUnitLadder        DvzUnitLadder;
 typedef struct DvzUnits             DvzUnits;
 typedef struct DvzDateTimeFormat    DvzDateTimeFormat;
@@ -782,6 +783,54 @@ struct DvzAxisDesc
     DvzAxisConvertDesc convert; /* SECONDARY only */
 };
 typedef struct DvzAxisDesc DvzAxisDesc;
+/* Panel coordinate projection descriptor.
+ *
+ * POLAR parameters: params[0] theta_offset (radians, counter-clockwise from +x, default 0),
+ * params[1] theta_direction (+1 counter-clockwise, -1 clockwise, 0 read as +1), params[2]
+ * r_origin (DATA units; NaN, the default, means the radius-domain minimum). Unused entries must
+ * be 0. Spec: spec/scene/pipeline/TRANSFORM_PIPELINE.md "Coordinate Transform Stage".
+ */
+struct DvzCoordTransformDesc
+{
+    uint32_t struct_size;
+    uint32_t flags; /* must be 0 */
+    DvzCoordTransformKind kind;
+    uint32_t _reserved; /* must be 0 */
+    double params[8];   /* per-kind layout; unused entries must be 0 */
+};
+typedef struct DvzCoordTransformDesc DvzCoordTransformDesc;
+
+
+/** `DvzCoordAttachState.flags`: some tessellated edges stay farther than 0.25 device pixel from
+ * the projected curve (subdivision depth limit); `worst_error_px` gives the largest distance. */
+#define DVZ_COORD_ATTACH_DEPTH_LIMITED 0x01u
+/** `DvzCoordAttachState.flags`: `hidden_items` image items are not drawn on the projection. */
+#define DVZ_COORD_ATTACH_ITEMS_HIDDEN 0x02u
+/** `DvzCoordAttachState.flags`: the geometry was tessellated (DATA interpolation). */
+#define DVZ_COORD_ATTACH_TESSELLATED 0x04u
+
+
+/**
+ * Draw state of one attachment through its panel's coordinate chain, after the last frame that
+ * built it: `status` is a DvzCoordAttachStatus. For tessellated attachments, `bucket` is the zoom
+ * bucket, `source_rows` the authored rows, `derived_rows` the tessellated rows, and
+ * `derived_vertices` and `derived_bytes` the drawn geometry (0 when not drawn).
+ */
+struct DvzCoordAttachState
+{
+    uint32_t struct_size;
+    uint32_t flags; /* DVZ_COORD_ATTACH_* flags */
+    uint32_t status;
+    int32_t bucket;
+    uint64_t source_rows;
+    uint64_t derived_rows;
+    uint64_t derived_vertices;
+    uint64_t derived_bytes;
+    double worst_error_px;
+    uint32_t hidden_items;
+    uint32_t _reserved;
+};
+typedef struct DvzCoordAttachState DvzCoordAttachState;
 
 
 typedef enum
@@ -1014,6 +1063,35 @@ struct DvzAxes3DSelection
     uint32_t culled_labels;
 };
 typedef struct DvzAxes3DSelection DvzAxes3DSelection;
+
+
+/** `DvzPolarAxesState.flags`: some label sizes were estimated because the font could not measure them. */
+#define DVZ_POLAR_AXES_STATE_TEXT_ESTIMATED 0x01u
+
+
+/**
+ * State of the polar axes of a panel after the last prepared frame.
+ *
+ * `rlabel_angle` is the angle, in radians of the angle domain, of the ray that carries the radius
+ * labels. `r_view` is the DATA radius drawn at the outer spine: the radius-domain maximum divided
+ * by the navigation zoom about the pole (equal to the domain maximum without zoom). `status` is 0
+ * when the guides were drawn, 1 when the panel has no polar projection (the guides are hidden and
+ * keep their settings) and 2 when the view is degenerate. `revision` increases each time the
+ * pixel overlay (tick labels and tick marks) is rebuilt.
+ */
+struct DvzPolarAxesState
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    double rlabel_angle;
+    double r_view;
+    uint32_t theta_tick_count;
+    uint32_t r_tick_count;
+    uint32_t navigation; /* enabled DvzPolarNavigation gestures */
+    uint32_t status;
+    uint64_t revision;
+};
+typedef struct DvzPolarAxesState DvzPolarAxesState;
 
 
 struct DvzAxisStyle

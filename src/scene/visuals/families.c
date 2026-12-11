@@ -1141,10 +1141,44 @@ bool dvz_panel_visual_coord_supported(const DvzPanel* panel, const DvzVisual* vi
         if (attach->visual != visual)
             continue;
         attached = true;
-        if (!_scene_scale_stage_coord_supported(panel, attach, visual))
+        DvzCoordTessReport report = {0};
+        const uint32_t status = _scene_scale_stage_attach_state(panel, attach, visual, &report);
+        if (status != DVZ_COORD_ATTACH_DRAWN && status != DVZ_COORD_ATTACH_PENDING)
             return false;
     }
     return attached;
+}
+
+
+
+bool dvz_panel_visual_coord_state(
+    const DvzPanel* panel, const DvzVisual* visual, DvzCoordAttachState* out)
+{
+    if (panel == NULL || visual == NULL || out == NULL ||
+        !DVZ_STRUCT_VALID_SIZE(out, DvzCoordAttachState))
+        return false;
+    const DvzPanelAttach* attach = _panel_visual_attach(panel, visual);
+    if (attach == NULL)
+        return false;
+    DvzCoordTessReport report = {0};
+    const uint32_t status = _scene_scale_stage_attach_state(panel, attach, visual, &report);
+    // Build the record in a local and copy it out (callers may pass natural alignment only).
+    DvzCoordAttachState state = {
+        DVZ_STRUCT_INIT_FIELDS(DvzCoordAttachState),
+        .status = status,
+        .bucket = report.tessellated ? report.bucket : 0,
+        .source_rows = report.source_rows,
+        .derived_rows = report.rows,
+        .derived_vertices = report.vertices,
+        .derived_bytes = report.bytes,
+        .worst_error_px = report.depth_limited ? report.worst_error_px : 0.0,
+        .hidden_items = report.hidden_items,
+    };
+    state.flags = (report.depth_limited ? DVZ_COORD_ATTACH_DEPTH_LIMITED : 0u) |
+                  (report.hidden_items > 0 ? DVZ_COORD_ATTACH_ITEMS_HIDDEN : 0u) |
+                  (report.tessellated ? DVZ_COORD_ATTACH_TESSELLATED : 0u);
+    *out = state;
+    return true;
 }
 
 

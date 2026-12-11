@@ -5,6 +5,7 @@ struct FragmentIn {
     @location(1) coord: vec2f,
     @location(2) length_px: f32,
     @location(3) line_width: f32,
+//#polar     @builtin(position) dvz_polar_position: vec4f,
 }
 
 fn stroke_alpha(distance: f32, line_width: f32) -> f32 {
@@ -67,8 +68,12 @@ fn stroke_cap_alpha(cap: i32, dx: f32, dy: f32, line_width: f32) -> f32 {
     return stroke_alpha(stroke_cap_distance(cap, dx, dy, line_width), line_width);
 }
 
+//#polar-include "polar_clip.wgsl"
 @fragment
 fn main(input: FragmentIn) -> @location(0) vec4f {
+//#polar     if (!dvz_polar_inside(input.dvz_polar_position.xy)) {
+//#polar         discard;
+//#polar     }
     var alpha = stroke_alpha(input.coord.y, input.line_width);
     if (input.coord.x < 0.0) {
         alpha = stroke_cap_alpha(

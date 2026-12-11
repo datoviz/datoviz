@@ -73,8 +73,10 @@
 typedef struct DvzScaleVariant
 {
     uint64_t signature;
-    DvzAxisScaleDesc scales[2];
+    DvzCoordChain chain; /* scales then projection, resolved when the variant was created */
     bool image; /* inverse-sampled image: the draw binds "image_warp" */
+    bool image_projected;    /* its "image_warp" rows invert the panel projection */
+    DvzCoordTessReport tess; /* tessellation diagnostics of the last build */
     uint64_t stamp;          /* content stamp of the built payloads, 0 before the first build */
     uint64_t staged_attempt; /* emission attempt that appended the uploads, 0 when none */
     uint32_t staged_visual_index;
@@ -183,6 +185,35 @@ bool _scene_scale_stage_attach_supported(const DvzVisual* visual)
 
 
 /**
+ * Return why a projected panel refuses an attachment's family, or NULL.
+ *
+ * @param panel the panel
+ * @param attach the attachment
+ * @param visual the visual
+ * @return a warning text, or NULL when the family has a projected form for this attachment
+ */
+static const char*
+_projected_refusal(const DvzPanel* panel, const DvzPanelAttach* attach, const DvzVisual* visual)
+{
+    if (!_panel_projected(panel) || visual->ops == NULL)
+        return NULL;
+    // DATA interpolation needs a family that tessellates its edges; the others only have chords.
+    if (attach->coord_space == DVZ_VISUAL_COORD_DATA &&
+        attach->interpolation == DVZ_COORD_INTERPOLATION_DATA &&
+        visual->ops->coord_edges == DVZ_COORD_EDGES_CHORD_ONLY)
+        return "cannot follow the projection between vertices (DATA interpolation); attach it "
+               "with CHORD interpolation";
+    // A tessellating family may refuse some sources (primitives fill triangles only, XA4).
+    if (attach->coord_space == DVZ_VISUAL_COORD_DATA &&
+        attach->interpolation == DVZ_COORD_INTERPOLATION_DATA &&
+        visual->ops->coord_data_refusal != NULL)
+        return visual->ops->coord_data_refusal(visual);
+    return NULL;
+}
+
+
+
+/**
  * Return whether one attachment draws through its coordinate chain.
  *
  * Identity chains and non-DATA attachments always do. A non-identity chain needs a resolved
@@ -206,6 +237,8 @@ bool _scene_scale_stage_coord_supported(
     // Text draws through its generated glyph visual, whose anchors take the derived form.
     if (visual->ops != NULL && visual->ops->scaled_via_generated)
         return true;
+    if (_projected_refusal(panel, attach, visual) != NULL)
+        return false;
     return _scene_scale_stage_attach_supported(visual);
 }
 
@@ -214,21 +247,6 @@ bool _scene_scale_stage_coord_supported(
 /*************************************************************************************************/
 /*  Geometry                                                                                     */
 /*************************************************************************************************/
-
-/**
- * Return the scale of an attachment's bound domain on one dimension, linear when unset.
- */
-static DvzAxisScaleDesc
-_attach_scale_or_linear(const DvzPanel* panel, const DvzPanelAttach* attach, DvzDim dim)
-{
-    const DvzAxisScaleDesc* scale = _attach_axis_scale(panel, attach, dim);
-    if (scale != NULL)
-        return *scale;
-    DvzAxisScaleDesc linear = dvz_axis_scale_desc();
-    linear.kind = DVZ_AXIS_SCALE_LINEAR;
-    return linear;
-}
-
 
 /**
  * Map positions through the visual local transform, then the axis scales.
@@ -272,6 +290,55 @@ void _scaled_build_apply(
 
 
 /**
+ * Map positions through the visual local transform, the axis scales and the projection.
+ *
+ * @param visual the visual (local transform)
+ * @param chain the coordinate chain
+ * @param src source rows
+ * @param dst destination rows, may alias `src`
+ * @param count row count
+ * @param components floats per row, 2 or 3
+ */
+void _scaled_build_apply_chain(
+    const DvzVisual* visual, const DvzCoordChain* chain, const float* src, float* dst,
+    uint64_t count, uint32_t components)
+{
+    ANN(chain);
+    if (chain->projection.kind == DVZ_COORD_TRANSFORM_NONE)
+    {
+        _scaled_build_apply(visual, chain->scales, src, dst, count, components);
+        return;
+    }
+    ASSERT(components == 2 || components == 3);
+    for (uint64_t i = 0; i < count; i++)
+    {
+        double p[3] = {src[components * i + 0], src[components * i + 1], 0.0};
+        if (components == 3)
+            p[2] = src[components * i + 2];
+        if (visual->has_local_transform)
+        {
+            double q[4] = {0};
+            for (uint32_t r = 0; r < 4; r++)
+                q[r] = (double)visual->local_transform[0][r] * p[0] +
+                       (double)visual->local_transform[1][r] * p[1] +
+                       (double)visual->local_transform[2][r] * p[2] +
+                       (double)visual->local_transform[3][r];
+            double w = q[3] != 0.0 ? q[3] : 1.0;
+            p[0] = q[0] / w;
+            p[1] = q[1] / w;
+            p[2] = q[2] / w;
+        }
+        double xy[2] = {p[0], p[1]};
+        _coord_chain_forward(chain, xy, xy);
+        dst[components * i + 0] = (float)xy[0];
+        dst[components * i + 1] = (float)xy[1];
+        if (components == 3)
+            dst[components * i + 2] = (float)p[2];
+    }
+}
+
+
+/**
  * Return newly allocated scaled positions of one attachment, or NULL.
  *
  * Used by queries and hit tests, which must read the same geometry as the draw.
@@ -296,10 +363,9 @@ float* _scene_scale_stage_positions(
     float* out = (float*)dvz_calloc(count * components, sizeof(float));
     if (out == NULL)
         return NULL;
-    DvzAxisScaleDesc scales[2] = {
-        _attach_scale_or_linear(panel, attach, DVZ_DIM_X),
-        _attach_scale_or_linear(panel, attach, DVZ_DIM_Y)};
-    _scaled_build_apply(visual, scales, position, out, count, components);
+    DvzCoordChain chain = {0};
+    _attach_coord_chain(panel, attach, &chain);
+    _scaled_build_apply_chain(visual, &chain, position, out, count, components);
     return out;
 }
 
@@ -324,6 +390,7 @@ static void _variant_clear_payloads(DvzScaleVariant* v)
     v->index_count = 0;
     v->position_topology = 0;
     v->image = false;
+    v->image_projected = false;
 }
 
 
@@ -378,8 +445,7 @@ static DvzScaleVariant* _variant_get(
     DvzScaleVariant* v = &stage->items[stage->count++];
     dvz_memset(v, sizeof(*v), 0, sizeof(*v));
     v->signature = signature;
-    v->scales[0] = _attach_scale_or_linear(panel, attach, DVZ_DIM_X);
-    v->scales[1] = _attach_scale_or_linear(panel, attach, DVZ_DIM_Y);
+    _attach_coord_chain(panel, attach, &v->chain);
     return v;
 }
 
@@ -421,6 +487,60 @@ bool _scene_scale_stage_variant_info(
     if (out_unsupported != NULL)
         *out_unsupported = v->unsupported;
     return true;
+}
+
+
+
+/**
+ * Return the tessellation diagnostics of the variant with a signature.
+ *
+ * @param visual the visual
+ * @param signature the attachment coordinate signature
+ * @param out output diagnostics
+ * @return whether the variant exists
+ */
+bool _scene_scale_stage_tess_report(
+    const DvzVisual* visual, uint64_t signature, DvzCoordTessReport* out)
+{
+    ANN(out);
+    dvz_memset(out, sizeof(*out), 0, sizeof(*out));
+    const DvzScaleVariant* v = _variant_find(visual, signature);
+    if (v == NULL)
+        return false;
+    *out = v->tess;
+    return true;
+}
+
+
+
+/**
+ * Return the build state of the variant an attachment draws with now (XA2).
+ *
+ * @param panel the panel
+ * @param attach the attachment
+ * @param visual the attached visual
+ * @param out_report the diagnostics of the last build of that variant (zero when none)
+ * @return DVZ_COORD_ATTACH_* status
+ */
+uint32_t _scene_scale_stage_attach_state(
+    const DvzPanel* panel, const DvzPanelAttach* attach, const DvzVisual* visual,
+    DvzCoordTessReport* out_report)
+{
+    ANN(out_report);
+    dvz_memset(out_report, sizeof(*out_report), 0, sizeof(*out_report));
+    if (!_scene_scale_stage_coord_supported(panel, attach, visual))
+        return DVZ_COORD_ATTACH_UNSUPPORTED;
+    if (!_attach_scaled(panel, attach) || (visual->ops != NULL && visual->ops->scaled_via_generated))
+        return DVZ_COORD_ATTACH_DRAWN;
+    const DvzScaleVariant* v = _variant_find(visual, _attach_coord_signature(panel, attach));
+    if (v == NULL || v->stamp == 0)
+        return DVZ_COORD_ATTACH_PENDING;
+    *out_report = v->tess;
+    if (v->tess.budget_exceeded)
+        return DVZ_COORD_ATTACH_BUDGET_EXCEEDED;
+    if (v->unsupported)
+        return DVZ_COORD_ATTACH_UNSUPPORTED;
+    return DVZ_COORD_ATTACH_DRAWN;
 }
 
 
@@ -492,7 +612,14 @@ static uint64_t _source_stamp(
 const DvzAxisScaleDesc* _scaled_build_scales(const DvzScaledBuild* build)
 {
     ANN(build);
-    return build->variant->scales;
+    return build->variant->chain.scales;
+}
+
+
+const DvzCoordChain* _scaled_build_chain(const DvzScaledBuild* build)
+{
+    ANN(build);
+    return &build->variant->chain;
 }
 
 
@@ -549,10 +676,40 @@ void _scaled_build_set_image(DvzScaledBuild* build)
 }
 
 
+void _scaled_build_set_image_projected(DvzScaledBuild* build)
+{
+    ANN(build);
+    build->variant->image = true;
+    build->variant->image_projected = true;
+}
+
+
+void _scaled_build_set_tess(DvzScaledBuild* build, const DvzCoordTessReport* report)
+{
+    ANN(build);
+    ANN(report);
+    build->variant->tess = *report;
+}
+
+
+void _scaled_build_set_hidden_items(DvzScaledBuild* build, uint32_t count)
+{
+    ANN(build);
+    build->variant->tess.hidden_items = count;
+}
+
+
 void _scaled_build_unusable(DvzScaledBuild* build)
 {
     ANN(build);
     build->unusable = true;
+}
+
+
+bool _scaled_build_is_unusable(const DvzScaledBuild* build)
+{
+    ANN(build);
+    return build->unusable;
 }
 
 
@@ -620,9 +777,9 @@ bool _scene_scaled_build_dense(
         float* rows = (float*)dvz_calloc(attr->item_count * components, sizeof(float));
         if (rows == NULL)
             return false;
-        _scaled_build_apply(
-            visual, _scaled_build_scales(build), (const float*)attr->data, rows,
-            attr->item_count, components);
+        _scaled_build_apply_chain(
+            visual, _scaled_build_chain(build), (const float*)attr->data, rows, attr->item_count,
+            components);
         if (_scaled_build_add(build, attr->name, rows, NULL, attr->item_size, attr->item_count) ==
             NULL)
             return false;
@@ -649,6 +806,7 @@ static bool _variant_build(
 {
     _variant_clear_payloads(v);
     v->unsupported = false;
+    dvz_memset(&v->tess, sizeof(v->tess), 0, sizeof(v->tess));
     if (v->family_data != NULL && v->family_free != ops->scaled_free)
     {
         if (v->family_free != NULL)
@@ -752,6 +910,8 @@ bool _scene_scale_stage_emit(
     DvzScaleVariant* v = _variant_get(visual, panel, attach, signature);
     if (v == NULL)
         return false;
+    // The buffer cap belongs to the emitting snapshot (the path stamp folds it in).
+    v->chain.max_buffer_size = figure->emit_max_buffer_size;
     uint64_t attempt = figure->scene != NULL ? figure->scene->emit_attempt_serial : 0;
     if (attempt != 0 && v->staged_attempt == attempt && v->staged_visual_index == visual_index)
         return true;
@@ -759,22 +919,28 @@ bool _scene_scale_stage_emit(
     DvzVisualLowering lowering = {0};
     const DvzVisualFamilyOps* ops = NULL;
     const bool bound = _attach_binding_resolved(panel, attach);
-    if (bound && _scene_visual_lowering_resolve(visual, &lowering))
+    const char* refusal = bound ? _projected_refusal(panel, attach, visual) : NULL;
+    if (bound && refusal == NULL && _scene_visual_lowering_resolve(visual, &lowering))
         ops = _scaled_ops(visual, &lowering);
     if (ops == NULL)
     {
         DvzScaleStage* stage = visual->scale_stage;
         if (!stage->warned_unsupported)
         {
-            if (!bound)
+            if (refusal != NULL)
+                log_warn(
+                    "coord.projection.unsupported: visual %" PRIu64 " (type %d) %s; it is not "
+                    "drawn on that projected panel",
+                    visual->id, (int)visual->type, refusal);
+            else if (!bound)
                 log_warn(
                     "visual %" PRIu64 " is bound to a domain the panel does not have; it is not "
                     "drawn on that panel",
                     visual->id);
             else
                 log_warn(
-                    "visual %" PRIu64 " (type %d) cannot draw on a log or symlog axis yet; it is "
-                    "not drawn on that panel",
+                    "visual %" PRIu64 " (type %d) cannot draw on a log, symlog or projected panel "
+                    "yet; it is not drawn on that panel",
                     visual->id, (int)visual->type);
         }
         stage->warned_unsupported = true;
@@ -874,6 +1040,8 @@ DvzScaleStageDraw _scene_scale_stage_apply_meta(
             field = meta->position_next_id;
         else if (strcmp(name, "color") == 0)
             field = meta->color_id;
+        else if (strcmp(name, "normal") == 0)
+            field = meta->normal_id;
         else if (strcmp(name, "line_width") == 0)
             field = meta->line_width_id;
         else if (strcmp(name, "path_flags") == 0)
@@ -904,6 +1072,7 @@ DvzScaleStageDraw _scene_scale_stage_apply_meta(
         meta->index_count = (uint32_t)v->index_count;
     }
     meta->image_scaled = v->image;
+    meta->image_projected = v->image && v->image_projected;
     meta->scale_signature = signature;
     meta->scale_stamp = v->stamp;
     return DVZ_SCALE_STAGE_DRAW_SCALED;

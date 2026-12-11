@@ -30,6 +30,7 @@
 #include <stdint.h>
 
 #include "_scene.h"
+#include "core/coord_transform_internal.h"
 #include "upload.h"
 
 
@@ -64,6 +65,31 @@ typedef struct DvzVisualLowering DvzVisualLowering;
  * @return two scale descriptors, x then y
  */
 const DvzAxisScaleDesc* _scaled_build_scales(const DvzScaledBuild* build);
+
+
+/**
+ * Return the coordinate chain (scales, then projection) of the variant being built.
+ *
+ * @param build the build handle
+ * @return the chain
+ */
+const DvzCoordChain* _scaled_build_chain(const DvzScaledBuild* build);
+
+
+/**
+ * Map rows through the visual local transform, the axis scales and the panel projection, in
+ * float64, and store them as float32. Rows outside the projection's validity domain become NaN.
+ *
+ * @param visual the visual (local transform)
+ * @param chain the coordinate chain
+ * @param src source rows
+ * @param dst destination rows, may alias `src`
+ * @param count row count
+ * @param components floats per row, 2 or 3 (Z is copied)
+ */
+void _scaled_build_apply_chain(
+    const DvzVisual* visual, const DvzCoordChain* chain, const float* src, float* dst,
+    uint64_t count, uint32_t components);
 
 
 /**
@@ -133,11 +159,48 @@ void _scaled_build_set_image(DvzScaledBuild* build);
 
 
 /**
+ * Mark the variant as a projected inverse-sampled image: its "image_warp" rows invert the panel
+ * projection (see image_projected.frag).
+ *
+ * @param build the build handle
+ */
+void _scaled_build_set_image_projected(DvzScaledBuild* build);
+
+
+/**
+ * Record the tessellation diagnostics of the variant being built.
+ *
+ * @param build the build handle
+ * @param report the diagnostics
+ */
+void _scaled_build_set_tess(DvzScaledBuild* build, const DvzCoordTessReport* report);
+
+
+/**
+ * Record how many items of the build are not drawn (hidden image items).
+ *
+ * @param build the build
+ * @param count hidden item count
+ */
+void _scaled_build_set_hidden_items(DvzScaledBuild* build, uint32_t count);
+
+
+
+/**
  * Mark the current source as unusable: the attachment is not drawn until the source changes.
  *
  * @param build the build handle
  */
 void _scaled_build_unusable(DvzScaledBuild* build);
+
+
+/**
+ * Return whether the build was marked unusable.
+ *
+ * @param build the build handle
+ * @return whether the attachment will not be drawn
+ */
+bool _scaled_build_is_unusable(const DvzScaledBuild* build);
 
 
 /**

@@ -406,6 +406,8 @@ static bool _image_query_build(const DvzSceneQueryBuildContext* ctx, DvzSceneQue
     // Nonlinear axes: the item quads are the attachment's scaled rectangles, and items the
     // render hides are not hittable.
     if (!_image_query_geometry(ctx->visual, &out_plan->scratch, &vertex_count) ||
+        !_scene_image_query_project(
+            ctx->panel, ctx->visual, ctx->attach, &out_plan->scratch, &vertex_count) ||
         !_scene_image_query_scale(
             ctx->panel, ctx->visual, ctx->attach, (float*)out_plan->scratch.query_positions,
             vertex_count))

@@ -1055,7 +1055,15 @@ typedef struct DvzFramePlanVisualMeta
     uint64_t scale_signature;
     uint64_t scale_stamp;
     bool image_scaled;
+    bool image_projected; /* the inverse-sampling rows invert a panel projection */
     char image_warp_id[DVZ_SCENE_LABEL_SIZE];
+    /* DATA draw on a POLAR panel (ARCH-POLAR-1 clip, option B): the polar fragment variant
+     * discards outside the drawn annular sector. Figure fraction (y down) -> projected plane
+     * affine, the drawn radius range, the angle origin in [0, 2 pi) and extent. */
+    bool polar_clip;
+    bool polar_full;
+    double polar_fig_to_uv[2][3];
+    double polar_region[4]; /* rho_in, rho_view, theta0, extent */
 } DvzFramePlanVisualMeta;
 
 

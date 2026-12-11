@@ -27,8 +27,12 @@ layout(set = 1, binding = 0) uniform SceneMaterial {
     vec4 depthCueExtra;
 } material;
 
+#include "polar_clip.glsl"
+
 void main()
 {
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl).
+    DVZ_POLAR_CLIP_FRAGMENT();
     float alpha = dvz_stroke_alpha(fragCoord.y, fragLineWidth);
     if (fragCoord.x < 0.0)
     {

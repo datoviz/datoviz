@@ -403,6 +403,10 @@ typedef enum
     DVZ_GENERATED_VISUAL_AXES3D_LINE,
     DVZ_GENERATED_VISUAL_AXES3D_TEXT,
     DVZ_GENERATED_VISUAL_PLOT_FACE,
+    DVZ_GENERATED_VISUAL_POLAR_GRID,
+    DVZ_GENERATED_VISUAL_POLAR_SPINE,
+    DVZ_GENERATED_VISUAL_POLAR_MARKS,
+    DVZ_GENERATED_VISUAL_POLAR_TEXT,
 } DvzGeneratedVisualRole;
 typedef struct DvzTextBlock DvzTextBlock;
 
@@ -423,6 +427,11 @@ struct DvzPanelView2DResolved
     double scaled_x[2];
     double scaled_y[2];
     mat4 data_to_view;
+    /* Projected panels (ARCH-XFORM-1): data_to_view maps projected rows (u, v) to VIEW through
+     * the theta rotation and mirror; scaled_x/scaled_y keep the scaled angle and radius domains. */
+    bool projected;
+    double theta_min; /* read-out wrap origin of the angle */
+    double rho_max;   /* largest projected radius (pole tolerance) */
 };
 
 struct DvzController
@@ -897,6 +906,7 @@ bool _scene_panel_has_active_data_box3d(const DvzPanel* panel);
 void _scene_data_box3d_to_world(const DvzPanelDataBox3D* box, const double in[3], double out[3]);
 void _scene_data_box3d_matrix(const DvzPanelDataBox3D* box, double out[4][4]);
 void _scene_panel_axes3d_release(DvzPanel* panel);
+void _scene_panel_polar_axes_release(DvzPanel* panel);
 bool _scene_panel_attachment_mvp(
     const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach,
     const DvzMVP* apply_mvp, DvzMVP* out);
@@ -911,10 +921,13 @@ bool _scene_panel_domain_exists(const DvzPanel* panel, DvzDim dim, uint32_t inde
 DvzAxis* _scene_panel_twin_axis(const DvzPanel* panel, DvzDim dim);
 void _scene_panel_extra_axes_release(DvzPanel* panel);
 bool _scene_panel_refuse_projection(const DvzPanel* panel, const char* what);
+bool _panel_domain_settable(DvzPanel* panel, DvzDim dim, double min, double max);
 bool _scene_panel_domains_to_position(
     DvzPanel* panel, uint32_t x_index, uint32_t y_index, const double data[2],
     DvzPanelCoordSpace to, double out[2]);
 uint32_t _scene_panel_axis_list(DvzPanel* panel, DvzAxis** out);
+bool _scene_panel_source_domains(
+    const DvzPanel* panel, DvzDataDomain* out_x, DvzDataDomain* out_y);
 bool _scene_panel_attach_viewport_to_data(
     DvzPanel* panel, const DvzPanelAttach* attach, const double viewport[4],
     const double figure_px[2], double out_data[2]);
@@ -2572,6 +2585,14 @@ struct DvzPanel
     DvzAxis* extra_axes[2];
     uint32_t extra_axis_adds; /* dvz_panel_add_axis() successes, for DvzAxis.add_order */
     DvzAxisScaleDesc twin_scales[2];
+    /* Coordinate projection after the scales (kind NONE when unset); see core/coord_transform.c.
+     * coord_axes_saved records which Cartesian axes were enabled when it was set (A-7). */
+    DvzCoordTransformDesc coord_transform;
+    bool coord_axes_saved[2];
+    DvzPolarAxes* polar_axes; /* optional panel-owned polar axes (owned); see polar_axes.c */
+    /* Rotation drag of a polar panel: the projected box frozen at the start of the drag. */
+    bool polar_fit_frozen;
+    double polar_frozen_box[4];
     DvzInteractionPolicy* interaction;
     DvzItemInteraction* item_interaction;
     DvzHoverState hover;

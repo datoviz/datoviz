@@ -45,8 +45,12 @@ float distanceOpacity(float sd, vec2 uv)
     return clamp(screenPxDistance + 0.5, 0.0, 1.0);
 }
 
+#include "polar_clip.glsl"
+
 void main()
 {
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl).
+    DVZ_POLAR_CLIP_FRAGMENT();
     vec2 local = (gl_PointCoord * 2.0 - 1.0) * max(fragSpriteScale, 1.0);
     float c = cos(fragAngle);
     float s = sin(fragAngle);

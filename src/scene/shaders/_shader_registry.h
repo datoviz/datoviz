@@ -129,6 +129,7 @@ typedef enum
     DVZ_SCENE_BUILTIN_SHADER_PATH_ENVELOPE,
     DVZ_SCENE_BUILTIN_SHADER_PATH_DASH,
     DVZ_SCENE_BUILTIN_SHADER_IMAGE_SCALED,
+    DVZ_SCENE_BUILTIN_SHADER_IMAGE_PROJECTED,
     DVZ_SCENE_BUILTIN_SHADER_COUNT,
 } DvzSceneBuiltinShader;
 
@@ -164,6 +165,16 @@ bool _scene_builtin_shader_alpha_coverage_contract(DvzSceneBuiltinShader shader)
 bool _emit_shader_spirv_variant(
     DvzDrp2CommandStream* stream, uint64_t id, const char* stage, const char* spirv_key,
     const char* glsl, const DvzFramePlanEmitConfig* cfg, bool opaque_alpha_one);
+
+bool _emit_shader_variant_polar(
+    DvzDrp2CommandStream* stream, uint64_t id, const char* stage, const char* wgsl,
+    const char* glsl, const DvzFramePlanEmitConfig* cfg, bool opaque_alpha_one, bool polar_clip);
+
+bool _emit_shader_spirv_variant_polar(
+    DvzDrp2CommandStream* stream, uint64_t id, const char* stage, const char* spirv_key,
+    const char* glsl, const DvzFramePlanEmitConfig* cfg, bool opaque_alpha_one, bool polar_clip);
+
+bool _scene_builtin_shader_polar_clip(DvzSceneBuiltinShader shader);
 
 char* _shader_glsl_variant(const char* glsl, const char* defines);
 

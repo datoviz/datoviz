@@ -39,6 +39,8 @@ float distanceOpacity(float sd)
     return clamp(screenPxDistance + 0.5, 0.0, 1.0);
 }
 
+#include "polar_clip.glsl"
+
 void main()
 {
     vec4 texel = texture(sampler2D(tex, samp), fragUV);
@@ -63,4 +65,6 @@ void main()
 #ifdef DVZ_SCENE_OCCLUSION
     applySceneOcclusion(outColor);
 #endif
+    // Polar clip variants: after the implicit-derivative sample (polar_clip.glsl).
+    DVZ_POLAR_CLIP_FRAGMENT();
 }

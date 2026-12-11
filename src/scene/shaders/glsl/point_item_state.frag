@@ -26,8 +26,12 @@ float pointDiscCoverage(float dist)
     return 1.0 - smoothstep(-aa, aa, dist);
 }
 
+#include "polar_clip.glsl"
+
 void main()
 {
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl).
+    DVZ_POLAR_CLIP_FRAGMENT();
     float dist = pointDiscDistance();
     float aa = max(fwidth(dist), 1e-6);
     float outer = pointDiscCoverage(dist);

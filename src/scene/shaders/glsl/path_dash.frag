@@ -49,8 +49,12 @@ layout(set = 1, binding = 0) uniform SceneMaterial {
 // DVZ_PATH_DASH end
 } material;
 
+#include "polar_clip.glsl"
+
 void main()
 {
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl).
+    DVZ_POLAR_CLIP_FRAGMENT();
     // Coverage uses the raster pixel, avoiding cancellation when huge proxy quads are clipped.
     vec2 pixel = gl_FragCoord.xy - viewport.rect.xy;
 // DVZ_PATH_SOLID begin

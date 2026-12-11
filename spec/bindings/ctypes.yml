@@ -177,6 +177,7 @@ layout_records:
     - DvzPanelView3DDesc
     - DvzPanelView3DState
     - DvzPanelDataBox3D
+    - DvzCoordTransformDesc
     - DvzAxes3DStyle
     - DvzAxes3DSelection
     - DvzAxisConvertStep

@@ -267,7 +267,7 @@ def _failures() -> list[str]:
         if "@location(0) @interpolate(flat) id: u32" not in text:
             failures.append(f"integer query id is not flat-interpolated: {name}")
 
-    for name in ["image.frag", "image_scaled.frag"]:
+    for name in ["image.frag", "image_scaled.frag", "image_projected.frag"]:
         image_frag = _shader_source(GLSL_DIR / name)
         if "uniform sampler2D tex" in image_frag:
             failures.append(f"{name} still uses combined sampler2D binding")

@@ -232,6 +232,30 @@ typedef enum
 } DvzCoordInterpolation;
 
 
+/* Panel coordinate projections applied after the per-axis scales (2D panels only). */
+typedef enum
+{
+    /* No projection: the identity Cartesian chain. */
+    DVZ_COORD_TRANSFORM_NONE = 0,
+    /* Polar: X is the angle in radians, Y the radius; Matplotlib PolarTransform. */
+    DVZ_COORD_TRANSFORM_POLAR = 1,
+} DvzCoordTransformKind;
+
+
+/* Draw status of one attachment through its panel's coordinate chain (DvzCoordAttachState). */
+typedef enum
+{
+    /* Drawn (always on a linear panel and for non-DATA attachments). */
+    DVZ_COORD_ATTACH_DRAWN = 0,
+    /* Not drawn: the family, coordinate space or interpolation cannot draw on this panel. */
+    DVZ_COORD_ATTACH_UNSUPPORTED = 1,
+    /* Not drawn: the tessellated geometry exceeds the derived-vertex budget or buffer cap. */
+    DVZ_COORD_ATTACH_BUDGET_EXCEEDED = 2,
+    /* Supported, but no frame has built its geometry for the current view yet. */
+    DVZ_COORD_ATTACH_PENDING = 3,
+} DvzCoordAttachStatus;
+
+
 /* Coordinate spaces for explicit panel point conversions. */
 typedef enum
 {
@@ -815,6 +839,16 @@ typedef enum
     DVZ_AXES3D_PART_GRID = 0x02, /**< Grid lines on the two far panes that hold this axis. */
     DVZ_AXES3D_PART_PANE = 0x04, /**< The far pane normal to this axis. */
 } DvzAxes3DPart;
+
+
+
+/** Gestures of the polar axes navigation, as a bit mask. */
+typedef enum
+{
+    DVZ_POLAR_NAV_ZOOM = 0x01,        /**< Right-drag and wheel zoom about the pole. */
+    DVZ_POLAR_NAV_ROTATE = 0x02,      /**< Left-drag outside the radius labels rotates. */
+    DVZ_POLAR_NAV_RLABEL_DRAG = 0x04, /**< Left-drag on the radius labels moves them. */
+} DvzPolarNavigation;
 
 
 

@@ -7,7 +7,12 @@ layout(location = 0) in vec4 fragColor;
 layout(location = 1) in vec3 fragCue;
 layout(location = 0) out vec4 outColor;
 
-void main() {
+#include "polar_clip.glsl"
+
+void main()
+{
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl).
+    DVZ_POLAR_CLIP_FRAGMENT();
     vec4 linearColor = semanticColorToLinear(fragColor);
     outColor = vec4(applyDepthCue(linearColor.rgb, fragCue), sceneOpaqueAlpha(linearColor.a));
 #ifdef DVZ_SURFACE_DEPTH_OUTPUT

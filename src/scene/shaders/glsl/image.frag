@@ -10,6 +10,8 @@
 layout(location = 0) in vec2 fragUV;
 layout(location = 0) out vec4 outColor;
 
+#include "polar_clip.glsl"
+
 void main()
 {
     vec4 texel = textureParams.params.y > 0.5 ? hanningResample(fragUV)
@@ -19,4 +21,6 @@ void main()
 #ifdef DVZ_SCENE_OCCLUSION
     applySceneOcclusion(outColor);
 #endif
+    // Polar clip variants: after the implicit-derivative sample (polar_clip.glsl).
+    DVZ_POLAR_CLIP_FRAGMENT();
 }

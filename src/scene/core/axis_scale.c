@@ -33,6 +33,7 @@
 #include "_scene.h"
 #include "annotation/axis_internal.h"
 #include "core/axis_scale_internal.h"
+#include "core/coord_transform_internal.h"
 #include "core/scene_notify_internal.h"
 #include "datoviz/scene.h"
 
@@ -479,8 +480,8 @@ _attach_axis_scale(const DvzPanel* panel, const DvzPanelAttach* attach, DvzDim d
  *
  * The signature hashes the scales of the bound X and Y domains. An unresolved binding gets a
  * signature that never equals a resolved one, so it can never reuse another binding's variant.
- * Projection and tessellation terms join here when projections exist; interpolation has no
- * effect on Cartesian panels and stays out, so CHORD and DATA attachments share variants.
+ * A projected panel adds its resolved projection (ARCH-XFORM-1). Interpolation has no effect on
+ * Cartesian panels and stays out, so CHORD and DATA attachments share variants there.
  *
  * @param panel the panel
  * @param attach the attachment
@@ -496,8 +497,27 @@ uint64_t _attach_coord_signature(const DvzPanel* panel, const DvzPanelAttach* at
         uint64_t h = _axis_scale_hash(UINT64_C(1469598103934665603), ids, sizeof(ids));
         return h != 0 ? h : 1;
     }
-    return _axis_scale_pair_signature(
-        _attach_axis_scale(panel, attach, DVZ_DIM_X), _attach_axis_scale(panel, attach, DVZ_DIM_Y));
+    const uint64_t scales = _axis_scale_pair_signature(
+        _attach_axis_scale(panel, attach, DVZ_DIM_X),
+        _attach_axis_scale(panel, attach, DVZ_DIM_Y));
+    if (!_panel_projected(panel))
+        return scales;
+    // A projected panel hashes its resolved projection too: r_origin and the radius scale change
+    // the projected rows; theta offset and direction live in the affine fit and stay out.
+    DvzCoordProjection proj = {0};
+    if (!_panel_projection_resolve(panel, &proj))
+        proj.rho0 = NAN;
+    uint64_t h = _coord_projection_signature(scales, &proj);
+    // Rule 4b: a tessellated (DATA-interpolated) attachment also keys on the zoom bucket, so a
+    // bucket change rebuilds it; CHORD attachments and anchors keep one variant for all zooms.
+    if (_attach_coord_tessellates(panel, attach))
+    {
+        int32_t bucket = INT32_MIN;
+        (void)_panel_coord_bucket(panel, &bucket, NULL);
+        const int32_t ids[2] = {(int32_t)0x7E55u, bucket};
+        h = _axis_scale_hash(h, ids, sizeof(ids));
+    }
+    return h != 0 ? h : 1;
 }
 
 
@@ -789,6 +809,12 @@ bool _axis_scale_link_compatible(
     DvzPanel* b = _axis_scale_controller_panel(scene, target);
     if (a == NULL || b == NULL || a == b)
         return true;
+    if (_panel_projected(a) || _panel_projected(b))
+    {
+        log_error("controller link refused: a panel with a coordinate projection cannot be linked "
+                  "(v1)");
+        return false;
+    }
     const DvzControllerLink probe = {.components = components, .active = true};
     const DvzAxisScaleDesc linear = dvz_axis_scale_desc();
     const DvzDim dims[2] = {DVZ_DIM_X, DVZ_DIM_Y};
@@ -857,6 +883,17 @@ _axis_scale_link_group(DvzPanel* panel, DvzDim dim, DvzPanel** out, uint32_t cap
 
 
 
+bool _panel_has_controller_links(DvzPanel* panel)
+{
+    if (panel == NULL)
+        return false;
+    DvzPanel* group[2] = {0};
+    return _axis_scale_link_group(panel, DVZ_DIM_X, group, 2) > 1 ||
+           _axis_scale_link_group(panel, DVZ_DIM_Y, group, 2) > 1;
+}
+
+
+
 /**
  * Store a canonical scale on one panel dimension and invalidate what depends on it.
  *
@@ -913,6 +950,8 @@ DvzResult dvz_panel_set_scale(DvzPanel* panel, DvzDim dim, const DvzAxisScaleDes
     if (!_axis_scale_desc_validate(&scale))
         return DVZ_ERROR;
     scale = _axis_scale_canonical(&scale);
+    if (!_panel_coord_scale_valid(panel, dim, &scale))
+        return DVZ_ERROR;
 
     DvzPanel* group[DVZ_SCENE_MAX_PANELS * DVZ_SCENE_MAX_FIGURES] = {0};
     uint32_t count = _axis_scale_link_group(

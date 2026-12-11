@@ -28,6 +28,7 @@
 #include "annotation/text_visual_bridge.h"
 #include "axis_internal.h"
 #include "core/axis_scale_internal.h"
+#include "core/coord_transform_internal.h"
 #include "core/generated_visual_policy.h"
 #include "core/scene_notify_internal.h"
 #include "datoviz/scene.h"
@@ -538,17 +539,38 @@ float _axis_scaled_data_to_visual(
 /*  Functions                                                                                    */
 /*************************************************************************************************/
 
-static int _panel_set_domain(DvzPanel* panel, DvzDim dim, double min, double max, bool clear_fit)
+/**
+ * Return whether dvz_panel_set_domain() would accept a domain, without changing the panel.
+ *
+ * Each dimension is checked on its own (finite and non-empty, the scale and the projection,
+ * including the POLAR r_origin guard), so two dimensions can be validated before either is set.
+ *
+ * @param panel the panel
+ * @param dim axis dimension
+ * @param min data minimum
+ * @param max data maximum
+ * @return whether the domain is accepted
+ */
+bool _panel_domain_settable(DvzPanel* panel, DvzDim dim, double min, double max)
 {
     DvzAxis* axis = _panel_axis_slot(panel, dim);
     if (axis == NULL || !isfinite(min) || !isfinite(max) || fabs(max - min) <= AXIS_EPS)
-        return -1;
+        return false;
     // A log axis domain must be positive (Matplotlib ignores non-positive log limits).
     if (!_panel_scale_domain_valid(panel, dim, min, max))
     {
         log_error("a log axis domain needs positive endpoints");
-        return -1;
+        return false;
     }
+    return _panel_coord_domain_valid(panel, dim, min, max);
+}
+
+
+static int _panel_set_domain(DvzPanel* panel, DvzDim dim, double min, double max, bool clear_fit)
+{
+    DvzAxis* axis = _panel_axis_slot(panel, dim);
+    if (!_panel_domain_settable(panel, dim, min, max))
+        return -1;
     (void)clear_fit;
     if (dim == DVZ_DIM_X)
     {
@@ -601,6 +623,9 @@ bool dvz_panel_visible_domain(DvzPanel* panel, DvzDim dim, double* out_min, doub
     DvzAxis* axis = _panel_axis_slot(panel, dim);
     if (axis == NULL || out_min == NULL || out_max == NULL)
         return false;
+    // A projected panel has no per-axis visible interval: the view is a rotated sector.
+    if (_panel_projected(panel))
+        return false;
     _axis_init(axis, panel, dim);
     return _axis_visible_domain(axis, out_min, out_max);
 }
@@ -623,6 +648,9 @@ DvzAxis* dvz_panel_axis(DvzPanel* panel, DvzDim dim)
         log_error("dvz_panel_axis: the panel has 3D axes; a panel has 2D or 3D axes, not both");
         return NULL;
     }
+    // A-7: on a projected panel the Cartesian axis is kept and styleable but not drawn; it
+    // draws again once the projection is cleared.
+    const bool projected = _panel_projected(panel);
     _axis_init(axis, panel, dim);
     if (axis->visual == NULL)
     {
@@ -638,6 +666,15 @@ DvzAxis* dvz_panel_axis(DvzPanel* panel, DvzDim dim)
     }
     if (!_axis_ensure_mark_visuals(axis))
         return NULL;
+    if (projected)
+    {
+        panel->coord_axes_saved[dim] = true;
+        axis->enabled = false;
+        _axis_hide_guides(axis);
+        _axis_hide_text(axis);
+        _axis_mark_dirty(axis);
+        return axis;
+    }
     axis->enabled = true;
     _axis_mark_dirty(axis);
     return axis;
@@ -737,6 +774,13 @@ DvzResult dvz_axis_set_visible(DvzAxis* axis, bool visible)
 {
     if (axis == NULL)
         return DVZ_ERROR;
+    // While the panel is projected its Cartesian axes stay hidden; the request is kept and
+    // applied when the projection is cleared (A-7).
+    if (_panel_projected(axis->panel) && &axis->panel->axes[(uint32_t)axis->dim] == axis)
+    {
+        axis->panel->coord_axes_saved[(uint32_t)axis->dim] = visible;
+        return DVZ_OK;
+    }
     axis->enabled = visible;
     if (!visible)
         _axis_hide_guides(axis);

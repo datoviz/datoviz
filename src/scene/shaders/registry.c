@@ -241,6 +241,8 @@ const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bool frag
         return fragment ? "image_frag" : "image_pixel_vert";
     case DVZ_SCENE_BUILTIN_SHADER_IMAGE_SCALED:
         return fragment ? "image_scaled_frag" : "image_scaled_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_IMAGE_PROJECTED:
+        return fragment ? "image_projected_frag" : "image_scaled_vert";
     case DVZ_SCENE_BUILTIN_SHADER_LABELS_SINT:
         return fragment ? "labels_sint_frag" : "image_vert";
     case DVZ_SCENE_BUILTIN_SHADER_LABELS_UINT:
@@ -466,27 +468,73 @@ static bool _shader_preprocess_into(
  * @param depth include recursion depth
  * @return whether preprocessing succeeded
  */
+/* Polar clip WGSL lines (polar_clip.wgsl): `//#polar ` lines are code in polar fragment variants,
+ * `//#polar-decl ` lines also need a shader without common.wgsl; both are removed otherwise. */
+#define DVZ_WGSL_POLAR_PREFIX      "//#polar "
+#define DVZ_WGSL_POLAR_DECL_PREFIX "//#polar-decl "
+/* `//#polar-include "name"` includes a file in polar variants only. The build-time embedding
+ * expands `#include "..."` tokens anywhere in a line, so the polar form avoids that token. */
+#define DVZ_WGSL_POLAR_INCLUDE_PREFIX "//#polar-include \""
+
+typedef struct
+{
+    bool polar_clip;
+    bool common_included;
+} DvzWgslPreprocess;
+
+
 static bool _shader_wgsl_preprocess_into(
-    char** dst, size_t* len, size_t* cap, const char* wgsl, uint32_t depth)
+    char** dst, size_t* len, size_t* cap, const char* wgsl, uint32_t depth, DvzWgslPreprocess* pp)
 {
     ANN(dst);
     ANN(len);
     ANN(cap);
     ANN(wgsl);
+    ANN(pp);
     if (depth > 8)
         return false;
+    const size_t polar_len = strlen(DVZ_WGSL_POLAR_PREFIX);
+    const size_t decl_len = strlen(DVZ_WGSL_POLAR_DECL_PREFIX);
+    const size_t include_len = strlen(DVZ_WGSL_POLAR_INCLUDE_PREFIX);
 
     const char* cursor = wgsl;
     while (*cursor != '\0')
     {
         const char* line_end = strchr(cursor, '\n');
         size_t line_len = line_end != NULL ? (size_t)(line_end - cursor + 1) : strlen(cursor);
+        const char* line = cursor;
+        size_t length = line_len;
+        cursor += line_len;
 
-        if (strncmp(cursor, "#include \"", 10) == 0)
+        // Polar lines: removed from the other variants, so their source is unchanged.
+        bool polar_include = false;
+        if (length >= include_len &&
+            strncmp(line, DVZ_WGSL_POLAR_INCLUDE_PREFIX, include_len) == 0)
         {
-            const char* name_start = cursor + 10;
+            if (!pp->polar_clip)
+                continue;
+            polar_include = true;
+        }
+        if (length >= decl_len && strncmp(line, DVZ_WGSL_POLAR_DECL_PREFIX, decl_len) == 0)
+        {
+            if (pp->polar_clip && !pp->common_included &&
+                !_shader_builder_append(dst, len, cap, line + decl_len, length - decl_len))
+                return false;
+            continue;
+        }
+        if (length >= polar_len && strncmp(line, DVZ_WGSL_POLAR_PREFIX, polar_len) == 0)
+        {
+            if (!pp->polar_clip)
+                continue;
+            line += polar_len;
+            length -= polar_len;
+        }
+
+        if (polar_include || strncmp(line, "#include \"", 10) == 0)
+        {
+            const char* name_start = polar_include ? line + include_len : line + 10;
             const char* name_end = strchr(name_start, '"');
-            if (name_end == NULL || (line_end != NULL && name_end > line_end))
+            if (name_end == NULL || name_end >= line + length)
                 return false;
             char include_name[128] = {0};
             size_t name_len = (size_t)(name_end - name_start);
@@ -496,15 +544,13 @@ static bool _shader_wgsl_preprocess_into(
             const char* include_source = _shader_wgsl_include_source(include_name);
             if (include_source == NULL)
                 return false;
-            if (!_shader_wgsl_preprocess_into(dst, len, cap, include_source, depth + 1))
+            if (strcmp(include_name, "common.wgsl") == 0)
+                pp->common_included = true;
+            if (!_shader_wgsl_preprocess_into(dst, len, cap, include_source, depth + 1, pp))
                 return false;
         }
-        else
-        {
-            if (!_shader_builder_append(dst, len, cap, cursor, line_len))
-                return false;
-        }
-        cursor += line_len;
+        else if (!_shader_builder_append(dst, len, cap, line, length))
+            return false;
     }
     return true;
 }
@@ -544,7 +590,8 @@ char* _shader_glsl_variant(const char* glsl, const char* defines)
  * @param opaque_alpha_one whether OPAQUE/MASK authored alpha is written as 1 (transparent output)
  * @return owned preprocessed source, or NULL on failure
  */
-static char* _shader_wgsl_variant(const char* wgsl, bool legacy_srgb_blend, bool opaque_alpha_one)
+static char* _shader_wgsl_variant(
+    const char* wgsl, bool legacy_srgb_blend, bool opaque_alpha_one, bool polar_clip)
 {
     if (wgsl == NULL)
         return NULL;
@@ -561,7 +608,8 @@ static char* _shader_wgsl_variant(const char* wgsl, bool legacy_srgb_blend, bool
         dvz_free(out);
         return NULL;
     }
-    if (!_shader_wgsl_preprocess_into(&out, &len, &cap, wgsl, 0))
+    DvzWgslPreprocess pp = {.polar_clip = polar_clip};
+    if (!_shader_wgsl_preprocess_into(&out, &len, &cap, wgsl, 0, &pp))
     {
         dvz_free(out);
         return NULL;
@@ -686,15 +734,37 @@ bool _emit_shader_variant(
     DvzDrp2CommandStream* stream, uint64_t id, const char* stage, const char* wgsl,
     const char* glsl, const DvzFramePlanEmitConfig* cfg, bool opaque_alpha_one)
 {
+    return _emit_shader_variant_polar(stream, id, stage, wgsl, glsl, cfg, opaque_alpha_one, false);
+}
+
+
+
+/**
+ * Emit a shader module command with the configured source format, alpha and polar-clip variant.
+ *
+ * @param stream the DRP2 stream
+ * @param id the shader id
+ * @param stage the shader stage
+ * @param wgsl the WGSL shader source
+ * @param glsl the GLSL shader source
+ * @param cfg the emission config
+ * @param opaque_alpha_one whether OPAQUE/MASK authored alpha is written as 1
+ * @param polar_clip whether the fragment discards outside the polar drawn sector
+ * @return whether the command was appended
+ */
+bool _emit_shader_variant_polar(
+    DvzDrp2CommandStream* stream, uint64_t id, const char* stage, const char* wgsl,
+    const char* glsl, const DvzFramePlanEmitConfig* cfg, bool opaque_alpha_one, bool polar_clip)
+{
     bool legacy = cfg != NULL && cfg->color_pipeline == DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND;
     if (cfg != NULL && cfg->shader_format == DVZ_SCENE_SHADER_FORMAT_GLSL)
     {
-        const char* defines =
-            legacy ? (opaque_alpha_one
-                          ? "#define DVZ_LEGACY_SRGB_BLEND 1\n#define DVZ_OPAQUE_ALPHA_ONE 1\n"
-                          : "#define DVZ_LEGACY_SRGB_BLEND 1\n")
-                   : (opaque_alpha_one ? "#define DVZ_OPAQUE_ALPHA_ONE 1\n" : NULL);
-        char* glsl_variant = _shader_glsl_variant(glsl, defines);
+        char defines[160] = {0};
+        dvz_snprintf(
+            defines, sizeof(defines), "%s%s%s", legacy ? "#define DVZ_LEGACY_SRGB_BLEND 1\n" : "",
+            opaque_alpha_one ? "#define DVZ_OPAQUE_ALPHA_ONE 1\n" : "",
+            polar_clip ? "#define DVZ_POLAR_CLIP 1\n" : "");
+        char* glsl_variant = _shader_glsl_variant(glsl, defines[0] != '\0' ? defines : NULL);
         if (glsl != NULL && glsl_variant == NULL)
             return false;
         bool ok = dvz_drp2_stream_create_shader_module_format(
@@ -703,7 +773,7 @@ bool _emit_shader_variant(
         return ok;
     }
 
-    char* wgsl_variant = _shader_wgsl_variant(wgsl, legacy, opaque_alpha_one);
+    char* wgsl_variant = _shader_wgsl_variant(wgsl, legacy, opaque_alpha_one, polar_clip);
     if (wgsl != NULL && wgsl_variant == NULL)
         return false;
     bool ok = dvz_drp2_stream_create_shader_module_format(
@@ -753,22 +823,49 @@ bool _emit_shader_spirv_variant(
     DvzDrp2CommandStream* stream, uint64_t id, const char* stage, const char* spirv_key,
     const char* glsl, const DvzFramePlanEmitConfig* cfg, bool opaque_alpha_one)
 {
+    return _emit_shader_spirv_variant_polar(
+        stream, id, stage, spirv_key, glsl, cfg, opaque_alpha_one, false);
+}
+
+
+
+/**
+ * Emit a shader variant using precompiled SPIR-V, with the polar-clip variant.
+ *
+ * Variant resource keys append `_legacy`, `_polar` and then `_alpha1` to the base key, matching
+ * the `.legacy`, `.polar` and `.alpha1` SPIR-V files generated at build time.
+ *
+ * @param stream the DRP2 stream
+ * @param id the shader id
+ * @param stage the shader stage
+ * @param spirv_key the embedded SPIR-V resource key
+ * @param glsl the GLSL fallback source
+ * @param cfg the emission config
+ * @param opaque_alpha_one whether OPAQUE/MASK authored alpha is written as 1
+ * @param polar_clip whether the fragment discards outside the polar drawn sector
+ * @return whether the command was appended
+ */
+bool _emit_shader_spirv_variant_polar(
+    DvzDrp2CommandStream* stream, uint64_t id, const char* stage, const char* spirv_key,
+    const char* glsl, const DvzFramePlanEmitConfig* cfg, bool opaque_alpha_one, bool polar_clip)
+{
     bool legacy = cfg != NULL && cfg->shader_format == DVZ_SCENE_SHADER_FORMAT_GLSL &&
                   cfg->color_pipeline == DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND;
-    bool variant = legacy || opaque_alpha_one;
+    bool variant = legacy || opaque_alpha_one || polar_clip;
 #if DVZ_HAS_PRECOMPILED_SHADERS
     char variant_key[128] = {0};
     const char* resource_key = spirv_key;
     if (variant)
     {
         int n = dvz_snprintf(
-            variant_key, sizeof(variant_key), "%s%s%s", spirv_key, legacy ? "_legacy" : "",
-            opaque_alpha_one ? "_alpha1" : "");
+            variant_key, sizeof(variant_key), "%s%s%s%s", spirv_key, legacy ? "_legacy" : "",
+            polar_clip ? "_polar" : "", opaque_alpha_one ? "_alpha1" : "");
         if (n < 0 || (size_t)n >= sizeof(variant_key))
         {
             log_warn("precompiled built-in shader key '%s' (%s, variant) is too long; "
                      "falling back to runtime GLSL compilation", spirv_key, stage);
-            return _emit_shader_variant(stream, id, stage, NULL, glsl, cfg, opaque_alpha_one);
+            return _emit_shader_variant_polar(
+                stream, id, stage, NULL, glsl, cfg, opaque_alpha_one, polar_clip);
         }
         resource_key = variant_key;
     }
@@ -784,7 +881,8 @@ bool _emit_shader_spirv_variant(
     (void)spirv_key;
 #endif
     if (variant)
-        return _emit_shader_variant(stream, id, stage, NULL, glsl, cfg, opaque_alpha_one);
+        return _emit_shader_variant_polar(
+            stream, id, stage, NULL, glsl, cfg, opaque_alpha_one, polar_clip);
     return dvz_drp2_stream_create_shader_module_format(stream, id, stage, "glsl", glsl);
 }
 
@@ -803,6 +901,46 @@ const char* _builtin_shader_glsl(DvzSceneBuiltinShader shader, bool fragment)
     if (key == NULL)
         return NULL;
     return _resource_glsl(key);
+}
+
+
+
+/**
+ * Return whether a built-in fragment carries the polar clip hook (polar_clip.glsl/.wgsl).
+ *
+ * The 2D color fragments test the drawn annular sector of a POLAR panel in their DVZ_POLAR_CLIP
+ * variant, including the lit, fragment-clip, depth-cue and WBOIT variants that 2D DATA draws can
+ * select. Keep this list in sync with DVZ_POLAR_CLIP_FRAGMENTS in CMakeLists.txt. Other built-in
+ * fragments (volumes, meshes, splats, 3D) have no polar variant: their DATA draws on a POLAR panel
+ * are refused rather than drawn unclipped.
+ *
+ * @param shader the built-in shader whose fragment stage is drawn
+ * @return whether the fragment has a polar clip variant
+ */
+bool _scene_builtin_shader_polar_clip(DvzSceneBuiltinShader shader)
+{
+    static const char* const keys[] = {
+        "path_frag",       "path_dash_frag",        "path_envelope_frag",
+        "segment_frag",    "point_frag",            "point_style_frag",
+        "point_item_state_frag", "pixel_frag",      "pixel_item_state_frag",
+        "marker_frag",     "marker_bitmap_frag",    "marker_distance_frag",
+        "marker_item_state_frag", "glyph_frag",     "image_frag",
+        "image_scaled_frag", "image_projected_frag", "primitive_frag",
+        "primitive_clip_frag", "primitive_lit_frag", "primitive_lit_clip_frag",
+        "wboit_accum_frag", "wboit_accum_clip_frag", "wboit_accum_lit_frag",
+        "wboit_accum_lit_clip_frag", "point_cue_frag", "pixel_cue_frag",
+        "point_cue_style_frag", "point_wboit_frag", "point_style_wboit_frag",
+        "point_cue_wboit_frag", "point_cue_style_wboit_frag",
+    };
+    const char* key = _builtin_shader_resource_key(shader, true);
+    if (key == NULL)
+        return false;
+    for (uint32_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+    {
+        if (strcmp(key, keys[i]) == 0)
+            return true;
+    }
+    return false;
 }
 
 
@@ -859,6 +997,7 @@ bool _scene_builtin_shader_alpha_coverage_contract(DvzSceneBuiltinShader shader)
     case DVZ_SCENE_BUILTIN_SHADER_IMAGE:
     case DVZ_SCENE_BUILTIN_SHADER_IMAGE_PIXEL:
     case DVZ_SCENE_BUILTIN_SHADER_IMAGE_SCALED:
+    case DVZ_SCENE_BUILTIN_SHADER_IMAGE_PROJECTED:
     case DVZ_SCENE_BUILTIN_SHADER_LABELS_SINT:
     case DVZ_SCENE_BUILTIN_SHADER_LABELS_UINT:
     case DVZ_SCENE_BUILTIN_SHADER_GLYPH:

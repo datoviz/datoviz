@@ -21,6 +21,7 @@
 #include <stdint.h>
 
 #include "_scene.h"
+#include "core/coord_transform_internal.h"
 #include "frame_plan/frame_plan.h"
 
 
@@ -73,7 +74,14 @@ bool _scene_scale_stage_variant_info(
     const DvzVisual* visual, uint32_t index, uint64_t* out_signature, uint64_t* out_stamp,
     bool* out_unsupported);
 
+bool _scene_scale_stage_tess_report(
+    const DvzVisual* visual, uint64_t signature, DvzCoordTessReport* out);
+
 bool _scene_scale_stage_coord_supported(
     const DvzPanel* panel, const DvzPanelAttach* attach, const DvzVisual* visual);
 
 bool _scene_scale_stage_attach_supported(const DvzVisual* visual);
+
+uint32_t _scene_scale_stage_attach_state(
+    const DvzPanel* panel, const DvzPanelAttach* attach, const DvzVisual* visual,
+    DvzCoordTessReport* out_report);

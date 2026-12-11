@@ -1290,6 +1290,57 @@ static int test_axes2_projection_orders(TstContext* suite, const TstCase* item)
 }
 
 
+
+/* AXES-2 and POLAR are mutually exclusive in both orders, atomically: a panel with an extra axis
+ * refuses the projection (still unprojected, extra axis kept), and a POLAR panel refuses extra axes
+ * and side changes (no extra axis, sides unchanged). */
+static int test_axes2_polar_orders(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzCoordTransformDesc polar = dvz_coord_transform_desc();
+    polar.kind = DVZ_COORD_TRANSFORM_POLAR;
+    polar.params[2] = NAN;
+    for (uint32_t k = 0; k < 2; k++)
+    {
+        DvzFigure* figure = dvz_figure(scene, AX2_W, AX2_H, 0);
+        DvzPanel* panel = _ax2_axes_panel(figure, NULL);
+        AT(panel != NULL);
+        if (k == 0)
+        {
+            AT(_ax2_twin(panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT) != NULL);
+        }
+        else
+        {
+            const DvzAxisConvertDesc c = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 2.0, 0.0);
+            AT(_ax2_secondary(panel, DVZ_DIM_X, &c) != NULL);
+        }
+        AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_set_coord_transform(panel, &polar) != DVZ_OK);
+        AT(panel->coord_transform.kind == DVZ_COORD_TRANSFORM_NONE);
+        AT(panel->extra_axes[k == 0 ? DVZ_DIM_Y : DVZ_DIM_X] != NULL);
+        AT(panel->axes[DVZ_DIM_X].enabled && panel->axes[DVZ_DIM_Y].enabled);
+    }
+    // The other order: a POLAR panel refuses twins, secondaries and 2D side changes.
+    DvzFigure* f2 = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* p2 = dvz_panel_full(f2);
+    AT(dvz_panel_set_domain(p2, DVZ_DIM_X, 0.0, 6.0) == DVZ_OK);
+    AT(dvz_panel_set_domain(p2, DVZ_DIM_Y, 0.0, 1.0) == DVZ_OK);
+    AT(dvz_panel_set_coord_transform(p2, &polar) == DVZ_OK);
+    AT_EXPECTED_ERROR_STRICT(suite, _ax2_twin(p2, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT) == NULL);
+    const DvzAxisConvertDesc c2 = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 2.0, 0.0);
+    AT_EXPECTED_ERROR_STRICT(suite, _ax2_secondary(p2, DVZ_DIM_X, &c2) == NULL);
+    const DvzAxisSide side_before = p2->axes[DVZ_DIM_X].side;
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_axis_set_side(dvz_panel_axis(p2, DVZ_DIM_X), DVZ_AXIS_SIDE_TOP) != DVZ_OK);
+    AT(p2->axes[DVZ_DIM_X].side == side_before);
+    AT(p2->extra_axes[DVZ_DIM_X] == NULL && p2->extra_axes[DVZ_DIM_Y] == NULL);
+    // Clearing the projection makes the panel 2D again: a twin is accepted.
+    AT(dvz_panel_set_coord_transform(p2, NULL) == DVZ_OK);
+    AT(_ax2_twin(p2, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT) != NULL);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
 /* Frame-snapshot tick-label records carry the value of their own tick (AX2-08): on x in
  * [0.02, 1] the first ticks fall outside the plot, so text index and tick index differ. Covers
  * the primary X and Y guides and a 1/x secondary. */
@@ -2711,6 +2762,7 @@ int test_scene_axes_twin(TstSuite* suite)
     TST_CASE(test_axes2_reciprocal_zero);
     TST_CASE(test_axes2_secondary_log_parent);
     TST_CASE(test_axes2_projection_orders);
+    TST_CASE(test_axes2_polar_orders);
     TST_CASE(test_axes2_tick_label_values);
     TST_CASE(test_axes2_add_order);
     TST_CASE(test_axes2_guide_identity);

@@ -31,6 +31,12 @@ layout(set = 0, binding = 0) uniform MVP {
 
 layout(set = 0, binding = 1) uniform Viewport {
     vec4 rect;
+#ifdef DVZ_POLAR_CLIP
+    /* Polar clip fragment variants: see polar_clip.glsl. */
+    vec4 polarAffine;
+    vec4 polarOffset;
+    vec4 polarSector;
+#endif
 } viewport;
 
 vec4 sceneClipToDeviceClip(vec4 sceneClip)

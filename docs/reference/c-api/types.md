@@ -126,7 +126,11 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzControllerLinkMode`](scene.md#type-dvzcontrollerlinkmode) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzControllerMode`](scene.md#type-dvzcontrollermode) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzControllerType`](scene.md#type-dvzcontrollertype) | enum | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzCoordAttachState`](scene.md#type-dvzcoordattachstate) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzCoordAttachStatus`](scene.md#type-dvzcoordattachstatus) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzCoordInterpolation`](scene.md#type-dvzcoordinterpolation) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzCoordTransformDesc`](scene.md#type-dvzcoordtransformdesc) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzCoordTransformKind`](scene.md#type-dvzcoordtransformkind) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzCullMode`](drp2.md#type-dvzcullmode) | enum | DRP2 API | `include/datoviz/render_types.h` |
 | [`DvzDataDomain`](scene.md#type-dvzdatadomain) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzDateTimeBuiltin`](scene.md#type-dvzdatetimebuiltin) | enum | Scene API | `include/datoviz/scene/types.h` |
@@ -422,6 +426,9 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzPointerGestureHandler`](app.md#type-dvzpointergesturehandler) | typedef | App, Window, And I/O API | `include/datoviz/input/pointer.h` |
 | [`DvzPointerState`](app.md#type-dvzpointerstate) | enum | App, Window, And I/O API | `include/datoviz/input/enums.h` |
 | [`DvzPointerWheelEvent`](app.md#type-dvzpointerwheelevent) | record | App, Window, And I/O API | `include/datoviz/input/pointer.h` |
+| [`DvzPolarAxes`](scene.md#type-dvzpolaraxes) | typedef | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzPolarAxesState`](scene.md#type-dvzpolaraxesstate) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzPolarNavigation`](scene.md#type-dvzpolarnavigation) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzPolygon`](visuals.md#type-dvzpolygon) | typedef | Visuals And Composites API | `include/datoviz/scene/types.h` |
 | [`DvzPolygonDesc`](visuals.md#type-dvzpolygondesc) | record | Visuals And Composites API | `include/datoviz/geom/types.h` |
 | [`DvzPolygonMode`](runtime-vulkan.md#type-dvzpolygonmode) | enum | Vulkan Foundation API | `include/datoviz/vk/enums.h` |

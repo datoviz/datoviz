@@ -37,6 +37,8 @@ float axisUV(vec4 warp, float s, float d0, float d1, float u0, float u1, float l
     return mix(u0, u1, t);
 }
 
+#include "polar_clip.glsl"
+
 void main()
 {
     vec2 uv = vec2(
@@ -51,4 +53,6 @@ void main()
 #ifdef DVZ_SCENE_OCCLUSION
     applySceneOcclusion(outColor);
 #endif
+    // Polar clip variants: after the implicit-derivative sample (polar_clip.glsl).
+    DVZ_POLAR_CLIP_FRAGMENT();
 }

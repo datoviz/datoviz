@@ -302,6 +302,14 @@ void _panel_scale_domain(
  */
 bool _panel_scale_domain_valid(const DvzPanel* panel, DvzDim dim, double min, double max);
 
+/**
+ * Return whether a panel shares a pan, zoom or extent controller link with another panel.
+ *
+ * @param panel the panel
+ * @return whether the panel is linked
+ */
+bool _panel_has_controller_links(DvzPanel* panel);
+
 bool _axis_scale_link_compatible(
     DvzScene* scene, const DvzController* source, const DvzController* target,
     uint32_t components);

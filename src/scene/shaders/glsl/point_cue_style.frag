@@ -16,8 +16,12 @@ layout(location = 0) out vec4 outColor;
 
 #include "point_style_surface.glsl"
 
+#include "polar_clip.glsl"
+
 void main()
 {
+    // Polar clip variants discard outside the drawn sector (polar_clip.glsl).
+    DVZ_POLAR_CLIP_FRAGMENT();
     vec4 color = pointStyleSurface();
     outColor = vec4(applyDepthCue(color.rgb, fragCue), color.a);
 #ifdef DVZ_SCENE_OCCLUSION
