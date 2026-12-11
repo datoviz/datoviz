@@ -519,6 +519,7 @@ void _scene_panel_refresh_title_reserve(DvzPanel* panel);
 
 bool _scene_panel_title_style_valid(const DvzAnnotation* title, const DvzTextStyle* style);
 
+void _scene_panel_title_anchor_offset(const DvzAnnotation* title, double* out_x, double* out_y);
 void _scene_panel_title_resolve_anchor(DvzAnnotation* title);
 
 void _scene_panel_set_legend_reserve(DvzPanel* panel, const DvzPanelReserve* reserve);
@@ -1280,6 +1281,8 @@ struct DvzText
     double visual_data_probe[4];
     bool visual_data_probe_set;
     bool visual_panel_rect_set;
+    // Screen scale (device x user) the retained glyphs were realized at.
+    float visual_screen_scale;
 };
 
 
@@ -1376,6 +1379,8 @@ struct DvzAnnotation
     double visual_data_probe[4];
     bool visual_data_probe_set;
     bool visual_panel_rect_set;
+    // Screen scale (device x user) the retained glyphs were realized at.
+    float visual_screen_scale;
     float title_reserve_px;
     float title_gap_px;
     bool title_visible;

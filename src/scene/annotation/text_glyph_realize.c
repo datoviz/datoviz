@@ -652,8 +652,15 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
         return true;
     const char* string = text->legacy_string != NULL ? text->legacy_string : "";
     float default_size_px = text->scene->font_defaults.text_size_px;
-    DvzTextAtlasBackend backend =
-        _text_renderer_backend(text->style.renderer, &text->style, default_size_px);
+    // Glyphs are laid out in physical pixels: the logical size and pixel offsets are scaled once
+    // by the screen scale (device x user), like axis text and batched text. Anchors stay logical.
+    float screen_scale = _scene_screen_scale(figure);
+    if (!(screen_scale > 0.0f) || !isfinite(screen_scale))
+        screen_scale = 1.0f;
+    float user_scale = _scene_scale_or_one(figure->user_scale);
+    DvzTextStyle style = text->style;
+    style.size_px = _text_style_size_px(&text->style, default_size_px) * screen_scale;
+    DvzTextAtlasBackend backend = _text_renderer_backend(style.renderer, &style, default_size_px);
     bool use_builtin = backend == DVZ_TEXT_ATLAS_BACKEND_BUILTIN_BITMAP;
     bool screen_placement = text->placement.mode == DVZ_TEXT_PLACEMENT_SCREEN;
     const bool data_unclipped = _text_data_no_plot_clip(text);
@@ -684,16 +691,15 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
     float height = 0.0f;
     if (!use_builtin)
     {
-        DvzFont* font = _text_sdf_font(text->scene, &text->style);
-        DvzTextAtlasSpec spec =
-            _scene_text_atlas_spec(backend, _text_style_size_px(&text->style, default_size_px));
+        DvzFont* font = _text_sdf_font(text->scene, &style);
+        DvzTextAtlasSpec spec = _scene_text_atlas_spec(backend, style.size_px);
         if (font == NULL || !_scene_text_atlas_ensure_string(font, &spec, string))
             return false;
         font_atlas = _text_font_atlas(font, &spec);
         ANN(font_atlas);
         atlas = font_atlas->field;
         atlas_generation = font_atlas->generation;
-        scale = _text_sdf_layout_scale(&text->style, font_atlas);
+        scale = _text_sdf_layout_scale(&style, font_atlas);
         _text_sdf_measure(string, font_atlas, scale, &width, &height, &visible);
         line_h = font_atlas->line_height * scale;
     }
@@ -703,7 +709,7 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
         uint32_t lines = 0;
         _text_measure_cells(string, &columns, &lines, &visible);
         atlas = _text_bitmap_atlas_field(text->scene);
-        scale = _text_bitmap_layout_scale(&text->style);
+        scale = _text_bitmap_layout_scale(&style);
         glyph_w = (float)DVZ_TEXT_BITMAP_GLYPH_WIDTH * scale;
         glyph_h = (float)DVZ_TEXT_BITMAP_GLYPH_HEIGHT * scale;
         line_h = (float)DVZ_TEXT_BITMAP_LINE_HEIGHT * scale;
@@ -727,6 +733,7 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
     if (text->visual != NULL && _visual_family_state(text->visual)->field != NULL &&
         text->visual_version == text->version &&
         text->visual_atlas_generation == atlas_generation &&
+        fabsf(text->visual_screen_scale - screen_scale) <= 1e-6f &&
         (!(screen_placement || data_unclipped) || _text_panel_rect_matches(text, &panel_rect)))
     {
         return true;
@@ -814,8 +821,8 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
     float align_x = 0;
     float align_y = 0;
     _text_placement_alignment(&text->placement, (float)width, (float)height, &align_x, &align_y);
-    align_x += text->placement.offset[0];
-    align_y += text->placement.offset[1];
+    align_x += text->placement.offset[0] * screen_scale;
+    align_y += text->placement.offset[1] * screen_scale;
 
     uint32_t column = 0;
     uint32_t row = 0;
@@ -958,22 +965,28 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
     if (ok)
     {
         dvz_visual_set_visible(text->visual, true);
-        text->metrics.advance[0] = (float)width;
+        // Metrics are figure logical pixels: physical layout over the device scale.
+        float to_logical = user_scale / screen_scale;
+        float w = (float)width * to_logical;
+        float h = (float)height * to_logical;
+        text->metrics.advance[0] = w;
         text->metrics.advance[1] = 0;
         text->metrics.ink_bounds[0] = 0;
         text->metrics.ink_bounds[1] = 0;
-        text->metrics.ink_bounds[2] = (float)width;
-        text->metrics.ink_bounds[3] = (float)height;
+        text->metrics.ink_bounds[2] = w;
+        text->metrics.ink_bounds[3] = h;
         text->metrics.layout_bounds[0] = 0;
         text->metrics.layout_bounds[1] = 0;
-        text->metrics.layout_bounds[2] = (float)width;
-        text->metrics.layout_bounds[3] = (float)height;
-        text->metrics.baseline = font_atlas != NULL ? font_atlas->ascent * scale : 7.0f * scale;
+        text->metrics.layout_bounds[2] = w;
+        text->metrics.layout_bounds[3] = h;
+        text->metrics.baseline =
+            (font_atlas != NULL ? font_atlas->ascent * scale : 7.0f * scale) * to_logical;
         text->metrics.ascender =
-            font_atlas != NULL ? font_atlas->ascent * scale : text->metrics.baseline;
+            font_atlas != NULL ? font_atlas->ascent * scale * to_logical : text->metrics.baseline;
         text->metrics.descender =
-            font_atlas != NULL ? -font_atlas->descent * scale : 1.0f * scale;
-        text->metrics.line_height = line_h;
+            (font_atlas != NULL ? -font_atlas->descent * scale : 1.0f * scale) * to_logical;
+        text->metrics.line_height = line_h * to_logical;
+        text->visual_screen_scale = screen_scale;
         text->dirty_flags = DVZ_TEXT_DIRTY_NONE;
         text->visual_version = text->version;
         text->visual_atlas_generation = atlas_generation;

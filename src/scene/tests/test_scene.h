@@ -30,6 +30,7 @@ int test_scene_polygon_paint(TstSuite* suite);
 
 int test_scene_paint_order(TstSuite* suite);
 int test_scene_grid_align(TstSuite* suite);
+int test_scene_guide_text_placement(TstSuite* suite);
 int test_scene_log_paint(TstSuite* suite);
 
 int test_scene_panzoom_arcball(TstSuite* suite);

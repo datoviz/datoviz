@@ -751,29 +751,34 @@ _snapshot_collect_panel_title(DvzPanelFrameSnapshot* snapshot, const DvzPanelTit
             columns++;
             max_columns = columns > max_columns ? columns : max_columns;
         }
+        // Realized metrics are figure pixels; the estimate scales the logical size likewise.
+        float user = _scene_scale_or_one(
+            title->panel != NULL && title->panel->figure != NULL ? title->panel->figure->user_scale
+                                                                 : 1.0f);
         if (!isfinite(width) || width <= 0.0f)
-            width = (float)max_columns * size * PANEL_FRAME_TEXT_WIDTH_FACTOR;
+            width = (float)max_columns * size * PANEL_FRAME_TEXT_WIDTH_FACTOR * user;
         if (!isfinite(height) || height <= 0.0f)
-            height = (float)lines * size * DVZ_PANEL_TITLE_LINE_SPACING;
+            height = (float)lines * size * DVZ_PANEL_TITLE_LINE_SPACING * user;
     }
     const DvzRect panel_rect = snapshot->info.panel_rect_px;
-    const DvzRect plot_rect = snapshot->info.plot_rect_px;
-    // Centred titles follow the panel centre; aligned titles follow the plot edges.
-    float anchor_x = panel_rect.x + 0.5f * panel_rect.width;
+    // Same offsets as the drawn title: centred on the plot or on one plot edge, bottom just
+    // above the plot.
+    double offset_x = 0.0, offset_y = 0.0;
+    _scene_panel_title_anchor_offset(title, &offset_x, &offset_y);
+    float anchor_x = panel_rect.x + 0.5f * panel_rect.width + (float)offset_x;
     float text_anchor_x = 0.5f;
     if (title->title_slot == DVZ_PANEL_TITLE_SLOT_LEFT)
     {
-        anchor_x = plot_rect.x;
+        anchor_x = panel_rect.x + (float)offset_x;
         text_anchor_x = 0.0f;
     }
     else if (title->title_slot == DVZ_PANEL_TITLE_SLOT_RIGHT)
     {
-        anchor_x = plot_rect.x + plot_rect.width;
+        anchor_x = panel_rect.x + panel_rect.width + (float)offset_x;
         text_anchor_x = 1.0f;
     }
-    // The resolved offset includes the band slack that keeps the title above its plot.
-    const float anchor_y = panel_rect.y + (float)title->placement.position[1];
-    DvzRect box = {anchor_x - text_anchor_x * width, anchor_y, width, height};
+    const float anchor_y = panel_rect.y + (float)offset_y;
+    DvzRect box = {anchor_x - text_anchor_x * width, anchor_y - height, width, height};
     // The title is clipped to its owning panel, including for overlong strings.
     float x0 = fmaxf(box.x, panel_rect.x);
     float y0 = fmaxf(box.y, panel_rect.y);

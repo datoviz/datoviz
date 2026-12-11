@@ -101,6 +101,7 @@ bool _scene_annotation_prepare_visual(DvzFigure* figure, DvzAnnotation* annotati
         proxy.visual_data_probe, annotation->visual_data_probe, sizeof(proxy.visual_data_probe));
     proxy.visual_data_probe_set = annotation->visual_data_probe_set;
     proxy.visual_panel_rect_set = annotation->visual_panel_rect_set;
+    proxy.visual_screen_scale = annotation->visual_screen_scale;
 
     bool ok = _text_prepare_visual(figure, &proxy);
     annotation->metrics = proxy.metrics;
@@ -113,6 +114,7 @@ bool _scene_annotation_prepare_visual(DvzFigure* figure, DvzAnnotation* annotati
         annotation->visual_data_probe, proxy.visual_data_probe, sizeof(proxy.visual_data_probe));
     annotation->visual_data_probe_set = proxy.visual_data_probe_set;
     annotation->visual_panel_rect_set = proxy.visual_panel_rect_set;
+    annotation->visual_screen_scale = proxy.visual_screen_scale;
     if (ok)
         annotation->dirty_flags = proxy.dirty_flags;
     return ok;

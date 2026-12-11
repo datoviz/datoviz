@@ -363,18 +363,18 @@ static int _ga_title_xlabel_bands(float user_scale)
     AT(nb.top_px > na.top_px + 10.0f);
     AT(na.bottom_px > nb.bottom_px + 10.0f);
     AT(ra.y - _ga_outer(a).y >= nb.top_px * user_scale - GA_EPS);
-    // The one-line title moves down by the slack, in figure pixels, and stays just above its
-    // plot: the gap between the title's own top content and the plot equals the other panel's.
+    // The one-line title has slack in the shared band; both titles still end the user-scaled
+    // gap above their plots (multi-line titles grow upward).
     float slack = (ra.y - _ga_outer(a).y) - na.top_px * user_scale;
     AT(slack > 10.0f * user_scale);
-    AT(fabs(ta->placement.position[1] - (ta->title_gap_px + slack)) < 0.01);
-    AT(fabs(tb->placement.position[1] - tb->title_gap_px) < 0.01);
+    double bottom_a = (double)(ra.y - _ga_outer(a).y) - ta->title_gap_px * user_scale;
+    double bottom_b = (double)(rb.y - _ga_outer(b).y) - tb->title_gap_px * user_scale;
+    AT(fabs(ta->placement.position[1] - bottom_a) < 0.01);
+    AT(fabs(tb->placement.position[1] - bottom_b) < 0.01);
 
     // The layout snapshot reports the titles where they are drawn.
-    AT(fabsf(_ga_snapshot_title_y(a) - (_ga_outer(a).y + (float)ta->placement.position[1])) <
-       0.01f);
-    AT(fabsf(_ga_snapshot_title_y(b) - (_ga_outer(b).y + (float)tb->placement.position[1])) <
-       0.01f);
+    AT(fabsf(_ga_snapshot_title_y(a) - (ra.y - ta->title_gap_px * user_scale)) < 0.01f);
+    AT(fabsf(_ga_snapshot_title_y(b) - (rb.y - tb->title_gap_px * user_scale)) < 0.01f);
 
     dvz_scene_destroy(scene);
     return 0;

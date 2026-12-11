@@ -243,7 +243,8 @@ In an aligned grid:
 - Guide text is clipped to its panel. An end tick label that passes a plot end adds its measured overhang to that edge's band, on interior edges too, so visible end labels on a shared edge keep the plots apart by that overhang. Matplotlib lets such labels overlap instead.
 - `dvz_panel_set_min_reserve()` sets a per-edge lower bound on the band. The band starts after the grid margin and the panel padding. To keep an explicit source margin of `m` pixels on one figure edge, set that grid margin to 0 and the minimum on the panels along that edge to `m` minus their padding. An axis with an explicit style `reserve_px` contributes exactly that value.
 - A fixed plot aspect (see [Panel Fixed Aspect Ratio](#panel-fixed-aspect-ratio)) shrinks the plot inside the space the bands leave. Its shrunk edges no longer line up with its neighbours.
-- A title moves down by the part of the top band that its own panel does not use, so it stays just above its plot.
+- A rotated Y label or offset text starts where its band expects: the edge facing the plot is one label gap past the tick labels, so the whole label stays inside the measured band.
+- A panel title sits just above its plot. Its bottom is the title gap above the plot top, or above a top colorbar or legend. A centred title is centred on the plot, and left or right titles line up with the plot's left or right edge. With a fixed aspect, the title follows the shrunk plot. The same rule applies outside aligned grids.
 
 The engine resolves an aligned grid in every emitted frame, before guide lines and spans, colorbars, legends, text and uploads:
 

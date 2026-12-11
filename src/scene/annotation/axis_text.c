@@ -347,6 +347,24 @@ static bool _axis_text_rotated(const DvzAxis* axis)
 }
 
 
+/**
+ * Return the across-axis anchor fraction of the rotated Y label and offset text.
+ *
+ * Measured (aligned) panels put the text's inner edge on the label offset, so it starts
+ * label_gap outside the measured tick-label column and ends inside the measured band. The
+ * estimated layout keeps the text centred on the offset.
+ *
+ * @param axis the Y axis
+ * @return 1 for the inner edge, 0.5 for the centre
+ */
+static float _axis_text_y_label_anchor(const DvzAxis* axis)
+{
+    ANN(axis);
+    return axis->measure_valid ? 1.0f : 0.5f;
+}
+
+
+
 static float _axis_text_label_offset(const DvzAxis* axis)
 {
     ANN(axis);
@@ -730,8 +748,8 @@ void _axis_update_text(
             px -= _axis_text_label_offset(axis);
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles,
-                label_plan.offset_label, px, py, 1.0f, 0.5f, offset_size,
-                axis->style.spine_color, AXIS_TEXT_Y_LABEL_ANGLE);
+                label_plan.offset_label, px, py, 1.0f, _axis_text_y_label_anchor(axis),
+                offset_size, axis->style.spine_color, AXIS_TEXT_Y_LABEL_ANGLE);
         }
     }
 
@@ -755,7 +773,7 @@ void _axis_update_text(
             px -= _axis_text_label_offset(axis);
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles, axis->label,
-                px, py, 0.5f, 0.5f,
+                px, py, 0.5f, _axis_text_y_label_anchor(axis),
                 _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE),
                 axis->style.spine_color, AXIS_TEXT_Y_LABEL_ANGLE);
         }

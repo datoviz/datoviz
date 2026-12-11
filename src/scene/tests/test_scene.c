@@ -48,6 +48,7 @@ int test_scene(TstSuite* suite)
     test_scene_polygon_paint(suite);
     test_scene_paint_order(suite);
     test_scene_grid_align(suite);
+    test_scene_guide_text_placement(suite);
     test_scene_log_paint(suite);
     test_scene_app(suite);
     test_scene_panel_diagnostics(suite);

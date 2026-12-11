@@ -3694,7 +3694,12 @@ int test_scene_panel_title_alignment(TstContext* suite, const TstCase* item)
     AT(snapshot != NULL);
     DvzGuideLayout layout = {0};
     AT(_test_title_guide(snapshot, dvz_panel_title_id(centre), &layout));
-    AC(layout.anchor_px[0], 400.0f, 0.001f);
+    // The centred title is centred on the plot, not on the panel with its label bands, and its
+    // bottom sits the gap above the plot.
+    AC(layout.anchor_px[0], plot.x + 0.5f * plot.width, 0.001f);
+    AC(layout.box_px.x + 0.5f * layout.box_px.width, plot.x + 0.5f * plot.width, 0.01f);
+    AC(layout.anchor_px[1], plot.y - centre->title_gap_px, 0.001f);
+    AC(layout.box_px.y + layout.box_px.height, plot.y - centre->title_gap_px, 0.01f);
     float centre_y = layout.anchor_px[1];
     AT(_test_title_guide(snapshot, dvz_panel_title_id(left), &layout));
     AC(layout.anchor_px[0], plot.x, 0.001f);

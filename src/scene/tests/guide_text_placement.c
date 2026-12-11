@@ -1,0 +1,817 @@
+/*
+ * Copyright (c) 2021 Cyrille Rossant and contributors. All rights reserved.
+ * Licensed under the MIT license. See LICENSE file in the project root for details.
+ * SPDX-License-Identifier: MIT
+ */
+
+/*************************************************************************************************/
+/*  Testing guide text placement: aligned Y labels, title scale and title placement             */
+/*************************************************************************************************/
+
+/*
+ * Regressions for the aligned Y-label band contract (the label's inner edge sits label_gap
+ * outside the measured tick-label column) and for panel titles (glyphs scaled once by device x
+ * user scale; centred on the plot; bottom just above the plot).
+ */
+
+
+
+/*************************************************************************************************/
+/*  Includes                                                                                     */
+/*************************************************************************************************/
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "_alloc.h"
+#include "_assertions.h"
+#include "_compat.h"
+#include "_log.h"
+#include "_scene.h"
+#include "annotation/prepare_internal.h"
+#include "annotation/text_internal.h"
+#include "datoviz/scene.h"
+#include "helpers.h"
+#include "test_scene.h"
+#include "testing.h"
+
+#if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
+#include "datoviz/app.h"
+#include "datoviz/canvas.h"
+#endif
+
+
+
+/*************************************************************************************************/
+/*  Constants                                                                                    */
+/*************************************************************************************************/
+
+#define GT_EPS 0.6f
+
+static const double GT_WIDE_VALUES[3] = {0.0, 0.5, 1.0};
+static const char* const GT_WIDE_LABELS[3] = {"-123456789.25", "-123456789.50", "-123456789.75"};
+
+
+
+/*************************************************************************************************/
+/*  Helpers                                                                                      */
+/*************************************************************************************************/
+
+/**
+ * Run the layout part of one frame twice: grid solve, axes (measured bands), text.
+ *
+ * @param figure the figure
+ */
+static void _gt_frame(DvzFigure* figure)
+{
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        (void)_scene_figure_resolve_layouts(figure);
+        _scene_prepare_axis_visuals(figure);
+        _scene_prepare_text_visuals(figure);
+    }
+}
+
+
+
+/**
+ * Return one panel's plot rectangle in figure logical pixels.
+ *
+ * @param panel the panel
+ * @return plot rectangle
+ */
+static DvzRect _gt_plot(DvzPanel* panel)
+{
+    DvzRect rect = {0};
+    (void)dvz_panel_plot_rect_px(panel, &rect);
+    return rect;
+}
+
+
+
+/**
+ * Return one panel's outer rectangle in figure logical pixels.
+ *
+ * @param panel the panel
+ * @return panel rectangle
+ */
+static DvzRect _gt_outer(const DvzPanel* panel)
+{
+    DvzRect rect = {0};
+    _scene_panel_pixel_rect(panel, &rect.x, &rect.y, &rect.width, &rect.height);
+    return rect;
+}
+
+
+
+/**
+ * Return the drawn box of one axis text item in figure logical pixels.
+ *
+ * Mirrors the glyph shader: local y-down offsets (lx, ly) map to pixels by
+ * (cos a * lx + sin a * ly, -sin a * lx + cos a * ly).
+ *
+ * @param axis the axis
+ * @param index text item index
+ * @param out_box output box as x0, y0, x1, y1
+ * @return whether the item could be measured
+ */
+static bool _gt_item_box(DvzAxis* axis, uint32_t index, float out_box[4])
+{
+    if (index >= axis->text_count)
+        return false;
+    DvzFigure* figure = axis->panel->figure;
+    float sizes_max = 0.0f;
+    for (uint32_t i = 0; i < axis->text_count; i++)
+        sizes_max = fmaxf(sizes_max, axis->text_sizes[i]);
+    float w = 0.0f, h = 0.0f;
+    if (!_text_visual_measure(
+            figure, axis->text_visual, axis->text_labels[index], axis->text_sizes[index],
+            sizes_max, &w, &h))
+        return false;
+    float user = _scene_scale_or_one(figure->user_scale);
+    w *= user;
+    h *= user;
+    DvzRect outer = _gt_outer(axis->panel);
+    float a = axis->text_angles[index];
+    float c = cosf(a), s = sinf(a);
+    float ax = axis->text_anchors[index][0], ay = axis->text_anchors[index][1];
+    float lx[2] = {-ax * w, (1.0f - ax) * w};
+    float ly[2] = {-ay * h, (1.0f - ay) * h};
+    out_box[0] = out_box[1] = +INFINITY;
+    out_box[2] = out_box[3] = -INFINITY;
+    for (uint32_t i = 0; i < 2; i++)
+        for (uint32_t j = 0; j < 2; j++)
+        {
+            float x = outer.x + axis->text_positions[index][0] + c * lx[i] + s * ly[j];
+            float y = outer.y + axis->text_positions[index][1] - s * lx[i] + c * ly[j];
+            out_box[0] = fminf(out_box[0], x);
+            out_box[1] = fminf(out_box[1], y);
+            out_box[2] = fmaxf(out_box[2], x);
+            out_box[3] = fmaxf(out_box[3], y);
+        }
+    return true;
+}
+
+
+
+/**
+ * Check that a rotated Y-axis text item sits outside the tick-label column and inside the band.
+ *
+ * @param panel the panel
+ * @param text the Y label or offset text string
+ * @return 0 on success
+ */
+static int _gt_check_y_text(DvzPanel* panel, const char* text)
+{
+    DvzAxis* axis = dvz_panel_axis(panel, DVZ_DIM_Y);
+    ANN(axis);
+    AT(axis->measure_valid);
+    float user = _scene_scale_or_one(panel->figure->user_scale);
+    float tick_min_x = +INFINITY;
+    float box[4] = {0};
+    bool found = false;
+    for (uint32_t i = 0; i < axis->text_count; i++)
+    {
+        float b[4] = {0};
+        AT(_gt_item_box(axis, i, b));
+        if (strcmp(axis->text_labels[i], text) == 0)
+        {
+            dvz_memcpy(box, sizeof(box), b, sizeof(b));
+            found = true;
+        }
+        else if (axis->text_angles[i] == 0.0f)
+            tick_min_x = fminf(tick_min_x, b[0]);
+    }
+    AT(found);
+    AT(isfinite(tick_min_x));
+    DvzRect plot = _gt_plot(panel);
+    DvzRect outer = _gt_outer(panel);
+    DvzPanelReserve band = {0};
+    AT(dvz_panel_natural_reserve(panel, &band, NULL));
+    float gap = axis->style.label_gap_px * user;
+    float band_x = plot.x - band.left_px * user;
+    log_info(
+        "y text '%s' (user %.1f): box x [%.2f, %.2f], tick column from %.2f, label gap %.2f, "
+        "band from %.2f, panel from %.2f",
+        text, user, box[0], box[2], tick_min_x, gap, band_x, outer.x);
+    // Near (inner) edge: exactly label_gap outside the measured tick-label column.
+    AC(box[2], tick_min_x - gap, GT_EPS);
+    AT(box[2] < tick_min_x - 0.5f * gap);
+    // Far edge: inside the solved band and the panel.
+    AT(box[0] >= band_x - GT_EPS);
+    AT(box[0] >= outer.x - GT_EPS);
+    return 0;
+}
+
+
+
+/**
+ * Make one panel's Y axis show wide explicit tick labels.
+ *
+ * @param panel the panel
+ * @return whether the ticks were accepted
+ */
+static bool _gt_wide_ticks(DvzPanel* panel)
+{
+    DvzAxisTicks ticks = {
+        .struct_size = sizeof(DvzAxisTicks),
+        .count = 3,
+        .values = GT_WIDE_VALUES,
+        .labels = GT_WIDE_LABELS};
+    return dvz_axis_set_ticks(dvz_panel_axis(panel, DVZ_DIM_Y), &ticks) == DVZ_OK;
+}
+
+
+
+/**
+ * Create one aligned-grid panel with 2D axes.
+ *
+ * @param grid the grid
+ * @param row row
+ * @param col column
+ * @param ylabel Y label, or NULL
+ * @return the panel
+ */
+static DvzPanel* _gt_panel(DvzGrid* grid, uint32_t row, uint32_t col, const char* ylabel)
+{
+    DvzPanel* panel = dvz_grid_panel(grid, row, col);
+    ANN(panel);
+    (void)dvz_panel_set_domain(panel, DVZ_DIM_X, 0.0, 10.0);
+    (void)dvz_panel_set_domain(panel, DVZ_DIM_Y, 0.0, 1.0);
+    DvzPanelAxes2DDesc desc = dvz_panel_axes_2d_desc();
+    desc.y_label = ylabel;
+    (void)dvz_panel_set_axes_2d(panel, &desc);
+    return panel;
+}
+
+
+
+/**
+ * Return the guide layout of one panel's title in its frame snapshot.
+ *
+ * @param panel the panel
+ * @param out output guide layout
+ * @return whether the snapshot has a title guide
+ */
+static bool _gt_title_guide(DvzPanel* panel, DvzGuideLayout* out)
+{
+    DvzPanelFrameSnapshot* snapshot = dvz_panel_resolve_frame(panel);
+    if (snapshot == NULL)
+        return false;
+    bool found = false;
+    uint32_t count = dvz_panel_frame_guide_count(snapshot);
+    for (uint32_t i = 0; i < count; i++)
+    {
+        DvzGuideLayout guide = {0};
+        if (dvz_panel_frame_guide_layout(snapshot, i, &guide) &&
+            guide.role == DVZ_GUIDE_ROLE_PANEL_TITLE)
+        {
+            *out = guide;
+            found = true;
+        }
+    }
+    dvz_panel_frame_unref(snapshot);
+    return found;
+}
+
+
+
+/**
+ * Check that one centred title is centred on the plot and ends the gap above it.
+ *
+ * @param panel the panel
+ * @param title the title
+ * @param what case name for the log
+ * @return 0 on success
+ */
+static int _gt_check_title(DvzPanel* panel, DvzPanelTitle* title, const char* what)
+{
+    float user = _scene_scale_or_one(panel->figure->user_scale);
+    DvzRect plot = _gt_plot(panel);
+    DvzRect outer = _gt_outer(panel);
+    DvzGuideLayout guide = {0};
+    AT(_gt_title_guide(panel, &guide));
+    float cx = guide.box_px.x + 0.5f * guide.box_px.width;
+    float bottom = guide.box_px.y + guide.box_px.height;
+    float gap = title->title_gap_px * user;
+    log_info(
+        "title %s: box %.2f %.2f %.2f %.2f, plot %.2f %.2f %.2f %.2f, panel x %.2f w %.2f", what,
+        guide.box_px.x, guide.box_px.y, guide.box_px.width, guide.box_px.height, plot.x, plot.y,
+        plot.width, plot.height, outer.x, outer.width);
+    AC(cx, plot.x + 0.5f * plot.width, 0.01f);
+    AC(bottom, plot.y - gap, 0.01f);
+    // The drawn anchor matches the snapshot.
+    AC((float)title->placement.position[1], plot.y - gap - outer.y, 0.01f);
+    AT(guide.box_px.y >= outer.y - 0.01f);
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  CPU tests                                                                                    */
+/*************************************************************************************************/
+
+/**
+ * Aligned 1x2 and 2x1 grids with asymmetric tick-label widths: each Y label starts label_gap
+ * outside its own tick-label column and ends inside the band, at user scale 1 and 2.
+ */
+static int test_guide_text_aligned_ylabel(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t layout = 0; layout < 2; layout++)
+    {
+        for (uint32_t si = 0; si < 2; si++)
+        {
+            DvzScene* scene = dvz_scene();
+            DvzFigure* figure = dvz_figure(scene, layout == 0 ? 900 : 500, 500, 0);
+            figure->user_scale = si == 0 ? 1.0f : 2.0f;
+            DvzGrid* grid = dvz_figure_grid(figure, layout == 0 ? 1 : 2, layout == 0 ? 2 : 1);
+            AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+            DvzPanel* wide = _gt_panel(grid, 0, 0, "amplitude (mV)");
+            DvzPanel* narrow =
+                _gt_panel(grid, layout == 0 ? 0 : 1, layout == 0 ? 1 : 0, "power (dB)");
+            AT(_gt_wide_ticks(wide));
+            _gt_frame(figure);
+            AT(_gt_check_y_text(wide, "amplitude (mV)") == 0);
+            AT(_gt_check_y_text(narrow, "power (dB)") == 0);
+            if (layout == 1)
+            {
+                // Column alignment: both plots share their left edge.
+                AC(_gt_plot(wide).x, _gt_plot(narrow).x, 1e-3f);
+            }
+            dvz_scene_destroy(scene);
+        }
+    }
+    return 0;
+}
+
+
+
+/**
+ * The Y offset text and the Y label share the measured column outside the tick labels.
+ */
+static int test_guide_text_aligned_offset_text(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 600, 500, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 1);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panel = _gt_panel(grid, 0, 0, "signal");
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_Y, 1000000.0, 1000000.00001) == DVZ_OK);
+    _gt_frame(figure);
+    AT(_gt_check_y_text(panel, "+1000000") == 0);
+    AT(_gt_check_y_text(panel, "signal") == 0);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Titles are centred on the plot and end the gap above it: asymmetric bands, user scale 2,
+ * fixed plot aspect, explicit size, aligned rows and a viewless figure title.
+ */
+static int test_guide_text_title_placement(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t si = 0; si < 2; si++)
+    {
+        // The figure grows with the user scale so every plot keeps its logical room.
+        float u = si == 0 ? 1.0f : 2.0f;
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, (uint32_t)(900 * u), (uint32_t)(600 * u), 0);
+        figure->user_scale = u;
+        DvzGrid* grid = dvz_figure_grid(figure, 3, 2);
+        // Row 0: a viewless figure-title strip spanning both columns.
+        DvzPanel* strip = dvz_grid_panel_span(grid, 0, 0, 1, 2);
+        ANN(strip);
+        DvzPanelTitleDesc desc = dvz_panel_title_desc();
+        desc.text = "Figure title";
+        DvzPanelTitle* suptitle = dvz_panel_title(strip, &desc);
+        ANN(suptitle);
+        // Row 1: asymmetric bands (Y label only on the left panel), explicit title size.
+        DvzPanel* a = _gt_panel(grid, 1, 0, "observed values");
+        DvzPanel* b = _gt_panel(grid, 1, 1, NULL);
+        desc.text = "Violin plot";
+        DvzPanelTitle* ta = dvz_panel_title(a, &desc);
+        desc.text = "Box plot\nsecond line";
+        DvzPanelTitle* tb = dvz_panel_title(b, &desc);
+        ANN(ta);
+        ANN(tb);
+        DvzTextStyle big = dvz_text_style();
+        big.size_px = 30.0f;
+        AT(dvz_panel_title_set_style(tb, &big) == DVZ_OK);
+        // Row 2: a fixed plot aspect shrinks the plot inside its cell.
+        DvzPanel* c = _gt_panel(grid, 2, 0, "y");
+        AT(dvz_panel_set_plot_aspect(c, 1.0f, 0.5f, 1.0f) == DVZ_OK);
+        desc.text = "Square";
+        DvzPanelTitle* tc = dvz_panel_title(c, &desc);
+        ANN(tc);
+        _gt_frame(figure);
+
+        // The left plot is not centred in its panel, so panel- and plot-centring differ.
+        DvzRect pa = _gt_plot(a), oa = _gt_outer(a);
+        AT(fabsf((pa.x + 0.5f * pa.width) - (oa.x + 0.5f * oa.width)) > 8.0f);
+        AT(_gt_check_title(strip, suptitle, "figure") == 0);
+        AT(_gt_check_title(a, ta, "violin") == 0);
+        AT(_gt_check_title(b, tb, "box") == 0);
+        AT(_gt_check_title(c, tc, "aspect") == 0);
+        // The fixed aspect moved the plot down: the title follows it.
+        AT(_gt_plot(c).y - _gt_outer(c).y > 40.0f * u);
+
+        dvz_scene_destroy(scene);
+    }
+
+    // Without an aligned grid, the Y axis end-label overhang reserve is not left between the
+    // title and the plot either.
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 600, 400, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    (void)dvz_panel_set_domain(panel, DVZ_DIM_X, 0.0, 10.0);
+    (void)dvz_panel_set_domain(panel, DVZ_DIM_Y, 0.0, 1.0);
+    DvzPanelAxes2DDesc axes = dvz_panel_axes_2d_desc();
+    axes.y_label = "y";
+    (void)dvz_panel_set_axes_2d(panel, &axes);
+    DvzPanelTitleDesc desc = dvz_panel_title_desc();
+    desc.text = "Single";
+    DvzPanelTitle* title = dvz_panel_title(panel, &desc);
+    ANN(title);
+    _gt_frame(figure);
+    AT(_gt_check_title(panel, title, "single") == 0);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Return the largest glyph extent of one glyph visual's local bounds, in physical pixels.
+ *
+ * @param visual glyph visual
+ * @return largest bound height
+ */
+static float _gt_glyph_height(DvzVisual* visual)
+{
+    DvzVisualDataView view = {0};
+    if (visual == NULL || dvz_visual_data(visual, "bounds", &view) != 0 || view.data == NULL)
+        return 0.0f;
+    const float* b = (const float*)view.data;
+    float lo = +INFINITY, hi = -INFINITY;
+    for (uint64_t i = 0; i < view.item_count; i++)
+    {
+        lo = fminf(lo, b[4 * i + 1]);
+        hi = fmaxf(hi, b[4 * i + 3]);
+    }
+    return hi > lo ? hi - lo : 0.0f;
+}
+
+
+
+/**
+ * Title glyphs scale once by device x user scale, like axis text; title metrics stay figure
+ * logical pixels.
+ */
+static int test_guide_text_title_glyph_scale(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const float device[3] = {1.0f, 2.0f, 1.0f};
+    const float user[3] = {1.0f, 1.0f, 2.0f};
+    float title_h[3] = {0}, label_h[3] = {0}, metric_h[3] = {0};
+    for (uint32_t k = 0; k < 3; k++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 400, 300, 0);
+        DvzPanel* panel = dvz_panel_full(figure);
+        (void)dvz_panel_set_domain(panel, DVZ_DIM_X, 0.0, 10.0);
+        DvzAxis* axis = dvz_panel_axis(panel, DVZ_DIM_X);
+        AT(dvz_axis_set_label(axis, "Title") == DVZ_OK);
+        DvzPanelTitleDesc desc = dvz_panel_title_desc();
+        desc.text = "Title";
+        DvzPanelTitle* title = dvz_panel_title(panel, &desc);
+        ANN(title);
+        DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+        caps.shader_format_glsl = true;
+        caps.supports_color_blending = true;
+        DvzDiagnosticReport report;
+        dvz_diagnostic_report_init(&report);
+        DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+        cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+        cfg.device_scale_x = device[k];
+        cfg.device_scale_y = device[k];
+        cfg.user_scale = user[k];
+        DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        AT(dvz_diagnostic_report_count(&report) == 0);
+        ANN(stream);
+        title_h[k] = _gt_glyph_height(title->visual);
+        label_h[k] = _gt_glyph_height(_visual_family_state(axis->text_visual)->text.glyph_visual);
+        metric_h[k] = title->metrics.layout_bounds[3] - title->metrics.layout_bounds[1];
+        log_info(
+            "title glyphs (device %.0f, user %.0f): title %.2f, axis label %.2f, metric %.2f",
+            device[k], user[k], title_h[k], label_h[k], metric_h[k]);
+        _test_scene_stream_destroy(stream);
+        dvz_scene_destroy(scene);
+    }
+    AT(title_h[0] > 5.0f && label_h[0] > 5.0f);
+    for (uint32_t k = 1; k < 3; k++)
+    {
+        // Glyphs double once, exactly like axis text.
+        AC(title_h[k] / title_h[0], 2.0f, 0.05f);
+        AC(label_h[k] / label_h[0], 2.0f, 0.05f);
+    }
+    // Metrics are figure logical pixels: unchanged by the device scale, doubled by user scale.
+    AC(metric_h[1], metric_h[0], 0.05f * metric_h[0]);
+    AC(metric_h[2], 2.0f * metric_h[0], 0.05f * metric_h[0]);
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  GPU tests                                                                                    */
+/*************************************************************************************************/
+
+#if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
+
+/**
+ * Render one figure offscreen at one device and user scale and capture the framebuffer.
+ *
+ * @param suite test context
+ * @param scene the scene
+ * @param figure the figure
+ * @param width logical width
+ * @param height logical height
+ * @param device device scale
+ * @param user user scale
+ * @param name PNG name for inspection
+ * @param rgba output pixels, framebuffer sized
+ * @return 1 on success, 0 when skipped, -1 on failure
+ */
+static int _gt_render(
+    TstContext* suite, DvzScene* scene, DvzFigure* figure, uint32_t width, uint32_t height,
+    float device, float user, const char* name, uint8_t* rgba)
+{
+    DvzApp* app = dvz_app(scene);
+    if (app == NULL)
+    {
+        tst_skip(suite, "GPU app creation failed");
+        return 0;
+    }
+    DvzView* view = dvz_view_offscreen(app, figure, width, height);
+    uint32_t fw = (uint32_t)lroundf((float)width * device);
+    uint32_t fh = (uint32_t)lroundf((float)height * device);
+    int rc = -1;
+    if (view != NULL && (device == 1.0f || dvz_view_resize_scaled(view, width, height, device) == 0) &&
+        (user == 1.0f || dvz_view_set_user_scale(view, user) == DVZ_OK) &&
+        dvz_view_render_once(view) == DVZ_CANVAS_FRAME_READY &&
+        dvz_view_render_once(view) == DVZ_CANVAS_FRAME_READY &&
+        dvz_canvas_capture_rgba_into(dvz_view_canvas(view), fw, fh, rgba, (DvzSize)fw * fh * 4) == 0)
+    {
+        rc = 1;
+        char path[TST_PATH_MAX] = {0};
+        if (tst_tmp_path(name, path, sizeof(path)) == 0 && dvz_view_capture_png(view, path) == 0)
+            log_info("guide text capture: %s", path);
+    }
+    dvz_app_destroy(app);
+    return rc;
+}
+
+
+
+/**
+ * Return whether one pixel is mostly one primary color.
+ *
+ * @param p the pixel
+ * @param channel 0 red, 1 green, 2 blue
+ * @return whether the channel dominates
+ */
+static bool _gt_primary(const uint8_t* p, uint32_t channel)
+{
+    for (uint32_t c = 0; c < 3; c++)
+        if (c == channel ? p[c] < 140 : p[c] > 110)
+            return false;
+    return true;
+}
+
+
+
+/**
+ * Return the ink box of one primary color in a pixel region.
+ *
+ * @param rgba pixels
+ * @param width image width
+ * @param x0 region left
+ * @param y0 region top
+ * @param x1 region right (exclusive)
+ * @param y1 region bottom (exclusive)
+ * @param channel 0 red, 1 green, 2 blue
+ * @param out_box output ink box x0, y0, x1, y1 (exclusive ends)
+ * @return whether any ink was found
+ */
+static bool _gt_ink(
+    const uint8_t* rgba, uint32_t width, int x0, int y0, int x1, int y1, uint32_t channel,
+    int out_box[4])
+{
+    out_box[0] = out_box[1] = INT32_MAX;
+    out_box[2] = out_box[3] = INT32_MIN;
+    for (int y = y0 > 0 ? y0 : 0; y < y1; y++)
+        for (int x = x0 > 0 ? x0 : 0; x < x1 && x < (int)width; x++)
+            if (_gt_primary(&rgba[4 * ((size_t)y * width + (size_t)x)], channel))
+            {
+                out_box[0] = x < out_box[0] ? x : out_box[0];
+                out_box[1] = y < out_box[1] ? y : out_box[1];
+                out_box[2] = x + 1 > out_box[2] ? x + 1 : out_box[2];
+                out_box[3] = y + 1 > out_box[3] ? y + 1 : out_box[3];
+            }
+    return out_box[0] != INT32_MAX;
+}
+
+
+
+#define GT_YL_W 900
+#define GT_YL_H 360
+
+/**
+ * Rendered aligned Y labels (blue) stay clear of their tick labels (red), inside the panel.
+ */
+static int test_guide_text_gpu_aligned_ylabel(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    static uint8_t rgba[GT_YL_W * GT_YL_H * 4];
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, GT_YL_W, GT_YL_H, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 2);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panels[2] = {_gt_panel(grid, 0, 0, "Coherence"), _gt_panel(grid, 0, 1, "s1 and s2")};
+    AT(_gt_wide_ticks(panels[0]));
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        DvzAxis* axis = dvz_panel_axis(panels[i], DVZ_DIM_Y);
+        DvzAxisStyle style = axis->style;
+        const uint8_t red[4] = {255, 0, 0, 255};
+        const uint8_t blue[4] = {0, 0, 255, 255};
+        dvz_memcpy(style.major_tick_color, 4, red, 4);
+        dvz_memcpy(style.spine_color, 4, blue, 4);
+        style.show_grid = false;
+        style.label_size_px = 18.0f;
+        AT(dvz_axis_set_style(axis, &style) == DVZ_OK);
+    }
+    int rc = _gt_render(
+        suite, scene, figure, GT_YL_W, GT_YL_H, 1.0f, 1.0f, "guide_text_aligned_ylabel.png",
+        rgba);
+    DvzRect plot[2] = {_gt_plot(panels[0]), _gt_plot(panels[1])};
+    DvzRect outer[2] = {_gt_outer(panels[0]), _gt_outer(panels[1])};
+    float gap = dvz_panel_axis(panels[0], DVZ_DIM_Y)->style.label_gap_px;
+    float out = dvz_panel_axis(panels[0], DVZ_DIM_Y)->style.major_tick_length;
+    dvz_scene_destroy(scene);
+    if (rc == 0)
+        return 0;
+    AT(rc == 1);
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        // Left of the outward ticks and spine: only tick labels (red) and the label (blue).
+        int x0 = (int)floorf(outer[i].x), x1 = (int)floorf(plot[i].x - out) - 2;
+        int y0 = (int)ceilf(plot[i].y), y1 = (int)floorf(plot[i].y + plot[i].height);
+        int label[4] = {0}, ticks[4] = {0};
+        AT(_gt_ink(rgba, GT_YL_W, x0, y0, x1, y1, 2, label));
+        AT(_gt_ink(rgba, GT_YL_W, x0, y0, x1, y1, 0, ticks));
+        log_info(
+            "panel %u: label ink x [%d, %d), tick-label ink x [%d, %d), panel x %.1f, plot x %.1f",
+            i, label[0], label[2], ticks[0], ticks[2], outer[i].x, plot[i].x);
+        // The label's near edge is about label_gap left of the tick labels (antialiasing and
+        // side bearings take a few pixels), and the label is inside the panel.
+        AT((float)(ticks[0] - label[2]) >= gap - 4.0f);
+        AT((float)(ticks[0] - label[2]) <= gap + 6.0f);
+        AT((float)label[0] >= outer[i].x);
+    }
+    return 0;
+}
+
+
+
+#define GT_TI_W 480
+#define GT_TI_H 320
+
+/**
+ * Rendered titles (red) scale once with device and user scale, stay centred on the plot and end
+ * just above it.
+ */
+static int test_guide_text_gpu_title(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    static uint8_t rgba[GT_TI_W * GT_TI_H * 4 * 4];
+    const float device[3] = {1.0f, 2.0f, 1.0f};
+    const float user[3] = {1.0f, 1.0f, 2.0f};
+    const char* names[3] = {
+        "guide_text_title_dpr1.png", "guide_text_title_dpr2.png", "guide_text_title_user2.png"};
+    float title_h[3] = {0}, label_h[3] = {0};
+    for (uint32_t k = 0; k < 3; k++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, GT_TI_W, GT_TI_H, 0);
+        DvzPanel* panel = dvz_panel_full(figure);
+        (void)dvz_panel_set_domain(panel, DVZ_DIM_X, 0.0, 10.0);
+        (void)dvz_panel_set_domain(panel, DVZ_DIM_Y, 0.0, 1.0);
+        DvzPanelAxes2DDesc axes = dvz_panel_axes_2d_desc();
+        axes.x_label = "x label";
+        axes.y_label = "observed values";
+        (void)dvz_panel_set_axes_2d(panel, &axes);
+        for (uint32_t d = 0; d < 2; d++)
+        {
+            DvzAxis* axis = dvz_panel_axis(panel, d == 0 ? DVZ_DIM_X : DVZ_DIM_Y);
+            DvzAxisStyle style = axis->style;
+            const uint8_t blue[4] = {0, 0, 255, 255};
+            dvz_memcpy(style.spine_color, 4, blue, 4);
+            style.show_grid = false;
+            AT(dvz_axis_set_style(axis, &style) == DVZ_OK);
+        }
+        DvzPanelTitleDesc desc = dvz_panel_title_desc();
+        desc.text = "Violin plot";
+        DvzPanelTitle* title = dvz_panel_title(panel, &desc);
+        ANN(title);
+        DvzTextStyle style = dvz_text_style();
+        style.size_px = 18.0f;
+        const uint8_t red[4] = {255, 0, 0, 255};
+        dvz_memcpy(style.color, 4, red, 4);
+        AT(dvz_panel_title_set_style(title, &style) == DVZ_OK);
+        int rc = _gt_render(
+            suite, scene, figure, GT_TI_W, GT_TI_H, device[k], user[k], names[k], rgba);
+        DvzRect plot = _gt_plot(panel);
+        DvzRect outer = _gt_outer(panel);
+        float gap = title->title_gap_px;
+        dvz_scene_destroy(scene);
+        if (rc == 0)
+            return 0;
+        AT(rc == 1);
+
+        float d = device[k], u = user[k];
+        uint32_t fw = (uint32_t)lroundf(GT_TI_W * d), fh = (uint32_t)lroundf(GT_TI_H * d);
+        int t[4] = {0}, xl[4] = {0};
+        AT(_gt_ink(rgba, fw, 0, 0, (int)fw, (int)(plot.y * d), 0, t));
+        // The x label (blue) below the plot, centred on it.
+        AT(_gt_ink(
+            rgba, fw, (int)(plot.x * d), (int)((plot.y + plot.height) * d) + 4, (int)fw, (int)fh,
+            2, xl));
+        title_h[k] = (float)(t[3] - t[1]);
+        label_h[k] = (float)(xl[3] - xl[1]);
+        float plot_cx = (plot.x + 0.5f * plot.width) * d;
+        float panel_cx = (outer.x + 0.5f * outer.width) * d;
+        float ink_cx = 0.5f * (float)(t[0] + t[2]);
+        float clearance = plot.y * d - (float)t[3];
+        log_info(
+            "title (device %.0f, user %.0f): ink x [%d, %d) y [%d, %d), centre %.1f, plot centre "
+            "%.1f, panel centre %.1f, clearance %.1f, x-label ink h %.0f",
+            d, u, t[0], t[2], t[1], t[3], ink_cx, plot_cx, panel_cx, clearance, label_h[k]);
+        AT(fabsf(plot_cx - panel_cx) > 8.0f * d);
+        AT(fabsf(ink_cx - plot_cx) <= 2.0f * d * u);
+        // Just above the plot: the gap plus at most the descent of the line box.
+        AT(clearance >= gap * d * u - 1.0f);
+        AT(clearance <= (gap + 0.4f * style.size_px) * d * u + 1.0f);
+    }
+    for (uint32_t k = 1; k < 3; k++)
+    {
+        AC(title_h[k] / title_h[0], 2.0f, 0.2f);
+        AC(label_h[k] / label_h[0], 2.0f, 0.2f);
+    }
+    return 0;
+}
+
+#endif
+
+
+
+/*************************************************************************************************/
+/*  Entry point                                                                                  */
+/*************************************************************************************************/
+
+int test_scene_guide_text_placement(TstSuite* suite)
+{
+    TST_MODULE(suite, "scene");
+    TST_GROUP("guide-text");
+    const char* tags = "scene";
+    TST_CASE(test_guide_text_aligned_ylabel);
+    TST_CASE(test_guide_text_aligned_offset_text);
+    TST_CASE(test_guide_text_title_placement);
+    TST_CASE(test_guide_text_title_glyph_scale);
+#if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
+    const char* gpu_names[2] = {
+        "test_guide_text_gpu_aligned_ylabel", "test_guide_text_gpu_title"};
+    TstFunction gpu_fns[2] = {test_guide_text_gpu_aligned_ylabel, test_guide_text_gpu_title};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);
+        desc.tags = "scene";
+        desc.resources = TST_RES_CPU | TST_RES_GPU | TST_RES_VULKAN;
+        desc.isolation = TST_ISOLATION_PROCESS;
+        desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
+        tst_suite_add_case(suite, desc);
+    }
+#endif
+    return 0;
+}
