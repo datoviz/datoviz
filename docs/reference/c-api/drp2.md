@@ -16,17 +16,18 @@ Common workflows:
 - [Debug rendering](../../how-to/debug-rendering.md)
 - [DRP2 command streams](../../advanced/drp2-command-streams.md)
 
-Functions: 136
-Types: 43
+Functions: 141
+Types: 44
 
 ## Symbol Groups
 
 | Group | Functions | Types | Headers |
 | --- | ---: | ---: | --- |
 | [Command Streams](#command-streams) | 102 | 30 | 5 headers |
+| [Drp](#drp) | 0 | 1 | `include/datoviz/drp2/runtime.h` |
 | [Packets](#packets) | 5 | 2 | `include/datoviz/drp2/packet.h` |
 | [Recording And Replay](#recording-and-replay) | 15 | 4 | `include/datoviz/drp2/recording.h` |
-| [Runtime Integration](#runtime-integration) | 14 | 7 | 3 headers |
+| [Runtime Integration](#runtime-integration) | 19 | 7 | 3 headers |
 
 ??? info "Grouped function index"
 
@@ -175,11 +176,16 @@ Types: 43
     | [`dvz_drp2_external_buffer_timeline_desc()`](#dvz_drp2_external_buffer_timeline_desc) | `include/datoviz/drp2/runtime.h` |
     | [`dvz_drp2_runtime_arm_external_buffer_timeline()`](#dvz_drp2_runtime_arm_external_buffer_timeline) | `include/datoviz/drp2/runtime.h` |
     | [`dvz_drp2_runtime_attach_frame_target()`](#dvz_drp2_runtime_attach_frame_target) | `include/datoviz/drp2/runtime.h` |
+    | [`dvz_drp2_runtime_attach_frame_target_ex()`](#dvz_drp2_runtime_attach_frame_target_ex) | `include/datoviz/drp2/runtime.h` |
+    | [`dvz_drp2_runtime_begin_frame_recording()`](#dvz_drp2_runtime_begin_frame_recording) | `include/datoviz/drp2/runtime.h` |
     | [`dvz_drp2_runtime_copy_texture_to_frame()`](#dvz_drp2_runtime_copy_texture_to_frame) | `include/datoviz/drp2/runtime.h` |
     | [`dvz_drp2_runtime_destroy()`](#dvz_drp2_runtime_destroy) | `include/datoviz/drp2/runtime.h` |
     | [`dvz_drp2_runtime_download_buffer()`](#dvz_drp2_runtime_download_buffer) | `include/datoviz/drp2/runtime.h` |
     | [`dvz_drp2_runtime_execute()`](#dvz_drp2_runtime_execute) | `include/datoviz/drp2/runtime.h` |
     | [`dvz_drp2_runtime_external_buffer_timeline_pending()`](#dvz_drp2_runtime_external_buffer_timeline_pending) | `include/datoviz/drp2/runtime.h` |
+    | [`dvz_drp2_runtime_frame_completed()`](#dvz_drp2_runtime_frame_completed) | `include/datoviz/drp2/runtime.h` |
+    | [`dvz_drp2_runtime_frame_discarded()`](#dvz_drp2_runtime_frame_discarded) | `include/datoviz/drp2/runtime.h` |
+    | [`dvz_drp2_runtime_frame_submitted()`](#dvz_drp2_runtime_frame_submitted) | `include/datoviz/drp2/runtime.h` |
     | [`dvz_drp2_runtime_get_config()`](#dvz_drp2_runtime_get_config) | `include/datoviz/drp2/runtime.h` |
     | [`dvz_drp2_runtime_register_external_buffer()`](#dvz_drp2_runtime_register_external_buffer) | `include/datoviz/drp2/runtime.h` |
     | [`dvz_drp2_runtime_reset()`](#dvz_drp2_runtime_reset) | `include/datoviz/drp2/runtime.h` |
@@ -2574,7 +2580,7 @@ DvzDrp2ValidationResult dvz_drp2_validate_stream(
 | return | [`DvzDrp2ValidationResult`](drp2.md#type-dvzdrp2validationresult) | the validation result |
 | `stream` | `const` [`DvzDrp2CommandStream`](drp2.md#type-dvzdrp2commandstream) * | the command stream |
 
-_Declared in `include/datoviz/drp2/runtime.h`:218._
+_Declared in `include/datoviz/drp2/runtime.h`:253._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -3171,6 +3177,23 @@ _Declared in `include/datoviz/drp2/runtime.h`:218._
 
     _Declared in `include/datoviz/render_types.h`:91._
 
+## Drp { #drp }
+
+<p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
+
+<a id="type-dvzdrp2frametoken"></a>
+
+??? abstract "`DvzDrp2FrameToken` · record"
+
+    ```c
+    struct DvzDrp2FrameToken {
+        uint64_t runtime_id;
+        uint64_t generation;
+    };
+    ```
+
+    _Declared in `include/datoviz/drp2/runtime.h`:71._
+
 ## Packets { #packets }
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Functions</strong></p>
@@ -3691,7 +3714,7 @@ DvzDrp2ExternalBufferDesc dvz_drp2_external_buffer_desc(void);
 | --- | --- | --- |
 | return | [`DvzDrp2ExternalBufferDesc`](drp2.md#type-dvzdrp2externalbufferdesc) | zeroed descriptor with a valid ABI prologue |
 
-_Declared in `include/datoviz/drp2/runtime.h`:104._
+_Declared in `include/datoviz/drp2/runtime.h`:129._
 
 #### `dvz_drp2_external_buffer_timeline_desc()` { #dvz_drp2_external_buffer_timeline_desc .dvz-api-function }
 
@@ -3705,7 +3728,7 @@ DvzDrp2ExternalBufferTimelineDesc dvz_drp2_external_buffer_timeline_desc(void);
 | --- | --- | --- |
 | return | [`DvzDrp2ExternalBufferTimelineDesc`](drp2.md#type-dvzdrp2externalbuffertimelinedesc) | zeroed descriptor with a valid ABI prologue |
 
-_Declared in `include/datoviz/drp2/runtime.h`:112._
+_Declared in `include/datoviz/drp2/runtime.h`:137._
 
 #### `dvz_drp2_runtime_arm_external_buffer_timeline()` { #dvz_drp2_runtime_arm_external_buffer_timeline .dvz-api-function }
 
@@ -3728,13 +3751,13 @@ _Bool dvz_drp2_runtime_arm_external_buffer_timeline(
 | `buffer_id` | `uint64_t` | registered external buffer id |
 | `desc` | `const` [`DvzDrp2ExternalBufferTimelineDesc`](drp2.md#type-dvzdrp2externalbuffertimelinedesc) * | timeline handoff values and borrowed semaphore |
 
-_Declared in `include/datoviz/drp2/runtime.h`:194._
+_Declared in `include/datoviz/drp2/runtime.h`:229._
 
 #### `dvz_drp2_runtime_attach_frame_target()` { #dvz_drp2_runtime_attach_frame_target .dvz-api-function }
 
 Attach a borrowed stream frame as a runtime render target.
 
-The runtime retains the frame's borrowed color image, optional depth image, image views, and command-buffer handles under `texture_id`. They must remain valid until this target is replaced, the runtime is reset, or the runtime is destroyed. The command buffer must already be recording, and the target must be attached again before each later execution that records into a new frame. The runtime records into it but does not begin, end, reset, submit, or destroy it.
+Compatibility entry for dvz_drp2_runtime_attach_frame_target_ex() that does not return the frame token. Without the token, the host cannot declare the recording submitted, completed or discarded, so it stays open until the runtime is reset or destroyed. Attaching the same command buffer again continues that recording; attaching another command buffer is rejected while it stays open. Hosts that render more than one recording between resets must use the token form.
 
 ```c
 _Bool dvz_drp2_runtime_attach_frame_target(
@@ -3751,13 +3774,67 @@ _Bool dvz_drp2_runtime_attach_frame_target(
 | `texture_id` | `uint64_t` | the DRP2 texture id to expose for render passes |
 | `frame` | `const` [`DvzStreamFrame`](app.md#type-dvzstreamframe) * | the borrowed stream frame whose command buffer is currently recording |
 
-_Declared in `include/datoviz/drp2/runtime.h`:252._
+_Declared in `include/datoviz/drp2/runtime.h`:295._
+
+#### `dvz_drp2_runtime_attach_frame_target_ex()` { #dvz_drp2_runtime_attach_frame_target_ex .dvz-api-function }
+
+Attach a borrowed stream frame as a runtime render target and identify its recording.
+
+The runtime retains the frame's borrowed color image, optional depth image, image views, and command-buffer handles under `texture_id`. They must remain valid while the target retains them and until every recording that uses them has completed or been permanently abandoned. Replacing the target does not release outstanding GPU references. The command buffer must be recording. The next dvz_drp2_runtime_execute() records into it. The runtime never begins, ends, resets, submits or destroys it.
+
+Pass a zero-initialized token to start a new recording. The runtime allows one open recording at a time, and at most DVZ_DRP2_MAX_PENDING_FRAMES recordings between the oldest one not yet completed or discarded and the newest. Pass the open recording's token back, with the same command buffer, to attach it again before a later execution into the same recording. Any other token value is rejected.
+
+After attaching, the host declares the recording's fate exactly once with dvz_drp2_runtime_frame_submitted() or dvz_drp2_runtime_frame_discarded(), and declares a submitted recording finished with dvz_drp2_runtime_frame_completed().
+
+A live runtime-owned texture id cannot be replaced by a borrowed target. Destroy it first or choose another id. Reattaching an existing borrowed target is allowed. On failure, the runtime state and `*token` are unchanged.
+
+```c
+_Bool dvz_drp2_runtime_attach_frame_target_ex(
+    DvzDrp2Runtime * runtime,
+    uint64_t texture_id,
+    const DvzStreamFrame * frame,
+    DvzDrp2FrameToken * token
+);
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| return | `_Bool` | whether the frame target was attached |
+| `runtime` | [`DvzDrp2Runtime`](drp2.md#type-dvzdrp2runtime) * | the runtime |
+| `texture_id` | `uint64_t` | the DRP2 texture id to expose for render passes |
+| `frame` | `const` [`DvzStreamFrame`](app.md#type-dvzstreamframe) * | the borrowed stream frame whose command buffer is currently recording |
+| `token` | [`DvzDrp2FrameToken`](drp2.md#type-dvzdrp2frametoken) * | in: zero for a new recording, or the open recording's token; out: its token |
+
+_Declared in `include/datoviz/drp2/runtime.h`:329._
+
+#### `dvz_drp2_runtime_begin_frame_recording()` { #dvz_drp2_runtime_begin_frame_recording .dvz-api-function }
+
+Open or continue a borrowed recording without attaching a render target.
+
+Use this for transfer-only or offscreen work and dvz_drp2_runtime_copy_texture_to_frame(). Only the frame's command buffer is used; it must already be recording. The token and lifecycle rules match dvz_drp2_runtime_attach_frame_target_ex(). This arms the next runtime execution.
+
+```c
+_Bool dvz_drp2_runtime_begin_frame_recording(
+    DvzDrp2Runtime * runtime,
+    const DvzStreamFrame * frame,
+    DvzDrp2FrameToken * token
+);
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| return | `_Bool` | whether the recording was armed |
+| `runtime` | [`DvzDrp2Runtime`](drp2.md#type-dvzdrp2runtime) * | the runtime |
+| `frame` | `const` [`DvzStreamFrame`](app.md#type-dvzstreamframe) * | the borrowed frame with a recording command buffer |
+| `token` | [`DvzDrp2FrameToken`](drp2.md#type-dvzdrp2frametoken) * | in: zero for a new recording, or the open recording's token; out: its token |
+
+_Declared in `include/datoviz/drp2/runtime.h`:346._
 
 #### `dvz_drp2_runtime_copy_texture_to_frame()` { #dvz_drp2_runtime_copy_texture_to_frame .dvz-api-function }
 
 Record a copy from a runtime-owned texture into a borrowed stream frame.
 
-The destination frame must declare `DVZ_STREAM_FRAME_USAGE_COPY_DST`, and its command buffer must already be recording. This call records into the borrowed command buffer without ending, submitting, resetting, or destroying it.
+The destination frame must declare `DVZ_STREAM_FRAME_USAGE_COPY_DST`, and its command buffer must be the command buffer of the runtime's open recording, so that the source texture stays alive until that recording completes or is discarded. This call records into the borrowed command buffer without ending, submitting, resetting, or destroying it.
 
 ```c
 _Bool dvz_drp2_runtime_copy_texture_to_frame(
@@ -3774,13 +3851,13 @@ _Bool dvz_drp2_runtime_copy_texture_to_frame(
 | `texture_id` | `uint64_t` | the DRP2 texture id to copy from |
 | `frame` | `const` [`DvzStreamFrame`](app.md#type-dvzstreamframe) * | the borrowed stream frame whose command buffer is currently recording |
 
-_Declared in `include/datoviz/drp2/runtime.h`:268._
+_Declared in `include/datoviz/drp2/runtime.h`:417._
 
 #### `dvz_drp2_runtime_destroy()` { #dvz_drp2_runtime_destroy .dvz-api-function }
 
 Destroy a DRP2 runtime.
 
-Vklite-backed runtimes wait for submitted device work before releasing owned backend resources.
+Vklite-backed runtimes wait for submitted device work before releasing owned backend resources. The host must first discard every open borrowed recording, or never submit it afterwards: destruction frees the objects it refers to. A remaining open recording is logged as abandoned. If the device wait fails without device loss, completion remains unproven. Destruction releases CPU semantic state but deliberately leaks backend GPU resources rather than freeing in-use objects.
 
 ```c
 void dvz_drp2_runtime_destroy(
@@ -3792,13 +3869,13 @@ void dvz_drp2_runtime_destroy(
 | --- | --- | --- |
 | `runtime` | [`DvzDrp2Runtime`](drp2.md#type-dvzdrp2runtime) * | the runtime |
 
-_Declared in `include/datoviz/drp2/runtime.h`:147._
+_Declared in `include/datoviz/drp2/runtime.h`:176._
 
 #### `dvz_drp2_runtime_download_buffer()` { #dvz_drp2_runtime_download_buffer .dvz-api-function }
 
 Download bytes from a DRP2 buffer into CPU memory.
 
-Must be called after dvz_drp2_runtime_execute() has completed. The requested byte range must fit in a live buffer created with `DVZ_DRP2_BUFFER_USAGE_MAP_READ`. A successful download whose buffer id, offset, and size exactly match the oldest pending QueueSubmit readback acknowledges and consumes that request; an ad-hoc or out-of-order download of another valid range does not release a pending readback pin.
+Must be called after dvz_drp2_runtime_execute() has completed. Returns false without changing state while any borrowed recording is open, or submitted but not declared completed: its writes may not have run yet. The requested byte range must fit in a live buffer created with `DVZ_DRP2_BUFFER_USAGE_MAP_READ`. A successful download whose buffer id, offset, and size exactly match the oldest pending QueueSubmit readback acknowledges and consumes that request; an ad-hoc or out-of-order download of another valid range does not release a pending readback pin.
 
 ```c
 _Bool dvz_drp2_runtime_download_buffer(
@@ -3819,13 +3896,15 @@ _Bool dvz_drp2_runtime_download_buffer(
 | `size` | `uint64_t` | number of bytes to read |
 | `dst` | `void` * | destination CPU buffer (caller-allocated, at least size bytes) |
 
-_Declared in `include/datoviz/drp2/runtime.h`:288._
+_Declared in `include/datoviz/drp2/runtime.h`:439._
 
 #### `dvz_drp2_runtime_execute()` { #dvz_drp2_runtime_execute .dvz-api-function }
 
 Execute a command stream through a DRP2 runtime skeleton.
 
 A backend execution failure may occur after earlier commands have changed backend state, so the runtime rejects subsequent operations until dvz_drp2_runtime_reset() restores an empty, synchronized state.
+
+An execution records into a borrowed frame only after that recording was armed with dvz_drp2_runtime_attach_frame_target_ex() or dvz_drp2_runtime_begin_frame_recording(). While any recording is open or submitted but not declared completed, a nonempty stream without an armed recording is rejected before changing state. The result has `ok == false`, `DVZ_DRP2_VALIDATION_INVALID_STATE` and command index zero. This rejection does not poison the runtime. Record the work into the next borrowed recording, or retry after all recordings finish. Replaced or destroyed backend objects remain alive until recordings that may use them finish.
 
 ```c
 DvzDrp2ValidationResult dvz_drp2_runtime_execute(
@@ -3840,7 +3919,7 @@ DvzDrp2ValidationResult dvz_drp2_runtime_execute(
 | `runtime` | [`DvzDrp2Runtime`](drp2.md#type-dvzdrp2runtime) * | the runtime |
 | `stream` | `const` [`DvzDrp2CommandStream`](drp2.md#type-dvzdrp2commandstream) * | the command stream |
 
-_Declared in `include/datoviz/drp2/runtime.h`:235._
+_Declared in `include/datoviz/drp2/runtime.h`:278._
 
 #### `dvz_drp2_runtime_external_buffer_timeline_pending()` { #dvz_drp2_runtime_external_buffer_timeline_pending .dvz-api-function }
 
@@ -3859,7 +3938,76 @@ _Bool dvz_drp2_runtime_external_buffer_timeline_pending(
 | `runtime` | `const` [`DvzDrp2Runtime`](drp2.md#type-dvzdrp2runtime) * | the runtime |
 | `buffer_id` | `uint64_t` | registered external buffer id |
 
-_Declared in `include/datoviz/drp2/runtime.h`:206._
+_Declared in `include/datoviz/drp2/runtime.h`:241._
+
+#### `dvz_drp2_runtime_frame_completed()` { #dvz_drp2_runtime_frame_completed .dvz-api-function }
+
+Declare that a submitted borrowed recording finished executing on the device.
+
+Call only after the host has proof of completion, such as a waited fence or timeline value from that submission. Objects the runtime kept alive for this recording are freed once every earlier recording is also completed or discarded. Completion of one recording is never inferred from another.
+
+Stale, repeated or foreign tokens are ignored, and so are tokens of recordings not yet declared submitted.
+
+```c
+_Bool dvz_drp2_runtime_frame_completed(
+    DvzDrp2Runtime * runtime,
+    DvzDrp2FrameToken token
+);
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| return | `_Bool` | true when a submitted recording became completed |
+| `runtime` | [`DvzDrp2Runtime`](drp2.md#type-dvzdrp2runtime) * | the runtime |
+| `token` | [`DvzDrp2FrameToken`](drp2.md#type-dvzdrp2frametoken) | the submitted recording's token |
+
+_Declared in `include/datoviz/drp2/runtime.h`:382._
+
+#### `dvz_drp2_runtime_frame_discarded()` { #dvz_drp2_runtime_frame_discarded .dvz-api-function }
+
+Declare that the host will never submit an open borrowed recording.
+
+The runtime requires dvz_drp2_runtime_reset() before further work because discarded commands did not apply their uploads or layout transitions. Completion notifications for earlier submitted recordings remain accepted. The host must permanently abandon this recording before resetting, re-recording or freeing its command buffer. Objects the runtime kept alive for this recording are freed once every earlier recording is also completed or discarded, so discarding a newer recording never frees objects an older pending recording still uses.
+
+Stale, repeated or foreign tokens are ignored, and so are tokens of submitted recordings.
+
+```c
+_Bool dvz_drp2_runtime_frame_discarded(
+    DvzDrp2Runtime * runtime,
+    DvzDrp2FrameToken token
+);
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| return | `_Bool` | true when an open recording became discarded |
+| `runtime` | [`DvzDrp2Runtime`](drp2.md#type-dvzdrp2runtime) * | the runtime |
+| `token` | [`DvzDrp2FrameToken`](drp2.md#type-dvzdrp2frametoken) | the open recording's token |
+
+_Declared in `include/datoviz/drp2/runtime.h`:401._
+
+#### `dvz_drp2_runtime_frame_submitted()` { #dvz_drp2_runtime_frame_submitted .dvz-api-function }
+
+Declare that the host submitted an open borrowed recording.
+
+Call after the host's queue submission of the recording's command buffer on the runtime device's main queue returned success, and before any later attach. Recordings are submitted in the order they were attached. The runtime makes no Vulkan call here.
+
+Stale, repeated or foreign tokens are ignored. This call is accepted on a runtime that rejects operations after a backend failure, because the host may still submit the failed recording.
+
+```c
+_Bool dvz_drp2_runtime_frame_submitted(
+    DvzDrp2Runtime * runtime,
+    DvzDrp2FrameToken token
+);
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| return | `_Bool` | true when an open recording became submitted |
+| `runtime` | [`DvzDrp2Runtime`](drp2.md#type-dvzdrp2runtime) * | the runtime |
+| `token` | [`DvzDrp2FrameToken`](drp2.md#type-dvzdrp2frametoken) | the open recording's token |
+
+_Declared in `include/datoviz/drp2/runtime.h`:364._
 
 #### `dvz_drp2_runtime_get_config()` { #dvz_drp2_runtime_get_config .dvz-api-function }
 
@@ -3876,7 +4024,7 @@ DvzDrp2RuntimeConfig dvz_drp2_runtime_get_config(
 | return | [`DvzDrp2RuntimeConfig`](drp2.md#type-dvzdrp2runtimeconfig) | the runtime configuration, or zero-initialized fields when runtime is NULL |
 | `runtime` | `const` [`DvzDrp2Runtime`](drp2.md#type-dvzdrp2runtime) * | the runtime, or NULL |
 
-_Declared in `include/datoviz/drp2/runtime.h`:136._
+_Declared in `include/datoviz/drp2/runtime.h`:161._
 
 #### `dvz_drp2_runtime_register_external_buffer()` { #dvz_drp2_runtime_register_external_buffer .dvz-api-function }
 
@@ -3899,13 +4047,15 @@ _Bool dvz_drp2_runtime_register_external_buffer(
 | `buffer_id` | `uint64_t` | the DRP2 buffer id to register |
 | `desc` | `const` [`DvzDrp2ExternalBufferDesc`](drp2.md#type-dvzdrp2externalbufferdesc) * | the external buffer descriptor |
 
-_Declared in `include/datoviz/drp2/runtime.h`:176._
+_Declared in `include/datoviz/drp2/runtime.h`:211._
 
 #### `dvz_drp2_runtime_reset()` { #dvz_drp2_runtime_reset .dvz-api-function }
 
 Reset a DRP2 runtime to an empty semantic and backend state.
 
 This releases runtime-owned objects while keeping the runtime itself and its borrowed device/allocator configuration alive for reuse. Vklite-backed runtimes wait for submitted device work before releasing owned backend resources. Reset also recovers a runtime that rejected further operations after a backend execution failure.
+
+Reset invalidates every frame token. The host must first discard every open borrowed recording, or never submit it afterwards: reset frees the objects it refers to. A remaining open recording is logged as abandoned. Submitted recordings are covered by the device wait. If that wait fails without device loss, reset retains all resources and the runtime stays poisoned until a later reset proves completion. Frame tokens remain valid after a refused reset.
 
 ```c
 void dvz_drp2_runtime_reset(
@@ -3917,13 +4067,13 @@ void dvz_drp2_runtime_reset(
 | --- | --- | --- |
 | `runtime` | [`DvzDrp2Runtime`](drp2.md#type-dvzdrp2runtime) * | the runtime |
 
-_Declared in `include/datoviz/drp2/runtime.h`:161._
+_Declared in `include/datoviz/drp2/runtime.h`:196._
 
 #### `dvz_drp2_runtime_vklite()` { #dvz_drp2_runtime_vklite .dvz-api-function }
 
 Create a DRP2 runtime using the vklite backend boundary.
 
-The runtime copies the configuration but borrows its device and allocator. Both must remain live until the runtime is destroyed. A configuration with both pointers NULL creates a semantic-only runtime that validates streams without executing backend commands.
+The runtime copies the configuration but borrows its device and allocator. Both must remain live until the runtime is destroyed. Set semantic_only to true and leave both pointers NULL to create a runtime that validates streams without executing backend commands.
 
 ```c
 DvzDrp2Runtime * dvz_drp2_runtime_vklite(
@@ -3936,7 +4086,7 @@ DvzDrp2Runtime * dvz_drp2_runtime_vklite(
 | return | [`DvzDrp2Runtime`](drp2.md#type-dvzdrp2runtime) * | a newly allocated runtime, or NULL on invalid configuration or allocation failure |
 | `cfg` | `const` [`DvzDrp2RuntimeConfig`](drp2.md#type-dvzdrp2runtimeconfig) * | required runtime configuration |
 
-_Declared in `include/datoviz/drp2/runtime.h`:126._
+_Declared in `include/datoviz/drp2/runtime.h`:151._
 
 #### `dvz_drp2_runtime_vklite_config()` { #dvz_drp2_runtime_vklite_config .dvz-api-function }
 
@@ -3955,7 +4105,7 @@ DvzDrp2RuntimeConfig dvz_drp2_runtime_vklite_config(
 | `device` | [`DvzDevice`](runtime-vulkan.md#type-dvzdevice) * | the borrowed Vulkan device wrapper |
 | `allocator` | [`DvzVma`](drp2.md#type-dvzvma) * | the borrowed Vulkan allocator wrapper |
 
-_Declared in `include/datoviz/drp2/runtime.h`:96._
+_Declared in `include/datoviz/drp2/runtime.h`:121._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -3973,7 +4123,7 @@ _Declared in `include/datoviz/drp2/runtime.h`:96._
     };
     ```
 
-    _Declared in `include/datoviz/drp2/runtime.h`:63._
+    _Declared in `include/datoviz/drp2/runtime.h`:88._
 
 <a id="type-dvzdrp2externalbuffertimelinedesc"></a>
 
@@ -3989,7 +4139,7 @@ _Declared in `include/datoviz/drp2/runtime.h`:96._
     };
     ```
 
-    _Declared in `include/datoviz/drp2/runtime.h`:73._
+    _Declared in `include/datoviz/drp2/runtime.h`:98._
 
 <a id="type-dvzdrp2runtime"></a>
 
@@ -4015,7 +4165,7 @@ _Declared in `include/datoviz/drp2/runtime.h`:96._
     };
     ```
 
-    _Declared in `include/datoviz/drp2/runtime.h`:53._
+    _Declared in `include/datoviz/drp2/runtime.h`:78._
 
 <a id="type-dvzdrp2validationcode"></a>
 
@@ -4045,7 +4195,7 @@ _Declared in `include/datoviz/drp2/runtime.h`:96._
     };
     ```
 
-    _Declared in `include/datoviz/drp2/runtime.h`:44._
+    _Declared in `include/datoviz/drp2/runtime.h`:54._
 
 <a id="type-dvzvma"></a>
 
@@ -4055,4 +4205,4 @@ _Declared in `include/datoviz/drp2/runtime.h`:96._
     typedef struct DvzVma DvzVma;
     ```
 
-    _Declared in `include/datoviz/drp2/runtime.h`:40._
+    _Declared in `include/datoviz/drp2/runtime.h`:50._

@@ -259,6 +259,8 @@ pages:
       - DvzAlphaMode
       - DvzShapeAspect
       - DvzSceneVisualFamily
+      - dvz_stroke_dash
+      - DvzStrokeDash
     prefixes:
       - composite
       - bezier
@@ -316,6 +318,9 @@ pages:
       Labels:
         - dvz_labels*
         - DvzLabels*
+      Path:
+        - dvz_stroke_dash
+        - DvzStrokeDash
       Visual:
         - DvzAlphaMode
         - DvzShapeAspect

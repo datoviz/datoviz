@@ -16,7 +16,7 @@ Common workflows:
 - [WebGPU subset](../webgpu-subset.md)
 
 Functions: 43
-Types: 12
+Types: 13
 
 ## Symbol Groups
 
@@ -25,7 +25,7 @@ Types: 12
 | [Capability](#capability) | 2 | 1 | `include/datoviz/scene/frame_plan.h`, `include/datoviz/scene/types.h` |
 | [Diagnostic](#diagnostic) | 7 | 1 | `include/datoviz/scene/frame_plan.h`, `include/datoviz/scene/types.h` |
 | [Emission](#emission) | 7 | 2 | 3 headers |
-| [Frame](#frame) | 0 | 1 | `include/datoviz/scene/enums.h` |
+| [Frame](#frame) | 0 | 2 | `include/datoviz/scene/enums.h` |
 | [Frame Planning](#frame-planning) | 22 | 5 | 3 headers |
 | [Packet Results](#packet-results) | 5 | 2 | `include/datoviz/scene/frame_packets.h` |
 
@@ -171,7 +171,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:118._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:227._
+    _Declared in `include/datoviz/scene/types.h`:231._
 
 ## Diagnostic { #diagnostic }
 
@@ -319,7 +319,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:127._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:258._
+    _Declared in `include/datoviz/scene/types.h`:262._
 
 ## Emission { #emission }
 
@@ -499,7 +499,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:509._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:266._
+    _Declared in `include/datoviz/scene/types.h`:270._
 
 <a id="type-dvzframeplanemitter"></a>
 
@@ -509,7 +509,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:509._
     typedef struct DvzFramePlanEmitter DvzFramePlanEmitter;
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:50._
+    _Declared in `include/datoviz/scene/types.h`:53._
 
 ## Frame { #frame }
 
@@ -523,6 +523,19 @@ _Declared in `include/datoviz/scene/frame_plan.h`:509._
     enum DvzFramePlanCopyDirection {
         DVZ_FRAME_PLAN_COPY_TEXTURE_TO_BUFFER = 0,
         DVZ_FRAME_PLAN_COPY_BUFFER_TO_TEXTURE = 1,
+    };
+    ```
+
+    _Declared in `include/datoviz/scene/enums.h`:45._
+
+<a id="type-dvzframeplanemitflags"></a>
+
+??? abstract "`DvzFramePlanEmitFlags` · enum"
+
+    ```c
+    enum DvzFramePlanEmitFlags {
+        DVZ_FRAME_PLAN_EMIT_NONE = 0,
+        DVZ_FRAME_PLAN_EMIT_TRANSPARENT = 1,
     };
     ```
 
@@ -977,7 +990,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:300._
     typedef struct DvzFramePlan DvzFramePlan;
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:52._
+    _Declared in `include/datoviz/scene/types.h`:55._
 
 <a id="type-dvzframeplancopydesc"></a>
 
@@ -1015,7 +1028,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:300._
     typedef struct DvzFramePlanNode DvzFramePlanNode;
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:53._
+    _Declared in `include/datoviz/scene/types.h`:56._
 
 <a id="type-dvzframeplannodetype"></a>
 

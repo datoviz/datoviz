@@ -18,7 +18,7 @@ Common workflows:
 - [Save screenshots](../../how-to/screenshots.md)
 
 Functions: 278
-Types: 135
+Types: 136
 
 ## Symbol Groups
 
@@ -31,7 +31,7 @@ Types: 135
 | [Host](#host) | 0 | 5 | `include/datoviz/window/input.h` |
 | [Input Routing](#input-routing) | 28 | 27 | 5 headers |
 | [Streaming And Video](#streaming-and-video) | 19 | 15 | 4 headers |
-| [Views And Capture](#views-and-capture) | 62 | 8 | 3 headers |
+| [Views And Capture](#views-and-capture) | 62 | 9 | 3 headers |
 | [Window Hosting](#window-hosting) | 46 | 26 | 6 headers |
 
 ??? info "Grouped function index"
@@ -370,7 +370,7 @@ DvzApp * dvz_app(
 | return | [`DvzApp`](app.md#type-dvzapp) * | the app, or NULL on failure |
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene (borrowed — must outlive the app) |
 
-_Declared in `include/datoviz/app.h`:321._
+_Declared in `include/datoviz/app.h`:330._
 
 #### `dvz_app_capture_config()` { #dvz_app_capture_config .dvz-api-function }
 
@@ -386,7 +386,7 @@ DvzAppCaptureConfig dvz_app_capture_config(void);
 | --- | --- | --- |
 | return | [`DvzAppCaptureConfig`](app.md#type-dvzappcaptureconfig) | the default capture configuration |
 
-_Declared in `include/datoviz/app.h`:849._
+_Declared in `include/datoviz/app.h`:858._
 
 #### `dvz_app_capture_config_from_env()` { #dvz_app_capture_config_from_env .dvz-api-function }
 
@@ -405,7 +405,7 @@ DvzAppCaptureConfig dvz_app_capture_config_from_env(
 | return | [`DvzAppCaptureConfig`](app.md#type-dvzappcaptureconfig) | the environment-derived capture configuration |
 | `basename` | `const` `char` * | fallback output basename, or NULL for "capture" |
 
-_Declared in `include/datoviz/app.h`:863._
+_Declared in `include/datoviz/app.h`:872._
 
 #### `dvz_app_config()` { #dvz_app_config .dvz-api-function }
 
@@ -419,7 +419,7 @@ DvzAppConfig dvz_app_config(void);
 | --- | --- | --- |
 | return | [`DvzAppConfig`](app.md#type-dvzappconfig) | the default app configuration |
 
-_Declared in `include/datoviz/app.h`:302._
+_Declared in `include/datoviz/app.h`:311._
 
 #### `dvz_app_destroy()` { #dvz_app_destroy .dvz-api-function }
 
@@ -437,7 +437,7 @@ void dvz_app_destroy(
 | --- | --- | --- |
 | `app` | [`DvzApp`](app.md#type-dvzapp) * | the owned app to destroy, or NULL |
 
-_Declared in `include/datoviz/app.h`:362._
+_Declared in `include/datoviz/app.h`:371._
 
 #### `dvz_app_reap_closed_views()` { #dvz_app_reap_closed_views .dvz-api-function }
 
@@ -456,7 +456,7 @@ _Bool dvz_app_reap_closed_views(
 | return | `_Bool` | whether any views were reaped |
 | `app` | [`DvzApp`](app.md#type-dvzapp) * | app to inspect |
 
-_Declared in `include/datoviz/app.h`:407._
+_Declared in `include/datoviz/app.h`:416._
 
 #### `dvz_app_render_once()` { #dvz_app_render_once .dvz-api-function }
 
@@ -473,7 +473,7 @@ int dvz_app_render_once(
 | return | `int` | 0 on success, DVZ_CANVAS_FRAME_WAIT_SURFACE if any surface is unavailable, or negative on error |
 | `app` | [`DvzApp`](app.md#type-dvzapp) * | the app |
 
-_Declared in `include/datoviz/app.h`:1184._
+_Declared in `include/datoviz/app.h`:1193._
 
 #### `dvz_app_resources()` { #dvz_app_resources .dvz-api-function }
 
@@ -487,7 +487,7 @@ DvzAppResources dvz_app_resources(void);
 | --- | --- | --- |
 | return | [`DvzAppResources`](app.md#type-dvzappresources) | the empty app resources bundle |
 
-_Declared in `include/datoviz/app.h`:309._
+_Declared in `include/datoviz/app.h`:318._
 
 #### `dvz_app_run()` { #dvz_app_run .dvz-api-function }
 
@@ -507,7 +507,7 @@ void dvz_app_run(
 | `app` | [`DvzApp`](app.md#type-dvzapp) * | the app |
 | `frame_count` | `uint32_t` | number of frames to render (0 = interactive loop) |
 
-_Declared in `include/datoviz/app.h`:1214._
+_Declared in `include/datoviz/app.h`:1223._
 
 #### `dvz_app_should_exit()` { #dvz_app_should_exit .dvz-api-function }
 
@@ -526,7 +526,7 @@ _Bool dvz_app_should_exit(
 | return | `_Bool` | whether the app should exit according to stop requests and window-close policy |
 | `app` | [`DvzApp`](app.md#type-dvzapp) * | app to inspect |
 
-_Declared in `include/datoviz/app.h`:394._
+_Declared in `include/datoviz/app.h`:403._
 
 #### `dvz_app_should_stop()` { #dvz_app_should_stop .dvz-api-function }
 
@@ -543,7 +543,7 @@ _Bool dvz_app_should_stop(
 | return | `_Bool` | whether dvz_app_stop() has been called |
 | `app` | `const` [`DvzApp`](app.md#type-dvzapp) * | app to inspect |
 
-_Declared in `include/datoviz/app.h`:380._
+_Declared in `include/datoviz/app.h`:389._
 
 #### `dvz_app_step()` { #dvz_app_step .dvz-api-function }
 
@@ -564,7 +564,7 @@ int dvz_app_step(
 | `app` | [`DvzApp`](app.md#type-dvzapp) * | borrowed app |
 | `timeout_seconds` | `double` | finite nonnegative maximum host wait in seconds |
 
-_Declared in `include/datoviz/app.h`:1198._
+_Declared in `include/datoviz/app.h`:1207._
 
 #### `dvz_app_stop()` { #dvz_app_stop .dvz-api-function }
 
@@ -581,7 +581,7 @@ DvzResult dvz_app_stop(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK on success, DVZ_ERROR on validation error |
 | `app` | [`DvzApp`](app.md#type-dvzapp) * | app whose run loop should stop |
 
-_Declared in `include/datoviz/app.h`:371._
+_Declared in `include/datoviz/app.h`:380._
 
 #### `dvz_app_vk_instance()` { #dvz_app_vk_instance .dvz-api-function }
 
@@ -621,7 +621,7 @@ DvzApp * dvz_app_with_config(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene (borrowed — must outlive the app) |
 | `config` | `const` [`DvzAppConfig`](app.md#type-dvzappconfig) * | optional app configuration, or NULL for dvz_app_config() |
 
-_Declared in `include/datoviz/app.h`:334._
+_Declared in `include/datoviz/app.h`:343._
 
 #### `dvz_app_with_resources()` { #dvz_app_with_resources .dvz-api-function }
 
@@ -644,7 +644,7 @@ DvzApp * dvz_app_with_resources(
 | `config` | `const` [`DvzAppConfig`](app.md#type-dvzappconfig) * | optional app configuration, or NULL for dvz_app_config() |
 | `resources` | `const` [`DvzAppResources`](app.md#type-dvzappresources) * | optional borrowed resource bundle |
 
-_Declared in `include/datoviz/app.h`:351._
+_Declared in `include/datoviz/app.h`:360._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -674,7 +674,7 @@ _Declared in `include/datoviz/app.h`:351._
     };
     ```
 
-    _Declared in `include/datoviz/app.h`:184._
+    _Declared in `include/datoviz/app.h`:193._
 
 <a id="type-dvzappcaptureflags"></a>
 
@@ -723,7 +723,7 @@ _Declared in `include/datoviz/app.h`:351._
     };
     ```
 
-    _Declared in `include/datoviz/app.h`:155._
+    _Declared in `include/datoviz/app.h`:164._
 
 <a id="type-dvzappexitpolicy"></a>
 
@@ -784,7 +784,7 @@ _Declared in `include/datoviz/app.h`:351._
     };
     ```
 
-    _Declared in `include/datoviz/app.h`:196._
+    _Declared in `include/datoviz/app.h`:205._
 
 <a id="type-dvzappschedulemode"></a>
 
@@ -1419,7 +1419,7 @@ _Declared in `include/datoviz/canvas.h`:425._
     };
     ```
 
-    _Declared in `include/datoviz/app.h`:131._
+    _Declared in `include/datoviz/app.h`:140._
 
 <a id="type-dvzresolvedexactness"></a>
 
@@ -1433,7 +1433,7 @@ _Declared in `include/datoviz/canvas.h`:425._
     };
     ```
 
-    _Declared in `include/datoviz/app.h`:142._
+    _Declared in `include/datoviz/app.h`:151._
 
 <a id="type-dvzresolvedviewsize"></a>
 
@@ -1468,7 +1468,7 @@ _Declared in `include/datoviz/canvas.h`:425._
     };
     ```
 
-    _Declared in `include/datoviz/app.h`:227._
+    _Declared in `include/datoviz/app.h`:236._
 
 <a id="type-dvzscalexy"></a>
 
@@ -5562,7 +5562,7 @@ DvzView * dvz_view(
 | `figure` | [`DvzFigure`](scene.md#type-dvzfigure) * | the figure to render (borrowed) |
 | `desc` | `const` [`DvzViewDesc`](app.md#type-dvzviewdesc) * | view descriptor |
 
-_Declared in `include/datoviz/app.h`:502._
+_Declared in `include/datoviz/app.h`:511._
 
 #### `dvz_view_arcball()` { #dvz_view_arcball .dvz-api-function }
 
@@ -5583,7 +5583,7 @@ DvzArcball * dvz_view_arcball(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `desc` | `const` [`DvzArcballDesc`](runtime-controllers.md#type-dvzarcballdesc) * | arcball descriptor, or NULL for defaults |
 
-_Declared in `include/datoviz/app.h`:800._
+_Declared in `include/datoviz/app.h`:809._
 
 #### `dvz_view_bind_controller()` { #dvz_view_bind_controller .dvz-api-function }
 
@@ -5606,7 +5606,7 @@ DvzResult dvz_view_bind_controller(
 | `controller` | [`DvzController`](scene.md#type-dvzcontroller) * | the scene-owned controller |
 | `dims` | [`DvzDimMask`](scene.md#type-dvzdimmask) | dimension mask |
 
-_Declared in `include/datoviz/app.h`:775._
+_Declared in `include/datoviz/app.h`:784._
 
 #### `dvz_view_canvas()` { #dvz_view_canvas .dvz-api-function }
 
@@ -5625,7 +5625,7 @@ struct DvzCanvas * dvz_view_canvas(
 | return | `struct` [`DvzCanvas`](app.md#type-dvzcanvas) * | the canvas, or NULL if the window was not created with GPU support |
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 
-_Declared in `include/datoviz/app.h`:634._
+_Declared in `include/datoviz/app.h`:643._
 
 #### `dvz_view_capabilities()` { #dvz_view_capabilities .dvz-api-function }
 
@@ -5646,7 +5646,7 @@ _Bool dvz_view_capabilities(
 | `view` | `const` [`DvzView`](app.md#type-dvzview) * | the view |
 | `out` | [`DvzCapabilitySnapshot`](frame-plan.md#type-dvzcapabilitysnapshot) * | output capability snapshot |
 
-_Declared in `include/datoviz/app.h`:725._
+_Declared in `include/datoviz/app.h`:734._
 
 #### `dvz_view_capture_from_env()` { #dvz_view_capture_from_env .dvz-api-function }
 
@@ -5667,7 +5667,7 @@ DvzResult dvz_view_capture_from_env(
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 | `basename` | `const` `char` * | fallback output basename, or NULL for "capture" |
 
-_Declared in `include/datoviz/app.h`:892._
+_Declared in `include/datoviz/app.h`:901._
 
 #### `dvz_view_capture_png()` { #dvz_view_capture_png .dvz-api-function }
 
@@ -5688,7 +5688,7 @@ DvzResult dvz_view_capture_png(
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 | `path` | `const` `char` * | output file path |
 
-_Declared in `include/datoviz/app.h`:838._
+_Declared in `include/datoviz/app.h`:847._
 
 #### `dvz_view_capture_start()` { #dvz_view_capture_start .dvz-api-function }
 
@@ -5709,7 +5709,7 @@ DvzResult dvz_view_capture_start(
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 | `config` | `const` [`DvzAppCaptureConfig`](app.md#type-dvzappcaptureconfig) * | capture configuration, or NULL for dvz_app_capture_config() |
 
-_Declared in `include/datoviz/app.h`:877._
+_Declared in `include/datoviz/app.h`:886._
 
 #### `dvz_view_capture_stop()` { #dvz_view_capture_stop .dvz-api-function }
 
@@ -5728,7 +5728,7 @@ DvzResult dvz_view_capture_stop(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | 0 on success, negative on error |
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 
-_Declared in `include/datoviz/app.h`:904._
+_Declared in `include/datoviz/app.h`:913._
 
 #### `dvz_view_connect_panel()` { #dvz_view_connect_panel .dvz-api-function }
 
@@ -5747,7 +5747,7 @@ DvzResult dvz_view_connect_panel(
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 
-_Declared in `include/datoviz/app.h`:763._
+_Declared in `include/datoviz/app.h`:772._
 
 #### `dvz_view_desc()` { #dvz_view_desc .dvz-api-function }
 
@@ -5766,7 +5766,7 @@ DvzViewDesc dvz_view_desc(
 
 Related: [`dvz_view()`](#dvz_view).
 
-_Declared in `include/datoviz/app.h`:421._
+_Declared in `include/datoviz/app.h`:430._
 
 #### `dvz_view_device_scale()` { #dvz_view_device_scale .dvz-api-function }
 
@@ -5783,7 +5783,7 @@ float dvz_view_device_scale(
 | return | `float` | physical pixels per logical pixel, or 1 when unavailable |
 | `view` | `const` [`DvzView`](app.md#type-dvzview) * | the view |
 
-_Declared in `include/datoviz/app.h`:662._
+_Declared in `include/datoviz/app.h`:671._
 
 #### `dvz_view_device_scale_xy()` { #dvz_view_device_scale_xy .dvz-api-function }
 
@@ -5800,7 +5800,7 @@ DvzScaleXY dvz_view_device_scale_xy(
 | return | [`DvzScaleXY`](app.md#type-dvzscalexy) | physical pixels per logical pixel along X and Y |
 | `view` | `const` [`DvzView`](app.md#type-dvzview) * | the view |
 
-_Declared in `include/datoviz/app.h`:671._
+_Declared in `include/datoviz/app.h`:680._
 
 #### `dvz_view_emit_key()` { #dvz_view_emit_key .dvz-api-function }
 
@@ -5823,7 +5823,7 @@ DvzResult dvz_view_emit_key(
 | `key` | [`DvzKeyCode`](app.md#type-dvzkeycode) | Datoviz key code |
 | `mods` | `int` | keyboard modifier bit mask |
 
-_Declared in `include/datoviz/app.h`:606._
+_Declared in `include/datoviz/app.h`:615._
 
 #### `dvz_view_emit_pointer()` { #dvz_view_emit_pointer .dvz-api-function }
 
@@ -5854,7 +5854,7 @@ DvzResult dvz_view_emit_pointer(
 | `button` | [`DvzPointerButton`](app.md#type-dvzpointerbutton) | pointer button, or DVZ_POINTER_BUTTON_NONE |
 | `mods` | `int` | keyboard modifier bit mask |
 
-_Declared in `include/datoviz/app.h`:573._
+_Declared in `include/datoviz/app.h`:582._
 
 #### `dvz_view_emit_resize()` { #dvz_view_emit_resize .dvz-api-function }
 
@@ -5885,7 +5885,7 @@ DvzResult dvz_view_emit_resize(
 | `content_scale_x` | `float` | horizontal content scale |
 | `content_scale_y` | `float` | vertical content scale |
 
-_Declared in `include/datoviz/app.h`:555._
+_Declared in `include/datoviz/app.h`:564._
 
 #### `dvz_view_emit_text()` { #dvz_view_emit_text .dvz-api-function }
 
@@ -5910,7 +5910,7 @@ DvzResult dvz_view_emit_text(
 | `byte_size` | `uint32_t` | number of bytes in the commit |
 | `mods` | `int` | keyboard modifier snapshot |
 
-_Declared in `include/datoviz/app.h`:622._
+_Declared in `include/datoviz/app.h`:631._
 
 #### `dvz_view_emit_wheel()` { #dvz_view_emit_wheel .dvz-api-function }
 
@@ -5941,7 +5941,7 @@ DvzResult dvz_view_emit_wheel(
 | `dy` | `float` | vertical wheel delta |
 | `mods` | `int` | keyboard modifier bit mask |
 
-_Declared in `include/datoviz/app.h`:591._
+_Declared in `include/datoviz/app.h`:600._
 
 #### `dvz_view_external_surface()` { #dvz_view_external_surface .dvz-api-function }
 
@@ -5985,7 +5985,7 @@ DvzFly * dvz_view_fly(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `desc` | `const` [`DvzFlyDesc`](runtime-controllers.md#type-dvzflydesc) * | fly descriptor, or NULL for defaults |
 
-_Declared in `include/datoviz/app.h`:812._
+_Declared in `include/datoviz/app.h`:821._
 
 #### `dvz_view_framebuffer_size()` { #dvz_view_framebuffer_size .dvz-api-function }
 
@@ -6005,7 +6005,7 @@ void dvz_view_framebuffer_size(
 | `out_width` | `uint32_t` * | output framebuffer width in physical pixels, may be NULL |
 | `out_height` | `uint32_t` * | output framebuffer height in physical pixels, may be NULL |
 
-_Declared in `include/datoviz/app.h`:712._
+_Declared in `include/datoviz/app.h`:721._
 
 #### `dvz_view_gui()` { #dvz_view_gui .dvz-api-function }
 
@@ -6041,7 +6041,7 @@ DvzWindow * dvz_view_host_window(
 | return | [`DvzWindow`](app.md#type-dvzwindow) * | window valid until view close; never retain across an app pump |
 | `view` | [`DvzView`](app.md#type-dvzview) * | borrowed view valid until app destruction |
 
-_Declared in `include/datoviz/app.h`:653._
+_Declared in `include/datoviz/app.h`:662._
 
 #### `dvz_view_input()` { #dvz_view_input .dvz-api-function }
 
@@ -6060,7 +6060,7 @@ struct DvzInputRouter * dvz_view_input(
 | return | `struct` [`DvzInputRouter`](app.md#type-dvzinputrouter) * | the input router, or NULL |
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 
-_Declared in `include/datoviz/app.h`:646._
+_Declared in `include/datoviz/app.h`:655._
 
 #### `dvz_view_logical_size()` { #dvz_view_logical_size .dvz-api-function }
 
@@ -6080,7 +6080,7 @@ void dvz_view_logical_size(
 | `out_width` | `uint32_t` * | output logical width in pixels, may be NULL |
 | `out_height` | `uint32_t` * | output logical height in pixels, may be NULL |
 
-_Declared in `include/datoviz/app.h`:701._
+_Declared in `include/datoviz/app.h`:710._
 
 #### `dvz_view_offscreen()` { #dvz_view_offscreen .dvz-api-function }
 
@@ -6105,7 +6105,7 @@ DvzView * dvz_view_offscreen(
 | `width` | `uint32_t` | framebuffer width in pixels |
 | `height` | `uint32_t` | framebuffer height in pixels |
 
-_Declared in `include/datoviz/app.h`:517._
+_Declared in `include/datoviz/app.h`:526._
 
 #### `dvz_view_panzoom()` { #dvz_view_panzoom .dvz-api-function }
 
@@ -6126,7 +6126,7 @@ DvzPanzoom * dvz_view_panzoom(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `desc` | `const` [`DvzPanzoomDesc`](runtime-controllers.md#type-dvzpanzoomdesc) * | panzoom descriptor, or NULL for defaults |
 
-_Declared in `include/datoviz/app.h`:788._
+_Declared in `include/datoviz/app.h`:797._
 
 #### `dvz_view_post()` { #dvz_view_post .dvz-api-function }
 
@@ -6149,7 +6149,7 @@ DvzResult dvz_view_post(
 | `callback` | [`DvzViewPostCallback`](app.md#type-dvzviewpostcallback) | callback to run on the owner thread |
 | `user_data` | `void` * | opaque pointer forwarded to the callback |
 
-_Declared in `include/datoviz/app.h`:1104._
+_Declared in `include/datoviz/app.h`:1113._
 
 #### `dvz_view_record_start()` { #dvz_view_record_start .dvz-api-function }
 
@@ -6170,7 +6170,7 @@ DvzResult dvz_view_record_start(
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 | `path` | `const` `char` * | output recording directory path |
 
-_Declared in `include/datoviz/app.h`:918._
+_Declared in `include/datoviz/app.h`:927._
 
 #### `dvz_view_record_stop()` { #dvz_view_record_stop .dvz-api-function }
 
@@ -6187,7 +6187,7 @@ DvzResult dvz_view_record_stop(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | 0 on success, negative on error |
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 
-_Declared in `include/datoviz/app.h`:927._
+_Declared in `include/datoviz/app.h`:936._
 
 #### `dvz_view_release_external_surface()` { #dvz_view_release_external_surface .dvz-api-function }
 
@@ -6223,7 +6223,7 @@ _Bool dvz_view_render_enabled(
 | return | `_Bool` | whether rendering is enabled |
 | `view` | `const` [`DvzView`](app.md#type-dvzview) * | the view |
 
-_Declared in `include/datoviz/app.h`:1063._
+_Declared in `include/datoviz/app.h`:1072._
 
 #### `dvz_view_render_once()` { #dvz_view_render_once .dvz-api-function }
 
@@ -6242,7 +6242,7 @@ int dvz_view_render_once(
 | return | `int` | DVZ_CANVAS_FRAME_READY after a submitted frame, DVZ_CANVAS_FRAME_WAIT_SURFACE while the surface is unavailable, after a disabled-view no-op, or a negative error code |
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 
-_Declared in `include/datoviz/app.h`:1174._
+_Declared in `include/datoviz/app.h`:1183._
 
 #### `dvz_view_render_scale()` { #dvz_view_render_scale .dvz-api-function }
 
@@ -6259,7 +6259,7 @@ float dvz_view_render_scale(
 | return | `float` | render scale, defaulting to 1 |
 | `view` | `const` [`DvzView`](app.md#type-dvzview) * | the view |
 
-_Declared in `include/datoviz/app.h`:734._
+_Declared in `include/datoviz/app.h`:743._
 
 #### `dvz_view_render_serial()` { #dvz_view_render_serial .dvz-api-function }
 
@@ -6278,7 +6278,7 @@ uint64_t dvz_view_render_serial(
 | return | `uint64_t` | the per-view submission serial, or zero for NULL |
 | `view` | `const` [`DvzView`](app.md#type-dvzview) * | the borrowed view, or NULL |
 
-_Declared in `include/datoviz/app.h`:1159._
+_Declared in `include/datoviz/app.h`:1168._
 
 #### `dvz_view_replay_frame_count()` { #dvz_view_replay_frame_count .dvz-api-function }
 
@@ -6295,7 +6295,7 @@ uint32_t dvz_view_replay_frame_count(
 | return | `uint32_t` | replay frame count, or 0 when no replay is active |
 | `view` | `const` [`DvzView`](app.md#type-dvzview) * | the view |
 
-_Declared in `include/datoviz/app.h`:992._
+_Declared in `include/datoviz/app.h`:1001._
 
 #### `dvz_view_replay_set_loop()` { #dvz_view_replay_set_loop .dvz-api-function }
 
@@ -6316,7 +6316,7 @@ DvzResult dvz_view_replay_set_loop(
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 | `loop` | `_Bool` | whether the recording should loop |
 
-_Declared in `include/datoviz/app.h`:983._
+_Declared in `include/datoviz/app.h`:992._
 
 #### `dvz_view_replay_set_paced()` { #dvz_view_replay_set_paced .dvz-api-function }
 
@@ -6335,7 +6335,7 @@ DvzResult dvz_view_replay_set_paced(
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 | `paced` | `_Bool` | whether replay waits for recorded timestamps |
 
-_Declared in `include/datoviz/app.h`:959._
+_Declared in `include/datoviz/app.h`:968._
 
 #### `dvz_view_replay_set_speed()` { #dvz_view_replay_set_speed .dvz-api-function }
 
@@ -6356,7 +6356,7 @@ DvzResult dvz_view_replay_set_speed(
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 | `speed` | `double` | replay speed multiplier |
 
-_Declared in `include/datoviz/app.h`:971._
+_Declared in `include/datoviz/app.h`:980._
 
 #### `dvz_view_replay_start()` { #dvz_view_replay_start .dvz-api-function }
 
@@ -6377,7 +6377,7 @@ DvzResult dvz_view_replay_start(
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 | `path` | `const` `char` * | input `.dvzr` recording directory |
 
-_Declared in `include/datoviz/app.h`:940._
+_Declared in `include/datoviz/app.h`:949._
 
 #### `dvz_view_replay_stop()` { #dvz_view_replay_stop .dvz-api-function }
 
@@ -6394,7 +6394,7 @@ DvzResult dvz_view_replay_stop(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | 0 on success, negative on error |
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 
-_Declared in `include/datoviz/app.h`:949._
+_Declared in `include/datoviz/app.h`:958._
 
 #### `dvz_view_request_frame()` { #dvz_view_request_frame .dvz-api-function }
 
@@ -6413,7 +6413,7 @@ DvzResult dvz_view_request_frame(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK on success, DVZ_ERROR on validation error |
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 
-_Declared in `include/datoviz/app.h`:1075._
+_Declared in `include/datoviz/app.h`:1084._
 
 #### `dvz_view_resize()` { #dvz_view_resize .dvz-api-function }
 
@@ -6436,7 +6436,7 @@ DvzResult dvz_view_resize(
 | `width` | `uint32_t` | width in pixels |
 | `height` | `uint32_t` | height in pixels |
 
-_Declared in `include/datoviz/app.h`:1006._
+_Declared in `include/datoviz/app.h`:1015._
 
 #### `dvz_view_resize_scaled()` { #dvz_view_resize_scaled .dvz-api-function }
 
@@ -6461,7 +6461,7 @@ DvzResult dvz_view_resize_scaled(
 | `logical_height` | `uint32_t` | logical height in pixels |
 | `device_scale` | `float` | physical pixels per logical pixel |
 
-_Declared in `include/datoviz/app.h`:1022._
+_Declared in `include/datoviz/app.h`:1031._
 
 #### `dvz_view_resize_scaled_xy()` { #dvz_view_resize_scaled_xy .dvz-api-function }
 
@@ -6488,7 +6488,7 @@ DvzResult dvz_view_resize_scaled_xy(
 | `device_scale_x` | `float` | physical pixels per logical pixel along X |
 | `device_scale_y` | `float` | physical pixels per logical pixel along Y |
 
-_Declared in `include/datoviz/app.h`:1039._
+_Declared in `include/datoviz/app.h`:1048._
 
 #### `dvz_view_resolved_size()` { #dvz_view_resolved_size .dvz-api-function }
 
@@ -6505,7 +6505,7 @@ DvzResolvedViewSize dvz_view_resolved_size(
 | return | [`DvzResolvedViewSize`](app.md#type-dvzresolvedviewsize) | resolved view size metrics, or zeroed metrics on invalid input |
 | `view` | `const` [`DvzView`](app.md#type-dvzview) * | the view |
 
-_Declared in `include/datoviz/app.h`:690._
+_Declared in `include/datoviz/app.h`:699._
 
 #### `dvz_view_set_frame_callback()` { #dvz_view_set_frame_callback .dvz-api-function }
 
@@ -6528,7 +6528,7 @@ DvzResult dvz_view_set_frame_callback(
 | `callback` | [`DvzViewFrameCallback`](app.md#type-dvzviewframecallback) | callback pointer, or NULL to clear it |
 | `user_data` | `void` * | opaque pointer forwarded to the callback |
 
-_Declared in `include/datoviz/app.h`:1139._
+_Declared in `include/datoviz/app.h`:1148._
 
 #### `dvz_view_set_gui_callback()` { #dvz_view_set_gui_callback .dvz-api-function }
 
@@ -6572,7 +6572,7 @@ DvzResult dvz_view_set_render_enabled(
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 | `enabled` | `_Bool` | whether rendering should be enabled |
 
-_Declared in `include/datoviz/app.h`:1054._
+_Declared in `include/datoviz/app.h`:1063._
 
 #### `dvz_view_set_request_frame_callback()` { #dvz_view_set_request_frame_callback .dvz-api-function }
 
@@ -6595,7 +6595,7 @@ DvzResult dvz_view_set_request_frame_callback(
 | `callback` | [`DvzViewRequestFrameCallback`](app.md#type-dvzviewrequestframecallback) | callback pointer, or NULL to clear it |
 | `user_data` | `void` * | opaque pointer forwarded to the callback |
 
-_Declared in `include/datoviz/app.h`:1120._
+_Declared in `include/datoviz/app.h`:1129._
 
 #### `dvz_view_set_user_scale()` { #dvz_view_set_user_scale .dvz-api-function }
 
@@ -6614,7 +6614,7 @@ DvzResult dvz_view_set_user_scale(
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 | `scale` | `float` | positive user scale |
 
-_Declared in `include/datoviz/app.h`:753._
+_Declared in `include/datoviz/app.h`:762._
 
 #### `dvz_view_size()` { #dvz_view_size .dvz-api-function }
 
@@ -6633,7 +6633,7 @@ DvzExtent dvz_view_size(
 | `view` | `const` [`DvzView`](app.md#type-dvzview) * | the view |
 | `space` | [`DvzSizeSpace`](app.md#type-dvzsizespace) | requested size space |
 
-_Declared in `include/datoviz/app.h`:681._
+_Declared in `include/datoviz/app.h`:690._
 
 #### `dvz_view_size_desc_framebuffer_px()` { #dvz_view_size_desc_framebuffer_px .dvz-api-function }
 
@@ -6652,7 +6652,7 @@ DvzViewSizeDesc dvz_view_size_desc_framebuffer_px(
 | `width` | `uint32_t` | framebuffer width in device pixels |
 | `height` | `uint32_t` | framebuffer height in device pixels |
 
-_Declared in `include/datoviz/app.h`:432._
+_Declared in `include/datoviz/app.h`:441._
 
 #### `dvz_view_size_desc_host_logical_px()` { #dvz_view_size_desc_host_logical_px .dvz-api-function }
 
@@ -6671,7 +6671,7 @@ DvzViewSizeDesc dvz_view_size_desc_host_logical_px(
 | `width` | `uint32_t` | host/window logical width |
 | `height` | `uint32_t` | host/window logical height |
 
-_Declared in `include/datoviz/app.h`:442._
+_Declared in `include/datoviz/app.h`:451._
 
 #### `dvz_view_size_desc_physical_mm()` { #dvz_view_size_desc_physical_mm .dvz-api-function }
 
@@ -6694,7 +6694,7 @@ DvzViewSizeDesc dvz_view_size_desc_physical_mm(
 | `height_mm` | `double` | target height in millimeters |
 | `reference_dpi` | `double` | reference pixels per inch, or <= 0 for 96 |
 
-_Declared in `include/datoviz/app.h`:472._
+_Declared in `include/datoviz/app.h`:481._
 
 #### `dvz_view_size_desc_reference_px()` { #dvz_view_size_desc_reference_px .dvz-api-function }
 
@@ -6717,7 +6717,7 @@ DvzViewSizeDesc dvz_view_size_desc_reference_px(
 | `height` | `double` | canvas/reference height |
 | `reference_dpi` | `double` | reference pixels per inch, or <= 0 for 96 |
 
-_Declared in `include/datoviz/app.h`:458._
+_Declared in `include/datoviz/app.h`:467._
 
 #### `dvz_view_size_resolve()` { #dvz_view_size_resolve .dvz-api-function }
 
@@ -6738,7 +6738,7 @@ DvzResolvedViewSize dvz_view_size_resolve(
 | `desc` | `const` [`DvzViewSizeDesc`](app.md#type-dvzviewsizedesc) * | size descriptor |
 | `kind` | [`DvzViewKind`](app.md#type-dvzviewkind) | target view kind |
 
-_Declared in `include/datoviz/app.h`:486._
+_Declared in `include/datoviz/app.h`:495._
 
 #### `dvz_view_turntable()` { #dvz_view_turntable .dvz-api-function }
 
@@ -6759,7 +6759,7 @@ DvzTurntable * dvz_view_turntable(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `desc` | `const` [`DvzTurntableDesc`](runtime-controllers.md#type-dvzturntabledesc) * | turntable descriptor, or NULL for defaults |
 
-_Declared in `include/datoviz/app.h`:823._
+_Declared in `include/datoviz/app.h`:832._
 
 #### `dvz_view_update_external_surface()` { #dvz_view_update_external_surface .dvz-api-function }
 
@@ -6797,7 +6797,7 @@ float dvz_view_user_scale(
 | return | `float` | user scale, defaulting to 1 |
 | `view` | `const` [`DvzView`](app.md#type-dvzview) * | the view |
 
-_Declared in `include/datoviz/app.h`:743._
+_Declared in `include/datoviz/app.h`:752._
 
 #### `dvz_view_wake()` { #dvz_view_wake .dvz-api-function }
 
@@ -6816,7 +6816,7 @@ DvzResult dvz_view_wake(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK on success, DVZ_ERROR on validation error |
 | `view` | [`DvzView`](app.md#type-dvzview) * | the view |
 
-_Declared in `include/datoviz/app.h`:1088._
+_Declared in `include/datoviz/app.h`:1097._
 
 #### `dvz_view_window()` { #dvz_view_window .dvz-api-function }
 
@@ -6845,7 +6845,7 @@ DvzView * dvz_view_window(
 | `height` | `uint32_t` | window height in pixels |
 | `title` | `const` `char` * | window title string, or NULL for a default title |
 
-_Declared in `include/datoviz/app.h`:536._
+_Declared in `include/datoviz/app.h`:545._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -6887,7 +6887,20 @@ _Declared in `include/datoviz/app.h`:536._
     };
     ```
 
-    _Declared in `include/datoviz/app.h`:261._
+    _Declared in `include/datoviz/app.h`:270._
+
+<a id="type-dvzviewflags"></a>
+
+??? abstract "`DvzViewFlags` · enum"
+
+    ```c
+    enum DvzViewFlags {
+        DVZ_VIEW_FLAGS_NONE = 0,
+        DVZ_VIEW_FLAGS_TRANSPARENT = 1,
+    };
+    ```
+
+    _Declared in `include/datoviz/app.h`:115._
 
 <a id="type-dvzviewframecallback"></a>
 
@@ -6911,7 +6924,7 @@ _Declared in `include/datoviz/app.h`:536._
     };
     ```
 
-    _Declared in `include/datoviz/app.h`:114._
+    _Declared in `include/datoviz/app.h`:123._
 
 <a id="type-dvzviewpostcallback"></a>
 
@@ -6952,7 +6965,7 @@ _Declared in `include/datoviz/app.h`:536._
     };
     ```
 
-    _Declared in `include/datoviz/app.h`:212._
+    _Declared in `include/datoviz/app.h`:221._
 
 <a id="type-dvzviewsizepolicy"></a>
 
@@ -6967,7 +6980,7 @@ _Declared in `include/datoviz/app.h`:536._
     };
     ```
 
-    _Declared in `include/datoviz/app.h`:122._
+    _Declared in `include/datoviz/app.h`:131._
 
 ## Window Hosting { #window-hosting }
 

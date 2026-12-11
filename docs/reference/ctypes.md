@@ -92,7 +92,7 @@ The generated top-level facade currently adapts these policy-declared calls. Oth
 | Indexed item state | `dvz_item_state_buffer_update()`, `dvz_visual_set_item_state_buffer()` |
 | Mesh fragment clipping | `dvz_mesh_set_fragment_clip()` |
 | Bands and bars | `dvz_band_set_bounds()`, `dvz_band_set_center()`, `dvz_bars_set_intervals()` |
-| Axis and colorbar ticks | `dvz_axis_set_ticks()`, `dvz_colorbar_set_ticks()` |
+| Axis and colorbar ticks | `dvz_axis_set_ticks()`, `dvz_axis_set_minor_ticks()`, `dvz_colorbar_set_ticks()` |
 | Text arrays | `dvz_text_set_items()`, `dvz_text_set_strings()`, `dvz_text_set_positions()`, `dvz_text_set_offsets()`, `dvz_text_set_anchors()`, `dvz_text_set_sizes()`, `dvz_text_set_colors()`, `dvz_text_set_angles()` |
 | Paths and interaction | `dvz_path_set_subpaths()`, `dvz_visual_set_link_keys()`, `dvz_visual_set_target_link_keys()` |
 | Colormaps and lighting | `dvz_colormap_custom()`, `dvz_panel_set_lights()` |

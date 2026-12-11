@@ -36,8 +36,26 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzArcballFlags`](runtime-controllers.md#type-dvzarcballflags) | enum | Low-Level Controllers API | `include/datoviz/controller/arcball.h` |
 | [`DvzArcballState`](runtime-controllers.md#type-dvzarcballstate) | record | Low-Level Controllers API | `include/datoviz/controller/arcball.h` |
 | [`DvzAttachment`](runtime-vklite.md#type-dvzattachment) | typedef | vklite API | `include/datoviz/vklite/rendering.h` |
+| [`DvzAxes3D`](scene.md#type-dvzaxes3d) | typedef | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzAxes3DPart`](scene.md#type-dvzaxes3dpart) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzAxes3DSelection`](scene.md#type-dvzaxes3dselection) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzAxes3DStyle`](scene.md#type-dvzaxes3dstyle) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzAxis`](scene.md#type-dvzaxis) | typedef | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzAxisConvertDesc`](scene.md#type-dvzaxisconvertdesc) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzAxisConvertKind`](scene.md#type-dvzaxisconvertkind) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzAxisConvertStep`](scene.md#type-dvzaxisconvertstep) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzAxisDesc`](scene.md#type-dvzaxisdesc) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzAxisMinorLocator`](scene.md#type-dvzaxisminorlocator) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzAxisMinorStatus`](scene.md#type-dvzaxisminorstatus) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzAxisMinorTickState`](scene.md#type-dvzaxisminortickstate) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzAxisRole`](scene.md#type-dvzaxisrole) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzAxisScaleDesc`](scene.md#type-dvzaxisscaledesc) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzAxisScaleKind`](scene.md#type-dvzaxisscalekind) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzAxisScaleNonpositive`](scene.md#type-dvzaxisscalenonpositive) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzAxisSide`](scene.md#type-dvzaxisside) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzAxisStyle`](scene.md#type-dvzaxisstyle) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzAxisTickDirection`](scene.md#type-dvzaxistickdirection) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzAxisTickLabelAnchor`](scene.md#type-dvzaxisticklabelanchor) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzAxisTickPolicy`](scene.md#type-dvzaxistickpolicy) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzAxisTicks`](scene.md#type-dvzaxisticks) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzBackend`](app.md#type-dvzbackend) | enum | App, Window, And I/O API | `include/datoviz/runner/enums.h` |
@@ -108,6 +126,7 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzControllerLinkMode`](scene.md#type-dvzcontrollerlinkmode) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzControllerMode`](scene.md#type-dvzcontrollermode) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzControllerType`](scene.md#type-dvzcontrollertype) | enum | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzCoordInterpolation`](scene.md#type-dvzcoordinterpolation) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzCullMode`](drp2.md#type-dvzcullmode) | enum | DRP2 API | `include/datoviz/render_types.h` |
 | [`DvzDataDomain`](scene.md#type-dvzdatadomain) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzDateTimeBuiltin`](scene.md#type-dvzdatetimebuiltin) | enum | Scene API | `include/datoviz/scene/types.h` |
@@ -145,6 +164,7 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzDrp2ExternalBufferDesc`](drp2.md#type-dvzdrp2externalbufferdesc) | record | DRP2 API | `include/datoviz/drp2/runtime.h` |
 | [`DvzDrp2ExternalBufferTimelineDesc`](drp2.md#type-dvzdrp2externalbuffertimelinedesc) | record | DRP2 API | `include/datoviz/drp2/runtime.h` |
 | [`DvzDrp2FilterMode`](drp2.md#type-dvzdrp2filtermode) | enum | DRP2 API | `include/datoviz/drp2/enums.h` |
+| [`DvzDrp2FrameToken`](drp2.md#type-dvzdrp2frametoken) | record | DRP2 API | `include/datoviz/drp2/runtime.h` |
 | [`DvzDrp2PacketInfo`](drp2.md#type-dvzdrp2packetinfo) | record | DRP2 API | `include/datoviz/drp2/packet.h` |
 | [`DvzDrp2PacketKind`](drp2.md#type-dvzdrp2packetkind) | enum | DRP2 API | `include/datoviz/drp2/packet.h` |
 | [`DvzDrp2RecordedFrame`](drp2.md#type-dvzdrp2recordedframe) | record | DRP2 API | `include/datoviz/drp2/recording.h` |
@@ -192,6 +212,7 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzFramePlanCopyDesc`](frame-plan.md#type-dvzframeplancopydesc) | record | FramePlan And Packet API | `include/datoviz/scene/frame_plan.h` |
 | [`DvzFramePlanCopyDirection`](frame-plan.md#type-dvzframeplancopydirection) | enum | FramePlan And Packet API | `include/datoviz/scene/enums.h` |
 | [`DvzFramePlanEmitConfig`](frame-plan.md#type-dvzframeplanemitconfig) | record | FramePlan And Packet API | `include/datoviz/scene/types.h` |
+| [`DvzFramePlanEmitFlags`](frame-plan.md#type-dvzframeplanemitflags) | enum | FramePlan And Packet API | `include/datoviz/scene/enums.h` |
 | [`DvzFramePlanEmitter`](frame-plan.md#type-dvzframeplanemitter) | typedef | FramePlan And Packet API | `include/datoviz/scene/types.h` |
 | [`DvzFramePlanNode`](frame-plan.md#type-dvzframeplannode) | typedef | FramePlan And Packet API | `include/datoviz/scene/types.h` |
 | [`DvzFramePlanNodeType`](frame-plan.md#type-dvzframeplannodetype) | enum | FramePlan And Packet API | `include/datoviz/scene/enums.h` |
@@ -231,6 +252,7 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzGraphics`](runtime-vklite.md#type-dvzgraphics) | typedef | vklite API | `include/datoviz/vklite/graphics.h` |
 | [`DvzGraphicsFlags`](runtime-vklite.md#type-dvzgraphicsflags) | enum | vklite API | `include/datoviz/vklite/graphics.h` |
 | [`DvzGrid`](scene.md#type-dvzgrid) | typedef | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzGridAlign`](scene.md#type-dvzgridalign) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzGridCell`](scene.md#type-dvzgridcell) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzGridSizeMode`](scene.md#type-dvzgridsizemode) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzGui`](app.md#type-dvzgui) | typedef | App, Window, And I/O API | `include/datoviz/gui.h` |
@@ -352,9 +374,12 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzPanelBackgroundType`](scene.md#type-dvzpanelbackgroundtype) | enum | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzPanelBorderDesc`](scene.md#type-dvzpanelborderdesc) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzPanelCoordSpace`](scene.md#type-dvzpanelcoordspace) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzPanelDataBox3D`](scene.md#type-dvzpaneldatabox3d) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzPanelDesc`](scene.md#type-dvzpaneldesc) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzPanelFrameInfo`](scene.md#type-dvzpanelframeinfo) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzPanelFrameSnapshot`](scene.md#type-dvzpanelframesnapshot) | typedef | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzPanelLayoutFlags`](scene.md#type-dvzpanellayoutflags) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzPanelPaintOrder`](scene.md#type-dvzpanelpaintorder) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzPanelReserve`](scene.md#type-dvzpanelreserve) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzPanelTitle`](scene.md#type-dvzpaneltitle) | typedef | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzPanelTitleDesc`](scene.md#type-dvzpaneltitledesc) | record | Scene API | `include/datoviz/scene/types.h` |
@@ -373,6 +398,10 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzPanzoomResolved`](runtime-controllers.md#type-dvzpanzoomresolved) | record | Low-Level Controllers API | `include/datoviz/controller/panzoom.h` |
 | [`DvzPanzoomState`](runtime-controllers.md#type-dvzpanzoomstate) | record | Low-Level Controllers API | `include/datoviz/controller/panzoom.h` |
 | [`DvzPathJoin`](visuals.md#type-dvzpathjoin) | enum | Visuals And Composites API | `include/datoviz/scene/enums.h` |
+| [`DvzPathLineMode`](visuals.md#type-dvzpathlinemode) | enum | Visuals And Composites API | `include/datoviz/scene/enums.h` |
+| [`DvzPathLineReason`](visuals.md#type-dvzpathlinereason) | enum | Visuals And Composites API | `include/datoviz/scene/enums.h` |
+| [`DvzPathLineStatus`](visuals.md#type-dvzpathlinestatus) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
+| [`DvzPathLineStatusFlags`](visuals.md#type-dvzpathlinestatusflags) | enum | Visuals And Composites API | `include/datoviz/scene/enums.h` |
 | [`DvzPhongMaterial`](visuals.md#type-dvzphongmaterial) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
 | [`DvzPhysicalMetricsSource`](app.md#type-dvzphysicalmetricssource) | enum | App, Window, And I/O API | `include/datoviz/app.h` |
 | [`DvzPinnedReadout`](scene.md#type-dvzpinnedreadout) | typedef | Scene API | `include/datoviz/scene/types.h` |
@@ -483,6 +512,7 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzStreamSinkBackend`](app.md#type-dvzstreamsinkbackend) | record | App, Window, And I/O API | `include/datoviz/stream/frame_stream.h` |
 | [`DvzStreamSinkRegistry`](app.md#type-dvzstreamsinkregistry) | typedef | App, Window, And I/O API | `include/datoviz/stream/frame_stream.h` |
 | [`DvzStreamSinkRequest`](app.md#type-dvzstreamsinkrequest) | record | App, Window, And I/O API | `include/datoviz/stream/frame_stream.h` |
+| [`DvzStrokeDash`](visuals.md#type-dvzstrokedash) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
 | [`DvzSubmit`](runtime-vklite.md#type-dvzsubmit) | typedef | vklite API | `include/datoviz/vklite/sync.h` |
 | [`DvzSurface`](runtime-vklite.md#type-dvzsurface) | typedef | vklite API | `include/datoviz/vklite/surface.h` |
 | [`DvzSwapchain`](runtime-vklite.md#type-dvzswapchain) | typedef | vklite API | `include/datoviz/vklite/swapchain.h` |
@@ -504,6 +534,7 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzTextItem`](scene.md#type-dvztextitem) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzTextLayout`](scene.md#type-dvztextlayout) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzTextPlacement`](scene.md#type-dvztextplacement) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzTextPlacementFlags`](scene.md#type-dvztextplacementflags) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzTextPlacementMode`](scene.md#type-dvztextplacementmode) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzTextRenderer`](scene.md#type-dvztextrenderer) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzTextStyle`](scene.md#type-dvztextstyle) | record | Scene API | `include/datoviz/scene/types.h` |
@@ -548,6 +579,7 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzVideoSinkReleaseFn`](app.md#type-dvzvideosinkreleasefn) | typedef | App, Window, And I/O API | `include/datoviz/video.h` |
 | [`DvzView`](app.md#type-dvzview) | typedef | App, Window, And I/O API | `include/datoviz/app.h` |
 | [`DvzViewDesc`](app.md#type-dvzviewdesc) | record | App, Window, And I/O API | `include/datoviz/app.h` |
+| [`DvzViewFlags`](app.md#type-dvzviewflags) | enum | App, Window, And I/O API | `include/datoviz/app.h` |
 | [`DvzViewFrameCallback`](app.md#type-dvzviewframecallback) | typedef | App, Window, And I/O API | `include/datoviz/app.h` |
 | [`DvzViewKind`](app.md#type-dvzviewkind) | enum | App, Window, And I/O API | `include/datoviz/app.h` |
 | [`DvzViewPostCallback`](app.md#type-dvzviewpostcallback) | typedef | App, Window, And I/O API | `include/datoviz/app.h` |

@@ -84,7 +84,7 @@ DvzAoDesc dvz_ao_desc(void);
 | --- | --- | --- |
 | return | [`DvzAoDesc`](techniques.md#type-dvzaodesc) | ambient-occlusion descriptor |
 
-_Declared in `include/datoviz/scene.h`:1409._
+_Declared in `include/datoviz/scene.h`:1603._
 
 #### `dvz_panel_set_ao()` { #dvz_panel_set_ao .dvz-api-function }
 
@@ -105,7 +105,7 @@ DvzResult dvz_panel_set_ao(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `desc` | `const` [`DvzAoDesc`](techniques.md#type-dvzaodesc) * | AO descriptor, or NULL to disable |
 
-_Declared in `include/datoviz/scene.h`:1423._
+_Declared in `include/datoviz/scene.h`:1617._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -120,7 +120,7 @@ _Declared in `include/datoviz/scene.h`:1423._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:55._
+    _Declared in `include/datoviz/scene/enums.h`:65._
 
 <a id="type-dvzaodesc"></a>
 
@@ -139,7 +139,7 @@ _Declared in `include/datoviz/scene.h`:1423._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:882._
+    _Declared in `include/datoviz/scene/types.h`:1127._
 
 <a id="type-dvzaoquality"></a>
 
@@ -154,7 +154,7 @@ _Declared in `include/datoviz/scene.h`:1423._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:44._
+    _Declared in `include/datoviz/scene/enums.h`:54._
 
 ## Eye-Dome Lighting { #eye-dome-lighting }
 
@@ -172,7 +172,7 @@ DvzEdlDesc dvz_edl_desc(void);
 | --- | --- | --- |
 | return | [`DvzEdlDesc`](techniques.md#type-dvzedldesc) | EDL descriptor |
 
-_Declared in `include/datoviz/scene.h`:1374._
+_Declared in `include/datoviz/scene.h`:1539._
 
 #### `dvz_panel_set_edl()` { #dvz_panel_set_edl .dvz-api-function }
 
@@ -193,7 +193,7 @@ DvzResult dvz_panel_set_edl(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `desc` | `const` [`DvzEdlDesc`](techniques.md#type-dvzedldesc) * | EDL descriptor, or NULL to disable |
 
-_Declared in `include/datoviz/scene.h`:1388._
+_Declared in `include/datoviz/scene.h`:1553._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -211,7 +211,7 @@ _Declared in `include/datoviz/scene.h`:1388._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:860._
+    _Declared in `include/datoviz/scene/types.h`:1105._
 
 ## Multisample Antialiasing { #multisample-antialiasing }
 
@@ -229,7 +229,7 @@ DvzMsaaDesc dvz_msaa_desc(void);
 | --- | --- | --- |
 | return | [`DvzMsaaDesc`](techniques.md#type-dvzmsaadesc) | MSAA descriptor with 4x samples and alpha-to-coverage enabled |
 
-_Declared in `include/datoviz/scene.h`:694._
+_Declared in `include/datoviz/scene.h`:728._
 
 #### `dvz_panel_set_msaa()` { #dvz_panel_set_msaa .dvz-api-function }
 
@@ -250,7 +250,7 @@ DvzResult dvz_panel_set_msaa(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `desc` | `const` [`DvzMsaaDesc`](techniques.md#type-dvzmsaadesc) * | MSAA descriptor, or NULL to disable |
 
-_Declared in `include/datoviz/scene.h`:1401._
+_Declared in `include/datoviz/scene.h`:1566._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -268,7 +268,7 @@ _Declared in `include/datoviz/scene.h`:1401._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:871._
+    _Declared in `include/datoviz/scene/types.h`:1116._
 
 ## Scene Occlusion { #scene-occlusion }
 
@@ -293,7 +293,7 @@ DvzResult dvz_panel_set_scene_occlusion(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `desc` | `const` [`DvzSceneOcclusionDesc`](techniques.md#type-dvzsceneocclusiondesc) * | scene occlusion descriptor, or NULL to disable |
 
-_Declared in `include/datoviz/scene.h`:1466._
+_Declared in `include/datoviz/scene.h`:1660._
 
 #### `dvz_scene_occlusion_desc()` { #dvz_scene_occlusion_desc .dvz-api-function }
 
@@ -307,7 +307,7 @@ DvzSceneOcclusionDesc dvz_scene_occlusion_desc(void);
 | --- | --- | --- |
 | return | [`DvzSceneOcclusionDesc`](techniques.md#type-dvzsceneocclusiondesc) | scene-occlusion descriptor |
 
-_Declared in `include/datoviz/scene.h`:1451._
+_Declared in `include/datoviz/scene.h`:1645._
 
 #### `dvz_visual_set_scene_occluded()` { #dvz_visual_set_scene_occluded .dvz-api-function }
 
@@ -326,7 +326,7 @@ DvzResult dvz_visual_set_scene_occluded(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `enabled` | `_Bool` | whether the visual should be attenuated by scene occlusion |
 
-_Declared in `include/datoviz/scene.h`:2019._
+_Declared in `include/datoviz/scene.h`:2674._
 
 #### `dvz_visual_set_scene_occluder()` { #dvz_visual_set_scene_occluder .dvz-api-function }
 
@@ -345,7 +345,7 @@ DvzResult dvz_visual_set_scene_occluder(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `enabled` | `_Bool` | whether the visual should act as a scene occluder |
 
-_Declared in `include/datoviz/scene.h`:2009._
+_Declared in `include/datoviz/scene.h`:2664._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -364,7 +364,7 @@ _Declared in `include/datoviz/scene.h`:2009._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:908._
+    _Declared in `include/datoviz/scene/types.h`:1153._
 
 ## Volume Occlusion { #volume-occlusion }
 
@@ -389,7 +389,7 @@ DvzResult dvz_panel_set_volume_occluder(
 | `volume` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the volume visual attached to the same panel, or NULL to disable |
 | `desc` | `const` [`DvzVolumeOcclusionDesc`](techniques.md#type-dvzvolumeocclusiondesc) * | volume occlusion descriptor, or NULL to disable |
 
-_Declared in `include/datoviz/scene.h`:1442._
+_Declared in `include/datoviz/scene.h`:1636._
 
 #### `dvz_visual_set_volume_occluded()` { #dvz_visual_set_volume_occluded .dvz-api-function }
 
@@ -408,7 +408,7 @@ DvzResult dvz_visual_set_volume_occluded(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `enabled` | `_Bool` | whether the visual should sample panel volume occlusion |
 
-_Declared in `include/datoviz/scene.h`:1999._
+_Declared in `include/datoviz/scene.h`:2654._
 
 #### `dvz_volume_occlusion_desc()` { #dvz_volume_occlusion_desc .dvz-api-function }
 
@@ -422,7 +422,7 @@ DvzVolumeOcclusionDesc dvz_volume_occlusion_desc(void);
 | --- | --- | --- |
 | return | [`DvzVolumeOcclusionDesc`](techniques.md#type-dvzvolumeocclusiondesc) | volume-occlusion descriptor |
 
-_Declared in `include/datoviz/scene.h`:1431._
+_Declared in `include/datoviz/scene.h`:1625._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -441,4 +441,4 @@ _Declared in `include/datoviz/scene.h`:1431._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:896._
+    _Declared in `include/datoviz/scene/types.h`:1141._

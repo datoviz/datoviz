@@ -15,7 +15,7 @@ Common workflows:
 - [Configure cameras](../../how-to/configure-cameras.md)
 - [Controller reference](../controllers.md)
 
-Functions: 100
+Functions: 102
 Types: 24
 
 ## Symbol Groups
@@ -23,7 +23,7 @@ Types: 24
 | Group | Functions | Types | Headers |
 | --- | ---: | ---: | --- |
 | [Arcball](#arcball) | 22 | 4 | `include/datoviz/controller/arcball.h` |
-| [Camera](#camera) | 14 | 7 | `include/datoviz/controller/camera.h`, `include/datoviz/controller/panzoom.h` |
+| [Camera](#camera) | 16 | 7 | `include/datoviz/controller/camera.h`, `include/datoviz/controller/panzoom.h` |
 | [Fly](#fly) | 29 | 4 | `include/datoviz/controller/fly.h` |
 | [Panzoom](#panzoom) | 20 | 6 | `include/datoviz/controller/panzoom.h` |
 | [Turntable](#turntable) | 15 | 3 | `include/datoviz/controller/turntable.h` |
@@ -65,6 +65,7 @@ Types: 24
     | [`dvz_camera_desc()`](#dvz_camera_desc) | `include/datoviz/controller/camera.h` |
     | [`dvz_camera_destroy()`](#dvz_camera_destroy) | `include/datoviz/controller/camera.h` |
     | [`dvz_camera_get_orthographic_bounds()`](#dvz_camera_get_orthographic_bounds) | `include/datoviz/controller/camera.h` |
+    | [`dvz_camera_get_perspective_bounds()`](#dvz_camera_get_perspective_bounds) | `include/datoviz/controller/camera.h` |
     | [`dvz_camera_get_projection()`](#dvz_camera_get_projection) | `include/datoviz/controller/camera.h` |
     | [`dvz_camera_get_view()`](#dvz_camera_get_view) | `include/datoviz/controller/camera.h` |
     | [`dvz_camera_mvp()`](#dvz_camera_mvp) | `include/datoviz/controller/camera.h` |
@@ -73,6 +74,7 @@ Types: 24
     | [`dvz_camera_set_orthographic()`](#dvz_camera_set_orthographic) | `include/datoviz/controller/camera.h` |
     | [`dvz_camera_set_orthographic_bounds()`](#dvz_camera_set_orthographic_bounds) | `include/datoviz/controller/camera.h` |
     | [`dvz_camera_set_perspective()`](#dvz_camera_set_perspective) | `include/datoviz/controller/camera.h` |
+    | [`dvz_camera_set_perspective_bounds()`](#dvz_camera_set_perspective_bounds) | `include/datoviz/controller/camera.h` |
     | [`dvz_camera_set_view()`](#dvz_camera_set_view) | `include/datoviz/controller/camera.h` |
     | [`dvz_camera_view()`](#dvz_camera_view) | `include/datoviz/controller/camera.h` |
 
@@ -696,7 +698,7 @@ void dvz_camera_destroy(
 
 Related: [`dvz_camera_create()`](#dvz_camera_create).
 
-_Declared in `include/datoviz/controller/camera.h`:263._
+_Declared in `include/datoviz/controller/camera.h`:308._
 
 #### `dvz_camera_get_orthographic_bounds()` { #dvz_camera_get_orthographic_bounds .dvz-api-function }
 
@@ -725,7 +727,38 @@ DvzResult dvz_camera_get_orthographic_bounds(
 | `out_near` | `float` * | output near clipping plane |
 | `out_far` | `float` * | output far clipping plane |
 
-_Declared in `include/datoviz/controller/camera.h`:227._
+_Declared in `include/datoviz/controller/camera.h`:272._
+
+#### `dvz_camera_get_perspective_bounds()` { #dvz_camera_get_perspective_bounds .dvz-api-function }
+
+Return explicit perspective bounds.
+
+Every output pointer is optional. Outputs remain unchanged when explicit bounds are inactive. `dvz_camera_get_projection()` reports a centered-equivalent vertical field of view, which is not a lossless description of these bounds; use this getter or the actual projection matrix.
+
+```c
+DvzResult dvz_camera_get_perspective_bounds(
+    const DvzCamera * camera,
+    float * out_left,
+    float * out_right,
+    float * out_bottom,
+    float * out_top,
+    float * out_near,
+    float * out_far
+);
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK when explicit bounds are active, DVZ_ERROR otherwise |
+| `camera` | `const` [`DvzCamera`](runtime-controllers.md#type-dvzcamera) * | the camera |
+| `out_left` | `float` * | optional output left near-plane bound |
+| `out_right` | `float` * | optional output right near-plane bound |
+| `out_bottom` | `float` * | optional output bottom near-plane bound |
+| `out_top` | `float` * | optional output top near-plane bound |
+| `out_near` | `float` * | optional output near clipping distance |
+| `out_far` | `float` * | optional output far clipping distance |
+
+_Declared in `include/datoviz/controller/camera.h`:220._
 
 #### `dvz_camera_get_projection()` { #dvz_camera_get_projection .dvz-api-function }
 
@@ -779,7 +812,7 @@ void dvz_camera_mvp(
 | `camera` | [`DvzCamera`](runtime-controllers.md#type-dvzcamera) * | the camera |
 | `mvp` | [`DvzMVP`](runtime-controllers.md#type-dvzmvp) * | the MVP to update |
 
-_Declared in `include/datoviz/controller/camera.h`:251._
+_Declared in `include/datoviz/controller/camera.h`:296._
 
 #### `dvz_camera_projection()` { #dvz_camera_projection .dvz-api-function }
 
@@ -814,7 +847,7 @@ DvzResult dvz_camera_resize(
 | `width` | `float` | viewport width in pixels |
 | `height` | `float` | viewport height in pixels |
 
-_Declared in `include/datoviz/controller/camera.h`:241._
+_Declared in `include/datoviz/controller/camera.h`:286._
 
 #### `dvz_camera_set_orthographic()` { #dvz_camera_set_orthographic .dvz-api-function }
 
@@ -837,7 +870,7 @@ DvzResult dvz_camera_set_orthographic(
 | `near` | `float` | near clipping plane |
 | `far` | `float` | far clipping plane |
 
-_Declared in `include/datoviz/controller/camera.h`:190._
+_Declared in `include/datoviz/controller/camera.h`:235._
 
 #### `dvz_camera_set_orthographic_bounds()` { #dvz_camera_set_orthographic_bounds .dvz-api-function }
 
@@ -868,7 +901,7 @@ DvzResult dvz_camera_set_orthographic_bounds(
 | `near` | `float` | near clipping plane |
 | `far` | `float` | far clipping plane |
 
-_Declared in `include/datoviz/controller/camera.h`:210._
+_Declared in `include/datoviz/controller/camera.h`:255._
 
 #### `dvz_camera_set_perspective()` { #dvz_camera_set_perspective .dvz-api-function }
 
@@ -892,6 +925,39 @@ DvzResult dvz_camera_set_perspective(
 | `far` | `float` | far clipping plane |
 
 _Declared in `include/datoviz/controller/camera.h`:176._
+
+#### `dvz_camera_set_perspective_bounds()` { #dvz_camera_set_perspective_bounds .dvz-api-function }
+
+Set explicit asymmetric perspective bounds on the near plane.
+
+Bounds must be finite and ordered, with 0 < near < far, and produce a finite invertible float projection. Invalid input leaves the camera unchanged. Resize and view changes preserve the bounds. Ordinary perspective and orthographic setters clear this mode.
+
+The projection uses the same right-handed OpenGL clip convention as the ordinary camera. Request another view frame after changing a camera retained by a scene panel.
+
+```c
+DvzResult dvz_camera_set_perspective_bounds(
+    DvzCamera * camera,
+    float left,
+    float right,
+    float bottom,
+    float top,
+    float near,
+    float far
+);
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK on success, DVZ_ERROR on validation error |
+| `camera` | [`DvzCamera`](runtime-controllers.md#type-dvzcamera) * | the camera |
+| `left` | `float` | left near-plane bound |
+| `right` | `float` | right near-plane bound |
+| `bottom` | `float` | bottom near-plane bound |
+| `top` | `float` | top near-plane bound |
+| `near` | `float` | near clipping distance |
+| `far` | `float` | far clipping distance |
+
+_Declared in `include/datoviz/controller/camera.h`:200._
 
 #### `dvz_camera_set_view()` { #dvz_camera_set_view .dvz-api-function }
 
