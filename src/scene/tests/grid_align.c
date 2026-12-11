@@ -191,7 +191,8 @@ static bool _ga_tick_labels(DvzAxis* axis, bool show)
 /*************************************************************************************************/
 
 static const double GA_WIDE_VALUES[3] = {0.0, 0.5, 1.0};
-static const char* const GA_WIDE_LABELS[3] = {"-1234567.25", "-1234567.50", "-1234567.75"};
+static const char* const GA_WIDE_LABELS[3] = {
+    "-123456789.250", "-123456789.500", "-123456789.750"};
 
 /**
  * Panels with very different tick-label widths share their data edges.
