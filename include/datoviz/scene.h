@@ -1406,6 +1406,35 @@ DVZ_EXPORT DvzResult dvz_panel_set_msaa(DvzPanel* panel, const DvzMsaaDesc* desc
 
 
 /**
+ * Select how a panel orders the visuals it draws.
+ *
+ * `DVZ_PANEL_PAINT_ORDER_PHASED` (default) keeps the alpha-mode phases: opaque visuals with depth
+ * test and write, then blended and order-independent transparency. `DVZ_PANEL_PAINT_ORDER_SOURCE`
+ * is 2D painter order: every attached data visual and annotation guide, opaque or blended, draws
+ * in one ordered source-over pass by attachment z_layer, then attachment order, without depth
+ * test or write. Panel background and grid stay below that pass; axis marks, labels, legends,
+ * colorbars and overlays stay above it. Participants must use opaque or blended source-over
+ * alpha, no item-state bank, no depth cue and no lit material; emission reports other
+ * combinations. The policy belongs to the panel: a visual attached to several panels follows
+ * each panel's policy there.
+ *
+ * @param panel the panel
+ * @param order the panel paint order
+ * @return DVZ_OK on success, DVZ_ERROR on an invalid order or mutation
+ */
+DVZ_EXPORT DvzResult dvz_panel_set_paint_order(DvzPanel* panel, DvzPanelPaintOrder order);
+
+
+/**
+ * Return how a panel orders the visuals it draws.
+ *
+ * @param panel the panel
+ * @return the panel paint order, `DVZ_PANEL_PAINT_ORDER_PHASED` when panel is NULL
+ */
+DVZ_EXPORT DvzPanelPaintOrder dvz_panel_paint_order(const DvzPanel* panel);
+
+
+/**
  * Return default ambient-occlusion options.
  *
  * @return ambient-occlusion descriptor

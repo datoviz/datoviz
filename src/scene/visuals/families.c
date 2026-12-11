@@ -972,6 +972,11 @@ DvzResult dvz_panel_add_visual(DvzPanel* panel, DvzVisual* visual, const DvzVisu
     slot->insertion_index = panel->visual_count;
     // A fresh serial separates this attachment's line-mode status from an earlier one.
     slot->attach_serial = ++panel->figure->scene->next_attach_serial;
+    // Detach compaction can leave a stale copy of the previous last slot here.
+    slot->has_generated_role = false;
+    slot->has_parent_order = false;
+    slot->role_order = 0;
+    slot->source_paint = _scene_panel_attach_joins_source_order(panel, slot);
     panel->visual_count++;
     if (slot->controller_mode != DVZ_CONTROLLER_FIXED)
         _scene_notify_query_input_changed(panel->figure);

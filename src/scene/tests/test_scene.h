@@ -28,6 +28,8 @@
 
 int test_scene_polygon_paint(TstSuite* suite);
 
+int test_scene_paint_order(TstSuite* suite);
+
 int test_scene_panzoom_arcball(TstSuite* suite);
 int test_scene_navigation_pan(TstSuite* suite);
 

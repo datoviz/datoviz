@@ -164,8 +164,9 @@ static bool _scene_panel_has_visible_scene_occlusion_target(const DvzPanel* pane
         const DvzVisual* visual = panel->visuals[i].visual;
         if (!_scene_panel_render_visual_is_visible_drawable(visual))
             continue;
-        has_occluder = has_occluder || (!visual->paint && visual->scene_occluder);
-        has_occluded = has_occluded || (!visual->paint && visual->scene_occluded);
+        const bool paint = _scene_attach_paints(visual, &panel->visuals[i]);
+        has_occluder = has_occluder || (!paint && visual->scene_occluder);
+        has_occluded = has_occluded || (!paint && visual->scene_occluded);
     }
     return has_occluder && has_occluded;
 }
@@ -646,7 +647,8 @@ static bool _scene_panel_render_plan_build_mutable(
                 out->visuals, &out->visual_count, visual, attach, vidx, k, &caps))
             return false;
 
-        if (out->scene_occlusion_enabled && !visual->paint && visual->scene_occluder)
+        if (out->scene_occlusion_enabled && !_scene_attach_paints(visual, attach) &&
+            visual->scene_occluder)
         {
             if (!_scene_panel_render_plan_append(
                     out->scene_occlusion, &out->scene_occlusion_count, visual, attach, vidx, k,

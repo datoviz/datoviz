@@ -724,7 +724,7 @@ static bool _scene_append_visual_to_render_pass(
         _scene_emit_graph_report(report, "visual %s has no typed FramePlan metadata", visual_id);
         return false;
     }
-    if (visual->paint)
+    if (_scene_attach_paints(visual, attach))
     {
         metadata.alpha_mode = DVZ_ALPHA_BLENDED;
         metadata.depth_test_enabled = false;

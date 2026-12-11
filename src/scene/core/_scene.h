@@ -2395,6 +2395,7 @@ struct DvzPanelAttach
     bool has_parent_order;
     uint32_t parent_insertion_index;
     uint32_t role_order;
+    bool source_paint; /* resolved: the panel's SOURCE paint order admits this attachment */
 };
 
 
@@ -2445,6 +2446,7 @@ struct DvzPanel
     DvzVisual* bounds_occluded_visual; /* optional panel-owned occluded bounds overlay */
     bool bounds_visible;
     DvzTurntable* turntable; /* optional turntable camera controller (owned) */
+    DvzPanelPaintOrder paint_order; /* PHASED (default) or SOURCE painter order */
     DvzAxis axes[2];
     /* Per-axis X/Y scales (zero-initialized = linear); see core/axis_scale.c. */
     DvzAxisScaleDesc axis_scales[2];
@@ -2841,3 +2843,27 @@ void _scene_lights_destroy_all(DvzScene* scene);
 bool _scene_panel_lights_init(DvzPanel* panel);
 
 void _scene_panel_lights_detach(DvzPanel* panel);
+
+
+
+/*************************************************************************************************/
+/*  Panel paint order                                                                            */
+/*************************************************************************************************/
+
+bool _scene_panel_attach_joins_source_order(const DvzPanel* panel, const DvzPanelAttach* attach);
+
+void _scene_panel_refresh_paint_order(DvzPanel* panel);
+
+
+
+/**
+ * Return whether one attachment draws in the ordered, depth-free paint pass.
+ *
+ * @param visual the attached visual
+ * @param attach the attachment, or NULL for visual-level facts only
+ * @return whether the visual is paint itself or the panel's SOURCE order admits the attachment
+ */
+static inline bool _scene_attach_paints(const DvzVisual* visual, const DvzPanelAttach* attach)
+{
+    return (visual != NULL && visual->paint) || (attach != NULL && attach->source_paint);
+}

@@ -447,18 +447,19 @@ bool _scene_draw_contract_from_visual(
     bool forward_depth_compare = visual->depth_compare_op == DVZ_COMPARE_OP_LESS ||
                                  visual->depth_compare_op == DVZ_COMPARE_OP_LESS_OR_EQUAL;
 
+    const bool paint = _scene_attach_paints(visual, attach);
     DvzSceneDrawFacts facts = {
         .visual_type = (uint32_t)visual->type,
         .desc_kind = (uint32_t)caps.kind,
-        .alpha_mode = visual->paint ? DVZ_ALPHA_BLENDED : visual->alpha_mode,
+        .alpha_mode = paint ? DVZ_ALPHA_BLENDED : visual->alpha_mode,
         .blend_mode = visual->blend_mode,
         .can_depth_test = caps.can_depth_test,
         .can_write_depth = caps.can_write_depth,
         .writes_depth = caps.writes_depth && forward_depth_compare,
         .samples_depth = caps.samples_depth,
-        .volume_occluded = !visual->paint && _scene_visual_lowering_volume_occluded(visual),
-        .scene_occluded = !visual->paint && visual->scene_occluded,
-        .scene_occluder = !visual->paint && visual->scene_occluder,
+        .volume_occluded = !paint && _scene_visual_lowering_volume_occluded(visual),
+        .scene_occluded = !paint && visual->scene_occluded,
+        .scene_occluder = !paint && visual->scene_occluder,
         .uses_segment_pipeline = _scene_visual_desc_uses_coverage_blend(caps.kind),
         .overlay_composite = caps.layer == DVZ_SCENE_VISUAL_LAYER_OVERLAY,
         .uses_common_set = caps.uses_common_set,

@@ -84,6 +84,14 @@ typedef enum
 } DvzColorPipeline;
 
 
+/** Panel composition order for visuals that the panel draws. */
+typedef enum
+{
+    DVZ_PANEL_PAINT_ORDER_PHASED = 0, /**< Alpha mode selects the pass: opaque, then blended. */
+    DVZ_PANEL_PAINT_ORDER_SOURCE = 1, /**< 2D painter order: one ordered source-over pass. */
+} DvzPanelPaintOrder;
+
+
 typedef enum
 {
     DVZ_GRID_SIZE_WEIGHT = 0,

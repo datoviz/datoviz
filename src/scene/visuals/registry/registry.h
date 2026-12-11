@@ -198,6 +198,9 @@ const char* _scene_visual_alpha_eligibility_error(
 
 const char* _scene_visual_technique_eligibility_error(const DvzVisual* visual);
 
+const char* _scene_attach_technique_eligibility_error(
+    const DvzVisual* visual, const DvzPanelAttach* attach);
+
 const DvzVisualFamilyOps* _scene_visual_family_ops(DvzVisualType type);
 
 void _scene_visual_pass_caps_apply_generated_role(

@@ -85,9 +85,10 @@ bool _scene_visual_item_state_alpha_supported(DvzSceneVisualDescKind kind, DvzAl
  * Describe unsupported technique requests using retained family lowering facts.
  *
  * @param visual retained visual
+ * @param paint whether the visual draws in the ordered paint pass
  * @return an unsupported-technique explanation, or NULL when supported
  */
-const char* _scene_visual_technique_eligibility_error(const DvzVisual* visual)
+static const char* _scene_visual_eligibility_error(const DvzVisual* visual, bool paint)
 {
     ANN(visual);
     DvzVisualLowering lowering = {0};
@@ -99,7 +100,7 @@ const char* _scene_visual_technique_eligibility_error(const DvzVisual* visual)
         if (family_error != NULL)
             return family_error;
     }
-    if (visual->paint)
+    if (paint)
     {
         if (_visual_family_state(visual)->item_state_bank != NULL)
             return "ordered paint does not support indexed item-state banks";
@@ -163,6 +164,38 @@ const char* _scene_visual_technique_eligibility_error(const DvzVisual* visual)
         return "scene occlusion depth does not apply zero effective material alpha; "
                "disable this occluder or restore positive material alpha";
     return NULL;
+}
+
+
+
+/**
+ * Describe unsupported technique requests of one visual from its own composition state.
+ *
+ * @param visual retained visual
+ * @return an unsupported-technique explanation, or NULL when supported
+ */
+const char* _scene_visual_technique_eligibility_error(const DvzVisual* visual)
+{
+    ANN(visual);
+    return _scene_visual_eligibility_error(visual, visual->paint);
+}
+
+
+
+/**
+ * Describe unsupported technique requests of one panel attachment.
+ *
+ * A panel SOURCE paint order applies the ordered paint rules to its participants.
+ *
+ * @param visual retained visual
+ * @param attach panel attachment, or NULL for the visual alone
+ * @return an unsupported-technique explanation, or NULL when supported
+ */
+const char* _scene_attach_technique_eligibility_error(
+    const DvzVisual* visual, const DvzPanelAttach* attach)
+{
+    ANN(visual);
+    return _scene_visual_eligibility_error(visual, _scene_attach_paints(visual, attach));
 }
 
 
@@ -336,7 +369,7 @@ bool _scene_visual_default_pass_caps(
     ANN(lowering);
     ANN(out);
 
-    if (_scene_visual_technique_eligibility_error(visual) != NULL)
+    if (_scene_attach_technique_eligibility_error(visual, attach) != NULL)
         return false;
 
     DvzSceneVisualDescKind kind = lowering->desc_kind;
@@ -440,7 +473,7 @@ bool _scene_visual_pass_caps_from_visual(
     if (!ops->resolve_pass_caps(visual, attach, &lowering, out))
         return false;
 
-    if (visual->paint)
+    if (_scene_attach_paints(visual, attach))
     {
         if (visual->material.depth_cue_enabled ||
             lowering.renderable_kind == DVZ_RENDERABLE_VOLUME_PROXY ||

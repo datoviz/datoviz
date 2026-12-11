@@ -163,16 +163,21 @@ static bool _scene_figure_validate_transparency_modes(
         uint32_t depth_peel_visual = UINT32_MAX;
         for (uint32_t vi = 0; vi < panel->visual_count; vi++)
         {
-            const DvzVisual* visual = panel->visuals[vi].visual;
+            const DvzPanelAttach* attach = &panel->visuals[vi];
+            const DvzVisual* visual = attach->visual;
             if (!_scene_emit_visual_drawable(visual))
                 continue;
-            const char* eligibility_error = _scene_visual_technique_eligibility_error(visual);
+            const char* eligibility_error =
+                _scene_attach_technique_eligibility_error(visual, attach);
             if (eligibility_error != NULL)
             {
+                // Name the panel policy when it, not the visual, selected ordered paint.
+                const bool source_order = attach->source_paint && !visual->paint;
                 dvz_snprintf(
-                    message, sizeof(message), "panel %u visual %llu (%s): %s", pi,
+                    message, sizeof(message), "panel %u visual %llu (%s)%s: %s", pi,
                     (unsigned long long)visual->id,
-                    dvz_visual_family_name(dvz_visual_family(visual)), eligibility_error);
+                    dvz_visual_family_name(dvz_visual_family(visual)),
+                    source_order ? " in SOURCE paint order" : "", eligibility_error);
                 (void)dvz_diagnostic_report_add(report, message);
                 ok = false;
                 continue;

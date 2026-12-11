@@ -323,6 +323,7 @@ static inline int _scene_panel_add_generated_visual(
         slot->viewport_rect = attach.viewport_rect;
         slot->has_generated_role = true;
         slot->generated_role = role;
+        slot->source_paint = _scene_panel_attach_joins_source_order(panel, slot);
         if (changed)
             _scene_notify_request_frame(panel->figure);
         return 0;
@@ -332,6 +333,7 @@ static inline int _scene_panel_add_generated_visual(
     DvzPanelAttach* slot = &panel->visuals[panel->visual_count - 1];
     slot->has_generated_role = true;
     slot->generated_role = role;
+    slot->source_paint = _scene_panel_attach_joins_source_order(panel, slot);
     return 0;
 }
 
