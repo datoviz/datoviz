@@ -119,13 +119,54 @@ static int _axm_expect_minors(
 
 
 
+/**
+ * Resolve the axis minors through the public state query and check a complete, fitting list.
+ */
+static int _axm_expect_state_ok(DvzAxis* axis, const char* name, uint32_t count)
+{
+    DvzAxisMinorTickState state = {.struct_size = sizeof(DvzAxisMinorTickState)};
+    AT(dvz_axis_minor_tick_state(axis, &state) == DVZ_OK);
+    if (state.status != DVZ_AXIS_MINOR_STATUS_OK || state.count != count ||
+        state.requested != count)
+        log_error(
+            "%s: status %d count %u requested %u, expected OK %u", name, state.status,
+            state.count, state.requested, count);
+    AT(state.status == DVZ_AXIS_MINOR_STATUS_OK);
+    AT(state.resolved == 1 && state.count == count && state.requested == count);
+    AT(state.capacity == DVZ_AXIS_MAX_MINOR_TICKS);
+    return 0;
+}
+
+
+
+static const AxmLinearCase* _axm_linear_case(const char* name)
+{
+    for (uint32_t c = 0; c < sizeof(AXM_LINEAR_CASES) / sizeof(AXM_LINEAR_CASES[0]); c++)
+        if (strcmp(AXM_LINEAR_CASES[c].name, name) == 0)
+            return &AXM_LINEAR_CASES[c];
+    return NULL;
+}
+
+
+static const AxmOverflowCase* _axm_overflow_case(const char* name)
+{
+    for (uint32_t c = 0; c < sizeof(AXM_OVERFLOW_CASES) / sizeof(AXM_OVERFLOW_CASES[0]); c++)
+        if (strcmp(AXM_OVERFLOW_CASES[c].name, name) == 0)
+            return &AXM_OVERFLOW_CASES[c];
+    return NULL;
+}
+
+
+
 /*************************************************************************************************/
 /*  CPU tests                                                                                    */
 /*************************************************************************************************/
 
 /**
  * Linear AutoMinorLocator (n='auto' and explicit n) and FixedLocator minors match Matplotlib,
- * including edge minors, inverted views, non-uniform majors, panned views and major overlaps.
+ * including edge minors, inverted views, non-uniform majors, panned views, major overlaps, a
+ * dense n = 10 view that fits the capacity and lattice indices beyond 2^53 (distinct locations
+ * only, never repeated ticks).
  */
 static int test_axis_minor_linear_matplotlib(TstContext* suite, const TstCase* item)
 {
@@ -149,9 +190,12 @@ static int test_axis_minor_linear_matplotlib(TstContext* suite, const TstCase* i
                 .values = tc->fixed};
             AT(dvz_axis_set_minor_ticks(fx.axis, &fixed) == DVZ_OK);
         }
-        _axis_compute_ticks(fx.axis);
+        AT(_axm_expect_state_ok(fx.axis, tc->name, tc->minor_count) == 0);
         double scale = fabs(tc->xlim[1] - tc->xlim[0]);
         AT(_axm_expect_minors(fx.axis, tc->name, tc->minors, tc->minor_count, scale) == 0);
+        // Positions within a span-relative tolerance, whatever the magnitude of the values.
+        for (uint32_t i = 0; i < tc->minor_count; i++)
+            AT(fabs(fx.axis->minor_ticks[i] - tc->minors[i]) <= 1e-9 * scale);
         // Explicit majors and their order are unchanged.
         AT(fx.axis->tick_count == tc->major_count);
         for (uint32_t i = 0; i < tc->major_count; i++)
@@ -165,7 +209,8 @@ static int test_axis_minor_linear_matplotlib(TstContext* suite, const TstCase* i
 /**
  * Symlog majors, LogFormatterSciNotation labels and SymmetricalLogLocator(subs) minors match
  * Matplotlib: default subs, linthresh and linscale variants, linear-only views, inverted,
- * partial, zero-edge and negative-only views, base 2 and strided decades.
+ * partial, zero-edge and negative-only views, base 2, and wide views whose decade stride is
+ * greater than one (subs apply to the strided decades only).
  */
 static int test_axis_minor_symlog_matplotlib(TstContext* suite, const TstCase* item)
 {
@@ -184,7 +229,7 @@ static int test_axis_minor_symlog_matplotlib(TstContext* suite, const TstCase* i
         AT(dvz_panel_set_scale(fx.panel, DVZ_DIM_X, &sym) == DVZ_OK);
         AT(dvz_panel_set_domain(fx.panel, DVZ_DIM_X, tc->xlim[0], tc->xlim[1]) == DVZ_OK);
         AT(_axm_policy(fx.axis, 0, tc->sub_count, tc->subs) == 0);
-        _axis_compute_ticks(fx.axis);
+        AT(_axm_expect_state_ok(fx.axis, tc->name, tc->minor_count) == 0);
 
         bool majors_ok = fx.axis->tick_count == tc->major_count;
         for (uint32_t i = 0; majors_ok && i < tc->major_count; i++)
@@ -317,6 +362,100 @@ static int test_axis_minor_default_unchanged(TstContext* suite, const TstCase* i
 
 
 /**
+ * Views that need more than DVZ_AXIS_MAX_MINOR_TICKS minors draw none and report OVERFLOW,
+ * never a partial list. Saved Matplotlib counts: dense explicit majors with n = 10, a zoomed-out
+ * AutoMinorLocator view, symlog with 16 subs, log base 50, and extreme views where Matplotlib's
+ * own locator raises or exceeds its MAXTICKS warning. A later view that fits draws its complete
+ * Matplotlib list again.
+ */
+static int test_axis_minor_overflow(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    for (uint32_t c = 0; c < sizeof(AXM_OVERFLOW_CASES) / sizeof(AXM_OVERFLOW_CASES[0]); c++)
+    {
+        const AxmOverflowCase* tc = &AXM_OVERFLOW_CASES[c];
+        AxmFixture fx = {0};
+        AT(_axm_fixture(&fx) == 0);
+        if (tc->kind != 0)
+        {
+            DvzAxisScaleDesc desc = dvz_axis_scale_desc();
+            desc.kind = tc->kind == 1 ? DVZ_AXIS_SCALE_SYMLOG : DVZ_AXIS_SCALE_LOG;
+            desc.base = tc->base;
+            desc.linthresh = tc->linthresh;
+            desc.linscale = tc->linscale;
+            AT(dvz_panel_set_scale(fx.panel, DVZ_DIM_X, &desc) == DVZ_OK);
+        }
+        AT(dvz_panel_set_domain(fx.panel, DVZ_DIM_X, tc->xlim[0], tc->xlim[1]) == DVZ_OK);
+        if (tc->major_count > 0)
+        {
+            DvzAxisTicks majors = {
+                .struct_size = sizeof(DvzAxisTicks),
+                .count = tc->major_count,
+                .values = tc->majors};
+            AT(dvz_axis_set_ticks(fx.axis, &majors) == DVZ_OK);
+        }
+        // Log axes keep their default LogLocator(subs='auto') minors.
+        if (tc->kind != 2)
+            AT(_axm_policy(fx.axis, tc->ndivs, tc->sub_count, tc->subs) == 0);
+        DvzAxisMinorTickState state = {.struct_size = sizeof(DvzAxisMinorTickState)};
+        AT(dvz_axis_minor_tick_state(fx.axis, &state) == DVZ_OK);
+        log_info(
+            "overflow %s: status %d, requested %u, drawn %u (Matplotlib %lld distinct)", tc->name,
+            state.status, state.requested, state.count, (long long)tc->mpl_count);
+        AT(state.status == DVZ_AXIS_MINOR_STATUS_OVERFLOW);
+        AT(state.resolved == 1 && state.count == 0 && fx.axis->minor_tick_count == 0);
+        AT(state.requested > state.capacity);
+        // Enumerated views report Matplotlib's exact count.
+        if (tc->mpl_count > DVZ_AXIS_MAX_MINOR_TICKS && tc->mpl_count <= 1024)
+            AT(state.requested == (uint32_t)tc->mpl_count);
+        AT(fx.axis->minor_overflow_logged);
+        dvz_scene_destroy(fx.scene);
+    }
+
+    // Overflow, then a fitting view (complete list, warning re-armed), then overflow again.
+    const AxmOverflowCase* dense = _axm_overflow_case("dense_n10");
+    const AxmLinearCase* fit = _axm_linear_case("dense_n10_fit");
+    ANN(dense);
+    ANN(fit);
+    AxmFixture fx = {0};
+    AT(_axm_fixture(&fx) == 0);
+    DvzAxisTicks majors = {
+        .struct_size = sizeof(DvzAxisTicks), .count = fit->major_count, .values = fit->majors};
+    AT(dvz_axis_set_ticks(fx.axis, &majors) == DVZ_OK);
+    AT(_axm_policy(fx.axis, fit->ndivs, 0, NULL) == 0);
+    DvzAxisMinorTickState state = {.struct_size = sizeof(DvzAxisMinorTickState)};
+    for (uint32_t pass = 0; pass < 3; pass++)
+    {
+        const double* xlim = pass == 1 ? fit->xlim : dense->xlim;
+        AT(dvz_panel_set_domain(fx.panel, DVZ_DIM_X, xlim[0], xlim[1]) == DVZ_OK);
+        // Entering overflow logs one warning; staying in it logs nothing new.
+        if (pass == 1)
+        {
+            AT(dvz_axis_minor_tick_state(fx.axis, &state) == DVZ_OK);
+        }
+        else
+        {
+            AT_EXPECTED_LOG_STRICT(
+                suite, LOG_WARN, dvz_axis_minor_tick_state(fx.axis, &state) == DVZ_OK);
+        }
+        if (pass == 1)
+        {
+            AT(state.status == DVZ_AXIS_MINOR_STATUS_OK && !fx.axis->minor_overflow_logged);
+            AT(_axm_expect_minors(fx.axis, fit->name, fit->minors, fit->minor_count, 1.0) == 0);
+        }
+        else
+        {
+            AT(state.status == DVZ_AXIS_MINOR_STATUS_OVERFLOW && state.count == 0);
+            AT(state.requested == (uint32_t)dense->mpl_count);
+            AT(fx.axis->minor_overflow_logged);
+        }
+    }
+    dvz_scene_destroy(fx.scene);
+    return 0;
+}
+
+
+/**
  * Policy ABI and validation, and the fixed-minor setter contract.
  */
 static int test_axis_minor_api(TstContext* suite, const TstCase* item)
@@ -366,15 +505,20 @@ static int test_axis_minor_api(TstContext* suite, const TstCase* item)
     AT(dvz_axis_set_minor_ticks(fx.axis, &ticks) == DVZ_OK);
     AT(!fx.axis->explicit_minor_enabled);
 
-    // Capacity: a dense AutoMinorLocator keeps the first 128 visible minors.
-    AT(dvz_panel_set_domain(fx.panel, DVZ_DIM_X, 0.0, 100.0) == DVZ_OK);
-    const double coarse[2] = {0.0, 1.0};
-    DvzAxisTicks majors = {.struct_size = sizeof(DvzAxisTicks), .count = 2, .values = coarse};
-    AT(dvz_axis_set_ticks(fx.axis, &majors) == DVZ_OK);
-    AT(_axm_policy(fx.axis, 10, 0, NULL) == 0);
-    _axis_compute_ticks(fx.axis);
-    AT(fx.axis->minor_tick_count == DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS);
-    AT(_axm_close(fx.axis->minor_ticks[0], 0.1, 1.0));
+    const double nan_value[1] = {NAN};
+    ticks.count = 1;
+    ticks.values = nan_value;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_set_minor_ticks(fx.axis, &ticks) != DVZ_OK);
+
+    // State query: struct_size must be set; linear SUBDIVIDE is not a resolved list.
+    AT(dvz_axis_set_tick_policy(fx.axis, NULL) == DVZ_OK);
+    DvzAxisMinorTickState state = {0};
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_minor_tick_state(fx.axis, &state) != DVZ_OK);
+    AT(dvz_axis_minor_tick_state(fx.axis, NULL) != DVZ_OK);
+    state.struct_size = sizeof(DvzAxisMinorTickState);
+    AT(dvz_axis_minor_tick_state(fx.axis, &state) == DVZ_OK);
+    AT(state.status == DVZ_AXIS_MINOR_STATUS_OK && state.resolved == 0);
+    AT(state.count == 0 && state.requested == 0 && state.capacity == DVZ_AXIS_MAX_MINOR_TICKS);
     dvz_scene_destroy(fx.scene);
     return 0;
 }
@@ -602,6 +746,132 @@ static int test_axis_minor_gpu(TstContext* suite, const TstCase* item)
     return 0;
 }
 
+/**
+ * Frame emission under pan and zoom: one offscreen view renders four panzoom states of a linear
+ * AUTO axis with explicit majors. Each visible domain equals a saved Matplotlib view; the minor
+ * marks counted in each frame match its Matplotlib minors at their mapped positions, and the
+ * zoomed-out view, which needs more than DVZ_AXIS_MAX_MINOR_TICKS minors, draws none and reports
+ * OVERFLOW with Matplotlib's count.
+ */
+static int test_axis_minor_gpu_frames(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    static uint8_t rgba[AXM_W * AXM_H * 4];
+    const AxmLinearCase* home = _axm_linear_case("frame_home");
+    ANN(home);
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, AXM_W, AXM_H, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 1);
+    DvzPanel* panel = dvz_grid_panel(grid, 0, 0);
+    ANN(panel);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, home->xlim[0], home->xlim[1]) == DVZ_OK);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_Y, 0.0, 1.0) == DVZ_OK);
+    DvzPanelAxes2DDesc axes = dvz_panel_axes_2d_desc();
+    AT(dvz_panel_set_axes_2d(panel, &axes) == DVZ_OK);
+    DvzAxis* axis = dvz_panel_axis(panel, DVZ_DIM_X);
+    AT(_axm_gpu_style(axis) == 0);
+    DvzAxis* yaxis = dvz_panel_axis(panel, DVZ_DIM_Y);
+    DvzAxisStyle hidden = yaxis->style;
+    hidden.show_major_ticks = false;
+    hidden.show_minor_ticks = false;
+    hidden.show_grid = false;
+    AT(dvz_axis_set_style(yaxis, &hidden) == DVZ_OK);
+    DvzAxisTicks ticks = {
+        .struct_size = sizeof(DvzAxisTicks), .count = home->major_count, .values = home->majors};
+    AT(dvz_axis_set_ticks(axis, &ticks) == DVZ_OK);
+    AT(_axm_policy(axis, home->ndivs, 0, NULL) == 0);
+    DvzController* controller = dvz_panzoom(scene, NULL);
+    ANN(controller);
+    AT(dvz_panel_bind_controller(panel, controller, DVZ_DIM_MASK_XY) == 0);
+    DvzPanzoom* pz = dvz_controller_panzoom(controller);
+    ANN(pz);
+
+    DvzApp* app = dvz_app(scene);
+    if (app == NULL)
+    {
+        dvz_scene_destroy(scene);
+        tst_skip(suite, "GPU app creation failed");
+        return 0;
+    }
+    DvzView* view = dvz_view_offscreen(app, figure, AXM_W, AXM_H);
+    ANN(view);
+    // Absolute panzoom states: pan shifts by half the home span per unit.
+    const struct
+    {
+        const char* name;
+        float zoom, pan;
+        bool overflow;
+    } steps[4] = {
+        {"frame_home", 1.0f, 0.0f, false},
+        {"frame_pan", 1.0f, -0.66f, false},
+        {"frame_zoom", 2.0f, 0.31f, false},
+        {"auto_zoom_out", 0.1f, 0.0f, true},
+    };
+    int rc = 0;
+    for (uint32_t k = 0; k < 4 && rc == 0; k++)
+    {
+        const AxmLinearCase* lc = steps[k].overflow ? NULL : _axm_linear_case(steps[k].name);
+        const AxmOverflowCase* oc = steps[k].overflow ? _axm_overflow_case(steps[k].name) : NULL;
+        const double* xlim = lc != NULL ? lc->xlim : oc->xlim;
+        dvz_panzoom_zoom(pz, (vec2){steps[k].zoom, 1.0f});
+        dvz_panzoom_pan(pz, (vec2){steps[k].pan, 0.0f});
+        if (dvz_view_render_once(view) != DVZ_CANVAS_FRAME_READY ||
+            dvz_view_render_once(view) != DVZ_CANVAS_FRAME_READY ||
+            dvz_canvas_capture_rgba_into(
+                dvz_view_canvas(view), AXM_W, AXM_H, rgba, (DvzSize)AXM_W * AXM_H * 4) != 0)
+        {
+            rc = -1;
+            break;
+        }
+        char name[64] = {0};
+        char path[TST_PATH_MAX] = {0};
+        dvz_snprintf(name, sizeof(name), "axis_minor_frame_%u.png", k);
+        if (tst_tmp_path(name, path, sizeof(path)) == 0 && dvz_view_capture_png(view, path) == 0)
+            log_info("axis minor frame capture: %s", path);
+
+        // The panzoom view is the saved Matplotlib view.
+        double vmin = 0.0, vmax = 0.0;
+        AT(dvz_panel_visible_domain(panel, DVZ_DIM_X, &vmin, &vmax));
+        const double span = xlim[1] - xlim[0];
+        AT(fabs(vmin - xlim[0]) <= 1e-5 * span && fabs(vmax - xlim[1]) <= 1e-5 * span);
+
+        DvzRect plot = {0};
+        AT(dvz_panel_plot_rect_px(panel, &plot));
+        int row = (int)lroundf(plot.y + plot.height) + 3;
+        uint32_t minors = 0, majors = 0;
+        int minor_x[DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS] = {0};
+        _axm_count_row(
+            rgba, row, (int)plot.x - 2, (int)(plot.x + plot.width) + 3, &minors, &majors,
+            minor_x, DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS);
+        DvzAxisMinorTickState state = {.struct_size = sizeof(DvzAxisMinorTickState)};
+        AT(dvz_axis_minor_tick_state(axis, &state) == DVZ_OK);
+        log_info(
+            "frame %u %s: view [%.4f, %.4f], %u minor marks, %u majors, status %d requested %u",
+            k, steps[k].name, vmin, vmax, minors, majors, state.status, state.requested);
+        if (oc != NULL)
+        {
+            AT(state.status == DVZ_AXIS_MINOR_STATUS_OVERFLOW);
+            AT(state.requested == (uint32_t)oc->mpl_count);
+            AT(minors == 0 && majors > 0);
+            continue;
+        }
+        AT(state.status == DVZ_AXIS_MINOR_STATUS_OK && state.count == lc->minor_count);
+        AT(minors == lc->minor_count);
+        for (uint32_t i = 0; i < minors; i++)
+        {
+            double data[2] = {lc->minors[i], 0.5}, px[2] = {0};
+            AT(dvz_panel_data_to_position(panel, DVZ_PANEL_COORD_FIGURE_PX, data, px));
+            if (fabs((double)minor_x[i] + 0.5 - px[0]) > 1.5)
+                log_error("frame %u minor %u drawn at %d, mapped %.2f", k, i, minor_x[i], px[0]);
+            AT(fabs((double)minor_x[i] + 0.5 - px[0]) <= 1.5);
+        }
+    }
+    dvz_app_destroy(app);
+    dvz_scene_destroy(scene);
+    AT(rc == 0);
+    return 0;
+}
+
 #endif
 
 
@@ -619,14 +889,20 @@ int test_scene_axis_minor(TstSuite* suite)
     TST_CASE(test_axis_minor_symlog_matplotlib);
     TST_CASE(test_axis_minor_panzoom);
     TST_CASE(test_axis_minor_default_unchanged);
+    TST_CASE(test_axis_minor_overflow);
     TST_CASE(test_axis_minor_api);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
-    TstCaseDesc desc = tst_case_desc("test_axis_minor_gpu", "test_axis_minor_gpu", test_axis_minor_gpu);
-    desc.tags = "scene";
-    desc.resources = TST_RES_CPU | TST_RES_GPU | TST_RES_VULKAN;
-    desc.isolation = TST_ISOLATION_PROCESS;
-    desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
-    tst_suite_add_case(suite, desc);
+    const char* gpu_names[2] = {"test_axis_minor_gpu", "test_axis_minor_gpu_frames"};
+    TstFunction gpu_fns[2] = {test_axis_minor_gpu, test_axis_minor_gpu_frames};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);
+        desc.tags = "scene";
+        desc.resources = TST_RES_CPU | TST_RES_GPU | TST_RES_VULKAN;
+        desc.isolation = TST_ISOLATION_PROCESS;
+        desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
+        tst_suite_add_case(suite, desc);
+    }
 #endif
     return 0;
 }

@@ -43,6 +43,8 @@ def main() -> int:
         'dvz_axis_set_tick_policy',
         'dvz_axis_set_ticks',
         'dvz_axis_set_minor_ticks',
+        'dvz_axis_minor_tick_state',
+        'DvzAxisMinorTickState',
         'dvz_axis_clear_ticks',
         'dvz_colorbar',
         'dvz_colorbar_desc',
@@ -100,6 +102,12 @@ def main() -> int:
             raise RuntimeError('facade dvz_axis_set_minor_ticks() failed')
         if dvz.dvz_axis_set_minor_ticks(axis, None) != 0:
             raise RuntimeError('facade dvz_axis_set_minor_ticks(None) failed')
+        minor_state = dvz.DvzAxisMinorTickState()
+        minor_state.struct_size = ctypes.sizeof(dvz.DvzAxisMinorTickState)
+        if dvz.dvz_axis_minor_tick_state(axis, ctypes.byref(minor_state)) != 0:
+            raise RuntimeError('dvz_axis_minor_tick_state() failed')
+        if minor_state.capacity != 128 or minor_state.status != 0:
+            raise RuntimeError('unexpected DvzAxisMinorTickState')
         if dvz.dvz_axis_clear_ticks(axis) != 0:
             raise RuntimeError('dvz_axis_clear_ticks() failed')
 

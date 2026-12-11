@@ -126,7 +126,9 @@ full 3D placement behavior are deferred until implementation pressure justifies 
 
 `dvz_axis_set_minor_ticks()` sets fixed minor positions in data coordinates, like `FixedLocator`. They take precedence over the locator on every scale and do not change with the view.
 
-In every mode, a minor tick is dropped when it lies outside the view or within `1e-5` of the view span from a major tick in scaled space. At most 128 are drawn. Minor ticks have no labels and no grid lines.
+In every mode, a minor tick is dropped when it lies outside the view or within `1e-5` of the view span from a major tick in scaled space, and minors at the same location are drawn once. Minor ticks have no labels and no grid lines.
+
+An axis draws at most `DVZ_AXIS_MAX_MINOR_TICKS` (128) minor ticks per view. When the locator places more distinct visible minors in a view, none are drawn on that axis for that view: never a partial or one-sided subset, and never a thinned lattice. `dvz_axis_minor_tick_state()` reports `DVZ_AXIS_MINOR_STATUS_OVERFLOW` with the requested count, and a warning is logged each time the axis enters overflow. A later view that fits draws its complete minors again. Linear lattices with more than 1024 positions, or with indices beyond int64, where Matplotlib's own locator warns or raises, are reported as overflow without being enumerated. Fixed minor lists are limited to 128 values when set.
 
 
 ## 2D, 3D, And Colorbar Relationship

@@ -856,7 +856,10 @@ DvzResult dvz_axis_set_minor_ticks(DvzAxis* axis, const DvzAxisTicks* ticks)
         for (uint32_t i = 0; i < ticks->count; i++)
         {
             if (!isfinite(ticks->values[i]))
+            {
+                log_error("minor tick %u is not finite", i);
                 return DVZ_ERROR;
+            }
         }
     }
     uint32_t count = ticks != NULL ? ticks->count : 0;
@@ -865,6 +868,36 @@ DvzResult dvz_axis_set_minor_ticks(DvzAxis* axis, const DvzAxisTicks* ticks)
     for (uint32_t i = 0; i < DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS; i++)
         axis->explicit_minor_ticks[i] = i < count ? ticks->values[i] : 0.0;
     _axis_mark_dirty(axis);
+    return DVZ_OK;
+}
+
+
+
+/**
+ * Resolve the minor ticks of one panel-owned axis for its current visible domain.
+ *
+ * @param axis the axis
+ * @param out minor tick state, with struct_size set by the caller
+ * @return whether the state was filled
+ */
+DvzResult dvz_axis_minor_tick_state(DvzAxis* axis, DvzAxisMinorTickState* out)
+{
+    if (axis == NULL || out == NULL)
+        return DVZ_ERROR;
+    if (out->struct_size < sizeof(DvzAxisMinorTickState))
+    {
+        log_error("invalid DvzAxisMinorTickState struct_size %u", out->struct_size);
+        return DVZ_ERROR;
+    }
+    // Same computation as the next frame: panel domain, scale and pan/zoom state.
+    _axis_compute_ticks(axis);
+    const bool resolved = axis->minor_ticks_resolved;
+    out->struct_size = (uint32_t)sizeof(DvzAxisMinorTickState);
+    out->status = axis->minor_status;
+    out->resolved = resolved ? 1u : 0u;
+    out->count = resolved ? axis->minor_tick_count : 0u;
+    out->requested = resolved ? axis->minor_requested : 0u;
+    out->capacity = DVZ_AXIS_MAX_MINOR_TICKS;
     return DVZ_OK;
 }
 

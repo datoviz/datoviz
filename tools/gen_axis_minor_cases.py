@@ -56,7 +56,8 @@ def linear_case(name, xlim, ndivs="auto", majors=None, fixed_minors=None):
     else:
         ax.xaxis.set_minor_locator(mticker.AutoMinorLocator(None if ndivs == "auto" else ndivs))
     major_all = [float(v) for v in ax.xaxis.get_majorticklocs()]
-    minors = sorted(visible(ax.xaxis, ax.xaxis.get_minorticklocs()))
+    # Coincident minors draw as one tick: keep distinct locations.
+    minors = sorted(set(visible(ax.xaxis, ax.xaxis.get_minorticklocs())))
     plt.close(fig)
     return {"name": name, "xlim": list(xlim), "ndivs": 0 if ndivs == "auto" else ndivs,
             "majors": major_all, "fixed_minors": fixed_minors, "minors": minors}
@@ -72,14 +73,41 @@ def symlog_case(name, xlim, linthresh=2.0, linscale=1.0, base=10.0, subs=None):
     labels_all = fmt.format_ticks(list(majors_raw))
     label_of = {float(v): lab for v, lab in zip(majors_raw, labels_all)}
     labels = [unicode_label(label_of[v]) for v in majors]
-    minors = sorted(visible(ax.xaxis, ax.xaxis.get_minorticklocs()))
+    minors = sorted(set(visible(ax.xaxis, ax.xaxis.get_minorticklocs())))
     plt.close(fig)
     return {"name": name, "xlim": list(xlim), "linthresh": linthresh, "linscale": linscale,
             "base": base, "subs": [] if subs is None else [float(s) for s in subs],
             "majors": majors, "labels": labels, "minors": minors}
 
 
+def overflow_case(name, kind, xlim, ndivs="auto", majors=None, base=10.0, linthresh=2.0,
+                  linscale=1.0, subs=None):
+    """Distinct visible minors Matplotlib draws for a view (-1 when Matplotlib raises)."""
+    fig, ax = plt.subplots()
+    if kind == "symlog":
+        ax.set_xscale("symlog", linthresh=linthresh, linscale=linscale, base=base, subs=subs)
+    elif kind == "log":
+        ax.set_xscale("log", base=base)
+    ax.set_xlim(*xlim)
+    if majors is not None:
+        ax.xaxis.set_major_locator(mticker.FixedLocator(majors))
+    if kind == "linear":
+        ax.xaxis.set_minor_locator(mticker.AutoMinorLocator(None if ndivs == "auto" else ndivs))
+    try:
+        count = len(set(visible(ax.xaxis, ax.xaxis.get_minorticklocs())))
+    except ValueError:
+        count = -1
+    plt.close(fig)
+    return {"name": name, "kind": kind, "xlim": list(xlim),
+            "ndivs": 0 if ndivs == "auto" else ndivs, "majors": majors or [],
+            "base": base, "linthresh": linthresh, "linscale": linscale,
+            "subs": [] if subs is None else [float(v) for v in subs], "count": count}
+
+
 S29 = list(np.arange(2, 10))
+S16 = [1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9]
+FRAME_MAJORS = [0, 2, 4, 6, 8, 10]
+DENSE_MAJORS = list(range(15))
 linear = [
     linear_case("auto_0_10", (0, 10)),
     linear_case("auto_edges", (-0.37, 7.9)),
@@ -101,6 +129,14 @@ linear = [
     linear_case("step_3", (0, 12), majors=[0, 3, 6, 9, 12]),
     linear_case("fixed_minors", (0, 10), majors=[0, 2, 4, 6, 8, 10],
                 fixed_minors=[0.5, 1.5, 2.0, 3.25, 9.999999, 11.0, -1.0]),
+    # Views reached by the frame-emission pan/zoom test (pan -0.66, then zoom 2 and pan 0.31).
+    linear_case("frame_home", (0, 10), majors=FRAME_MAJORS),
+    linear_case("frame_pan", (3.3, 13.3), majors=FRAME_MAJORS),
+    linear_case("frame_zoom", (0.95, 5.95), majors=FRAME_MAJORS),
+    # Dense explicit majors with n = 10 that still fit the capacity.
+    linear_case("dense_n10_fit", (-0.5, 12.0), ndivs=10, majors=DENSE_MAJORS),
+    # |tmin| > 2**53: exact int64 lattice indices, rounded to few distinct float locations.
+    linear_case("extreme_ulp", (1e16, 1e16 + 16), majors=[0, 1]),
 ]
 symlog = [
     symlog_case("demo0_default", (-50, 50)),
@@ -119,9 +155,22 @@ symlog = [
     symlog_case("wide_stride", (-1e8, 1e8), linthresh=1, subs=S29),
     symlog_case("subs_with_one", (-200, 200), linthresh=1, subs=[1, 2, 5]),
     symlog_case("small_linthresh", (-1.05, 1.05), linthresh=0.015),
+    # More decades than numticks: stride > 1, subs on the strided decades only.
+    symlog_case("stride_subs29", (-1e14, 1e14), linthresh=1, subs=S29),
+]
+overflow = [
+    overflow_case("dense_n10", "linear", (-0.5, 14.5), ndivs=10, majors=DENSE_MAJORS),
+    overflow_case("auto_zoom_out", "linear", (-45, 55), majors=FRAME_MAJORS),
+    overflow_case("huge_view", "linear", (-1e300, 1e300), majors=[0, 1]),
+    # Lattice indices beyond int64: Matplotlib generates 499713 ticks (over its MAXTICKS
+    # warning) at 50 distinct locations.
+    overflow_case("beyond_int64", "linear", (1e19, 1e19 + 1e5), majors=[0, 1]),
+    overflow_case("symlog_subs16", "symlog", (-1e6, 1e6), linthresh=1, subs=S16),
+    overflow_case("log_base50", "log", (1, 50.0**3), base=50.0),
 ]
 
-json.dump({"matplotlib": matplotlib.__version__, "linear": linear, "symlog": symlog},
+json.dump({"matplotlib": matplotlib.__version__, "linear": linear, "symlog": symlog,
+           "overflow": overflow},
           open(OUT_JSON, "w"), indent=1)
 
 
@@ -142,7 +191,8 @@ lines = [
     "",
     f"/* Generated from Matplotlib {matplotlib.__version__} by tools/gen_axis_minor_cases.py:",
     " * visible minor ticks of AutoMinorLocator, FixedLocator and SymmetricalLogLocator, and",
-    " * visible symlog majors with their LogFormatterSciNotation labels in Unicode.",
+    " * visible symlog majors with their LogFormatterSciNotation labels in Unicode. Overflow",
+    " * cases keep only Matplotlib's distinct visible minor count (-1: Matplotlib raises).",
     " * Do not edit by hand. */",
     "",
     "#pragma once",
@@ -176,6 +226,20 @@ lines = [
     "    double minors[128];",
     "} AxmSymlogCase;",
     "",
+    "typedef struct",
+    "{",
+    "    const char* name;",
+    "    uint32_t kind; /* 0 linear, 1 symlog, 2 log */",
+    "    double xlim[2];",
+    "    uint32_t ndivs;",
+    "    uint32_t major_count;",
+    "    double majors[64];",
+    "    double base, linthresh, linscale;",
+    "    uint32_t sub_count;",
+    "    double subs[16];",
+    "    int64_t mpl_count;",
+    "} AxmOverflowCase;",
+    "",
     "static const AxmLinearCase AXM_LINEAR_CASES[] = {",
 ]
 for c in linear:
@@ -191,6 +255,14 @@ for c in symlog:
         f"    {{{cstr(c['name'])}, {arr(c['xlim'])}, {c['linthresh']!r}, {c['linscale']!r}, "
         f"{float(c['base'])!r}, {len(c['subs'])}, {arr(c['subs'])}, {len(c['majors'])}, "
         f"{arr(c['majors'])}, {labels}, {len(c['minors'])}, {arr(c['minors'])}}},")
+lines += ["};", "", "static const AxmOverflowCase AXM_OVERFLOW_CASES[] = {"]
+KIND = {"linear": 0, "symlog": 1, "log": 2}
+for c in overflow:
+    lines.append(
+        f"    {{{cstr(c['name'])}, {KIND[c['kind']]}, {arr(c['xlim'])}, {c['ndivs']}, "
+        f"{len(c['majors'])}, {arr(c['majors'])}, {float(c['base'])!r}, "
+        f"{float(c['linthresh'])!r}, {float(c['linscale'])!r}, {len(c['subs'])}, "
+        f"{arr(c['subs'])}, {c['count']}}},")
 lines += ["};", ""]
 open(OUT_H, "w").write("\n".join(lines))
-print(f"{len(linear)} linear, {len(symlog)} symlog cases from Matplotlib {matplotlib.__version__}")
+print(f"{len(linear)} linear, {len(symlog)} symlog, {len(overflow)} overflow cases from Matplotlib {matplotlib.__version__}")

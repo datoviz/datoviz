@@ -1911,8 +1911,9 @@ DVZ_EXPORT DvzResult dvz_axis_set_label(DvzAxis* axis, const char* label);
  * `DVZ_AXIS_MINOR_LOCATOR_AUTO`, linear axes place `minor_ndivs` divisions per major step (0 picks
  * 5 when the step mantissa is 1, 2.5, 5 or 10 and 4 otherwise) from the first major across the
  * whole view, and symlog axes place `minor_subs` multiples of their decades. Minors that coincide
- * with a major tick are dropped, at most 128 visible minors are drawn, and datetime axes ignore
- * the locator.
+ * with a major tick are dropped and datetime axes ignore the locator. When the view needs more
+ * than DVZ_AXIS_MAX_MINOR_TICKS (128) minors, none are drawn on the axis for that view and
+ * dvz_axis_minor_tick_state() reports DVZ_AXIS_MINOR_STATUS_OVERFLOW.
  *
  * @param axis the axis
  * @param policy tick policy, or NULL for defaults
@@ -1959,6 +1960,20 @@ DVZ_EXPORT DvzResult dvz_axis_clear_ticks(DvzAxis* axis);
  * @return DVZ_OK if the minor ticks were stored, DVZ_ERROR otherwise
  */
 DVZ_EXPORT DvzResult dvz_axis_set_minor_ticks(DvzAxis* axis, const DvzAxisTicks* ticks);
+
+
+/**
+ * Resolve the minor ticks of one panel-owned axis for its current visible domain.
+ *
+ * The ticks are computed exactly as the next frame draws them, from the panel domain, scale and
+ * pan/zoom state; no frame is needed. `DVZ_AXIS_MINOR_STATUS_OVERFLOW` means the view needs more
+ * than `capacity` minor ticks, so none are drawn on the axis for that view.
+ *
+ * @param axis the axis
+ * @param out minor tick state, with `struct_size` set to sizeof(DvzAxisMinorTickState)
+ * @return DVZ_OK if the state was filled, DVZ_ERROR otherwise
+ */
+DVZ_EXPORT DvzResult dvz_axis_minor_tick_state(DvzAxis* axis, DvzAxisMinorTickState* out);
 
 
 /**

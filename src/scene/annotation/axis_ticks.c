@@ -20,6 +20,7 @@
 #include <stdint.h>
 
 #include "_assertions.h"
+#include "_log.h"
 #include "_scene.h"
 #include "axis_internal.h"
 #include "core/axis_scale_internal.h"
@@ -31,6 +32,12 @@
 /*  Helpers                                                                                      */
 /*************************************************************************************************/
 
+// Minor candidates per axis and view: at most 16 subs of each of the 64 symlog decades. Linear
+// lattices with more positions than this always overflow DVZ_AXIS_MAX_MINOR_TICKS.
+#define AXIS_MINOR_CANDIDATES (DVZ_SCENE_MAX_AXIS_TICKS * DVZ_AXIS_MAX_MINOR_SUBS)
+_Static_assert(
+    AXIS_MINOR_CANDIDATES > DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS + DVZ_SCENE_MAX_AXIS_TICKS + 2,
+    "a linear lattice larger than the candidate buffer must overflow the minor capacity");
 #define AXIS_TIME_US_PER_MILLISECOND 1000LL
 #define AXIS_TIME_US_PER_SECOND      1000000LL
 #define AXIS_TIME_US_PER_MINUTE      (60LL * AXIS_TIME_US_PER_SECOND)
@@ -761,6 +768,7 @@ void _axis_compute_log_ticks(DvzAxis* axis, double vmin, double vmax, double bas
             _axis_tick_push(axis->ticks, &axis->tick_count, DVZ_SCENE_MAX_AXIS_TICKS, value);
     }
 
+    uint32_t requested = 0;
     if (n_avail < 10 && base >= 3.0 && (stride == 1 || n_avail <= 1))
     {
         const int64_t sub_end = (int64_t)ceil(base);
@@ -770,16 +778,24 @@ void _axis_compute_log_ticks(DvzAxis* axis, double vmin, double vmax, double bas
             for (int64_t sub = 2; sub < sub_end; sub++)
             {
                 double value = (double)sub * decade;
-                if (_axis_log_in_range(value, efmin, efmax, base))
-                    _axis_tick_push(
-                        axis->minor_ticks, &axis->minor_tick_count,
-                        DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS, value);
+                if (!_axis_log_in_range(value, efmin, efmax, base))
+                    continue;
+                // Count every visible minor; the caller drops all of them on overflow.
+                if (requested < UINT32_MAX)
+                    requested++;
+                _axis_tick_push(
+                    axis->minor_ticks, &axis->minor_tick_count,
+                    DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS, value);
             }
         }
         // Matplotlib switches to AutoLocator minors here; version 1 draws none.
-        if ((int64_t)decade_count - 2 + (int64_t)axis->minor_tick_count <= 1)
+        if ((int64_t)decade_count - 2 + (int64_t)requested <= 1)
+        {
             axis->minor_tick_count = 0;
+            requested = 0;
+        }
     }
+    axis->minor_requested = requested;
 }
 
 
@@ -1036,7 +1052,7 @@ static double _axis_minor_forward(const DvzAxisScaleDesc* scale, double value)
  * @param majors major locator output
  * @param major_count number of majors
  */
-static void _axis_push_minor_ticks(
+static uint32_t _axis_push_minor_ticks(
     DvzAxis* axis, const DvzAxisScaleDesc* scale, double vmin, double vmax, double* candidates,
     uint32_t count, const double* majors, uint32_t major_count)
 {
@@ -1045,7 +1061,7 @@ static void _axis_push_minor_ticks(
     double lo = _axis_minor_forward(scale, vmin);
     double hi = _axis_minor_forward(scale, vmax);
     if (!isfinite(lo) || !isfinite(hi))
-        return;
+        return 0;
     if (hi < lo)
     {
         double tmp = lo;
@@ -1054,8 +1070,12 @@ static void _axis_push_minor_ticks(
     }
     const double overlap = (hi - lo) * 1e-5;
     const double inside = (hi - lo) * 1e-10;
+    uint32_t requested = 0;
     for (uint32_t i = 0; i < count; i++)
     {
+        // Matplotlib draws coincident minors on top of each other: one tick per location.
+        if (i > 0 && candidates[i] == candidates[i - 1])
+            continue;
         double f = _axis_minor_forward(scale, candidates[i]);
         if (!isfinite(f) || f < lo - inside || f > hi + inside)
             continue;
@@ -1065,10 +1085,47 @@ static void _axis_push_minor_ticks(
             double fm = _axis_minor_forward(scale, majors[j]);
             coincident = isfinite(fm) && fabs(f - fm) <= overlap;
         }
-        if (!coincident)
-            _axis_tick_push(
-                axis->minor_ticks, &axis->minor_tick_count, DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS,
-                candidates[i]);
+        if (coincident)
+            continue;
+        requested++;
+        _axis_tick_push(
+            axis->minor_ticks, &axis->minor_tick_count, DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS,
+            candidates[i]);
+    }
+    return requested;
+}
+
+
+
+/**
+ * Record the minor tick status: all visible minors are drawn, or none on overflow.
+ *
+ * Matplotlib has no minor tick cap, so a view that needs more than the axis capacity is
+ * unsupported: drawing a partial (one-sided) subset would misrepresent the source, and thinning
+ * would change its density. The overflow is logged once each time the axis enters it.
+ *
+ * @param axis the axis
+ * @param requested distinct visible minors the locator places in the view
+ */
+static void _axis_minor_finish(DvzAxis* axis, uint32_t requested)
+{
+    ANN(axis);
+    axis->minor_requested = requested;
+    if (requested <= DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS)
+    {
+        axis->minor_status = DVZ_AXIS_MINOR_STATUS_OK;
+        axis->minor_overflow_logged = false;
+        return;
+    }
+    axis->minor_status = DVZ_AXIS_MINOR_STATUS_OVERFLOW;
+    axis->minor_tick_count = 0;
+    if (!axis->minor_overflow_logged)
+    {
+        log_warn(
+            "axis minor ticks: the view needs %u minor ticks, more than the %u supported; no "
+            "minor ticks are drawn on this axis for this view",
+            requested, (uint32_t)DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS);
+        axis->minor_overflow_logged = true;
     }
 }
 
@@ -1092,20 +1149,28 @@ static bool _axis_np_isclose(double value, double reference)
  * Compute Matplotlib 3.11 `AutoMinorLocator` candidates on a linear axis.
  *
  * Majors are sorted and deduplicated; the step between the first two sets the minor step, and
- * minors run from the first major across the whole visible range.
+ * minors run from the first major across the whole visible range. The lattice follows
+ * `numpy.arange(tmin, tmax)` on the integers returned by Python's `round()`, as exact int64
+ * indices. Indices beyond int64, where Matplotlib's own locator raises or exceeds its MAXTICKS
+ * warning, are reported as an overflow.
  *
  * @param axis the axis
  * @param vmin sorted visible minimum
  * @param vmax sorted visible maximum
  * @param out output candidates
  * @param capacity output capacity
- * @return number of candidates
+ * @param[out] out_lattice lattice positions in the view when they exceed `capacity` or int64
+ *     (saturated at UINT32_MAX), 0 otherwise
+ * @return number of candidates, 0 when the lattice exceeds `capacity`
  */
-static uint32_t
-_axis_auto_minor_linear(const DvzAxis* axis, double vmin, double vmax, double* out, uint32_t capacity)
+static uint32_t _axis_auto_minor_linear(
+    const DvzAxis* axis, double vmin, double vmax, double* out, uint32_t capacity,
+    uint32_t* out_lattice)
 {
     ANN(axis);
     ANN(out);
+    ANN(out_lattice);
+    *out_lattice = 0;
     double majors[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
     uint32_t n = 0;
     for (uint32_t i = 0; i < axis->tick_count; i++)
@@ -1139,11 +1204,25 @@ _axis_auto_minor_linear(const DvzAxis* axis, double vmin, double vmax, double* o
     // Python's round() rounds half to even, like rint() in the default rounding mode.
     double kmin = rint((vmin - t0) / minor_step);
     double kmax = rint((vmax - t0) / minor_step) + 1.0;
-    if (!isfinite(kmin) || !isfinite(kmax))
+    if (!isfinite(kmin) || !isfinite(kmax) || !(kmax > kmin))
         return 0;
-    uint32_t count = 0;
-    for (double k = kmin; k < kmax && count < capacity; k += 1.0)
-        out[count++] = k * minor_step + t0;
+    // int64 holds every integer in [-2^63, 2^63).
+    const double int64_limit = 9223372036854775808.0;
+    const double positions = kmax - kmin;
+    if (!(kmin >= -int64_limit && kmax < int64_limit))
+    {
+        *out_lattice = UINT32_MAX;
+        return 0;
+    }
+    if (positions > (double)capacity)
+    {
+        *out_lattice = positions >= (double)UINT32_MAX ? UINT32_MAX : (uint32_t)positions;
+        return 0;
+    }
+    const uint32_t count = (uint32_t)positions;
+    const int64_t k0 = (int64_t)kmin;
+    for (uint32_t i = 0; i < count; i++)
+        out[i] = (double)(k0 + (int64_t)i) * minor_step + t0;
     return count;
 }
 
@@ -1174,15 +1253,18 @@ static void _axis_compute_minor_ticks(DvzAxis* axis)
         // Log axes keep their LogLocator minors, symlog axes draw none, and linear axes
         // subdivide their major intervals when drawn.
         axis->minor_ticks_resolved = scale != NULL;
+        _axis_minor_finish(axis, is_log ? axis->minor_requested : 0);
         return;
     }
     axis->minor_ticks_resolved = true;
     axis->minor_tick_count = 0;
+    axis->minor_status = DVZ_AXIS_MINOR_STATUS_OK;
+    axis->minor_requested = 0;
     double vmin = 0.0, vmax = 0.0;
     if (!_axis_visible_sorted_interval(axis, &vmin, &vmax))
         return;
 
-    double candidates[4 * DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS] = {0};
+    double candidates[AXIS_MINOR_CANDIDATES] = {0};
     const uint32_t capacity = (uint32_t)(sizeof(candidates) / sizeof(candidates[0]));
     uint32_t count = 0;
     const double* majors = axis->ticks;
@@ -1224,9 +1306,19 @@ static void _axis_compute_minor_ticks(DvzAxis* axis)
     }
     else if (scale == NULL)
     {
-        count = _axis_auto_minor_linear(axis, vmin, vmax, candidates, capacity);
+        uint32_t lattice = 0;
+        count = _axis_auto_minor_linear(axis, vmin, vmax, candidates, capacity, &lattice);
+        if (lattice > 0)
+        {
+            // More lattice positions than candidates: at most the majors and the two edge
+            // positions are not minors, so the view overflows the visible minor capacity.
+            _axis_minor_finish(axis, lattice);
+            return;
+        }
     }
-    _axis_push_minor_ticks(axis, scale, vmin, vmax, candidates, count, majors, major_count);
+    _axis_minor_finish(
+        axis,
+        _axis_push_minor_ticks(axis, scale, vmin, vmax, candidates, count, majors, major_count));
 }
 
 
@@ -1240,6 +1332,7 @@ void _axis_compute_ticks(DvzAxis* axis)
 {
     ANN(axis);
     axis->minor_ticks_resolved = false;
+    axis->minor_requested = 0;
     _axis_compute_major_ticks(axis);
     _axis_compute_minor_ticks(axis);
 }

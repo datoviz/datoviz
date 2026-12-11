@@ -40,6 +40,7 @@
 #define DVZ_SCENE_MAX_PANEL_LIGHTS 8
 #define DVZ_STROKE_DASH_MAX_ENTRIES 16
 #define DVZ_AXIS_MAX_MINOR_SUBS     16
+#define DVZ_AXIS_MAX_MINOR_TICKS    128
 
 
 
@@ -821,6 +822,27 @@ struct DvzAxisTicks
     const char* const* labels;
 };
 typedef struct DvzAxisTicks DvzAxisTicks;
+
+
+/**
+ * Minor tick state of one axis for its current visible domain.
+ */
+struct DvzAxisMinorTickState
+{
+    /* Set by the caller to sizeof(DvzAxisMinorTickState). */
+    uint32_t struct_size;
+    /* OK, or OVERFLOW when the view needs more than `capacity` minors (none are drawn). */
+    DvzAxisMinorStatus status;
+    /* 1 when the minors are a resolved list; 0 for draw-time subdivision on linear axes. */
+    uint32_t resolved;
+    /* Minor ticks drawn for the current view (0 on overflow). */
+    uint32_t count;
+    /* Distinct visible minors the locator places in the view (> capacity on overflow). */
+    uint32_t requested;
+    /* Maximum visible minor ticks per axis (DVZ_AXIS_MAX_MINOR_TICKS). */
+    uint32_t capacity;
+};
+typedef struct DvzAxisMinorTickState DvzAxisMinorTickState;
 
 
 /**

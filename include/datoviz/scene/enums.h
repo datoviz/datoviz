@@ -801,6 +801,20 @@ typedef enum
 
 
 /**
+ * Minor tick status of an axis for its current view.
+ *
+ * `OVERFLOW` means the minor locator places more than `DVZ_AXIS_MAX_MINOR_TICKS` distinct minors
+ * in the view: no minor ticks are drawn on the axis for that view rather than a partial set.
+ */
+typedef enum
+{
+    DVZ_AXIS_MINOR_STATUS_OK = 0,
+    DVZ_AXIS_MINOR_STATUS_OVERFLOW,
+} DvzAxisMinorStatus;
+
+
+
+/**
  * Per-axis scale of a 2D panel dimension.
  *
  * The scale maps DATA values to scaled values before the affine panel view. Ranges, tick values

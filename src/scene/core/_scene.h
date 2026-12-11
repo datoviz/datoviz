@@ -106,8 +106,8 @@
 #define DVZ_SCENE_MAX_AXIS_TICKS 64
 #define DVZ_SCENE_MAX_AXIS_TEXTS (DVZ_SCENE_MAX_AXIS_TICKS + 2)
 #define DVZ_SCENE_MAX_AXIS_MINOR_TICKS 8
-// Minor ticks of a log axis: up to 8 per decade over fewer than ten decades, plus margins.
-#define DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS 128
+// Visible minor ticks per axis and view (public DVZ_AXIS_MAX_MINOR_TICKS); more is an overflow.
+#define DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS DVZ_AXIS_MAX_MINOR_TICKS
 #define DVZ_SCENE_MAX_REQUEST_FRAME_SUBSCRIPTIONS 16
 #define DVZ_SCENE_MAX_CONTROLLERS 128
 #define DVZ_SCENE_MAX_CONTROLLER_LINKS 128
@@ -2336,6 +2336,11 @@ struct DvzAxis
     bool explicit_minor_enabled;
     uint32_t explicit_minor_count;
     double explicit_minor_ticks[DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS];
+    /* Minor tick status of the last tick computation: distinct visible minors requested by the
+     * locator, and whether the overflow warning was logged since the axis last fitted. */
+    DvzAxisMinorStatus minor_status;
+    uint32_t minor_requested;
+    bool minor_overflow_logged;
     /* Guide path visuals: marks (spine and ticks of the first dash group), grid, and the mark
      * groups whose dash differs, created on demand (see _axis_mark_groups()). */
     DvzVisual* visual;
