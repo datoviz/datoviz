@@ -493,8 +493,8 @@ static int test_panel_plot_face(TstContext* suite, const TstCase* item)
         dvz_scene_destroy(scene);
     }
 
-    // Defaults: no face slot and the 2D background keeps z_layer -1. A face on a 3D panel keeps
-    // the background below itself.
+    // Defaults: no face slot, and the background is the bottom-most layer of 2D and 3D panels
+    // (below grids, guide fills and panes) with or without a face.
     DvzScene* scene = dvz_scene();
     DvzFigure* figure = dvz_figure(scene, 400, 300, 0);
     DvzPanel* p2 = dvz_panel(figure, &(DvzPanelDesc){0, 0, 0.5f, 1});
@@ -515,16 +515,14 @@ static int test_panel_plot_face(TstContext* suite, const TstCase* item)
     _as_frame(figure);
     AT(_as_role_count(p2, DVZ_GENERATED_VISUAL_PLOT_FACE) == 0);
     AT(_as_role_count(p3, DVZ_GENERATED_VISUAL_PLOT_FACE) == 0);
-    AT(_as_slot(p2, p2->background_visual)->z_layer == -1);
-    const int32_t pane_z =
-        _scene_generated_visual_policy(DVZ_GENERATED_VISUAL_AXES3D_PANE).z_layer;
-    // The 3D axes lower the background under the panes when they prepare; either way it stays
-    // above the plot-face layer until a face is set.
-    const int32_t bg3 = _as_slot(p3, p3->background_visual)->z_layer;
-    AT((bg3 == -1 || bg3 < pane_z) && bg3 > face_z);
+    const int32_t bg_z =
+        _scene_generated_visual_policy(DVZ_GENERATED_VISUAL_PANEL_BACKGROUND).z_layer;
+    AT(bg_z < face_z);
+    AT(_as_slot(p2, p2->background_visual)->z_layer == bg_z);
+    AT(_as_slot(p3, p3->background_visual)->z_layer == bg_z);
     AT(dvz_panel_set_plot_background_color(p3, khaki) == DVZ_OK);
     _as_frame(figure);
-    AT(_as_slot(p3, p3->background_visual)->z_layer < face_z);
+    AT(_as_slot(p3, p3->background_visual)->z_layer == bg_z);
     dvz_scene_destroy(scene);
     return 0;
 }

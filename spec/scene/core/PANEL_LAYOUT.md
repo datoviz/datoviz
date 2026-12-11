@@ -126,7 +126,7 @@ When layout reserve is nonzero:
 3. labels and explanatory adornments should be clipped to the panel rect,
 4. background visuals may fill the panel rect unless a separate plot-background object is requested.
 
-The plot face is that separate object: an opaque fixed fill of the plot rect, painted bottom to top after the panel background and before guide fills, grids and data, in both paint orders and with 3D axes. It is a generated, non-pickable visual, and setting it lowers the panel background below it. Translucent faces are refused rather than drawn opaque.
+The plot face is that separate object: an opaque fixed fill of the plot rect, painted bottom to top after the panel background and before guide fills, grids and data, in both paint orders and with 3D axes. It is a generated, non-pickable visual. The opaque panel background is always the bottom-most panel layer, below the plot face, guide fills, grids, 3D panes and every authored data layer, so it never hides native 2D guides. Translucent faces are refused rather than drawn opaque.
 
 This means that reserving room for tick labels should not merely move the data-to-visual mapping.
 It must also give frame-plan emission enough information to keep rendered data out of the reserved

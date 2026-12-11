@@ -55,9 +55,11 @@ _scene_generated_visual_policy(DvzGeneratedVisualRole role)
     switch (role)
     {
     case DVZ_GENERATED_VISUAL_PANEL_BACKGROUND:
+        /* The opaque panel background is the bottom-most layer: plot face, guide fills, grids,
+         * 3D panes and every authored data layer (including negative ones) paint above it. */
         return (DvzGeneratedVisualPolicy){
             .role = role,
-            .z_layer = -1,
+            .z_layer = -(INT32_MAX / 8),
             .controller_mode = DVZ_CONTROLLER_FIXED,
             .coord_space = DVZ_VISUAL_COORD_VIEW,
             .clip_rect = DVZ_FRAME_PLAN_CLIP_RECT_PANEL,
@@ -78,7 +80,7 @@ _scene_generated_visual_policy(DvzGeneratedVisualRole role)
         };
     case DVZ_GENERATED_VISUAL_PLOT_FACE:
         // The plot face fills the plot viewport, below guide fills, grids (2D and 3D) and data.
-        // A panel background is lowered below it (see _panel_keep_background_below_face()).
+        // The panel background policy layer is below it.
         return (DvzGeneratedVisualPolicy){
             .role = role,
             .z_layer = -30,

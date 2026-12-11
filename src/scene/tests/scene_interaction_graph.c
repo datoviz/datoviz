@@ -17,6 +17,7 @@
 #include "scene_graph_utils.h"
 #include "_visual_internal.h"
 #include "annotation/prepare_internal.h"
+#include "core/generated_visual_policy.h"
 #include "core/scene_notify_internal.h"
 #include "domain/field_internal.h"
 
@@ -1037,13 +1038,14 @@ int test_scene_background_color_creates_fixed_quad(TstContext* suite, const TstC
     AT(!dvz_panel_background(NULL, &background_out));
     AT(!dvz_panel_background(panel, NULL));
 
-    /* First call: creates a hidden background visual at z_layer=-1, FIXED. */
+    /* First call: creates a hidden bottom-most background visual, FIXED. */
     DvzColor bg_color = dvz_color_from_unit(0.1f, 0.2f, 0.3f, 1.0f);
     AT(dvz_panel_set_background_color(panel, bg_color) == DVZ_OK);
     AT(panel->visual_count == 1);
     ANN(panel->background_visual);
     AT(panel->visuals[0].visual == panel->background_visual);
-    AT(panel->visuals[0].z_layer == -1);
+    AT(panel->visuals[0].z_layer ==
+       _scene_generated_visual_policy(DVZ_GENERATED_VISUAL_PANEL_BACKGROUND).z_layer);
     AT(panel->visuals[0].controller_mode == DVZ_CONTROLLER_FIXED);
     AT(panel->visuals[0].has_generated_role);
     AT(panel->visuals[0].generated_role == DVZ_GENERATED_VISUAL_PANEL_BACKGROUND);
@@ -1108,7 +1110,8 @@ int test_scene_background_descriptor_gradient_and_image(TstContext* suite, const
     AC(background_out.gradient.end[0], 1.0f, 1e-6f);
     AC(background_out.gradient.color1[2], 1.0f, 1e-6f);
     AT(panel->background_visual->type == DVZ_VISUAL_TYPE_PRIMITIVE);
-    AT(panel->visuals[0].z_layer == -1);
+    AT(panel->visuals[0].z_layer ==
+       _scene_generated_visual_policy(DVZ_GENERATED_VISUAL_PANEL_BACKGROUND).z_layer);
     AT(panel->visuals[0].controller_mode == DVZ_CONTROLLER_FIXED);
 
     int color_idx = _attr_index(panel->background_visual, "color");
@@ -1157,7 +1160,8 @@ int test_scene_background_descriptor_gradient_and_image(TstContext* suite, const
     AT(_visual_family_state(panel->background_visual)->field->desc.width == 2);
     AT(_visual_family_state(panel->background_visual)->field->desc.height == 2);
     AT(panel->visuals[0].visual == panel->background_visual);
-    AT(panel->visuals[0].z_layer == -1);
+    AT(panel->visuals[0].z_layer ==
+       _scene_generated_visual_policy(DVZ_GENERATED_VISUAL_PANEL_BACKGROUND).z_layer);
     AT(panel->visuals[0].controller_mode == DVZ_CONTROLLER_FIXED);
 
     AT(dvz_panel_clear_background(panel) == DVZ_OK);

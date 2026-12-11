@@ -495,6 +495,14 @@ DvzGuideSpan* dvz_guide_span(DvzPanel* panel, const DvzGuideSpanDesc* desc)
     DvzVisual* fill = dvz_primitive(scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
     if (fill == NULL)
         return NULL;
+    // The fill is a flat authored color: unlit, so a SOURCE panel can order it with its data.
+    DvzMaterialDesc material = dvz_material_desc();
+    material.model = DVZ_MATERIAL_MODEL_UNLIT;
+    if (dvz_visual_set_material(fill, &material) != 0)
+    {
+        dvz_visual_destroy(fill);
+        return NULL;
+    }
     _guide_apply_visual_defaults(fill, DVZ_GENERATED_VISUAL_GUIDE_FILL, resolved.fill_color.a);
 
     DvzVisual* outline = NULL;

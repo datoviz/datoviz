@@ -54,6 +54,7 @@ int test_scene_axis_style(TstSuite* suite);
 int test_scene_source_msaa(TstSuite* suite);
 int test_scene_coord_foundation(TstSuite* suite);
 int test_scene_axes_twin(TstSuite* suite);
+int test_scene_panel_background(TstSuite* suite);
 
 int test_axis_domain_and_ticks(TstContext* suite, const TstCase* item);
 

@@ -950,32 +950,6 @@ _panel_background_gradient_colors(const DvzPanelBackgroundDesc* background, DvzC
 
 
 /**
- * Keep the panel background below the plot face.
- *
- * The background is a generated quad at z_layer -1, above guide fills and grids; with a plot face
- * the panel paints, bottom to top: background, plot face, guide fills, grids, data. The slot is
- * lowered again whenever the background or the face is (re)attached.
- *
- * @param panel the panel
- */
-static void _panel_keep_background_below_face(DvzPanel* panel)
-{
-    ANN(panel);
-    if (panel->background_visual == NULL || panel->plot_face_visual == NULL)
-        return;
-    const int32_t below =
-        _scene_generated_visual_policy(DVZ_GENERATED_VISUAL_PLOT_FACE).z_layer - 1;
-    for (uint32_t i = 0; i < panel->visual_count; i++)
-    {
-        DvzPanelAttach* slot = &panel->visuals[i];
-        if (slot->visual == panel->background_visual && slot->z_layer > below)
-            slot->z_layer = below;
-    }
-}
-
-
-
-/**
  * Attach a visual as the panel background.
  *
  * @param panel the panel
@@ -995,7 +969,6 @@ static bool _panel_background_attach(
     }
     panel->background_visual = visual;
     panel->background_type = type;
-    _panel_keep_background_below_face(panel);
     return true;
 }
 
@@ -1198,7 +1171,7 @@ DvzResult dvz_panel_set_background(DvzPanel* panel, const DvzPanelBackgroundDesc
 
     /* Fullscreen quad in clip space, TRIANGLE_STRIP order (TL, BL, TR, BR). The visual is
      * attached with controller_mode=FIXED so the panzoom/arcball MVP doesn't move it,
-     * and z_layer=-1 so it draws behind every default-layer visual. */
+     * and the bottom-most generated z_layer so it draws behind every other panel visual. */
     static const float positions[4 * 3] = {
         -1.0f, +1.0f, 0.0f, /* TL */
         -1.0f, -1.0f, 0.0f, /* BL */
@@ -1450,7 +1423,6 @@ DvzResult dvz_panel_set_plot_background_color(DvzPanel* panel, DvzColor color)
     }
     panel->plot_face_visual = face;
     panel->plot_face_color = color;
-    _panel_keep_background_below_face(panel);
     return DVZ_OK;
 }
 

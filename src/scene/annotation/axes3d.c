@@ -1210,33 +1210,6 @@ static void _axes3d_set_status(DvzAxes3D* axes, uint32_t status)
 
 
 /**
- * Keep the panel background below the panes and grids.
- *
- * The background is an opaque generated quad at z_layer -1, so anything below it is covered. A
- * panel with 3D axes draws, bottom to top: background, panes, grids, data, overlay. The slot is
- * lowered again whenever the background is (re)attached.
- *
- * @param axes the 3D axes
- */
-static void _axes3d_keep_background_below(DvzAxes3D* axes)
-{
-    ANN(axes);
-    DvzPanel* panel = axes->panel;
-    if (panel->background_visual == NULL)
-        return;
-    const int32_t below =
-        _scene_generated_visual_policy(DVZ_GENERATED_VISUAL_AXES3D_PANE).z_layer - 1;
-    for (uint32_t i = 0; i < panel->visual_count; i++)
-    {
-        DvzPanelAttach* slot = &panel->visuals[i];
-        if (slot->visual == panel->background_visual && slot->z_layer > below)
-            slot->z_layer = below;
-    }
-}
-
-
-
-/**
  * Prepare the 3D axes of one panel for the next frame.
  *
  * @param axes the 3D axes
@@ -1245,7 +1218,6 @@ static void _axes3d_prepare(DvzAxes3D* axes)
 {
     ANN(axes);
     DvzPanel* panel = axes->panel;
-    _axes3d_keep_background_below(axes);
     if (!axes->visible)
     {
         _axes3d_hide_all(axes);
