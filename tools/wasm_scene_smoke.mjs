@@ -2,7 +2,7 @@
 
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { decodeDrp2Packet } from "../web/drp2/packet.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -76,6 +76,20 @@ async function mountOptionalHostFiles(Module, mappings) {
     Module.FS.writeFile(virtualPath, bytes);
   }
   return true;
+}
+
+async function mountOptionalHostDirectory(Module, directory) {
+  let entries;
+  try {
+    entries = await readdir(resolve(fixtureRoot, directory), { withFileTypes: true });
+  } catch (error) {
+    if (error?.code === "ENOENT") return false;
+    throw error;
+  }
+  return mountOptionalHostFiles(Module, entries.filter((entry) => entry.isFile()).map((entry) => {
+    const path = `${directory}/${entry.name}`;
+    return [path, `/${path}`];
+  }));
 }
 
 function allocArray(Module, typedArray) {
@@ -1077,18 +1091,25 @@ function expect2DSceneStreamShape(stream, label) {
     `${label} primitive: unexpected vertex attributes`,
   );
   expectDepthPipeline(primitivePipeline, `${label} primitive`);
-  const axisPrimitivePipeline = expectPipeline(
+  // Axes use the shared GPU path primitive, including its dashing ABI.
+  const axisPathPipeline = expectPipeline(
     stream,
-    `${label} axis primitive`,
+    `${label} axis path`,
     (pipeline) =>
-      pipeline.builtin_pipeline === "scene.primitive" &&
-      pipeline.vertex_buffer_slots === 2 &&
+      pipeline.builtin_pipeline === "scene.path" &&
+      pipeline.vertex_buffer_slots === 8 &&
       pipeline.topology === "triangle-list" &&
       (pipeline.depth_stencil === undefined ||
         pipeline.depth_stencil.depth_write_enabled === false),
   );
-  if (axisPrimitivePipeline.depth_stencil !== undefined)
-    expectDepthPipeline(axisPrimitivePipeline, `${label} axis primitive`, false, "always");
+  if (axisPathPipeline.depth_stencil !== undefined)
+    expectDepthPipeline(axisPathPipeline, `${label} axis path`, false, "always");
+  const axisPathAttributes = JSON.stringify(pipelineAttributeFormats(axisPathPipeline));
+  requireOk(
+    axisPathAttributes === JSON.stringify(expectedPathAttributes) ||
+      axisPathAttributes === JSON.stringify(expectedPathAttributesWithJoin),
+    `${label} axis path: unexpected vertex attributes`,
+  );
   const imagePipeline = expectPipeline(
     stream,
     `${label} image`,
@@ -2636,6 +2657,21 @@ const { default: createModule } = await import(pathToFileURL(modulePath).href);
 const Module = await createModule({
   locateFile: (path) => join(dirname(modulePath), path),
 });
+// An explicit fixture checkout also supplies assets normally preloaded by CMake. Linked
+// worktrees without data at build time otherwise mount the planet files but miss these assets.
+if (process.env.DVZ_WASM_SMOKE_FIXTURE_ROOT) {
+  for (const directory of [
+    "data/examples/us_state_choropleth/prepared",
+    "data/assets/textures",
+  ]) {
+    requireOk(await mountOptionalHostDirectory(Module, directory), `fixture directory unavailable: ${directory}`);
+  }
+  requireOk(
+    await mountOptionalHostDirectory(Module, "data/examples/proteins/6m0j/prepared") ||
+    await mountOptionalHostDirectory(Module, "data/examples/proteins/1ubq/prepared"),
+    "prepared protein fixture unavailable",
+  );
+}
 const smokeSize = 64;
 
 // Focused synthetic scenarios need no prepared scientific data fixtures.
