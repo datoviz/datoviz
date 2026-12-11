@@ -182,6 +182,29 @@ static DvzAxisSide _axis_side_opposite(DvzAxisSide side)
 
 
 /**
+ * Refuse a step that would make a panel with extra 2D axes projected (ARCH-AXES-2 v1, A-7).
+ *
+ * dvz_panel_add_axis() refuses extra axes on a projected panel; this is the other order: a 3D
+ * view, camera or 3D controller while a twin or secondary axis exists. 3D axes refuse 2D axes on
+ * their own.
+ *
+ * @param panel the panel
+ * @param what the refused step, for the diagnostic
+ * @return whether the step is refused (the caller leaves the panel unchanged)
+ */
+bool _scene_panel_refuse_projection(const DvzPanel* panel, const char* what)
+{
+    if (panel == NULL || (panel->extra_axes[0] == NULL && panel->extra_axes[1] == NULL))
+        return false;
+    log_error(
+        "axis.projected_unsupported: %s is refused on a panel with extra 2D axes",
+        what != NULL ? what : "a projection");
+    return true;
+}
+
+
+
+/**
  * Return whether a panel has a 3D view, a DATA box or 3D axes (projected for ARCH-AXES-2 v1).
  *
  * @param panel the panel

@@ -1227,6 +1227,60 @@ static int test_axes2_secondary_log_parent(TstContext* suite, const TstCase* ite
 }
 
 
+/* Extra 2D axes and projection exclude each other in both orders (A-7, AX2-05): with a twin or a
+ * secondary, a 3D view, camera or 3D controller is refused with the panel unchanged; with a 3D
+ * view, dvz_panel_add_axis() is refused. Panzoom stays allowed. */
+static int test_axes2_projection_orders(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    for (uint32_t k = 0; k < 2; k++)
+    {
+        DvzFigure* figure = dvz_figure(scene, AX2_W, AX2_H, 0);
+        DvzPanel* panel = _ax2_axes_panel(figure, NULL);
+        AT(panel != NULL);
+        if (k == 0)
+        {
+            AT(_ax2_twin(panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT) != NULL);
+        }
+        else
+        {
+            const DvzAxisConvertDesc c = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 2.0, 0.0);
+            AT(_ax2_secondary(panel, DVZ_DIM_X, &c) != NULL);
+        }
+        const DvzPanelViewKind kind = panel->active_view_kind;
+        DvzPanelView3DDesc view3d = dvz_panel_view3d_desc();
+        AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_set_view3d_desc(panel, &view3d) != DVZ_OK);
+        DvzCameraDesc camera = dvz_camera_desc();
+        AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_set_camera_desc(panel, &camera) != DVZ_OK);
+        DvzController* controllers[3] = {
+            dvz_arcball(scene, NULL), dvz_turntable(scene, NULL), dvz_fly(scene, NULL)};
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            AT(controllers[i] != NULL);
+            AT_EXPECTED_ERROR_STRICT(
+                suite,
+                dvz_panel_bind_controller(panel, controllers[i], DVZ_DIM_MASK_XYZ) != DVZ_OK);
+        }
+        // Unchanged: no camera, no 3D controller, the same view kind, the extra axis kept.
+        AT(panel->camera == NULL && panel->arcball == NULL && panel->turntable == NULL &&
+           panel->fly == NULL && panel->active_view_kind == kind);
+        AT(panel->controllers[DVZ_DIM_X] == NULL && panel->controllers[DVZ_DIM_Z] == NULL);
+        AT(panel->extra_axes[k == 0 ? DVZ_DIM_Y : DVZ_DIM_X] != NULL);
+        AT(dvz_panel_bind_controller(panel, dvz_panzoom(scene, NULL), DVZ_DIM_MASK_XY) == DVZ_OK);
+    }
+    // The other order: a 3D view first refuses a twin.
+    DvzFigure* f3 = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* p3 = dvz_panel_full(f3);
+    DvzPanelView3DDesc view3d = dvz_panel_view3d_desc();
+    AT(dvz_panel_set_view3d_desc(p3, &view3d) == DVZ_OK);
+    AT_EXPECTED_ERROR_STRICT(suite, _ax2_twin(p3, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT) == NULL);
+    AT(p3->extra_axes[DVZ_DIM_X] == NULL && p3->extra_axes[DVZ_DIM_Y] == NULL);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
 /* Secondary axes: refusals with the panel unchanged, a guide on the free side, and ticks that are
  * nice numbers of the converted range, drawn where their parent values are. */
 static int test_axes2_secondary(TstContext* suite, const TstCase* item)
@@ -2233,6 +2287,7 @@ int test_scene_axes_twin(TstSuite* suite)
     TST_CASE(test_axes2_secondary);
     TST_CASE(test_axes2_reciprocal_zero);
     TST_CASE(test_axes2_secondary_log_parent);
+    TST_CASE(test_axes2_projection_orders);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
     const char* gpu_names[] = {
         "test_axes2_gpu_two_scales", "test_axes2_gpu_envelope", "test_axes2_gpu_sides",

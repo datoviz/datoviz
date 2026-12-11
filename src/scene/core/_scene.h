@@ -910,6 +910,7 @@ bool _scene_axis_data_model(const DvzAxis* axis, mat4 out);
 bool _scene_panel_domain_exists(const DvzPanel* panel, DvzDim dim, uint32_t index);
 DvzAxis* _scene_panel_twin_axis(const DvzPanel* panel, DvzDim dim);
 void _scene_panel_extra_axes_release(DvzPanel* panel);
+bool _scene_panel_refuse_projection(const DvzPanel* panel, const char* what);
 uint32_t _scene_panel_axis_list(DvzPanel* panel, DvzAxis** out);
 bool _scene_panel_attach_viewport_to_data(
     DvzPanel* panel, const DvzPanelAttach* attach, const double viewport[4],
