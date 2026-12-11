@@ -40,6 +40,7 @@
 #include "core/generated_visual_policy.h"
 #include "query/internal.h"
 #include "shaders/_shader_registry.h"
+#include "datoviz/canvas.h"
 #include "datoviz/controller/panzoom.h"
 #include "datoviz/input/router.h"
 #include "datoviz/scene.h"
@@ -3268,6 +3269,227 @@ static int test_polar_gpu_gesture_frames(TstContext* suite, const TstCase* item)
     return 0;
 }
 
+
+/*************************************************************************************************/
+/*  GPU: DPR 2 gestures, queries and visible pixels (PA9) */
+/*************************************************************************************************/
+
+/* Magenta marker ink in a 5 x 5 physical block around a figure logical pixel. */
+static uint32_t _pg_magenta_at(const PgGpu* g, const double fig[2])
+{
+    const double s = (double)g->fw / (double)g->figure->width;
+    const int cx = (int)floor(fig[0] * s), cy = (int)floor(fig[1] * s);
+    uint32_t ink = 0;
+    for (int y = cy - 2; y <= cy + 2; y++)
+        for (int x = cx - 2; x <= cx + 2; x++)
+        {
+            if (x < 0 || y < 0 || (uint32_t)x >= g->fw || (uint32_t)y >= g->fh)
+                continue;
+            const uint8_t* p = &g->rgba[4 * ((size_t)y * g->fw + (uint32_t)x)];
+            ink += p[0] > 150 && p[2] > 150 && p[1] < 100;
+        }
+    return ink;
+}
+
+
+/* The marker at DATA (theta, r) is drawn at its figure pixel and the query there hits it; the
+ * diametrically opposite pixel shows no marker and misses. */
+static int _pg_dpr_probe(PgGpu* g, const double data[2], const char* label, double out_px[2])
+{
+    double px[2] = {0}, back[2] = {0}, opp[2] = {0};
+    AT(dvz_panel_data_to_position(g->panel, DVZ_PANEL_COORD_FIGURE_PX, data, px));
+    AT(dvz_panel_data_to_position(
+        g->panel, DVZ_PANEL_COORD_FIGURE_PX, (const double[2]){data[0] + PA_PI, data[1]}, opp));
+    AT(dvz_panel_position_to_data(g->panel, DVZ_PANEL_COORD_FIGURE_PX, px, back));
+    double dt = back[0] - data[0];
+    dt -= 2 * PA_PI * round(dt / (2 * PA_PI));
+    float qx = 0, qy = 0, qw = 0, qh = 0;
+    _scene_panel_pixel_rect(g->panel, &qx, &qy, &qw, &qh);
+    DvzQueryResult hit = {0}, miss = {0};
+    AT(_pg_query(g, px[0] - qx, px[1] - qy, &hit) == 0);
+    AT(_pg_query(g, opp[0] - qx, opp[1] - qy, &miss) == 0);
+    const uint32_t ink = _pg_magenta_at(g, px), ink_opp = _pg_magenta_at(g, opp);
+    log_info(
+        "polar dpr2 %s: capture %ux%u, marker (%.1f, %.1f) ink %u query %d, opposite (%.1f, "
+        "%.1f) ink %u query %d, round trip %.2e",
+        label, g->fw, g->fh, px[0], px[1], ink, hit.hit, opp[0], opp[1], ink_opp, miss.hit,
+        fmax(fabs(dt), fabs(back[1] - data[1])));
+    AT(fabs(dt) < 1e-6 && fabs(back[1] - data[1]) < 1e-6);
+    AT(ink == 25 && ink_opp == 0);
+    AT(hit.hit && !miss.hit);
+    if (out_px != NULL)
+        memcpy(out_px, px, 2 * sizeof(double));
+    return 0;
+}
+
+
+static void _pg_host_ptr(PgGpu* g, DvzPointerEventType type, const double px[2], bool left)
+{
+    // Hosted events in logical window coordinates (the figure is the 400 x 400 logical window).
+    (void)dvz_view_emit_pointer(
+        g->view, type, (float)px[0], (float)px[1], 400.0f, 400.0f,
+        left ? DVZ_POINTER_BUTTON_LEFT : DVZ_POINTER_BUTTON_NONE, 0);
+}
+
+
+static int test_polar_gpu_gesture_dpr2(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    PaNav n = {0};
+    AT(_pa_nav_ex(&n, 0.0, 2 * PA_PI, 0.0, 1.0, false, false) == 0);
+    const uint8_t bg[3] = {0, 0, 0};
+    AT(dvz_panel_set_background_color(n.panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+    // A queryable magenta marker away from the green spiral.
+    DvzVisual* marker = dvz_point(n.scene, 0);
+    const double mdata[2] = {PA_PI / 4, 0.6};
+    vec3 mpos[1] = {{(float)mdata[0], (float)mdata[1], 0}};
+    const float msize[1] = {16.0f};
+    const DvzColor magenta = dvz_color_rgba(255, 0, 255, 255);
+    AT(dvz_visual_set_data(marker, "position", mpos, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(marker, "size", msize, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(marker, "color", &magenta, 1) == DVZ_OK);
+    AT(dvz_visual_set_query_capabilities(marker, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    AT(dvz_panel_add_visual(n.panel, marker, NULL) == DVZ_OK);
+    // The view connects the panel to its own router; the hosted events go through it.
+    AT(dvz_panel_connect_input(n.panel, NULL) == DVZ_OK);
+    dvz_input_router_destroy(n.router);
+    n.router = NULL;
+    PgGpu g = {.scene = n.scene, .figure = n.figure, .panel = n.panel};
+    const int app = _pg_app(suite, &g);
+    AT(app >= 0);
+    if (app == 0)
+    {
+        _pg_free(&g);
+        return 0;
+    }
+    AT(dvz_panel_connect_input(n.panel, dvz_canvas_input(dvz_view_canvas(g.view))) == DVZ_OK);
+    AT(dvz_view_resize_scaled(g.view, 400, 400, 2.0f) == DVZ_OK);
+    AT(_pg_frame(&g, "polar_dpr2_start") == 0);
+    AT(g.fw == 800 && g.fh == 800 && g.figure->width == 400 && g.figure->height == 400);
+    double m0[2] = {0};
+    AT(_pg_dpr_probe(&g, mdata, "start", m0) == 0);
+    {
+        // Control: reading the capture as if physical were logical pixels misses the marker.
+        uint32_t ink = 0;
+        for (int y = (int)m0[1] - 2; y <= (int)m0[1] + 2; y++)
+            for (int x = (int)m0[0] - 2; x <= (int)m0[0] + 2; x++)
+            {
+                const uint8_t* p = &g.rgba[4 * ((size_t)y * g.fw + (uint32_t)x)];
+                ink += p[0] > 150 && p[2] > 150 && p[1] < 100;
+            }
+        log_info("polar dpr2 control: marker ink at the unscaled physical pixel %u", ink);
+        AT(ink == 0);
+    }
+    double old_center[8][2];
+    for (uint32_t i = 0; i < 8; i++)
+        memcpy(old_center[i], n.axes->label_center[0][i], sizeof(old_center[i]));
+
+    // A 30 degree rotation: press, 30 one-degree moves with a frame each, release.
+    DvzPolarFrame f = {0};
+    AT(_panel_polar_frame(n.panel, &f));
+    double press[2] = {0}, pos[2] = {0};
+    _pa_screen_px(&f, 120.0, 0.6, press);
+    _pg_host_ptr(&g, DVZ_POINTER_EVENT_PRESS, press, true);
+    const uint64_t builds = _coord_tessellation_build_count();
+    for (uint32_t i = 1; i <= 30; i++)
+    {
+        _pa_screen_px(&f, 120.0 + i, 0.6, pos);
+        _pg_host_ptr(&g, DVZ_POINTER_EVENT_MOVE, pos, true);
+        AT(_pg_frame(&g, i == 15 ? "polar_dpr2_mid" : NULL) == 0);
+    }
+    _pg_host_ptr(&g, DVZ_POINTER_EVENT_RELEASE, pos, true);
+    AT(_pg_frame(&g, "polar_dpr2_rotated") == 0);
+    AT(_pg_frame(&g, NULL) == 0);
+    const uint64_t rebuilds = _coord_tessellation_build_count() - builds;
+    uint32_t moved = 0;
+    for (uint32_t i = 0; i < n.axes->ticks[0].count && i < 8; i++)
+    {
+        const uint32_t ink_new =
+            _pf_ink(&g, n.axes->label_center[0][i], n.axes->label_size[0][i], bg);
+        const uint32_t ink_old = _pf_ink(&g, old_center[i], n.axes->label_size[0][i], bg);
+        moved += ink_new > 20 && 4 * ink_old < ink_new;
+    }
+    log_info(
+        "polar dpr2 rotation: offset %.4f rad, %u of %u angle labels moved, %" PRIu64
+        " re-tessellations",
+        n.panel->coord_transform.params[0], moved, n.axes->ticks[0].count, rebuilds);
+    AT(fabs(n.panel->coord_transform.params[0] - PA_PI / 6) < 1e-3);
+    AT(moved == n.axes->ticks[0].count);
+    AT(rebuilds == 0);
+    // The marker turned 30 degrees about the pole: drawn and hit there, gone from the old pixel.
+    double m1[2] = {0};
+    AT(_pg_dpr_probe(&g, mdata, "rotated", m1) == 0);
+    {
+        // The label reserve can move the pole: measure each angle about its own pole.
+        const double p0[2] = {f.pole_px[0], f.pole_px[1]};
+        AT(_panel_polar_frame(n.panel, &f));
+        const double a0 = atan2(-(m0[1] - p0[1]), m0[0] - p0[0]);
+        const double a1 = atan2(-(m1[1] - f.pole_px[1]), m1[0] - f.pole_px[0]);
+        log_info(
+            "polar dpr2 rotation: pole (%.2f, %.2f) -> (%.2f, %.2f), marker angle %.3f -> %.3f "
+            "deg",
+            p0[0], p0[1], f.pole_px[0], f.pole_px[1], a0 * 180 / PA_PI, a1 * 180 / PA_PI);
+        AT(fabs((a1 - a0) * 180 / PA_PI - 30.0) < 0.1);
+        AT(_pg_magenta_at(&g, m0) == 0);
+        float qx = 0, qy = 0, qw = 0, qh = 0;
+        _scene_panel_pixel_rect(g.panel, &qx, &qy, &qw, &qh);
+        DvzQueryResult r = {0};
+        AT(_pg_query(&g, m0[0] - qx, m0[1] - qy, &r) == 0);
+        AT(!r.hit);
+    }
+
+    // Radius-label drag to 60 degrees inside the label band.
+    AT(_panel_polar_frame(n.panel, &f));
+    const double screen = 22.5 + 30.0;
+    _pa_screen_px(&f, screen + 1.0, 0.5, press);
+    _pg_host_ptr(&g, DVZ_POINTER_EVENT_PRESS, press, true);
+    _pa_screen_px(&f, screen + 20.0, 0.5, pos);
+    _pg_host_ptr(&g, DVZ_POINTER_EVENT_MOVE, pos, true);
+    AT(n.axes->drag == DVZ_POLAR_DRAG_RLABEL);
+    _pa_screen_px(&f, screen + 38.5, 0.5, pos);
+    _pg_host_ptr(&g, DVZ_POINTER_EVENT_MOVE, pos, true);
+    _pg_host_ptr(&g, DVZ_POINTER_EVENT_RELEASE, pos, true);
+    AT(_pg_frame(&g, "polar_dpr2_rlabel") == 0);
+    AT(_pg_frame(&g, NULL) == 0);
+    uint32_t inked = 0;
+    for (uint32_t i = 0; i < n.axes->ticks[1].count; i++)
+        inked += _pf_ink(&g, n.axes->label_center[1][i], n.axes->label_size[1][i], bg) > 4;
+    log_info(
+        "polar dpr2 rlabel: angle %.3f deg, %u of %u radius labels inked",
+        n.axes->rlabel_angle * 180 / PA_PI, inked, n.axes->ticks[1].count);
+    AT(fabs(n.axes->rlabel_angle * 180 / PA_PI - 60.0) < 1e-3);
+    AT(inked == n.axes->ticks[1].count);
+    AT(fabs(n.panel->coord_transform.params[0] - PA_PI / 6) < 1e-3);
+
+    // Wheel away from the pole: the pole stays, the drawn radius shrinks, the marker moves
+    // toward the pole along its ray.
+    AT(_panel_polar_frame(n.panel, &f));
+    const double pole0[2] = {f.pole_px[0], f.pole_px[1]};
+    const double rv0 = f.r_view;
+    AT(dvz_panel_data_to_position(n.panel, DVZ_PANEL_COORD_FIGURE_PX, mdata, m1));
+    _pa_screen_px(&f, 200.0, 0.7, pos);
+    (void)dvz_view_emit_wheel(g.view, (float)pos[0], (float)pos[1], 400.0f, 400.0f, 0.0f, 2.0f, 0);
+    for (uint32_t i = 0; i < 4; i++)
+        AT(_pg_frame(&g, i == 3 ? "polar_dpr2_wheel" : NULL) == 0);
+    AT(_panel_polar_frame(n.panel, &f));
+    double m2[2] = {0};
+    AT(_pg_dpr_probe(&g, mdata, "wheel", m2) == 0);
+    const double d1 = hypot(m1[0] - pole0[0], m1[1] - pole0[1]);
+    const double d2 = hypot(m2[0] - pole0[0], m2[1] - pole0[1]);
+    log_info(
+        "polar dpr2 wheel: pole (%.3f, %.3f) -> (%.3f, %.3f), r_view %.4f -> %.4f, marker "
+        "radius %.1f -> %.1f px",
+        pole0[0], pole0[1], f.pole_px[0], f.pole_px[1], rv0, f.r_view, d1, d2);
+    AT(fabs(f.pole_px[0] - pole0[0]) < 1e-2 && fabs(f.pole_px[1] - pole0[1]) < 1e-2);
+    AT(f.r_view < 0.95 * rv0);
+    AT(fabs(d2 / d1 - rv0 / f.r_view) < 1e-3 * (rv0 / f.r_view));
+    AT(_pg_check(&g, &f, "dpr2 wheel", false, NULL) == 0);
+
+    AT(dvz_panel_connect_input(n.panel, NULL) == DVZ_OK);
+    _pg_free(&g);
+    return 0;
+}
+
 #endif
 
 
@@ -3302,12 +3524,12 @@ int test_scene_polar_axes(TstSuite* suite)
         "test_polar_gpu_clip_families", "test_polar_gpu_query_lifecycle",
         "test_polar_gpu_image_sampling", "test_polar_gpu_fill_wedges",
         "test_polar_gpu_dashed_rings", "test_polar_gpu_gesture_frames",
-        "test_polar_gpu_budget_beside_drawn"};
+        "test_polar_gpu_budget_beside_drawn", "test_polar_gpu_gesture_dpr2"};
     TstFunction gpu_fns[] = {
         test_polar_gpu_clip_families, test_polar_gpu_query_lifecycle,
         test_polar_gpu_image_sampling, test_polar_gpu_fill_wedges,
         test_polar_gpu_dashed_rings, test_polar_gpu_gesture_frames,
-        test_polar_gpu_budget_beside_drawn};
+        test_polar_gpu_budget_beside_drawn, test_polar_gpu_gesture_dpr2};
     for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(gpu_fns); i++)
     {
         TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);
