@@ -11,7 +11,8 @@
 /*
  * Regressions for the aligned Y-label band contract (the label's inner edge sits label_gap
  * outside the measured tick-label column) and for panel titles (glyphs scaled once by device x
- * user scale; centred on the plot; bottom just above the plot).
+ * user scale; centred on the plot; bottom just above the plot; inside the panel when its reserve
+ * collapses; title-only strips centred on their own cells).
  */
 
 
@@ -388,6 +389,7 @@ static int test_guide_text_title_placement(TstContext* suite, const TstCase* ite
         DvzFigure* figure = dvz_figure(scene, (uint32_t)(900 * u), (uint32_t)(600 * u), 0);
         figure->user_scale = u;
         DvzGrid* grid = dvz_figure_grid(figure, 3, 2);
+        AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
         // Row 0: a viewless figure-title strip spanning both columns.
         DvzPanel* strip = dvz_grid_panel_span(grid, 0, 0, 1, 2);
         ANN(strip);
@@ -409,16 +411,40 @@ static int test_guide_text_title_placement(TstContext* suite, const TstCase* ite
         AT(dvz_panel_title_set_style(tb, &big) == DVZ_OK);
         // Row 2: a fixed plot aspect shrinks the plot inside its cell.
         DvzPanel* c = _gt_panel(grid, 2, 0, "y");
-        AT(dvz_panel_set_plot_aspect(c, 1.0f, 0.5f, 1.0f) == DVZ_OK);
+        AT(dvz_panel_set_plot_aspect(c, 6.0f, 0.5f, 1.0f) == DVZ_OK);
         desc.text = "Square";
         DvzPanelTitle* tc = dvz_panel_title(c, &desc);
         ANN(tc);
+        // Row 2: an axis-off data panel is still a plot panel, not a title strip.
+        DvzPanel* e = dvz_grid_panel(grid, 2, 1);
+        ANN(e);
+        DvzVisual* points = dvz_point(scene, 0);
+        ANN(points);
+        AT(dvz_panel_add_visual(e, points, NULL) == DVZ_OK);
+        desc.text = "Axis off";
+        DvzPanelTitle* te = dvz_panel_title(e, &desc);
+        ANN(te);
         _gt_frame(figure);
 
         // The left plot is not centred in its panel, so panel- and plot-centring differ.
         DvzRect pa = _gt_plot(a), oa = _gt_outer(a);
         AT(fabsf((pa.x + 0.5f * pa.width) - (oa.x + 0.5f * oa.width)) > 8.0f);
         AT(_gt_check_title(strip, suptitle, "figure") == 0);
+        // The title-only strip does not take the column bands of the plots below: its plot is
+        // its whole cell, so the figure title is centred on the figure.
+        AT(_scene_panel_title_only(strip));
+        DvzRect sp = _gt_plot(strip), so = _gt_outer(strip);
+        AC(sp.x, so.x, 0.01f);
+        AC(sp.width, so.width, 0.01f);
+        AC(sp.x + 0.5f * sp.width, 450.0f * u, 0.01f);
+        AT(fabsf(sp.x - pa.x) > 8.0f);
+        // The axis-off data panel keeps its column band and plot-centred title.
+        AT(!_scene_panel_title_only(e));
+        AT(!_scene_panel_title_only(a));
+        AT((e->layout_flags & DVZ_PANEL_LAYOUT_ALIGNED) != 0);
+        AT((strip->layout_flags & DVZ_PANEL_LAYOUT_ALIGNED) != 0);
+        AC(_gt_plot(e).x, _gt_plot(b).x, 0.01f);
+        AT(_gt_check_title(e, te, "axis-off") == 0);
         AT(_gt_check_title(a, ta, "violin") == 0);
         AT(_gt_check_title(b, tb, "box") == 0);
         AT(_gt_check_title(c, tc, "aspect") == 0);
@@ -445,6 +471,92 @@ static int test_guide_text_title_placement(TstContext* suite, const TstCase* ite
     _gt_frame(figure);
     AT(_gt_check_title(panel, title, "single") == 0);
     dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Create a title band panel like the GSP figure title: reserve = band height - 1 px.
+ *
+ * @param figure the figure (400 x 300)
+ * @param rgba title color
+ * @param out_gap output title gap
+ * @return the band panel
+ */
+static DvzPanel* _gt_band(DvzFigure* figure, const uint8_t rgba[4], float* out_gap)
+{
+    DvzPanelDesc pd = {.x = 0.0f, .y = 0.0f, .width = 1.0f, .height = 0.1f};
+    DvzPanel* panel = dvz_panel(figure, &pd);
+    ANN(panel);
+    float gap = (30.0f - 1.2f * 14.0f - 1.0f) / 2.0f;
+    DvzPanelTitleDesc desc = dvz_panel_title_desc();
+    desc.text = "Figure title";
+    desc.gap_px = 0.0f;
+    DvzPanelTitle* title = dvz_panel_title(panel, &desc);
+    ANN(title);
+    DvzTextStyle style = dvz_text_style();
+    style.size_px = 14.0f;
+    dvz_memcpy(style.color, 4, rgba, 4);
+    if (dvz_panel_title_set_style(title, &style) != DVZ_OK ||
+        dvz_panel_title_set_layout(title, 0.0f, gap) != DVZ_OK)
+        return NULL;
+    *out_gap = gap;
+    return panel;
+}
+
+
+
+/**
+ * A title whose scaled band no longer fits (window 20 px shorter, or user scale 2) stays inside
+ * its panel, in the slot its band gives it from the top; a fitting band keeps the plot rule.
+ */
+static int test_guide_text_title_band_collapse(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const uint8_t green[4] = {0, 255, 0, 255};
+    for (uint32_t k = 0; k < 3; k++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 400, 300, 0);
+        float gap = 0.0f;
+        DvzPanel* panel = _gt_band(figure, green, &gap);
+        ANN(panel);
+        if (k == 1)
+            AT(dvz_figure_resize(figure, 400, 280) == DVZ_OK);
+        if (k == 2)
+            figure->user_scale = 2.0f;
+        float u = k == 2 ? 2.0f : 1.0f;
+        _gt_frame(figure);
+        DvzPanelTitle* title = panel->titles[DVZ_PANEL_TITLE_SLOT_CENTER];
+        DvzRect plot = _gt_plot(panel), outer = _gt_outer(panel);
+        DvzGuideLayout guide = {0};
+        AT(_gt_title_guide(panel, &guide));
+        float bottom = (float)title->placement.position[1];
+        log_info(
+            "band %u: panel h %.2f, plot y %.2f h %.2f, title bottom %.2f, snapshot box y %.2f "
+            "h %.2f",
+            k, outer.height, plot.y - outer.y, plot.height, bottom, guide.box_px.y - outer.y,
+            guide.box_px.height);
+        // The snapshot box is clipped to the panel: a title outside it has no height.
+        AT(guide.box_px.height >= 0.9f * 14.0f * u);
+        AT(bottom <= outer.height + 0.01f);
+        AT(bottom - 14.0f * u >= -0.01f);
+        if (k == 0)
+        {
+            // The band fits: the title ends the gap above its 1 px plot.
+            AC(plot.height, 1.0f, 0.01f);
+            AC(bottom, plot.y - outer.y - gap, 0.01f);
+        }
+        else
+        {
+            // The reserve collapsed: the plot fills the panel and the title keeps its slot.
+            AC(plot.y, outer.y, 0.01f);
+            AC(bottom, fminf((1.2f * 14.0f + gap) * u, outer.height), 0.01f);
+        }
+        dvz_scene_destroy(scene);
+    }
     return 0;
 }
 
@@ -782,6 +894,118 @@ static int test_guide_text_gpu_title(TstContext* suite, const TstCase* item)
     return 0;
 }
 
+
+
+/*************************************************************************************************/
+/*  GPU figure titles                                                                             */
+/*************************************************************************************************/
+
+#define GT_FT_W 900
+#define GT_FT_H 300
+
+/**
+ * Rendered figure titles: a title-only strip over an aligned row with asymmetric Y bands is
+ * centred on the figure while the subplot titles are centred on their plots (DPR 1 and 2), and a
+ * GSP-style title band whose reserve collapses (shorter window, user scale 2) still draws its
+ * title inside the band.
+ */
+static int test_guide_text_gpu_figure_title(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    static uint8_t rgba[GT_FT_W * GT_FT_H * 4 * 4];
+    const uint8_t red[4] = {255, 0, 0, 255};
+    const uint8_t green[4] = {0, 255, 0, 255};
+    for (uint32_t k = 0; k < 2; k++)
+    {
+        float d = k == 0 ? 1.0f : 2.0f;
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, GT_FT_W, GT_FT_H, 0);
+        DvzGrid* grid = dvz_figure_grid(figure, 2, 2);
+        AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+        DvzPanel* strip = dvz_grid_panel_span(grid, 0, 0, 1, 2);
+        ANN(strip);
+        DvzPanel* panels[2] = {
+            _gt_panel(grid, 1, 0, "observed values"), _gt_panel(grid, 1, 1, NULL)};
+        AT(_gt_wide_ticks(panels[0]));
+        DvzPanel* owners[3] = {strip, panels[0], panels[1]};
+        const char* texts[3] = {"Figure title", "Violin plot", "Box plot"};
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            DvzPanelTitleDesc desc = dvz_panel_title_desc();
+            desc.text = texts[i];
+            DvzPanelTitle* title = dvz_panel_title(owners[i], &desc);
+            ANN(title);
+            DvzTextStyle style = dvz_text_style();
+            style.size_px = 18.0f;
+            dvz_memcpy(style.color, 4, i == 0 ? green : red, 4);
+            AT(dvz_panel_title_set_style(title, &style) == DVZ_OK);
+        }
+        int rc = _gt_render(
+            suite, scene, figure, GT_FT_W, GT_FT_H, d, 1.0f,
+            k == 0 ? "guide_text_figure_title_dpr1.png" : "guide_text_figure_title_dpr2.png",
+            rgba);
+        DvzRect plot[2] = {_gt_plot(panels[0]), _gt_plot(panels[1])};
+        DvzRect strip_plot = _gt_plot(strip);
+        dvz_scene_destroy(scene);
+        if (rc == 0)
+            return 0;
+        AT(rc == 1);
+        uint32_t fw = (uint32_t)lroundf(GT_FT_W * d);
+        int g[4] = {0};
+        AT(_gt_ink(rgba, fw, 0, 0, (int)fw, (int)((strip_plot.y + strip_plot.height) * d), 1, g));
+        float gcx = 0.5f * (float)(g[0] + g[2]);
+        log_info(
+            "figure title (device %.0f): ink x [%d, %d) y [%d, %d), centre %.1f, figure centre "
+            "%.1f",
+            d, g[0], g[2], g[1], g[3], gcx, 0.5f * GT_FT_W * d);
+        AT(fabsf(gcx - 0.5f * GT_FT_W * d) <= 1.5f * d);
+        for (uint32_t i = 0; i < 2; i++)
+        {
+            int t[4] = {0};
+            int x0 = i == 0 ? 0 : (int)(0.5f * fw);
+            int x1 = i == 0 ? (int)(0.5f * fw) : (int)fw;
+            AT(_gt_ink(
+                rgba, fw, x0, (int)((strip_plot.y + strip_plot.height) * d), x1,
+                (int)(plot[i].y * d), 0, t));
+            float cx = 0.5f * (float)(t[0] + t[2]);
+            float pcx = (plot[i].x + 0.5f * plot[i].width) * d;
+            log_info(
+                "subplot title %u (device %.0f): ink centre %.1f, plot centre %.1f", i, d, cx,
+                pcx);
+            AT(fabsf(cx - pcx) <= 2.0f * d);
+        }
+    }
+
+    // GSP-style band whose reserve collapses: the title still draws inside the band.
+    const char* names[3] = {
+        "guide_text_band_fits.png", "guide_text_band_shorter.png", "guide_text_band_user2.png"};
+    const uint32_t heights[3] = {300, 280, 300};
+    for (uint32_t k = 0; k < 3; k++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 400, 300, 0);
+        float gap = 0.0f;
+        DvzPanel* panel = _gt_band(figure, green, &gap);
+        ANN(panel);
+        int rc = _gt_render(
+            suite, scene, figure, 400, heights[k], 1.0f, k == 2 ? 2.0f : 1.0f, names[k], rgba);
+        DvzRect outer = _gt_outer(panel);
+        dvz_scene_destroy(scene);
+        if (rc == 0)
+            return 0;
+        AT(rc == 1);
+        int g[4] = {0};
+        bool found = _gt_ink(rgba, 400, 0, 0, 400, (int)heights[k], 1, g);
+        log_info(
+            "band %u: ink %s x [%d, %d) y [%d, %d), band height %.1f", k, found ? "yes" : "no",
+            g[0], g[2], g[1], g[3], outer.height);
+        AT(found);
+        AT((float)g[1] >= outer.y - 0.5f && (float)g[3] <= outer.y + outer.height + 0.5f);
+        AT(fabsf(0.5f * (float)(g[0] + g[2]) - 200.0f) <= 1.5f);
+    }
+    return 0;
+}
+
 #endif
 
 
@@ -799,11 +1023,15 @@ int test_scene_guide_text_placement(TstSuite* suite)
     TST_CASE(test_guide_text_aligned_offset_text);
     TST_CASE(test_guide_text_title_placement);
     TST_CASE(test_guide_text_title_glyph_scale);
+    TST_CASE(test_guide_text_title_band_collapse);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
-    const char* gpu_names[2] = {
-        "test_guide_text_gpu_aligned_ylabel", "test_guide_text_gpu_title"};
-    TstFunction gpu_fns[2] = {test_guide_text_gpu_aligned_ylabel, test_guide_text_gpu_title};
-    for (uint32_t i = 0; i < 2; i++)
+    const char* gpu_names[3] = {
+        "test_guide_text_gpu_aligned_ylabel", "test_guide_text_gpu_title",
+        "test_guide_text_gpu_figure_title"};
+    TstFunction gpu_fns[3] = {
+        test_guide_text_gpu_aligned_ylabel, test_guide_text_gpu_title,
+        test_guide_text_gpu_figure_title};
+    for (uint32_t i = 0; i < 3; i++)
     {
         TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);
         desc.tags = "scene";

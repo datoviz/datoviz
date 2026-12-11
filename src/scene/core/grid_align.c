@@ -152,8 +152,12 @@ static void _grid_align_target(const DvzGrid* grid, DvzGridBands* out)
         _grid_align_required(grid, attachment, &need);
         const uint32_t last_col = cell.col + cell.col_span - 1;
         const uint32_t last_row = cell.row + cell.row_span - 1;
-        out->col_lo[cell.col] = fmaxf(out->col_lo[cell.col], need.left_px);
-        out->col_hi[last_col] = fmaxf(out->col_hi[last_col], need.right_px);
+        // A title strip has no plot edges to line up with its columns.
+        if (!_scene_panel_title_only(attachment->panel))
+        {
+            out->col_lo[cell.col] = fmaxf(out->col_lo[cell.col], need.left_px);
+            out->col_hi[last_col] = fmaxf(out->col_hi[last_col], need.right_px);
+        }
         out->row_lo[cell.row] = fmaxf(out->row_lo[cell.row], need.top_px);
         out->row_hi[last_row] = fmaxf(out->row_hi[last_row], need.bottom_px);
     }
@@ -436,7 +440,18 @@ bool _scene_grid_apply_aligned(DvzGrid* grid, uint32_t content_width, uint32_t c
             .bottom_px = fmaxf(
                 0.0f, grid->row_band_scale[r1] * bands->row_hi[r1] / scale - padding.bottom_px),
         };
-        bool compressed = grid->col_band_scale[c0] < 1.0f || grid->col_band_scale[c1] < 1.0f ||
+        // A title strip keeps its own side bands, so its title centres on the cells it spans
+        // instead of on the plots of the columns below.
+        const bool title_only = _scene_panel_title_only(panel);
+        if (title_only)
+        {
+            DvzPanelReserve need = {0};
+            _grid_align_required(grid, attachment, &need);
+            applied.left_px = fmaxf(0.0f, need.left_px / scale - padding.left_px);
+            applied.right_px = fmaxf(0.0f, need.right_px / scale - padding.right_px);
+        }
+        bool compressed = (!title_only && (grid->col_band_scale[c0] < 1.0f ||
+                                           grid->col_band_scale[c1] < 1.0f)) ||
                           grid->row_band_scale[r0] < 1.0f || grid->row_band_scale[r1] < 1.0f;
         _scene_panel_set_align_reserve(panel, &applied);
         panel->layout_flags = (panel->layout_flags & ~(uint32_t)DVZ_PANEL_LAYOUT_BAND_COMPRESSED) |
@@ -534,8 +549,9 @@ bool _scene_grid_align_check(DvzGrid* grid)
         _grid_align_required(grid, attachment, &need);
         const uint32_t c1 = cell.col + cell.col_span - 1;
         const uint32_t r1 = cell.row + cell.row_span - 1;
-        bool overflow = need.left_px > bands->col_lo[cell.col] + GRID_ALIGN_GROW_EPS_PX ||
-                        need.right_px > bands->col_hi[c1] + GRID_ALIGN_GROW_EPS_PX ||
+        const bool sides = !_scene_panel_title_only(attachment->panel);
+        bool overflow = (sides && need.left_px > bands->col_lo[cell.col] + GRID_ALIGN_GROW_EPS_PX) ||
+                        (sides && need.right_px > bands->col_hi[c1] + GRID_ALIGN_GROW_EPS_PX) ||
                         need.top_px > bands->row_lo[cell.row] + GRID_ALIGN_GROW_EPS_PX ||
                         need.bottom_px > bands->row_hi[r1] + GRID_ALIGN_GROW_EPS_PX;
         DvzPanel* panel = attachment->panel;

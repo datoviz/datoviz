@@ -200,6 +200,10 @@ bool _scene_panel_title_style_valid(const DvzAnnotation* title, const DvzTextSty
  * colorbar or legend, which draw between the title and the plot. This holds whatever lies in the
  * rest of the top band: an aligned row band, a fixed plot aspect or axis end-label overhang.
  *
+ * When the panel is too small for its scaled reserve, the reserve collapses and the plot fills the
+ * panel. The title then keeps its own slot from the top of the inner rect, and its bottom never
+ * passes the inner bottom, so it stays drawn inside its panel.
+ *
  * @param title active title
  * @param out_x output horizontal offset from the panel anchor
  * @param out_y output vertical offset of the title bottom from the panel top
@@ -223,8 +227,61 @@ void _scene_panel_title_anchor_offset(const DvzAnnotation* title, double* out_x,
     // Reserves are logical pixels before the user scale; anchors are figure pixels.
     float scale = _scene_scale_or_one(panel->figure != NULL ? panel->figure->user_scale : 1.0f);
     float between = panel->colorbar_reserve.top_px + panel->legend_reserve.top_px;
+    float bottom = (qy - py) - (between + title->title_gap_px) * scale;
+    // A valid reserve puts the plot at least the title band below the inner top, so these bounds
+    // only act once the scaled reserve no longer fits.
+    float ix = 0.0f, iy = 0.0f, iw = 0.0f, ih = 0.0f;
+    _scene_panel_inner_pixel_rect(panel, &ix, &iy, &iw, &ih);
+    float slot = (iy - py) + (_title_slots_reserve(panel, NULL) - title->title_gap_px) * scale;
+    bottom = fminf(fmaxf(bottom, slot), (iy - py) + ih);
     *out_x = offset;
-    *out_y = (double)((qy - py) - (between + title->title_gap_px) * scale);
+    *out_y = (double)bottom;
+}
+
+
+
+/**
+ * Return whether a panel only carries titles: a title strip with no plot content.
+ *
+ * Plot content is anything that gives the plot rectangle a meaning: an enabled axis, a 2D or 3D
+ * view or controller, a colorbar, legend or pinned readout, or an attached visual other than the
+ * panel's generated decorations and its own title glyphs. An axis-off data panel keeps its data
+ * visuals, so it is not a title strip.
+ *
+ * @param panel the panel
+ * @return whether the panel has a nonempty title and no plot content
+ */
+bool _scene_panel_title_only(const DvzPanel* panel)
+{
+    if (panel == NULL || _title_slots_reserve(panel, NULL) <= 0.0f)
+        return false;
+    for (uint32_t dim = 0; dim < 2; dim++)
+    {
+        if (panel->axes[dim].panel == panel && panel->axes[dim].enabled)
+            return false;
+    }
+    if (panel->view2d_enabled || panel->active_view_kind != DVZ_PANEL_VIEW_KIND_NONE ||
+        panel->panzoom != NULL || panel->arcball != NULL || panel->camera != NULL ||
+        panel->fly != NULL || panel->turntable != NULL || panel->colorbar_count > 0 ||
+        panel->legend_count > 0 || panel->pinned_readout_count > 0)
+    {
+        return false;
+    }
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+    {
+        const DvzPanelAttach* attach = &panel->visuals[i];
+        if (attach->has_generated_role && attach->generated_role != DVZ_GENERATED_VISUAL_DATA_DEFAULT)
+            continue;
+        bool title_glyphs = false;
+        for (uint32_t s = 0; s < DVZ_PANEL_TITLE_SLOT_COUNT; s++)
+        {
+            const DvzPanelTitle* title = panel->titles[s];
+            title_glyphs = title_glyphs || (title != NULL && attach->visual == title->visual);
+        }
+        if (!title_glyphs)
+            return false;
+    }
+    return true;
 }
 
 
