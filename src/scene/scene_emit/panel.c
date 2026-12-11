@@ -1234,6 +1234,11 @@ static bool _scene_emit_ordered_paint_work(
         const DvzPanelRenderVisualPlan* v = &render_plan->blended_visuals[i];
         if (v->blend_group != group)
             continue;
+        // Slots index the visuals the node received. An attachment that the scale stage left
+        // out (unsupported or over its derived-geometry budget) has no slot and no span (XF1).
+        if (slot >= node->u.render.visual_count ||
+            node->u.render.visual_metadata[slot].source_attach_serial != v->attach->attach_serial)
+            continue;
         uint32_t span_count = v->visual->draw_span_count;
         for (uint32_t j = 0; j < (span_count > 0 ? span_count : 1); j++)
         {

@@ -1067,6 +1067,10 @@ DvzScaleStageDraw _scene_scale_stage_apply_meta(
     }
     if (v->unsupported)
         return DVZ_SCALE_STAGE_DRAW_SKIP;
+    // An attachment over its derived-geometry budget draws nothing: it is left out of planning,
+    // like an unsupported one, so no empty draw reaches the ordered paint pass (XF1).
+    if (v->tess.budget_exceeded)
+        return DVZ_SCALE_STAGE_DRAW_SKIP;
 
     for (uint32_t i = 0; i < v->payload_count; i++)
     {

@@ -2859,6 +2859,170 @@ static int test_polar_gpu_dashed_rings(TstContext* suite, const TstCase* item)
 }
 
 
+static uint32_t
+_pf_ink(const PgGpu* g, const double c[2], const double size[2], const uint8_t bg[3]);
+
+
+/* XF1: a DATA path over its tessellation budget, beside drawn visuals of the same panel. */
+static int _pg_budget_case(
+    TstContext* suite, uint32_t controls, bool huge_data, bool source, bool* skipped)
+{
+    PgGpu g = {0};
+    g.scene = dvz_scene();
+    g.figure = dvz_figure(g.scene, PG_W, PG_H, 0);
+    g.panel = dvz_panel_full(g.figure);
+    AT(dvz_panel_set_background_color(g.panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+    AT(_pa_view(g.panel, 0.0, 2 * PA_PI, 0.0, 10.0) == 0);
+    DvzCoordTransformDesc polar = _pa_polar(0.0, 1.0, NAN);
+    AT(dvz_panel_set_coord_transform(g.panel, &polar) == DVZ_OK);
+    if (source)
+        AT(dvz_panel_set_paint_order(g.panel, DVZ_PANEL_PAINT_ORDER_SOURCE) == DVZ_OK);
+    const DvzColor blue = dvz_color_rgba(0, 0, 255, 255);
+    const DvzColor green = dvz_color_rgba(0, 255, 0, 255);
+    // controls 3: a PA1-refused splat instead of the budget path, beside markers.
+    const bool splat = controls == 3;
+    DvzVisual* huge = splat ? dvz_splat(g.scene, 0) : dvz_path(g.scene, 0);
+    const vec3 hp[2] = {{0.0f, 3.0f, 0}, {splat ? 3.0f : 2.0e5f, 3.0f, 0}};
+    const DvzColor hc[2] = {blue, blue};
+    const float hw[2] = {1.0f, 1.0f};
+    const vec2 sigma[2] = {{6, 6}, {6, 6}};
+    AT(dvz_visual_set_data(huge, "position", hp, 2) == DVZ_OK);
+    AT(dvz_visual_set_data(huge, "color", hc, 2) == DVZ_OK);
+    if (splat)
+    {
+        AT(dvz_visual_set_data(huge, "sigma", sigma, 2) == DVZ_OK);
+        AT(dvz_visual_set_data(huge, "angle", hw, 2) == DVZ_OK);
+    }
+    else
+        AT(dvz_visual_set_data(huge, "line_width", hw, 2) == DVZ_OK);
+    AT(dvz_visual_set_query_capabilities(huge, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+    attach.interpolation = huge_data ? DVZ_COORD_INTERPOLATION_DATA : DVZ_COORD_INTERPOLATION_CHORD;
+    AT(dvz_panel_add_visual(g.panel, huge, &attach) == DVZ_OK);
+    DvzVisual* control = NULL;
+    attach.interpolation = DVZ_COORD_INTERPOLATION_CHORD;
+    if (controls == 1 || controls == 3)
+    {
+        // Markers at (0, 8): right of the pole.
+        control = dvz_marker(g.scene, 0);
+        const vec3 mp[1] = {{0.0f, 8.0f, 0}};
+        const float d[1] = {24.0f};
+        const uint32_t symbol[1] = {DVZ_SYMBOL_SQUARE};
+        const float angle[1] = {0.0f};
+        AT(dvz_visual_set_data(control, "position", mp, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(control, "diameter_px", d, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(control, "angle", angle, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(control, "symbol", symbol, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(control, "color", &green, 1) == DVZ_OK);
+    }
+    else if (controls == 2)
+    {
+        // A CHORD ring at r = 8.
+        control = dvz_path(g.scene, 0);
+        enum
+        {
+            N = 65
+        };
+        vec3 rp[N];
+        DvzColor rc[N];
+        float rw[N];
+        for (uint32_t i = 0; i < N; i++)
+        {
+            rp[i][0] = (float)(2 * PA_PI * i / (N - 1));
+            rp[i][1] = 8.0f;
+            rp[i][2] = 0;
+            rc[i] = green;
+            rw[i] = 6.0f;
+        }
+        AT(dvz_visual_set_data(control, "position", rp, N) == DVZ_OK);
+        AT(dvz_visual_set_data(control, "color", rc, N) == DVZ_OK);
+        AT(dvz_visual_set_data(control, "line_width", rw, N) == DVZ_OK);
+    }
+    if (control != NULL)
+        AT(dvz_panel_add_visual(g.panel, control, &attach) == DVZ_OK);
+    const int app = _pg_app(suite, &g);
+    AT(app >= 0);
+    if (app == 0)
+    {
+        *skipped = true;
+        _pg_free(&g);
+        return 0;
+    }
+    char shot[64];
+    dvz_snprintf(
+        shot, sizeof(shot), "polar_budget_c%u_%s%s", controls, huge_data ? "data" : "chord",
+        source ? "_source" : "");
+    if (_pg_frame(&g, shot) != 0)
+    {
+        log_error(
+            "XF1 budget case controls %u %s%s: frame failed", controls,
+            huge_data ? "DATA" : "CHORD", source ? " SOURCE" : "");
+        _pg_free(&g);
+        return -1;
+    }
+    DvzCoordAttachState hs = {.struct_size = sizeof(hs)};
+    AT(dvz_panel_visual_coord_state(g.panel, huge, &hs));
+    DvzQueryRequest request = dvz_query_request();
+    const bool routed = _dvz_scene_query_family_ops_for_attach(g.panel, huge, NULL, &request);
+    // Green at (0, 8): the control is drawn.
+    double at[2] = {0};
+    AT(dvz_panel_data_to_position(
+        g.panel, DVZ_PANEL_COORD_FIGURE_PX, (const double[2]){0.0, 8.0}, at));
+    const uint8_t bg[3] = {0, 0, 0};
+    const uint32_t ink = _pf_ink(&g, at, (const double[2]){8.0, 8.0}, bg);
+    log_info(
+        "XF1 budget case controls %u %s%s: huge status %u (vertices %" PRIu64 "), query routed "
+        "%d, control ink %u",
+        controls, huge_data ? "DATA" : "CHORD", source ? " SOURCE" : "", hs.status,
+        hs.derived_vertices, routed, ink);
+    if (splat)
+    {
+        AT(hs.status == DVZ_COORD_ATTACH_UNSUPPORTED);
+        AT(!routed);
+    }
+    else if (huge_data)
+    {
+        AT(hs.status == DVZ_COORD_ATTACH_BUDGET_EXCEEDED);
+        AT(!routed);
+    }
+    else
+        AT(hs.status == DVZ_COORD_ATTACH_DRAWN);
+    if (control != NULL)
+    {
+        DvzCoordAttachState cs = {.struct_size = sizeof(cs)};
+        AT(dvz_panel_visual_coord_state(g.panel, control, &cs));
+        AT(cs.status == DVZ_COORD_ATTACH_DRAWN);
+        AT(ink > 20);
+    }
+    _pg_free(&g);
+    return 0;
+}
+
+
+static int test_polar_gpu_budget_beside_drawn(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    bool skipped = false;
+    AT(_pg_budget_case(suite, 0, true, false, &skipped) == 0);
+    if (skipped)
+        return 0;
+    // Default and SOURCE paint order: alone, beside markers, beside a CHORD ring, and the
+    // CHORD-interpolated control that stays under the budget.
+    int failed = 0;
+    for (uint32_t source = 0; source < 2; source++)
+    {
+        if (source)
+            failed += _pg_budget_case(suite, 0, true, true, &skipped) != 0;
+        failed += _pg_budget_case(suite, 1, true, source, &skipped) != 0;
+        failed += _pg_budget_case(suite, 2, true, source, &skipped) != 0;
+        failed += _pg_budget_case(suite, 1, false, source, &skipped) != 0;
+        failed += _pg_budget_case(suite, 3, true, source, &skipped) != 0;
+    }
+    AT(failed == 0);
+    return 0;
+}
+
+
 /* Count non-background pixels in a logical box (centre, size) of the capture. */
 static uint32_t
 _pf_ink(const PgGpu* g, const double c[2], const double size[2], const uint8_t bg[3])
@@ -3002,12 +3166,16 @@ int test_scene_polar_axes(TstSuite* suite)
     TST_CASE(test_polar_nav_rlabel_zoom_pan);
     TST_CASE(test_polar_nav_log_zoom);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
-    const char* gpu_names[] = {"test_polar_gpu_clip_families",  "test_polar_gpu_query_lifecycle",
-                               "test_polar_gpu_image_sampling", "test_polar_gpu_fill_wedges",
-                               "test_polar_gpu_dashed_rings",   "test_polar_gpu_gesture_frames"};
-    TstFunction gpu_fns[] = {test_polar_gpu_clip_families,  test_polar_gpu_query_lifecycle,
-                             test_polar_gpu_image_sampling, test_polar_gpu_fill_wedges,
-                             test_polar_gpu_dashed_rings,   test_polar_gpu_gesture_frames};
+    const char* gpu_names[] = {
+        "test_polar_gpu_clip_families", "test_polar_gpu_query_lifecycle",
+        "test_polar_gpu_image_sampling", "test_polar_gpu_fill_wedges",
+        "test_polar_gpu_dashed_rings", "test_polar_gpu_gesture_frames",
+        "test_polar_gpu_budget_beside_drawn"};
+    TstFunction gpu_fns[] = {
+        test_polar_gpu_clip_families, test_polar_gpu_query_lifecycle,
+        test_polar_gpu_image_sampling, test_polar_gpu_fill_wedges,
+        test_polar_gpu_dashed_rings, test_polar_gpu_gesture_frames,
+        test_polar_gpu_budget_beside_drawn};
     for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(gpu_fns); i++)
     {
         TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);
