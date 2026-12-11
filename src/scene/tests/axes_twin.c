@@ -1289,6 +1289,50 @@ static int test_axes2_projection_orders(TstContext* suite, const TstCase* item)
 }
 
 
+/* Frame-snapshot tick-label records carry the value of their own tick (AX2-08): on x in
+ * [0.02, 1] the first ticks fall outside the plot, so text index and tick index differ. Covers
+ * the primary X and Y guides and a 1/x secondary. */
+static int test_axes2_tick_label_values(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* panel = _ax2_axes_panel(figure, NULL);
+    AT(panel != NULL && _ax2_view_x(panel, 0.02, 1.0) == 0);
+    const DvzAxisConvertDesc recip = _ax2_conv1(DVZ_AXIS_CONVERT_RECIPROCAL, 1.0, 0.0);
+    AT(_ax2_secondary(panel, DVZ_DIM_X, &recip) != NULL);
+    _ax2_layout(figure);
+    DvzPanelFrameSnapshot* frame = dvz_panel_resolve_frame(panel);
+    AT(frame != NULL);
+    uint32_t checked = 0, with_value = 0;
+    for (uint32_t g = 0; g < dvz_panel_frame_guide_count(frame); g++)
+    {
+        DvzGuideLayout layout = {0};
+        AT(dvz_panel_frame_guide_layout(frame, g, &layout));
+        if (layout.role != DVZ_GUIDE_ROLE_AXIS_TICK_LABEL)
+            continue;
+        with_value += layout.has_data_value;
+        char* end = NULL;
+        const double parsed = strtod(layout.label, &end);
+        if (end == layout.label || *end != '\0')
+            continue;
+        AT(layout.has_data_value);
+        if (fabs(layout.data_value - parsed) > 1e-9 * fmax(1.0, fabs(parsed)))
+        {
+            log_error("tick label '%s' reports %g", layout.label, layout.data_value);
+            return 1;
+        }
+        checked++;
+    }
+    log_info("axes2 tick-label values: %u checked, %u with a value", checked, with_value);
+    AT(checked >= 12);
+    dvz_panel_frame_unref(frame);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
 /* Secondary axes: refusals with the panel unchanged, a guide on the free side, and ticks that are
  * nice numbers of the converted range, drawn where their parent values are. */
 static int test_axes2_secondary(TstContext* suite, const TstCase* item)
@@ -2296,6 +2340,7 @@ int test_scene_axes_twin(TstSuite* suite)
     TST_CASE(test_axes2_reciprocal_zero);
     TST_CASE(test_axes2_secondary_log_parent);
     TST_CASE(test_axes2_projection_orders);
+    TST_CASE(test_axes2_tick_label_values);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
     const char* gpu_names[] = {
         "test_axes2_gpu_two_scales", "test_axes2_gpu_envelope", "test_axes2_gpu_sides",

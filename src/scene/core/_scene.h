@@ -2395,6 +2395,9 @@ struct DvzAxis
     // Measured rotated tick-label boxes (panel logical pixels, x, y, width, height).
     bool text_box_valid[DVZ_SCENE_MAX_AXIS_TEXTS];
     float text_boxes[DVZ_SCENE_MAX_AXIS_TEXTS][4];
+    /* Tick value of each tick-label text item; offset and axis-label items have none. */
+    bool text_tick_valid[DVZ_SCENE_MAX_AXIS_TEXTS];
+    double text_tick_values[DVZ_SCENE_MAX_AXIS_TEXTS];
     // Rotated tick-label extents measured by the last text layout, used by the axis reserve.
     bool rotated_extent_valid;
     float rotated_label_height_px;

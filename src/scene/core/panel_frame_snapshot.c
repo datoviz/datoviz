@@ -508,10 +508,12 @@ static void _snapshot_collect_axis(
         text->anchor_px[0] = snapshot->info.panel_rect_px.x + axis->text_positions[i][0];
         text->anchor_px[1] = snapshot->info.panel_rect_px.y + axis->text_positions[i][1];
         text->item_index = i;
-        if (i < axis->tick_count)
+        // Each tick label carries its own tick value: texts skip ticks outside the plot and
+        // include offset and axis labels, so the text index is not a tick index.
+        if (!is_axis_label && axis->text_tick_valid[i])
         {
-            text->data_value = axis->ticks[i];
-            text->has_data_value = isfinite(axis->ticks[i]);
+            text->data_value = axis->text_tick_values[i];
+            text->has_data_value = true;
         }
         _snapshot_push_contribution(
             snapshot, text->guide_id, dvz_visual_id(axis->text_visual), role, DVZ_GUIDE_PART_TEXT,

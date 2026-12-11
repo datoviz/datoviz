@@ -178,6 +178,7 @@ void _axis_hide_text(DvzAxis* axis)
     ANN(axis);
     axis->text_count = 0;
     memset(axis->text_box_valid, 0, sizeof(axis->text_box_valid));
+    memset(axis->text_tick_valid, 0, sizeof(axis->text_tick_valid));
     axis->rotated_extent_valid = false;
     axis->measure_valid = false;
     if (axis->text_visual != NULL)
@@ -681,6 +682,8 @@ void _axis_update_text(
 
     bool box_valid[DVZ_SCENE_MAX_AXIS_TEXTS] = {0};
     float boxes[DVZ_SCENE_MAX_AXIS_TEXTS][4] = {{0}};
+    bool tick_valid[DVZ_SCENE_MAX_AXIS_TEXTS] = {0};
+    double tick_of_text[DVZ_SCENE_MAX_AXIS_TEXTS] = {0};
     const bool rotated = _axis_text_rotated(axis) && visible_tick_count > 0;
     const float tick_size = _axis_text_size(axis->style.tick_size_px, AXIS_TEXT_TICK_SIZE);
     float rotated_height = 0.0f;
@@ -726,6 +729,12 @@ void _axis_update_text(
     for (uint32_t i = 0; i < visible_tick_count; i++)
     {
         const char* label = label_plan.tick_labels[i];
+        // The text item appended below labels this tick (skipped ticks never get one).
+        if (count < DVZ_SCENE_MAX_AXIS_TEXTS)
+        {
+            tick_valid[count] = isfinite(tick_values[i]);
+            tick_of_text[count] = tick_values[i];
+        }
         DvzTextLineBox box = {0};
         const bool has_box =
             text_ready && _axis_text_label_box(axis, label, tick_size, spec_size, &box);
@@ -908,6 +917,8 @@ void _axis_update_text(
         goto cleanup;
     memcpy(axis->text_box_valid, box_valid, sizeof(box_valid));
     memcpy(axis->text_boxes, boxes, sizeof(boxes));
+    memcpy(axis->text_tick_valid, tick_valid, sizeof(tick_valid));
+    memcpy(axis->text_tick_values, tick_of_text, sizeof(tick_of_text));
     if (_axis_text_cache_matches(axis, count, labels, positions, anchors, sizes, colors, angles))
     {
         if (!axis->text_visual->visible)
