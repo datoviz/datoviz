@@ -438,7 +438,8 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
      .family = DVZ_SCENE_VISUAL_FAMILY_TEXT,
      .attrs = TEXT_ATTRS, .attr_count = DVZ_ARRAY_COUNT(TEXT_ATTRS),
      .expected_attrs = "text strings plus position, anchor, size, color, angle",
-     .reset_state = _scene_text_visual_reset_state, .skip_visual_uploads = true},
+     .reset_state = _scene_text_visual_reset_state, .skip_visual_uploads = true,
+     .scaled_via_generated = true},
     {VISUAL_OPS(
          DVZ_VISUAL_TYPE_LABELS, "labels", _scene_labels_visual_lowering,
          _scene_visual_default_bounds, _scene_labels_visual_bind_desc,

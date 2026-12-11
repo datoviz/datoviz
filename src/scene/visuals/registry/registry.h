@@ -169,6 +169,9 @@ struct DvzVisualFamilyOps
     DvzVisualFamilyScaledStampFn scaled_stamp;
     DvzVisualFamilyScaledBuildFn scaled_build;
     DvzVisualFamilyScaledFreeFn scaled_free;
+    // The family draws through generated visuals whose own attachments follow the coordinate
+    // chain (text realised as glyph anchors), so it needs no scaled build of its own.
+    bool scaled_via_generated;
     bool upload_position_topology;
     bool upload_material_params;
     bool skip_visual_uploads;

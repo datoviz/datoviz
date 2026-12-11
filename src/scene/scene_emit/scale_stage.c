@@ -204,7 +204,7 @@ bool _scene_scale_stage_coord_supported(
     if (!_attach_binding_resolved(panel, attach))
         return false;
     // Text draws through its generated glyph visual, whose anchors take the derived form.
-    if (visual->type == DVZ_VISUAL_TYPE_TEXT)
+    if (visual->ops != NULL && visual->ops->scaled_via_generated)
         return true;
     return _scene_scale_stage_attach_supported(visual);
 }
