@@ -725,7 +725,7 @@ void _axis_update_visual(DvzAxis* axis)
         }
         // Resolved minor ticks are drawn below; otherwise linear axes subdivide.
         if (axis->style.show_minor_ticks && i + 1 < axis->tick_count &&
-            !axis->minor_ticks_resolved && _panel_axis_scale(axis->panel, axis->dim) == NULL)
+            !axis->minor_ticks_resolved && _axis_domain_scale(axis) == NULL)
         {
             uint32_t minor_count = _axis_minor_count(axis);
             float len =

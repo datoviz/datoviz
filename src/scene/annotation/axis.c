@@ -493,12 +493,12 @@ float _axis_scaled_data_to_visual(
     float visual_max)
 {
     ANN(axis);
-    if (axis->panel == NULL || _panel_axis_scale(axis->panel, axis->dim) == NULL)
+    if (_axis_domain_scale(axis) == NULL)
         return _axis_data_to_visual(value, min, max, visual_min, visual_max);
     return _axis_data_to_visual(
-        _panel_scale_forward(axis->panel, axis->dim, value),
-        _panel_scale_forward(axis->panel, axis->dim, min),
-        _panel_scale_forward(axis->panel, axis->dim, max), visual_min, visual_max);
+        _axis_domain_forward(axis, value),
+        _axis_domain_forward(axis, min),
+        _axis_domain_forward(axis, max), visual_min, visual_max);
 }
 
 

@@ -862,6 +862,45 @@ typedef enum
 
 
 
+/** Side of the plot that carries one 2D axis guide (at most one guide per side). */
+typedef enum
+{
+    /** X at the bottom, Y at the left for the primary axis; the free side for an extra axis. */
+    DVZ_AXIS_SIDE_DEFAULT = 0,
+    DVZ_AXIS_SIDE_BOTTOM = 1,
+    DVZ_AXIS_SIDE_TOP = 2,
+    DVZ_AXIS_SIDE_LEFT = 3,
+    DVZ_AXIS_SIDE_RIGHT = 4,
+} DvzAxisSide;
+
+
+
+/** Step of a secondary-axis converter chain (ARCH-AXES-2 tier-1D registry). */
+typedef enum
+{
+    /** `y = p0 * x + p1`, `p0 != 0`. */
+    DVZ_AXIS_CONVERT_AFFINE = 0,
+    /** `y = p0 / x`, `p0 != 0`; undefined at `x = 0`. */
+    DVZ_AXIS_CONVERT_RECIPROCAL = 1,
+    /** `y = log10(x)`; undefined for `x <= 0`. */
+    DVZ_AXIS_CONVERT_LOG10 = 2,
+    /** `y = 10^x`. */
+    DVZ_AXIS_CONVERT_EXP10 = 3,
+} DvzAxisConvertKind;
+
+
+
+/** Role of an axis added with dvz_panel_add_axis(). */
+typedef enum
+{
+    /** A second data domain of one dimension: attachments can bind to it. */
+    DVZ_AXIS_ROLE_TWIN = 1,
+    /** A guide derived from a parent domain through a converter; it has no data. */
+    DVZ_AXIS_ROLE_SECONDARY = 2,
+} DvzAxisRole;
+
+
+
 typedef enum
 {
     DVZ_SCENE_ANCHOR_NONE = 0,

@@ -179,6 +179,9 @@ layout_records:
     - DvzPanelDataBox3D
     - DvzAxes3DStyle
     - DvzAxes3DSelection
+    - DvzAxisConvertStep
+    - DvzAxisConvertDesc
+    - DvzAxisDesc
     - DvzMVP
     - DvzPanelFrameInfo
     - DvzPathLineStatus

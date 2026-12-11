@@ -457,21 +457,21 @@ float _axis_data_to_source_visual(const DvzAxis* axis, double value)
     if (axis->panel != NULL && axis->panel->view2d_enabled)
     {
         mat4 data_to_view = GLM_MAT4_IDENTITY_INIT;
-        if (_scene_panel_data_model(axis->panel, data_to_view))
+        if (_scene_axis_data_model(axis, data_to_view))
         {
             uint32_t dim = axis->dim == DVZ_DIM_X ? 0 : 1;
-            float scaled = (float)_panel_scale_forward(axis->panel, axis->dim, value);
+            float scaled = (float)_axis_domain_forward(axis, value);
             return data_to_view[dim][dim] * scaled + data_to_view[3][dim];
         }
     }
     if (!axis->domain_set)
         return (float)value;
-    if (axis->panel != NULL && _panel_axis_scale(axis->panel, axis->dim) != NULL)
+    if (_axis_domain_scale(axis) != NULL)
     {
         double a = 0.0, b = 0.0;
-        _panel_scale_domain(axis->panel, axis->dim, axis->domain.min, axis->domain.max, &a, &b);
+        _axis_domain_scale_endpoints(axis, axis->domain.min, axis->domain.max, &a, &b);
         return _axis_data_to_visual(
-            _panel_scale_forward(axis->panel, axis->dim, value), a, b, -1.0f, +1.0f);
+            _axis_domain_forward(axis, value), a, b, -1.0f, +1.0f);
     }
     return _axis_data_to_visual(value, axis->domain.min, axis->domain.max, -1.0f, +1.0f);
 }
@@ -491,11 +491,11 @@ static double _axis_visual_to_data(const DvzAxis* axis, float value)
     if (fabs(denom) < AXIS_EPS)
         return axis->domain.min;
     double t = ((double)value + 1.0) / denom;
-    if (axis->panel != NULL && _panel_axis_scale(axis->panel, axis->dim) != NULL)
+    if (_axis_domain_scale(axis) != NULL)
     {
         double a = 0.0, b = 0.0;
-        _panel_scale_domain(axis->panel, axis->dim, axis->domain.min, axis->domain.max, &a, &b);
-        return _panel_scale_inverse(axis->panel, axis->dim, a + t * (b - a));
+        _axis_domain_scale_endpoints(axis, axis->domain.min, axis->domain.max, &a, &b);
+        return _axis_domain_inverse(axis, a + t * (b - a));
     }
     return axis->domain.min + t * (axis->domain.max - axis->domain.min);
 }
@@ -546,7 +546,7 @@ bool _axis_visible_domain(const DvzAxis* axis, double* out_min, double* out_max)
         a_view = extent[lo_idx];
         b_view = extent[hi_idx];
         DvzPanelView2DResolved resolved = {0};
-        if (_scene_panel_view2d_resolve(axis->panel, &resolved))
+        if (_scene_axis_view2d_resolve(axis, &resolved))
         {
             double data_min =
                 axis->dim == DVZ_DIM_X ? resolved.scaled_x[0] : resolved.scaled_y[0];
@@ -558,10 +558,8 @@ bool _axis_visible_domain(const DvzAxis* axis, double* out_min, double* out_max)
             double translate = view_min - scale * data_min;
             if (isfinite(scale) && fabs(scale) >= AXIS_EPS && isfinite(translate))
             {
-                double a = _panel_scale_inverse(
-                    axis->panel, axis->dim, ((double)a_view - translate) / scale);
-                double b = _panel_scale_inverse(
-                    axis->panel, axis->dim, ((double)b_view - translate) / scale);
+                double a = _axis_domain_inverse(axis, ((double)a_view - translate) / scale);
+                double b = _axis_domain_inverse(axis, ((double)b_view - translate) / scale);
                 *out_min = a;
                 *out_max = b;
                 return isfinite(*out_min) && isfinite(*out_max) &&
@@ -949,7 +947,7 @@ static void _axis_compute_major_ticks(DvzAxis* axis)
         return;
     }
     const DvzAxisScaleDesc* scale =
-        axis->panel != NULL ? _panel_axis_scale(axis->panel, axis->dim) : NULL;
+        _axis_domain_scale(axis);
     if (scale != NULL && scale->kind == DVZ_AXIS_SCALE_LOG)
     {
         _axis_compute_log_ticks(axis, min, max, scale->base);
@@ -1241,7 +1239,7 @@ static void _axis_compute_minor_ticks(DvzAxis* axis)
 {
     ANN(axis);
     const DvzAxisScaleDesc* scale =
-        axis->panel != NULL ? _panel_axis_scale(axis->panel, axis->dim) : NULL;
+        _axis_domain_scale(axis);
     const bool datetime = axis->datetime_format != NULL && axis->datetime_range_set;
     const bool fixed = axis->explicit_minor_enabled;
     const bool use_auto =

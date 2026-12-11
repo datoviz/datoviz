@@ -375,7 +375,7 @@ static bool _axes3d_panel_has_2d_axes(const DvzPanel* panel)
     ANN(panel);
     for (uint32_t d = 0; d < 2; d++)
     {
-        if (panel->axes[d].panel != NULL)
+        if (panel->axes[d].panel != NULL || panel->extra_axes[d] != NULL)
             return true;
     }
     return false;

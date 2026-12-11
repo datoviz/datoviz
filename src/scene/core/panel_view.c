@@ -242,6 +242,13 @@ DvzResult dvz_panel_set_view2d(DvzPanel* panel, const DvzPanelView2DDesc* desc)
         return -1;
     if (desc->mode == DVZ_PANEL_VIEW2D_NONE)
         return dvz_panel_set_view2d(panel, NULL);
+    if (desc->aspect == DVZ_PANEL_VIEW2D_ASPECT_EQUAL &&
+        (_scene_panel_twin_axis(panel, DVZ_DIM_X) != NULL ||
+         _scene_panel_twin_axis(panel, DVZ_DIM_Y) != NULL))
+    {
+        log_error("axis.twin_aspect: equal aspect is refused on a panel with a twin domain");
+        return -1;
+    }
 
     panel->view2d = *desc;
     panel->view2d_enabled = true;
@@ -714,6 +721,148 @@ bool _scene_panel_view2d_resolve(const DvzPanel* panel, DvzPanelView2DResolved* 
     out->data_to_view[3][1] = (float)ty;
     return true;
 }
+
+
+/**
+ * Resolve the 2D VIEW and DATA mapping of one domain pair of a panel.
+ *
+ * Domain 0 of both dimensions is the panel's primary mapping. A twin domain (index 1) is fitted
+ * to the same VIEW box: its scaled endpoints take the VIEW positions of the primary domain's
+ * scaled endpoints, so padding and the shared panzoom act on every domain alike (ARCH-AXES-2,
+ * SHARED_FOUNDATIONS section 7). Twins are refused under equal aspect, so only padding applies.
+ *
+ * @param panel the panel
+ * @param x_index X domain index
+ * @param y_index Y domain index
+ * @param out output resolved state for that pair
+ * @return whether both domains exist and the mapping was resolved
+ */
+bool _scene_panel_view2d_resolve_at(
+    const DvzPanel* panel, uint32_t x_index, uint32_t y_index, DvzPanelView2DResolved* out)
+{
+    ANN(panel);
+    ANN(out);
+    if (!_scene_panel_view2d_resolve(panel, out))
+        return false;
+    if (x_index == 0 && y_index == 0)
+        return true;
+    if (!_scene_panel_domain_exists(panel, DVZ_DIM_X, x_index) ||
+        !_scene_panel_domain_exists(panel, DVZ_DIM_Y, y_index))
+        return false;
+
+    DvzDataDomain source[2] = {{0}};
+    if (!_scene_panel_source_domains(panel, &source[0], &source[1]))
+        return false;
+    const uint32_t index[2] = {x_index, y_index};
+    for (uint32_t d = 0; d < 2; d++)
+    {
+        if (index[d] == 0)
+            continue;
+        const DvzDim dim = d == 0 ? DVZ_DIM_X : DVZ_DIM_Y;
+        const DvzAxis* twin = _scene_panel_twin_axis(panel, dim);
+        ANN(twin);
+        DvzDataDomain tsrc = twin->domain_set ? twin->domain
+                                              : (DvzDataDomain){.min = -1.0, .max = +1.0};
+        double p0 = 0.0, p1 = 0.0, t0 = 0.0, t1 = 0.0, pa = 0.0, pb = 0.0, ta = 0.0, tb = 0.0;
+        _panel_scale_domain(panel, dim, source[d].min, source[d].max, &pa, &pb);
+        _axis_scale_domain_with(
+            _panel_axis_scale_at(panel, dim, 1), tsrc.min, tsrc.max, &ta, &tb);
+        DvzDataDomain ps = {.min = pa, .max = pb};
+        DvzDataDomain ts = {.min = ta, .max = tb};
+        if (!_scene_panel_domain_endpoints(&ps, &p0, &p1) ||
+            !_scene_panel_domain_endpoints(&ts, &t0, &t1))
+            return false;
+        double* scaled = d == 0 ? out->scaled_x : out->scaled_y;
+        // Same normalized position in the primary and twin scaled ranges.
+        const double k = (t1 - t0) / (p1 - p0);
+        scaled[0] = t0 + (scaled[0] - p0) * k;
+        scaled[1] = t0 + (scaled[1] - p0) * k;
+        const double vmin = (double)out->view_extent[2 * d + 0];
+        const double vmax = (double)out->view_extent[2 * d + 1];
+        const double sc = (vmax - vmin) / (scaled[1] - scaled[0]);
+        const double tr = vmin - sc * scaled[0];
+        if (!isfinite(sc) || !isfinite(tr) || fabs(sc) > (double)FLT_MAX ||
+            fabs(tr) > (double)FLT_MAX)
+            return false;
+        out->data_to_view[d][d] = (float)sc;
+        out->data_to_view[3][d] = (float)tr;
+    }
+    return true;
+}
+
+
+
+/**
+ * Resolve the 2D mapping of the domain one axis draws (its own domain on its dimension, the
+ * primary domain on the other).
+ *
+ * @param axis the axis
+ * @param out output resolved state
+ * @return whether the mapping was resolved
+ */
+bool _scene_axis_view2d_resolve(const DvzAxis* axis, DvzPanelView2DResolved* out)
+{
+    ANN(axis);
+    ANN(out);
+    if (axis->panel == NULL)
+        return false;
+    const uint32_t index = axis->role == DVZ_AXIS_ROLE_TWIN ? axis->domain_index : 0;
+    return _scene_panel_view2d_resolve_at(
+        axis->panel, axis->dim == DVZ_DIM_X ? index : 0, axis->dim == DVZ_DIM_Y ? index : 0, out);
+}
+
+
+
+/**
+ * Build the affine DATA -> VIEW model of one domain pair of a 2D panel.
+ *
+ * @param panel the panel
+ * @param x_index X domain index
+ * @param y_index Y domain index
+ * @param out destination matrix
+ * @return whether the transform was resolved
+ */
+bool _scene_panel_data_model_at(
+    const DvzPanel* panel, uint32_t x_index, uint32_t y_index, mat4 out)
+{
+    ANN(panel);
+    ANN(out);
+    if (x_index == 0 && y_index == 0)
+        return _scene_panel_data_model(panel, out);
+    glm_mat4_identity(out);
+    DvzPanelView2DResolved view = {0};
+    if (_scene_panel_has_active_data_box3d(panel) ||
+        !_scene_panel_view2d_resolve_at(panel, x_index, y_index, &view))
+        return false;
+    glm_mat4_copy(view.data_to_view, out);
+    return true;
+}
+
+
+
+/**
+ * Build the affine DATA -> VIEW model of the domain one axis draws.
+ *
+ * @param axis the axis
+ * @param out destination matrix
+ * @return whether the transform was resolved
+ */
+bool _scene_axis_data_model(const DvzAxis* axis, mat4 out)
+{
+    ANN(axis);
+    ANN(out);
+    glm_mat4_identity(out);
+    if (axis->panel == NULL)
+        return false;
+    if (axis->role != DVZ_AXIS_ROLE_TWIN)
+        return _scene_panel_data_model(axis->panel, out);
+    DvzPanelView2DResolved view = {0};
+    if (!_scene_axis_view2d_resolve(axis, &view))
+        return false;
+    glm_mat4_copy(view.data_to_view, out);
+    return true;
+}
+
 
 
 /**

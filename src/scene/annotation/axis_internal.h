@@ -89,6 +89,8 @@ float _axis_data_to_source_visual(const DvzAxis* axis, double value);
 float _axis_panzoom_scale(const float extent[4], DvzDim dim);
 
 bool _axis_visible_domain(const DvzAxis* axis, double* out_min, double* out_max);
+DvzAxisSide _axis_resolved_side(const DvzAxis* axis);
+bool _axis_side_valid(DvzDim dim, DvzAxisSide side);
 
 bool _axis_visible_sorted_interval(const DvzAxis* axis, double* out_min, double* out_max);
 

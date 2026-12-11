@@ -130,6 +130,26 @@ void _axis_scale_transform_vec3(
  */
 const DvzAxisScaleDesc* _panel_axis_scale(const DvzPanel* panel, DvzDim dim);
 
+/** Return the nonlinear scale of one domain (0 primary, 1 twin), or NULL. */
+const DvzAxisScaleDesc* _panel_axis_scale_at(const DvzPanel* panel, DvzDim dim, uint32_t index);
+
+/** Return the nonlinear scale of the domain an axis draws, or NULL (linear or secondary). */
+const DvzAxisScaleDesc* _axis_domain_scale(const DvzAxis* axis);
+
+/** Map one DATA value through the scale of the domain an axis draws. */
+double _axis_domain_forward(const DvzAxis* axis, double x);
+
+/** Map one scaled value back through the scale of the domain an axis draws. */
+double _axis_domain_inverse(const DvzAxis* axis, double y);
+
+/** Map DATA endpoints to scaled endpoints through the scale of an axis' domain. */
+void _axis_domain_scale_endpoints(
+    const DvzAxis* axis, double min, double max, double* out_min, double* out_max);
+
+/** Map DATA endpoints to scaled endpoints through one scale (NULL for linear). */
+void _axis_scale_domain_with(
+    const DvzAxisScaleDesc* scale, double min, double max, double* out_min, double* out_max);
+
 
 /**
  * Return whether one panel has a nonlinear X or Y scale.

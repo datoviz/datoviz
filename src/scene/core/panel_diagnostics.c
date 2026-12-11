@@ -144,6 +144,12 @@ static uint64_t _panel_diag_adornment_signature(const DvzPanel* panel)
     {
         hash = _panel_diag_mix(hash, panel->axes[i].version);
         hash = _panel_diag_mix(hash, panel->axes[i].enabled);
+        // Extra axes join only when present, so panels without them keep their signature.
+        if (panel->extra_axes[i] != NULL)
+        {
+            hash = _panel_diag_mix(hash, panel->extra_axes[i]->version);
+            hash = _panel_diag_mix(hash, panel->extra_axes[i]->enabled);
+        }
     }
     for (uint32_t i = 0; i < panel->colorbar_count; i++)
         if (panel->colorbars[i] != NULL)

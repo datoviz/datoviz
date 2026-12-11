@@ -372,11 +372,11 @@ static bool _panel_update_reserve(DvzPanel* panel)
 void _panel_mark_layout_changed(DvzPanel* panel)
 {
     ANN(panel);
-    for (uint32_t dim = 0; dim < 2; dim++)
+    DvzAxis* axes[4] = {0};
+    const uint32_t axis_count = _scene_panel_axis_list(panel, axes);
+    for (uint32_t i = 0; i < axis_count; i++)
     {
-        DvzAxis* axis = &panel->axes[dim];
-        if (axis->panel == NULL)
-            continue;
+        DvzAxis* axis = axes[i];
         axis->tick_cache_valid = false;
         axis->dirty = true;
         axis->version++;

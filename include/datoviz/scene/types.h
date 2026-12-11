@@ -714,6 +714,50 @@ struct DvzAxisScaleDesc
 typedef struct DvzAxisScaleDesc DvzAxisScaleDesc;
 
 
+
+/* One step of a secondary-axis converter: `kind` with its parameters `p` (see DvzAxisConvertKind). */
+struct DvzAxisConvertStep
+{
+    DvzAxisConvertKind kind;
+    uint32_t _reserved;
+    double p[2];
+};
+typedef struct DvzAxisConvertStep DvzAxisConvertStep;
+
+
+/* Converter of a secondary axis: 1 to 4 steps applied in order; the inverse runs the reversed
+ * chain with each step inverted. */
+struct DvzAxisConvertDesc
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    uint32_t step_count;
+    uint32_t _reserved;
+    DvzAxisConvertStep steps[4];
+};
+typedef struct DvzAxisConvertDesc DvzAxisConvertDesc;
+
+
+/* Extra 2D axis of a panel, created by dvz_panel_add_axis().
+ *
+ * A TWIN axis is a second data domain of `dim` (domain index 1): attachments bind to it with
+ * DvzVisualAttachDesc.domain_x/domain_y. A SECONDARY axis is a guide whose ticks come from the
+ * parent domain `parent_domain` through `convert`. `side` must differ from the side of every other
+ * axis of the panel on that dimension; DEFAULT picks the free side (top or right).
+ */
+struct DvzAxisDesc
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    DvzDim dim;
+    DvzAxisRole role;
+    DvzAxisSide side;
+    uint32_t parent_domain;     /* SECONDARY only: 0 or 1 */
+    DvzAxisConvertDesc convert; /* SECONDARY only */
+};
+typedef struct DvzAxisDesc DvzAxisDesc;
+
+
 typedef enum
 {
     DVZ_PANEL_VIEW2D_NONE = 0,
@@ -1384,8 +1428,8 @@ struct DvzVisualAttachDesc
     DvzVisualClipRect clip_rect;        /* AUTO (default), PANEL, or PLOT scissor */
     DvzVisualViewportRect viewport_rect; /* AUTO (default), PANEL, PLOT, or TARGET viewport */
     /* Appended fields; a struct_size of DVZ_VISUAL_ATTACH_DESC_SIZE_V0 leaves them at 0. */
-    uint32_t domain_x; /* bound X domain: 0 primary (default); 1 (twin) is not available yet */
-    uint32_t domain_y; /* bound Y domain: 0 primary (default); 1 (twin) is not available yet */
+    uint32_t domain_x; /* bound X domain: 0 primary (default), 1 the panel's X twin */
+    uint32_t domain_y; /* bound Y domain: 0 primary (default), 1 the panel's Y twin */
     DvzCoordInterpolation interpolation; /* CHORD (default) or DATA (no effect on Cartesian) */
 };
 typedef struct DvzVisualAttachDesc DvzVisualAttachDesc;

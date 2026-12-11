@@ -1,0 +1,884 @@
+/*
+ * Copyright (c) 2021 Cyrille Rossant and contributors. All rights reserved.
+ * Licensed under the MIT license. See LICENSE file in the project root for details.
+ * SPDX-License-Identifier: MIT
+ */
+
+/*************************************************************************************************/
+/*  Testing ARCH-AXES-2 twin domains                                                             */
+/*************************************************************************************************/
+
+/*
+ * Oracle. Matplotlib fits a twin y range to the same plot box as the host range, and toolbar pan
+ * and zoom apply one affine map, in normalized plot coordinates, to every range of the box. So at
+ * every pixel, before and after any navigation, the twin's scaled value t and the host's scaled
+ * value p satisfy (t - t0) / (t1 - t0) = (p - p0) / (p1 - p0), where [p0, p1] and [t0, t1] are the
+ * scaled endpoints the caller set. The tests read p and t back from Datoviz at chosen pixels and
+ * check that relation; the pixel oracle uses only the plot rectangle and the primary visible
+ * range. Matrices are float32 (the drawn model), so the relation holds to 1e-5 of a span.
+ */
+
+
+
+/*************************************************************************************************/
+/*  Includes                                                                                     */
+/*************************************************************************************************/
+
+#include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "_alloc.h"
+#include "_assertions.h"
+#include "_log.h"
+#include "_scene.h"
+#include "_visual_internal.h"
+#include "core/axis_scale_internal.h"
+#include "datoviz/app.h"
+#include "datoviz/canvas.h"
+#include "datoviz/drp2/packet.h"
+#include "datoviz/scene.h"
+#include "test_scene.h"
+#include "testing.h"
+
+
+
+/*************************************************************************************************/
+/*  Helpers                                                                                      */
+/*************************************************************************************************/
+
+#define AX2_W 320
+#define AX2_H 240
+#define AX2_REL 1e-5
+
+static const DvzPanelReserve AX2_RESERVE = {
+    .left_px = 48.0f, .right_px = 52.0f, .top_px = 16.0f, .bottom_px = 28.0f};
+
+
+static DvzAxisScaleDesc _ax2_log(void)
+{
+    DvzAxisScaleDesc desc = dvz_axis_scale_desc();
+    desc.kind = DVZ_AXIS_SCALE_LOG;
+    desc.base = 10.0;
+    desc.nonpositive = DVZ_AXIS_SCALE_NONPOSITIVE_MASK;
+    return desc;
+}
+
+
+static DvzAxisScaleDesc _ax2_symlog(void)
+{
+    DvzAxisScaleDesc desc = dvz_axis_scale_desc();
+    desc.kind = DVZ_AXIS_SCALE_SYMLOG;
+    desc.base = 10.0;
+    desc.linthresh = 1.0;
+    desc.linscale = 1.0;
+    return desc;
+}
+
+
+/* Panel with a 2D view: x [0, 10], primary y [0, 10], given padding. */
+static int _ax2_view(DvzPanel* panel, double padding)
+{
+    DvzPanelView2DDesc view = dvz_panel_view2d_desc();
+    view.mode = DVZ_PANEL_VIEW2D_CONTAIN;
+    view.padding = padding;
+    view.domain_x[0] = 0.0;
+    view.domain_x[1] = 10.0;
+    view.domain_y[0] = 0.0;
+    view.domain_y[1] = 10.0;
+    view.has_domain_x = true;
+    view.has_domain_y = true;
+    AT(dvz_panel_set_view2d(panel, &view) == DVZ_OK);
+    return 0;
+}
+
+
+static DvzAxis* _ax2_twin(DvzPanel* panel, DvzDim dim, DvzAxisSide side)
+{
+    DvzAxisDesc desc = dvz_axis_desc();
+    desc.dim = dim;
+    desc.role = DVZ_AXIS_ROLE_TWIN;
+    desc.side = side;
+    return dvz_panel_add_axis(panel, &desc);
+}
+
+
+static DvzVisual* _ax2_point(DvzScene* scene, double x, double y, DvzColor color)
+{
+    DvzVisual* points = dvz_point(scene, 0);
+    if (points == NULL)
+        return NULL;
+    vec3 pos[1] = {{(float)x, (float)y, 0.0f}};
+    DvzColor col[1] = {color};
+    float size[1] = {9.0f};
+    if (dvz_visual_set_data(points, "position", pos, 1) != DVZ_OK ||
+        dvz_visual_set_data(points, "color", col, 1) != DVZ_OK ||
+        dvz_visual_set_data(points, "size", size, 1) != DVZ_OK ||
+        dvz_visual_set_query_capabilities(points, DVZ_QUERY_CAPABILITY_ITEM) != DVZ_OK)
+        return NULL;
+    return points;
+}
+
+
+/* Twin scaled value predicted from the primary scaled value (the Matplotlib invariant). */
+static double _ax2_rel(double p, double p0, double p1, double t0, double t1)
+{
+    return t0 + (p - p0) * (t1 - t0) / (p1 - p0);
+}
+
+
+/* Check the invariant at a grid of figure pixels inside the plot, Y twin with scale f. */
+static int _ax2_check_relation(
+    DvzPanel* panel, const DvzAxisScaleDesc* twin_scale, double p0, double p1, double t0,
+    double t1, uint32_t* out_checked)
+{
+    DvzRect plot = {0};
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    uint32_t checked = 0;
+    for (uint32_t i = 1; i < 8; i++)
+    {
+        for (uint32_t j = 1; j < 6; j++)
+        {
+            const double fig[2] = {
+                plot.x + plot.width * (double)i / 8.0, plot.y + plot.height * (double)j / 6.0};
+            double prim[2] = {0}, twin[2] = {0};
+            AT(dvz_panel_position_to_data(panel, DVZ_PANEL_COORD_FIGURE_PX, fig, prim));
+            AT(dvz_panel_position_to_domains(
+                panel, DVZ_PANEL_COORD_FIGURE_PX, fig, 0, 1, twin));
+            // Same X (primary), related Y.
+            AT(fabs(twin[0] - prim[0]) <= 1e-12 * fmax(1.0, fabs(prim[0])));
+            const double want = _ax2_rel(prim[1], p0, p1, t0, t1);
+            const double got = _axis_scale_forward(twin_scale, twin[1]);
+            AT(fabs(got - want) <= AX2_REL * fabs(t1 - t0));
+            checked++;
+        }
+    }
+    *out_checked += checked;
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  CPU tests                                                                                    */
+/*************************************************************************************************/
+
+/* Every refusal of the spec's negative list leaves the panel unchanged. */
+static int test_axes2_refusals(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    AT(_ax2_view(panel, 0.0) == 0);
+    const double xs[1] = {1.0}, ys[1] = {1.0};
+    (void)xs;
+    (void)ys;
+    DvzVisual* points = dvz_point(scene, 0);
+    AT(points != NULL);
+
+    // Binding domain 1 without a twin; domains above 1 never exist.
+    DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+    attach.domain_y = 1;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_add_visual(panel, points, &attach) != DVZ_OK);
+    attach.domain_y = 0;
+    attach.domain_x = 1;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_add_visual(panel, points, &attach) != DVZ_OK);
+    AT(panel->visual_count == 0);
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_panel_set_domain_at(panel, DVZ_DIM_Y, 1, 0.0, 1.0) != DVZ_OK);
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_panel_set_scale_at(panel, DVZ_DIM_Y, 1, NULL) != DVZ_OK);
+    double v0 = 0, v1 = 0;
+    AT(!dvz_panel_visible_domain_at(panel, DVZ_DIM_Y, 1, &v0, &v1));
+    const double mid[2] = {5.0, 5.0};
+    double out[2] = {0};
+    AT(!dvz_panel_position_to_domains(panel, DVZ_PANEL_COORD_DATA, mid, 0, 1, out));
+    AT(!dvz_panel_position_to_domains(panel, DVZ_PANEL_COORD_DATA, mid, 2, 0, out));
+
+    // Bad descriptors.
+    DvzAxisDesc desc = dvz_axis_desc();
+    AT(desc.struct_size == sizeof(DvzAxisDesc) && desc.role == DVZ_AXIS_ROLE_TWIN);
+    AT(desc.convert.step_count == 0);
+    desc.struct_size = 8;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_add_axis(panel, &desc) == NULL);
+    desc = dvz_axis_desc();
+    desc.flags = 1;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_add_axis(panel, &desc) == NULL);
+    desc = dvz_axis_desc();
+    desc.dim = DVZ_DIM_Z;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_add_axis(panel, &desc) == NULL);
+    desc = dvz_axis_desc();
+    desc.role = (DvzAxisRole)7;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_add_axis(panel, &desc) == NULL);
+    // A Y twin on an X side, and on the side of the primary Y axis.
+    desc = dvz_axis_desc();
+    desc.dim = DVZ_DIM_Y;
+    desc.side = DVZ_AXIS_SIDE_TOP;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_add_axis(panel, &desc) == NULL);
+    desc.side = DVZ_AXIS_SIDE_LEFT;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_add_axis(panel, &desc) == NULL);
+    AT(panel->extra_axes[0] == NULL && panel->extra_axes[1] == NULL);
+
+    // The accepted twin, then a third Y axis.
+    DvzAxis* twin = _ax2_twin(panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_DEFAULT);
+    AT(twin != NULL);
+    AT(dvz_axis_domain_index(twin) == 1);
+    AT(dvz_axis_domain_index(dvz_panel_axis(panel, DVZ_DIM_Y)) == 0);
+    AT(dvz_axis_domain_index(NULL) == UINT32_MAX);
+    AT(twin->side == DVZ_AXIS_SIDE_RIGHT);
+    AT_EXPECTED_ERROR_STRICT(suite, _ax2_twin(panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT) == NULL);
+    AT(panel->extra_axes[DVZ_DIM_Y] == twin);
+
+    // Equal aspect: refused while a twin exists, and a twin is refused under equal aspect.
+    DvzPanelView2DDesc equal = dvz_panel_view2d_desc();
+    equal.mode = DVZ_PANEL_VIEW2D_CONTAIN;
+    equal.aspect = DVZ_PANEL_VIEW2D_ASPECT_EQUAL;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_set_view2d(panel, &equal) != DVZ_OK);
+    AT(panel->view2d.aspect == DVZ_PANEL_VIEW2D_ASPECT_FREE);
+    DvzPanel* eq = dvz_panel(figure, &(DvzPanelDesc){0, 0, 0.5f, 0.5f});
+    AT(dvz_panel_set_view2d(eq, &equal) == DVZ_OK);
+    AT_EXPECTED_ERROR_STRICT(suite, _ax2_twin(eq, DVZ_DIM_X, DVZ_AXIS_SIDE_TOP) == NULL);
+    AT(eq->extra_axes[0] == NULL);
+
+    // Invalid endpoints of the twin domain; log needs positive endpoints.
+    AT(dvz_panel_set_domain_at(panel, DVZ_DIM_Y, 1, 3.0, 3.0) != DVZ_OK);
+    AT(dvz_panel_set_domain_at(panel, DVZ_DIM_Y, 1, NAN, 1.0) != DVZ_OK);
+    AT(dvz_panel_set_domain_at(panel, DVZ_DIM_Y, 1, 1.0, 1e4) == DVZ_OK);
+    DvzAxisScaleDesc lg = _ax2_log();
+    AT(dvz_panel_set_scale_at(panel, DVZ_DIM_Y, 1, &lg) == DVZ_OK);
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_panel_set_domain_at(panel, DVZ_DIM_Y, 1, -1.0, 10.0) != DVZ_OK);
+    AT(twin->domain.min == 1.0 && twin->domain.max == 1e4);
+    // The twin scale stays off the primary scale.
+    DvzAxisScaleDesc primary = {0};
+    AT(dvz_panel_scale(panel, DVZ_DIM_Y, &primary) && primary.kind == DVZ_AXIS_SCALE_LINEAR);
+
+    // Extra axes are refused on a 3D panel.
+    DvzPanel* p3 = dvz_panel(figure, &(DvzPanelDesc){0.5f, 0.5f, 0.5f, 0.5f});
+    DvzPanelView3DDesc view3d = dvz_panel_view3d_desc();
+    AT(dvz_panel_set_view3d_desc(p3, &view3d) == DVZ_OK);
+    AT_EXPECTED_ERROR_STRICT(suite, _ax2_twin(p3, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT) == NULL);
+    AT(p3->extra_axes[1] == NULL);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+/* Twin read-out, visible range and navigation follow the Matplotlib invariant. */
+static int test_axes2_twin_mapping(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    AT(dvz_panel_set_reserve(panel, &AX2_RESERVE) == DVZ_OK);
+    AT(_ax2_view(panel, 0.07) == 0);
+    DvzAxis* twin = _ax2_twin(panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT);
+    AT(twin != NULL);
+    DvzAxisScaleDesc lg = _ax2_log();
+    AT(dvz_panel_set_scale_at(panel, DVZ_DIM_Y, 1, &lg) == DVZ_OK);
+    AT(dvz_panel_set_domain_at(panel, DVZ_DIM_Y, 1, 1.0, 1e4) == DVZ_OK);
+
+    uint32_t checked = 0;
+    // Log twin: scaled endpoints [0, 4] against primary [0, 10].
+    AT(_ax2_check_relation(panel, &lg, 0.0, 10.0, 0.0, 4.0, &checked) == 0);
+
+    // Visible ranges agree through the invariant.
+    double a = 0, b = 0, c = 0, d = 0;
+    AT(dvz_panel_visible_domain(panel, DVZ_DIM_Y, &a, &b));
+    AT(dvz_panel_visible_domain_at(panel, DVZ_DIM_Y, 1, &c, &d));
+    AT(fabs(log10(c) - _ax2_rel(a, 0, 10, 0, 4)) <= AX2_REL * 4.0);
+    AT(fabs(log10(d) - _ax2_rel(b, 0, 10, 0, 4)) <= AX2_REL * 4.0);
+    // Padding widens the visible range past the endpoints on both domains.
+    AT(a < 0.0 && b > 10.0 && c < 1.0 && d > 1e4);
+
+    // Pixel oracle: plot rectangle and primary visible range only.
+    DvzRect plot = {0};
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    const double values[3] = {3.0, 250.0, 9000.0};
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        const double s = log10(values[i]) * 10.0 / 4.0;
+        const double fig[2] = {plot.x + 0.3 * plot.width, plot.y + plot.height * (1.0 - (s - a) / (b - a))};
+        double got[2] = {0};
+        AT(dvz_panel_position_to_domains(panel, DVZ_PANEL_COORD_FIGURE_PX, fig, 0, 1, got));
+        AT(fabs(log10(got[1]) - log10(values[i])) <= AX2_REL * 4.0);
+    }
+
+    // Navigation: zoom, pan, then a zoom about one pixel; the invariant holds throughout.
+    DvzController* controller = dvz_panzoom(scene, NULL);
+    AT(controller != NULL);
+    AT(dvz_panel_bind_controller(panel, controller, DVZ_DIM_MASK_XY) == 0);
+    DvzPanzoom* pz = dvz_controller_panzoom(controller);
+    AT(pz != NULL);
+    dvz_panzoom_zoom(pz, (vec2){1.7f, 1.3f});
+    AT(_ax2_check_relation(panel, &lg, 0.0, 10.0, 0.0, 4.0, &checked) == 0);
+    dvz_panzoom_pan(pz, (vec2){0.2f, -0.15f});
+    AT(_ax2_check_relation(panel, &lg, 0.0, 10.0, 0.0, 4.0, &checked) == 0);
+    // Zoom about a cursor pixel: the values under the cursor stay fixed in both domains.
+    const double cursor[2] = {plot.x + 0.62 * plot.width, plot.y + 0.41 * plot.height};
+    double before0[2], before1[2], after0[2], after1[2];
+    AT(dvz_panel_position_to_data(panel, DVZ_PANEL_COORD_FIGURE_PX, cursor, before0));
+    AT(dvz_panel_position_to_domains(panel, DVZ_PANEL_COORD_FIGURE_PX, cursor, 0, 1, before1));
+    // Pointer routing sets the panzoom viewport to the plot rectangle; do it here explicitly.
+    AT(dvz_panzoom_viewport(pz, plot.x, plot.y, plot.width, plot.height) == DVZ_OK);
+    // The wheel anchor is in viewport-local pixels.
+    vec2 center = {(float)(cursor[0] - plot.x), (float)(cursor[1] - plot.y)};
+    double za = 0, zb = 0;
+    AT(dvz_panel_visible_domain(panel, DVZ_DIM_Y, &za, &zb));
+    AT(dvz_panzoom_zoom_wheel(pz, (vec2){0.0f, 2.0f}, center) == DVZ_OK);
+    AT(dvz_panel_position_to_data(panel, DVZ_PANEL_COORD_FIGURE_PX, cursor, after0));
+    AT(dvz_panel_position_to_domains(panel, DVZ_PANEL_COORD_FIGURE_PX, cursor, 0, 1, after1));
+    double na = 0, nb = 0;
+    AT(dvz_panel_visible_domain(panel, DVZ_DIM_Y, &na, &nb));
+    AT(fabs(fabs(nb - na) - fabs(zb - za)) > 1e-3 * fabs(zb - za)); // the wheel zoomed
+    AT(fabs(after0[1] - before0[1]) <= 1e-3 * fabs(nb - na));
+    AT(fabs(log10(after1[1]) - log10(before1[1])) <= 1e-3 * 4.0 * fabs(nb - na) / 10.0);
+    AT(_ax2_check_relation(panel, &lg, 0.0, 10.0, 0.0, 4.0, &checked) == 0);
+
+    // Changing the twin scale and endpoints re-fits only the twin; the primary is unchanged.
+    double p_before[2], p_after[2];
+    AT(dvz_panel_position_to_data(panel, DVZ_PANEL_COORD_FIGURE_PX, cursor, p_before));
+    DvzAxisScaleDesc sym = _ax2_symlog();
+    AT(dvz_panel_set_scale_at(panel, DVZ_DIM_Y, 1, &sym) == DVZ_OK);
+    AT(dvz_panel_set_domain_at(panel, DVZ_DIM_Y, 1, -50.0, 200.0) == DVZ_OK);
+    AT(dvz_panel_position_to_data(panel, DVZ_PANEL_COORD_FIGURE_PX, cursor, p_after));
+    AT(p_before[0] == p_after[0] && p_before[1] == p_after[1]);
+    AT(_ax2_check_relation(
+           panel, &sym, 0.0, 10.0, _axis_scale_forward(&sym, -50.0),
+           _axis_scale_forward(&sym, 200.0), &checked) == 0);
+
+    // An X twin on top of the same panel, linear and reversed.
+    DvzAxis* xtwin = _ax2_twin(panel, DVZ_DIM_X, DVZ_AXIS_SIDE_DEFAULT);
+    AT(xtwin != NULL && xtwin->side == DVZ_AXIS_SIDE_TOP);
+    AT(dvz_panel_set_domain_at(panel, DVZ_DIM_X, 1, 100.0, -100.0) == DVZ_OK);
+    const double fig[2] = {plot.x + 0.25 * plot.width, plot.y + 0.5 * plot.height};
+    double px[2], tx[2];
+    AT(dvz_panel_position_to_data(panel, DVZ_PANEL_COORD_FIGURE_PX, fig, px));
+    AT(dvz_panel_position_to_domains(panel, DVZ_PANEL_COORD_FIGURE_PX, fig, 1, 0, tx));
+    AT(fabs(tx[0] - _ax2_rel(px[0], 0, 10, 100, -100)) <= AX2_REL * 200.0);
+    AT(tx[1] == px[1]);
+
+    // Without a 2D view the domains map [-1, 1] VIEW alike.
+    DvzPanel* plain = dvz_panel(figure, &(DvzPanelDesc){0, 0, 0.5f, 0.5f});
+    AT(dvz_panel_set_domain(plain, DVZ_DIM_Y, -5.0, 5.0) == DVZ_OK);
+    AT(dvz_panel_set_domain(plain, DVZ_DIM_X, 0.0, 1.0) == DVZ_OK);
+    AT(_ax2_twin(plain, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT) != NULL);
+    AT(dvz_panel_set_domain_at(plain, DVZ_DIM_Y, 1, 0.0, 100.0) == DVZ_OK);
+    const DvzAxisScaleDesc linear = dvz_axis_scale_desc();
+    AT(_ax2_check_relation(plain, &linear, -5.0, 5.0, 0.0, 100.0, &checked) == 0);
+
+    AT(checked >= 6 * 35);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+/* Attachments bound to a twin get its model, scaled copies, bounds and one binding per visual. */
+static int test_axes2_twin_attach(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    AT(dvz_panel_set_reserve(panel, &AX2_RESERVE) == DVZ_OK);
+    AT(_ax2_view(panel, 0.0) == 0);
+    AT(_ax2_twin(panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT) != NULL);
+    AT(dvz_panel_set_domain_at(panel, DVZ_DIM_Y, 1, 100.0, 300.0) == DVZ_OK);
+
+    DvzVisual* host = _ax2_point(scene, 4.0, 200.0, dvz_color_rgba(255, 0, 0, 255));
+    DvzVisual* right = _ax2_point(scene, 4.0, 200.0, dvz_color_rgba(0, 255, 0, 255));
+    vec3 pos[1] = {{4.0f, 200.0f, 0.0f}};
+    AT(dvz_visual_set_data(right, "position", pos, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(host, "position", pos, 1) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, host, NULL) == DVZ_OK);
+    DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+    attach.domain_y = 1;
+    AT(dvz_panel_add_visual(panel, right, &attach) == DVZ_OK);
+    uint32_t dom[2] = {9, 9};
+    AT(dvz_panel_visual_domains(panel, right, dom) && dom[0] == 0 && dom[1] == 1);
+    AT(dvz_panel_visual_domains(panel, host, dom) && dom[0] == 0 && dom[1] == 0);
+    AT(!dvz_panel_visual_domains(panel, dvz_point(scene, 0), dom));
+    // One binding per visual and panel.
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_add_visual(panel, right, NULL) != DVZ_OK);
+
+    // Linear twin: no scaled copy, its own model. Twin 200 is primary 5 (same normalized place).
+    const DvzPanelAttach* ar = &panel->visuals[1];
+    const DvzPanelAttach* ah = &panel->visuals[0];
+    AT(_attach_binding_resolved(panel, ar));
+    AT(_attach_coord_signature(panel, ar) == 0 && !_attach_scaled(panel, ar));
+    DvzMVP mr = {0}, mh = {0};
+    AT(_scene_panel_attachment_mvp(panel, right, ar, NULL, &mr));
+    AT(_scene_panel_attachment_mvp(panel, host, ah, NULL, &mh));
+    vec4 in_r = {4.0f, 200.0f, 0.0f, 1.0f}, in_h = {4.0f, 5.0f, 0.0f, 1.0f}, o_r, o_h;
+    glm_mat4_mulv(mr.model, in_r, o_r);
+    glm_mat4_mulv(mh.model, in_h, o_h);
+    AT(fabsf(o_r[0] - o_h[0]) < 1e-6f && fabsf(o_r[1] - o_h[1]) < 1e-5f);
+    AT(fabsf(mr.model[1][1] - mh.model[1][1] * 10.0f / 200.0f) < 1e-6f);
+
+    // Log twin: a scaled copy keyed by the twin scale; the primary attachment stays identity.
+    DvzAxisScaleDesc lg = _ax2_log();
+    AT(dvz_panel_set_scale_at(panel, DVZ_DIM_Y, 1, &lg) == DVZ_OK);
+    AT(dvz_panel_set_domain_at(panel, DVZ_DIM_Y, 1, 1.0, 1e4) == DVZ_OK);
+    AT(_attach_scaled(panel, ar) && !_attach_scaled(panel, ah));
+    const uint64_t sig_twin = _attach_coord_signature(panel, ar);
+    AT(sig_twin != 0);
+    // A log primary Y gives the same signature (same scale), a different binding does not.
+    DvzPanelAttach probe = *ah;
+    AT(_attach_coord_signature(panel, &probe) == 0);
+    AT(_attach_scale_forward(panel, ar, DVZ_DIM_Y, 1000.0) == 3.0);
+    AT(_attach_scale_forward(panel, ah, DVZ_DIM_Y, 1000.0) == 1000.0);
+    AT(dvz_panel_visual_coord_supported(panel, right));
+
+    // SCREEN bounds of the twin visual equal those of the same point mapped to the primary
+    // domain (twin 1000 is primary 7.5). Both go through the attachment's own model.
+    vec3 pos2[1] = {{4.0f, 1000.0f, 0.0f}};
+    AT(dvz_visual_set_data(right, "position", pos2, 1) == DVZ_OK);
+    vec3 pos3[1] = {{4.0f, 7.5f, 0.0f}};
+    AT(dvz_visual_set_data(host, "position", pos3, 1) == DVZ_OK);
+    DvzBounds bt = {0}, bh = {0};
+    AT(dvz_panel_visual_bounds(panel, right, DVZ_BOUNDS_SPACE_SCREEN, &bt) == DVZ_OK);
+    AT(dvz_panel_visual_bounds(panel, host, DVZ_BOUNDS_SPACE_SCREEN, &bh) == DVZ_OK);
+    for (uint32_t k = 0; k < 2; k++)
+        AT(fabs(bt.min[k] - bh.min[k]) < 1e-3 && fabs(bt.max[k] - bh.max[k]) < 1e-3);
+
+    // A frame emits with a twin attachment.
+    DvzDiagnosticReport report = {0};
+    dvz_diagnostic_report_init(&report);
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.supports_color_blending = true;
+    DvzSceneFrameArtifact* artifact = dvz_figure_emit_frame(figure, &caps, &report, NULL);
+    for (uint32_t i = 0; artifact == NULL && i < report.count; i++)
+        log_error("emission diagnostic: %s", report.messages[i]);
+    AT(artifact != NULL);
+    dvz_scene_frame_artifact_destroy(artifact);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+static uint64_t _ax2_hash(uint64_t h, const void* data, uint64_t size)
+{
+    const uint8_t* bytes = (const uint8_t*)data;
+    for (uint64_t i = 0; i < size; i++)
+    {
+        h ^= bytes[i];
+        h *= UINT64_C(1099511628211);
+    }
+    return h;
+}
+
+
+static int _ax2_frame_hash(DvzFigure* figure, uint64_t* out)
+{
+    DvzDiagnosticReport report = {0};
+    dvz_diagnostic_report_init(&report);
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.supports_color_blending = true;
+    DvzSceneFrameArtifact* artifact = dvz_figure_emit_frame(figure, &caps, &report, NULL);
+    for (uint32_t i = 0; artifact == NULL && i < report.count; i++)
+        log_error("emission diagnostic: %s", report.messages[i]);
+    AT(artifact != NULL);
+    uint64_t h = UINT64_C(1469598103934665603);
+    const DvzDrp2PacketKind kinds[3] = {
+        DVZ_DRP2_PACKET_SETUP, DVZ_DRP2_PACKET_UPDATE, DVZ_DRP2_PACKET_FRAME};
+    for (uint32_t k = 0; k < 3; k++)
+    {
+        const void* packet = NULL;
+        const void* arena = NULL;
+        uint64_t packet_size = 0, arena_size = 0;
+        AT(dvz_scene_frame_artifact_get_packet(
+            artifact, kinds[k], &packet, &packet_size, &arena, &arena_size));
+        h = _ax2_hash(h, &packet_size, sizeof(packet_size));
+        h = _ax2_hash(h, &arena_size, sizeof(arena_size));
+        if (packet != NULL)
+            h = _ax2_hash(h, packet, packet_size);
+        if (arena != NULL)
+            h = _ax2_hash(h, arena, arena_size);
+    }
+    dvz_scene_frame_artifact_destroy(artifact);
+    *out = h;
+    return 0;
+}
+
+
+/* mode 0: primary binding; 1: twin binding with the primary's domain and scale, guide hidden. */
+static int _ax2_identity_scene(uint32_t mode, uint64_t* out)
+{
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    AT(dvz_panel_set_reserve(panel, &AX2_RESERVE) == DVZ_OK);
+    AT(_ax2_view(panel, 0.05) == 0);
+    DvzAxisScaleDesc lg = _ax2_log();
+    AT(dvz_panel_set_scale(panel, DVZ_DIM_X, &lg) == DVZ_OK);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 1.0, 1000.0) == DVZ_OK);
+    DvzAxis* ax = dvz_panel_axis(panel, DVZ_DIM_X);
+    DvzAxis* ay = dvz_panel_axis(panel, DVZ_DIM_Y);
+    AT(ax != NULL && ay != NULL);
+    AT(dvz_axis_set_label(ay, "y") == DVZ_OK);
+    DvzVisual* points = _ax2_point(scene, 30.0, 5.0, dvz_color_rgba(0, 255, 0, 255));
+    AT(points != NULL);
+    DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+    if (mode == 1)
+    {
+        DvzAxis* twin = _ax2_twin(panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT);
+        AT(twin != NULL);
+        AT(dvz_axis_set_visible(twin, false) == DVZ_OK);
+        AT(dvz_panel_set_domain_at(panel, DVZ_DIM_Y, 1, 0.0, 10.0) == DVZ_OK);
+        attach.domain_y = 1;
+    }
+    AT(dvz_panel_add_visual(panel, points, &attach) == DVZ_OK);
+    AT(_ax2_frame_hash(figure, out) == 0);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+/* A twin equal to the primary domain changes no byte of the stream; the binding is real. */
+static int test_axes2_identity(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    uint64_t h0 = 0, h1 = 0, h0b = 0;
+    AT(_ax2_identity_scene(0, &h0) == 0);
+    AT(_ax2_identity_scene(0, &h0b) == 0);
+    AT(h0 == h0b);
+    AT(_ax2_identity_scene(1, &h1) == 0);
+    AT(h0 == h1);
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
+/*  GPU tests                                                                                    */
+/*************************************************************************************************/
+
+#if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
+
+typedef struct
+{
+    DvzScene* scene;
+    DvzFigure* figure;
+    DvzPanel* panel;
+    DvzApp* app;
+    DvzView* view;
+    float device;
+    uint32_t fw, fh;
+    uint8_t* rgba;
+} Ax2Gpu;
+
+
+static int _ax2_gpu_open(TstContext* suite, Ax2Gpu* g, float device)
+{
+    g->app = dvz_app(g->scene);
+    if (g->app == NULL)
+    {
+        tst_skip(suite, "GPU app creation failed");
+        return 0;
+    }
+    g->view = dvz_view_offscreen(g->app, g->figure, AX2_W, AX2_H);
+    if (g->view == NULL)
+        return -1;
+    g->device = device;
+    if (device != 1.0f && dvz_view_resize_scaled(g->view, AX2_W, AX2_H, device) != 0)
+        return -1;
+    g->fw = (uint32_t)lroundf((float)AX2_W * device);
+    g->fh = (uint32_t)lroundf((float)AX2_H * device);
+    return 1;
+}
+
+
+static int _ax2_gpu_frame(Ax2Gpu* g, const char* name)
+{
+    for (uint32_t pass = 0; pass < 2; pass++)
+    {
+        AT(dvz_view_request_frame(g->view) == DVZ_OK);
+        AT(dvz_view_render_once(g->view) == DVZ_CANVAS_FRAME_READY);
+    }
+    dvz_free(g->rgba);
+    g->rgba = NULL;
+    uint32_t width = 0, height = 0;
+    AT(dvz_canvas_capture_rgba(dvz_view_canvas(g->view), &width, &height, &g->rgba) == DVZ_OK);
+    AT(g->rgba != NULL && width == g->fw && height == g->fh);
+    char path[TST_PATH_MAX] = {0};
+    if (name != NULL && tst_tmp_path(name, path, sizeof(path)) == 0 &&
+        dvz_view_capture_png(g->view, path) == 0)
+        log_info("axes2 capture: %s", path);
+    return 0;
+}
+
+
+static void _ax2_gpu_free(Ax2Gpu* g)
+{
+    dvz_free(g->rgba);
+    if (g->app != NULL)
+        dvz_app_destroy(g->app);
+    if (g->scene != NULL)
+        dvz_scene_destroy(g->scene);
+    *g = (Ax2Gpu){0};
+}
+
+
+/* Weighted centroid, in device pixels, of pixels where `channel` dominates. */
+static uint32_t _ax2_centroid(const Ax2Gpu* g, uint32_t channel, double out[2])
+{
+    double sx = 0, sy = 0, sw = 0;
+    uint32_t lit = 0;
+    for (uint32_t y = 0; y < g->fh; y++)
+        for (uint32_t x = 0; x < g->fw; x++)
+        {
+            const uint8_t* p = &g->rgba[4 * ((size_t)y * g->fw + x)];
+            int other = 0;
+            for (uint32_t c = 0; c < 3; c++)
+                if (c != channel && p[c] > other)
+                    other = p[c];
+            double w = (double)p[channel] - (double)other;
+            if (w <= 40.0)
+                continue;
+            lit++;
+            sx += w * (x + 0.5);
+            sy += w * (y + 0.5);
+            sw += w;
+        }
+    out[0] = sw > 0 ? sx / sw : NAN;
+    out[1] = sw > 0 ? sy / sw : NAN;
+    return lit;
+}
+
+
+/* Figure pixel of a twin Y value by the oracle (plot rectangle and primary visible range). */
+static int _ax2_oracle_px(DvzPanel* panel, double x, double ty, double out[2])
+{
+    DvzRect plot = {0};
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    double xa = 0, xb = 0, ya = 0, yb = 0;
+    AT(dvz_panel_visible_domain(panel, DVZ_DIM_X, &xa, &xb));
+    AT(dvz_panel_visible_domain(panel, DVZ_DIM_Y, &ya, &yb));
+    // Twin log [1, 1e4] against primary [0, 10].
+    const double p = log10(ty) * 10.0 / 4.0;
+    out[0] = plot.x + plot.width * (x - xa) / (xb - xa);
+    out[1] = plot.y + plot.height * (1.0 - (p - ya) / (yb - ya));
+    return 0;
+}
+
+
+static int _ax2_two_scales_run(TstContext* suite, float device, const char* name)
+{
+    Ax2Gpu g = {0};
+    g.scene = dvz_scene();
+    g.figure = dvz_figure(g.scene, AX2_W, AX2_H, 0);
+    g.panel = dvz_panel_full(g.figure);
+    AT(dvz_panel_set_reserve(g.panel, &AX2_RESERVE) == DVZ_OK);
+    AT(dvz_panel_set_background_color(g.panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+    AT(_ax2_view(g.panel, 0.0) == 0);
+    AT(_ax2_twin(g.panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT) != NULL);
+    DvzAxisScaleDesc lg = _ax2_log();
+    AT(dvz_panel_set_scale_at(g.panel, DVZ_DIM_Y, 1, &lg) == DVZ_OK);
+    AT(dvz_panel_set_domain_at(g.panel, DVZ_DIM_Y, 1, 1.0, 1e4) == DVZ_OK);
+    // Red on the primary domain at (3, 2); green on the twin at (6, 300).
+    DvzVisual* red = _ax2_point(g.scene, 3.0, 2.0, dvz_color_rgba(255, 0, 0, 255));
+    DvzVisual* green = _ax2_point(g.scene, 6.0, 300.0, dvz_color_rgba(0, 255, 0, 255));
+    AT(red != NULL && green != NULL);
+    AT(dvz_panel_add_visual(g.panel, red, NULL) == DVZ_OK);
+    DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+    attach.domain_y = 1;
+    AT(dvz_panel_add_visual(g.panel, green, &attach) == DVZ_OK);
+    int ready = _ax2_gpu_open(suite, &g, device);
+    if (ready <= 0)
+    {
+        _ax2_gpu_free(&g);
+        return ready < 0 ? -1 : 0;
+    }
+    DvzPanzoom* pz = NULL;
+    uint64_t request_id = 7700;
+    const uint64_t gid = _scene_visual_public_id(g.scene, green);
+    for (uint32_t nav = 0; nav < 3; nav++)
+    {
+        if (nav == 1)
+        {
+            DvzController* controller = dvz_panzoom(g.scene, NULL);
+            AT(controller != NULL);
+            AT(dvz_panel_bind_controller(g.panel, controller, DVZ_DIM_MASK_XY) == 0);
+            pz = dvz_controller_panzoom(controller);
+            AT(pz != NULL);
+            dvz_panzoom_zoom(pz, (vec2){1.4f, 1.6f});
+        }
+        else if (nav == 2)
+            dvz_panzoom_pan(pz, (vec2){-0.1f, 0.12f});
+        AT(_ax2_gpu_frame(&g, nav == 2 ? name : NULL) == 0);
+        // Ink positions against the oracle.
+        double want_g[2], want_r[2], cg[2], cr[2];
+        AT(_ax2_oracle_px(g.panel, 6.0, 300.0, want_g) == 0);
+        AT(_ax2_oracle_px(g.panel, 3.0, pow(10.0, 2.0 * 4.0 / 10.0), want_r) == 0);
+        AT(_ax2_centroid(&g, 1, cg) > 10);
+        AT(_ax2_centroid(&g, 0, cr) > 10);
+        const double d = (double)g.device;
+        AT(fabs(cg[0] - want_g[0] * d) <= 0.75 * d && fabs(cg[1] - want_g[1] * d) <= 0.75 * d);
+        AT(fabs(cr[0] - want_r[0] * d) <= 0.75 * d && fabs(cr[1] - want_r[1] * d) <= 0.75 * d);
+        // Query the green point slightly off centre: item id and Q1 in right-axis units.
+        const double qx = want_g[0] + 1.5, qy = want_g[1] - 1.0;
+        AT(dvz_panel_query_px(
+               g.panel, qx - g.panel->desc.x * AX2_W, qy - g.panel->desc.y * AX2_H,
+               &(DvzQueryRequest){
+                   DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = ++request_id,
+                   .target = DVZ_SCENE_TARGET_ITEM}) == DVZ_OK);
+        AT(dvz_view_render_once(g.view) == DVZ_CANVAS_FRAME_READY);
+        DvzQueryResult r = {0};
+        AT(dvz_scene_poll_query(g.scene, &r) && r.request_id == request_id);
+        AT(r.hit && r.status == DVZ_QUERY_STATUS_HIT && r.visual_id == gid && r.item_id == 0);
+        AT(r.has_data_position);
+        double expected[2] = {0};
+        AT(dvz_panel_position_to_domains(
+            g.panel, DVZ_PANEL_COORD_PANEL_PX, r.panel_position, 0, 1, expected));
+        for (uint32_t k = 0; k < 2; k++)
+            AT(fabs(r.data_position[k] - expected[k]) <= 1e-12 * fmax(1.0, fabs(expected[k])));
+        AT(fabs(r.data_position[0] - 6.0) < 0.2 && fabs(log10(r.data_position[1]) - log10(300.0)) < 0.05);
+        // The read-out in primary units differs: right-axis units are not primary units.
+        double prim[2] = {0};
+        AT(dvz_panel_position_to_data(g.panel, DVZ_PANEL_COORD_PANEL_PX, r.panel_position, prim));
+        AT(fabs(prim[1] - log10(300.0) * 2.5) < 0.2);
+    }
+    _ax2_gpu_free(&g);
+    return 0;
+}
+
+
+static int test_axes2_gpu_two_scales(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    AT(_ax2_two_scales_run(suite, 1.0f, "axes2_two_scales.png") == 0);
+    AT(_ax2_two_scales_run(suite, 2.0f, "axes2_two_scales_dpr2.png") == 0);
+    return 0;
+}
+
+
+/* A dense envelope path on a twin draws exactly like the same path pre-mapped to the primary
+ * domain: the envelope plans with the attachment's own model. */
+static int test_axes2_gpu_envelope(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    Ax2Gpu g = {0};
+    g.scene = dvz_scene();
+    g.figure = dvz_figure(g.scene, AX2_W, AX2_H, 0);
+    DvzPanel* left = dvz_panel(g.figure, &(DvzPanelDesc){0, 0, 0.5f, 1});
+    DvzPanel* right = dvz_panel(g.figure, &(DvzPanelDesc){0.5f, 0, 0.5f, 1});
+    DvzPanel* panels[2] = {left, right};
+    const uint32_t n = 200000;
+    vec3* twin_pos = (vec3*)dvz_calloc(n, sizeof(vec3));
+    vec3* prim_pos = (vec3*)dvz_calloc(n, sizeof(vec3));
+    DvzColor* color = (DvzColor*)dvz_calloc(n, sizeof(DvzColor));
+    float* width = (float*)dvz_calloc(n, sizeof(float));
+    AT(twin_pos != NULL && prim_pos != NULL && color != NULL && width != NULL);
+    uint64_t s = UINT64_C(0x9E3779B97F4A7C15);
+    for (uint32_t i = 0; i < n; i++)
+    {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        const double noise = (double)(s >> 11) / 9007199254740992.0 - 0.5;
+        const double x = 10.0 * (double)i / (double)(n - 1);
+        // Twin domain [100, 300]; the primary equivalent is (t - 100) / 20 on [0, 10].
+        const double t = 200.0 + 60.0 * sin(x * 1.3) + 25.0 * noise;
+        twin_pos[i][0] = prim_pos[i][0] = (float)x;
+        twin_pos[i][1] = (float)t;
+        prim_pos[i][1] = (float)((t - 100.0) / 20.0);
+        color[i] = dvz_color_rgba(255, 255, 255, 255);
+        width[i] = 1.0f;
+    }
+    DvzVisual* paths[2] = {NULL, NULL};
+    for (uint32_t p = 0; p < 2; p++)
+    {
+        AT(dvz_panel_set_reserve(panels[p], &(DvzPanelReserve){8, 8, 8, 8}) == DVZ_OK);
+        AT(dvz_panel_set_background_color(panels[p], dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+        AT(_ax2_view(panels[p], 0.0) == 0);
+        paths[p] = dvz_path(g.scene, 0);
+        AT(paths[p] != NULL);
+        AT(dvz_visual_set_data(paths[p], "position", p == 0 ? twin_pos : prim_pos, n) == DVZ_OK);
+        AT(dvz_visual_set_data(paths[p], "color", color, n) == DVZ_OK);
+        AT(dvz_visual_set_data(paths[p], "line_width", width, n) == DVZ_OK);
+        AT(dvz_path_set_line_mode(paths[p], DVZ_PATH_LINE_ENVELOPE) == DVZ_OK);
+    }
+    AT(_ax2_twin(left, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT) != NULL);
+    AT(dvz_panel_set_domain_at(left, DVZ_DIM_Y, 1, 100.0, 300.0) == DVZ_OK);
+    DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+    attach.domain_y = 1;
+    AT(dvz_panel_add_visual(left, paths[0], &attach) == DVZ_OK);
+    AT(dvz_panel_add_visual(right, paths[1], NULL) == DVZ_OK);
+    dvz_free(twin_pos);
+    dvz_free(prim_pos);
+    dvz_free(color);
+    dvz_free(width);
+    int ready = _ax2_gpu_open(suite, &g, 1.0f);
+    if (ready <= 0)
+    {
+        _ax2_gpu_free(&g);
+        return ready < 0 ? -1 : 0;
+    }
+    AT(_ax2_gpu_frame(&g, "axes2_envelope.png") == 0);
+    for (uint32_t p = 0; p < 2; p++)
+    {
+        DvzPathLineStatus status = {0};
+        AT(dvz_panel_path_line_status(panels[p], paths[p], &status) == DVZ_OK);
+        AT(status.effective == DVZ_PATH_LINE_ENVELOPE);
+    }
+    const uint32_t half = g.fw / 2;
+    uint32_t lit = 0, bad = 0;
+    for (uint32_t y = 0; y < g.fh; y++)
+        for (uint32_t x = 0; x < half; x++)
+        {
+            const uint8_t* a = &g.rgba[4 * ((size_t)y * g.fw + x)];
+            const uint8_t* b = &g.rgba[4 * ((size_t)y * g.fw + x + half)];
+            lit += a[0] > 60 ? 1u : 0u;
+            for (uint32_t c = 0; c < 3; c++)
+                if (abs((int)a[c] - (int)b[c]) > 8)
+                {
+                    bad++;
+                    break;
+                }
+        }
+    log_info("axes2 envelope: %u lit, %u differing pixels", lit, bad);
+    AT(lit > 2000);
+    // Float32 data rounding may move a few column extrema by one pixel.
+    AT(bad <= lit / 200);
+    _ax2_gpu_free(&g);
+    return 0;
+}
+
+#endif
+
+
+
+/*************************************************************************************************/
+/*  Registration                                                                                 */
+/*************************************************************************************************/
+
+int test_scene_axes_twin(TstSuite* suite)
+{
+    TST_MODULE(suite, "scene");
+    TST_GROUP("axes2");
+    const char* tags = "scene";
+    TST_CASE(test_axes2_refusals);
+    TST_CASE(test_axes2_twin_mapping);
+    TST_CASE(test_axes2_twin_attach);
+    TST_CASE(test_axes2_identity);
+#if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
+    const char* gpu_names[] = {"test_axes2_gpu_two_scales", "test_axes2_gpu_envelope"};
+    TstFunction gpu_fns[] = {test_axes2_gpu_two_scales, test_axes2_gpu_envelope};
+    for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(gpu_fns); i++)
+    {
+        TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);
+        desc.tags = "scene";
+        desc.resources = TST_RES_CPU | TST_RES_GPU | TST_RES_VULKAN;
+        desc.isolation = TST_ISOLATION_PROCESS;
+        desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
+        tst_suite_add_case(suite, desc);
+    }
+#endif
+    return 0;
+}

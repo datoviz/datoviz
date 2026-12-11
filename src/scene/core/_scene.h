@@ -900,6 +900,16 @@ bool _scene_panel_attachment_mvp(
     const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach,
     const DvzMVP* apply_mvp, DvzMVP* out);
 bool _scene_panel_view2d_resolve(const DvzPanel* panel, DvzPanelView2DResolved* out);
+bool _scene_panel_view2d_resolve_at(
+    const DvzPanel* panel, uint32_t x_index, uint32_t y_index, DvzPanelView2DResolved* out);
+bool _scene_panel_data_model_at(
+    const DvzPanel* panel, uint32_t x_index, uint32_t y_index, mat4 out);
+bool _scene_axis_view2d_resolve(const DvzAxis* axis, DvzPanelView2DResolved* out);
+bool _scene_axis_data_model(const DvzAxis* axis, mat4 out);
+bool _scene_panel_domain_exists(const DvzPanel* panel, DvzDim dim, uint32_t index);
+DvzAxis* _scene_panel_twin_axis(const DvzPanel* panel, DvzDim dim);
+void _scene_panel_extra_axes_release(DvzPanel* panel);
+uint32_t _scene_panel_axis_list(DvzPanel* panel, DvzAxis** out);
 bool _scene_panel_attach_viewport_to_data(
     DvzPanel* panel, const DvzPanelAttach* attach, const double viewport[4],
     const double figure_px[2], double out_data[2]);
@@ -2312,6 +2322,13 @@ struct DvzAxis
 {
     DvzPanel* panel;
     DvzDim dim;
+    /* ARCH-AXES-2: role 0 is the primary axis (panel->axes[dim]); extra axes live in
+     * panel->extra_axes[dim]. domain_index is 0 (primary), 1 (twin) or UINT32_MAX (secondary). */
+    DvzAxisRole role;
+    uint32_t domain_index;
+    DvzAxisSide side; /* resolved side, never DEFAULT once set by the axis owner */
+    uint32_t parent_domain;
+    DvzAxisConvertDesc convert;
     bool enabled;
     bool dirty;
     bool domain_set;
@@ -2529,6 +2546,9 @@ struct DvzPanel
     DvzAxis axes[2];
     /* Per-axis X/Y scales (zero-initialized = linear); see core/axis_scale.c. */
     DvzAxisScaleDesc axis_scales[2];
+    /* ARCH-AXES-2 extra axis per dimension (twin or secondary, owned), and twin domain scales. */
+    DvzAxis* extra_axes[2];
+    DvzAxisScaleDesc twin_scales[2];
     DvzInteractionPolicy* interaction;
     DvzItemInteraction* item_interaction;
     DvzHoverState hover;

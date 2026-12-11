@@ -459,7 +459,7 @@ bool _scene_panel_attachment_mvp(
     {
         mat4 data = GLM_MAT4_IDENTITY_INIT;
         mat4 composed = GLM_MAT4_IDENTITY_INIT;
-        if (!_scene_panel_data_model(panel, data))
+        if (!_scene_panel_data_model_at(panel, attach->domain_x, attach->domain_y, data))
             return false;
         glm_mat4_mul(out->model, data, composed);
         glm_mat4_copy(composed, out->model);
@@ -1084,7 +1084,8 @@ bool _scene_panel_attach_viewport_to_data(
         return false;
     float extent[4] = {0};
     DvzPanelView2DResolved resolved = {0};
-    if (!_panel_coord_view_extent(panel, extent) || !_scene_panel_view2d_resolve(panel, &resolved))
+    if (!_panel_coord_view_extent(panel, extent) ||
+        !_scene_panel_view2d_resolve_at(panel, attach->domain_x, attach->domain_y, &resolved))
         return false;
     const double u = (figure_px[0] - viewport[0]) / viewport[2];
     const double v = (figure_px[1] - viewport[1]) / viewport[3];
@@ -1157,6 +1158,59 @@ bool dvz_panel_position_to_data(
 {
     return dvz_panel_transform_point(panel, from, DVZ_PANEL_COORD_DATA, in, out_data);
 }
+
+
+/**
+ * Convert a position to DATA values in chosen X and Y domains (ARCH-AXES-2 read-out).
+ *
+ * The position goes to VIEW through the ordinary conversion (pixel inputs must lie in the plot
+ * rectangle), then through the inverse affine model and scales of the chosen domain pair. Both
+ * indices 0 is dvz_panel_position_to_data().
+ *
+ * @param panel the panel
+ * @param from source coordinate space
+ * @param in input point
+ * @param x_index X domain index
+ * @param y_index Y domain index
+ * @param out output DATA point
+ * @return whether the domains exist and the conversion is finite
+ */
+bool dvz_panel_position_to_domains(
+    DvzPanel* panel, DvzPanelCoordSpace from, const double in[2], uint32_t x_index,
+    uint32_t y_index, double out[2])
+{
+    if (panel == NULL || in == NULL || out == NULL)
+        return false;
+    if (x_index == 0 && y_index == 0)
+        return dvz_panel_position_to_data(panel, from, in, out);
+    if (!_scene_panel_domain_exists(panel, DVZ_DIM_X, x_index) ||
+        !_scene_panel_domain_exists(panel, DVZ_DIM_Y, y_index))
+        return false;
+    double view[2] = {0};
+    if (from == DVZ_PANEL_COORD_VIEW)
+    {
+        if (!_panel_coord_finite2(in))
+            return false;
+        view[0] = in[0];
+        view[1] = in[1];
+    }
+    else if (!dvz_panel_transform_point(panel, from, DVZ_PANEL_COORD_VIEW, in, view))
+        return false;
+    DvzPanelView2DResolved resolved = {0};
+    if (!_scene_panel_view2d_resolve_at(panel, x_index, y_index, &resolved))
+        return false;
+    const double sx = (double)resolved.data_to_view[0][0];
+    const double sy = (double)resolved.data_to_view[1][1];
+    const double tx = (double)resolved.data_to_view[3][0];
+    const double ty = (double)resolved.data_to_view[3][1];
+    if (!isfinite(sx) || !isfinite(sy) || fabs(sx) <= PANEL_COORD_EPS ||
+        fabs(sy) <= PANEL_COORD_EPS)
+        return false;
+    out[0] = _axis_scale_inverse(_panel_axis_scale_at(panel, DVZ_DIM_X, x_index), (view[0] - tx) / sx);
+    out[1] = _axis_scale_inverse(_panel_axis_scale_at(panel, DVZ_DIM_Y, y_index), (view[1] - ty) / sy);
+    return _panel_coord_finite2(out);
+}
+
 
 
 /**

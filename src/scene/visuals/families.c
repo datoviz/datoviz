@@ -113,18 +113,11 @@ static bool _visual_attach_desc_fields_valid(const DvzVisualAttachDesc* desc)
         log_error("invalid visual viewport rectangle");
         return false;
     }
+    // Domain 1 depends on the panel (its twin axes): _panel_attach_domains_valid() checks it.
     const uint32_t domains[2] = {desc->domain_x, desc->domain_y};
     for (uint32_t d = 0; d < 2; d++)
     {
-        if (domains[d] == 1)
-        {
-            log_error(
-                "attach.domain_unavailable: %s domain 1 (twin) is not available; only the "
-                "primary domain 0 can be bound",
-                d == 0 ? "X" : "Y");
-            return false;
-        }
-        if (domains[d] != 0)
+        if (domains[d] > 1)
         {
             log_error(
                 "attach.domain_invalid: %s domain %u does not exist", d == 0 ? "X" : "Y",
@@ -1017,6 +1010,34 @@ void _scene_release_visual_scale(DvzVisual* visual)
  * @param desc optional attachment descriptor
  * @return 0 on success, -1 on error
  */
+/**
+ * Return whether the domains a resolved attachment descriptor binds exist on a panel.
+ *
+ * @param panel the panel
+ * @param desc the resolved descriptor
+ * @return whether domain_x and domain_y exist (1 needs a twin axis on that dimension)
+ */
+bool _panel_attach_domains_valid(const DvzPanel* panel, const DvzVisualAttachDesc* desc)
+{
+    ANN(panel);
+    ANN(desc);
+    const uint32_t domains[2] = {desc->domain_x, desc->domain_y};
+    for (uint32_t d = 0; d < 2; d++)
+    {
+        if (!_scene_panel_domain_exists(panel, d == 0 ? DVZ_DIM_X : DVZ_DIM_Y, domains[d]))
+        {
+            log_error(
+                "attach.domain_unavailable: %s domain %u does not exist on this panel; add a "
+                "twin axis with dvz_panel_add_axis() first",
+                d == 0 ? "X" : "Y", domains[d]);
+            return false;
+        }
+    }
+    return true;
+}
+
+
+
 DvzResult dvz_panel_add_visual(DvzPanel* panel, DvzVisual* visual, const DvzVisualAttachDesc* desc)
 {
     ANN(panel);
@@ -1029,6 +1050,8 @@ DvzResult dvz_panel_add_visual(DvzPanel* panel, DvzVisual* visual, const DvzVisu
     if (visual->scene != panel->figure->scene)
         return -1;
     if (panel->visual_count >= DVZ_SCENE_MAX_VISUALS)
+        return -1;
+    if (!_panel_attach_domains_valid(panel, &resolved))
         return -1;
     // One coordinate binding per visual and panel: a second attachment must bind the same domains.
     for (uint32_t i = 0; i < panel->visual_count; i++)

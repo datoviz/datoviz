@@ -1050,6 +1050,8 @@ DvzResult dvz_panel_add_composite(
     DvzVisualAttachDesc resolved = {0};
     if (!_visual_attach_desc_resolve(desc, 0u, &resolved))
         return -1;
+    if (!_panel_attach_domains_valid(panel, &resolved))
+        return -1;
     if (_composite_prepare(composite) != 0)
         return -1;
 

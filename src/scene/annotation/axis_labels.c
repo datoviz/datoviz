@@ -292,7 +292,7 @@ static void _axis_format_tick_label(
             return;
     }
     const DvzAxisScaleDesc* scale =
-        axis->panel != NULL ? _panel_axis_scale(axis->panel, axis->dim) : NULL;
+        _axis_domain_scale(axis);
     if (scale != NULL && value != 0.0 && isfinite(value))
     {
         // Decades get the superscript label of GSP log_tick_label; any other value, such as
@@ -369,7 +369,7 @@ static bool _axis_label_plan_numeric_offset(
     ANN(ticks);
     ANN(out);
     // Log ticks span decades: an additive offset label never applies.
-    if (axis->panel != NULL && _panel_axis_scale(axis->panel, axis->dim) != NULL)
+    if (_axis_domain_scale(axis) != NULL)
         return false;
     double offset = 0.0;
     if (!_axis_numeric_offset(ticks, tick_count, visible_min, visible_max, &offset))

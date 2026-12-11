@@ -2006,6 +2006,124 @@ DVZ_EXPORT DvzAxis* dvz_panel_axis(DvzPanel* panel, DvzDim dim);
 
 
 /**
+ * Return the default extra-axis descriptor (role TWIN on X, default side, no converter steps).
+ *
+ * @return extra-axis descriptor
+ */
+DVZ_EXPORT DvzAxisDesc dvz_axis_desc(void);
+
+
+/**
+ * Return the default secondary-axis converter descriptor (zero steps).
+ *
+ * @return converter descriptor
+ */
+DVZ_EXPORT DvzAxisConvertDesc dvz_axis_convert_desc(void);
+
+
+/**
+ * Add a twin or secondary axis to a 2D panel.
+ *
+ * A panel has at most one extra axis per dimension in v1, on the side its primary axis leaves
+ * free. Refused, with the panel unchanged: a second extra axis on a dimension, a side already
+ * used, a twin on a dimension under equal aspect, a missing parent domain, an invalid converter,
+ * and any extra axis on a 3D or projected panel.
+ *
+ * @param panel the panel
+ * @param desc extra-axis descriptor
+ * @return the panel-owned axis, or NULL on error
+ */
+DVZ_EXPORT DvzAxis* dvz_panel_add_axis(DvzPanel* panel, const DvzAxisDesc* desc);
+
+
+/**
+ * Return the domain index of an axis.
+ *
+ * @param axis the axis
+ * @return 0 for a primary axis, 1 for a twin axis, UINT32_MAX for a secondary axis or NULL
+ */
+DVZ_EXPORT uint32_t dvz_axis_domain_index(const DvzAxis* axis);
+
+
+/**
+ * Set the DATA endpoints of one domain of a panel dimension.
+ *
+ * Index 0 forwards to dvz_panel_set_domain(); index 1 addresses the dimension's twin domain.
+ *
+ * @param panel the panel
+ * @param dim DVZ_DIM_X or DVZ_DIM_Y
+ * @param index domain index
+ * @param min first endpoint
+ * @param max second endpoint
+ * @return DVZ_OK, or DVZ_ERROR when the domain does not exist or the endpoints are invalid
+ */
+DVZ_EXPORT DvzResult
+dvz_panel_set_domain_at(DvzPanel* panel, DvzDim dim, uint32_t index, double min, double max);
+
+
+/**
+ * Set the scale of one domain of a panel dimension.
+ *
+ * Index 0 forwards to dvz_panel_set_scale(); a twin scale is not shared through controller links.
+ *
+ * @param panel the panel
+ * @param dim DVZ_DIM_X or DVZ_DIM_Y
+ * @param index domain index
+ * @param desc scale descriptor, or NULL for linear
+ * @return DVZ_OK, or DVZ_ERROR when the domain does not exist or the scale is invalid
+ */
+DVZ_EXPORT DvzResult dvz_panel_set_scale_at(
+    DvzPanel* panel, DvzDim dim, uint32_t index, const DvzAxisScaleDesc* desc);
+
+
+/**
+ * Return the visible DATA range of one domain of a panel dimension.
+ *
+ * @param panel the panel
+ * @param dim DVZ_DIM_X or DVZ_DIM_Y
+ * @param index domain index
+ * @param out_min output first visible value
+ * @param out_max output second visible value
+ * @return whether the range was written
+ */
+DVZ_EXPORT bool dvz_panel_visible_domain_at(
+    DvzPanel* panel, DvzDim dim, uint32_t index, double* out_min, double* out_max);
+
+
+/**
+ * Convert a panel position to DATA values in chosen X and Y domains.
+ *
+ * With both indices 0 this equals dvz_panel_position_to_data(). A DATA input is read in the
+ * primary domains.
+ *
+ * @param panel the panel
+ * @param from source coordinate space
+ * @param in input point
+ * @param x_index X domain index
+ * @param y_index Y domain index
+ * @param out output DATA point
+ * @return whether the conversion was supported and finite
+ */
+DVZ_EXPORT bool dvz_panel_position_to_domains(
+    DvzPanel* panel, DvzPanelCoordSpace from, const double in[2], uint32_t x_index,
+    uint32_t y_index, double out[2]);
+
+
+/**
+ * Return the X and Y domains bound by the attachments of a visual in a panel.
+ *
+ * All attachments of one visual on one panel share one binding.
+ *
+ * @param panel the panel
+ * @param visual a visual attached to the panel
+ * @param out output X then Y domain index
+ * @return whether the visual is attached to the panel
+ */
+DVZ_EXPORT bool
+dvz_panel_visual_domains(const DvzPanel* panel, const DvzVisual* visual, uint32_t out[2]);
+
+
+/**
  * Return the default 2D panel axes descriptor.
  *
  * The descriptor leaves labels empty. `dvz_panel_set_axes_2d()` applies default tick policy and

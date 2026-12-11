@@ -217,11 +217,11 @@ static double _snapshot_domain_visual_to_data(const DvzAxis* axis, float value)
     if (!axis->domain_set)
         return (double)value;
     double t = 0.5 * ((double)value + 1.0);
-    if (axis->panel == NULL || _panel_axis_scale(axis->panel, axis->dim) == NULL)
+    if (_axis_domain_scale(axis) == NULL)
         return axis->domain.min + t * (axis->domain.max - axis->domain.min);
     double a = 0.0, b = 0.0;
-    _panel_scale_domain(axis->panel, axis->dim, axis->domain.min, axis->domain.max, &a, &b);
-    return _panel_scale_inverse(axis->panel, axis->dim, a + t * (b - a));
+    _axis_domain_scale_endpoints(axis, axis->domain.min, axis->domain.max, &a, &b);
+    return _axis_domain_inverse(axis, a + t * (b - a));
 }
 
 

@@ -309,6 +309,43 @@ const DvzAxisScaleDesc* _panel_axis_scale(const DvzPanel* panel, DvzDim dim)
 
 
 
+
+/**
+ * Return the nonlinear scale of one domain of a panel dimension.
+ *
+ * @param panel the panel
+ * @param dim DVZ_DIM_X or DVZ_DIM_Y
+ * @param index domain index: 0 primary, 1 twin
+ * @return the scale, or NULL when linear or when the domain does not exist
+ */
+const DvzAxisScaleDesc* _panel_axis_scale_at(const DvzPanel* panel, DvzDim dim, uint32_t index)
+{
+    if (index == 0)
+        return _panel_axis_scale(panel, dim);
+    if (!_scene_panel_domain_exists(panel, dim, index))
+        return NULL;
+    const DvzAxisScaleDesc* scale = &panel->twin_scales[(uint32_t)dim];
+    return _axis_scale_is_linear(scale) ? NULL : scale;
+}
+
+
+
+/**
+ * Return the nonlinear scale of the domain an axis draws: its own domain for primary and twin
+ * axes, NULL (linear) for secondary axes, whose ticks come through their converter.
+ *
+ * @param axis the axis
+ * @return the scale, or NULL
+ */
+const DvzAxisScaleDesc* _axis_domain_scale(const DvzAxis* axis)
+{
+    if (axis == NULL || axis->panel == NULL || axis->role == DVZ_AXIS_ROLE_SECONDARY)
+        return NULL;
+    return _panel_axis_scale_at(axis->panel, axis->dim, axis->domain_index);
+}
+
+
+
 /**
  * Return whether one panel has a nonlinear X or Y scale.
  *
@@ -402,8 +439,9 @@ uint64_t _panel_axis_scale_signature(const DvzPanel* panel)
 /**
  * Return whether an attachment's bound X and Y domains exist on its panel.
  *
- * Only the primary domains (id 0) exist until twin domains land; dvz_panel_add_visual() refuses
- * other ids, so an unbound attachment only arises from internal construction.
+ * Domain 0 always exists; domain 1 exists while the panel has a twin axis on that dimension.
+ * dvz_panel_add_visual() refuses other bindings, so an unbound attachment only arises from
+ * internal construction.
  *
  * @param panel the panel
  * @param attach the attachment
@@ -411,7 +449,9 @@ uint64_t _panel_axis_scale_signature(const DvzPanel* panel)
  */
 bool _attach_binding_resolved(const DvzPanel* panel, const DvzPanelAttach* attach)
 {
-    return panel != NULL && attach != NULL && attach->domain_x == 0 && attach->domain_y == 0;
+    return panel != NULL && attach != NULL &&
+           _scene_panel_domain_exists(panel, DVZ_DIM_X, attach->domain_x) &&
+           _scene_panel_domain_exists(panel, DVZ_DIM_Y, attach->domain_y);
 }
 
 
@@ -429,7 +469,7 @@ _attach_axis_scale(const DvzPanel* panel, const DvzPanelAttach* attach, DvzDim d
 {
     if (!_attach_binding_resolved(panel, attach))
         return NULL;
-    return _panel_axis_scale(panel, dim);
+    return _panel_axis_scale_at(panel, dim, dim == DVZ_DIM_X ? attach->domain_x : attach->domain_y);
 }
 
 
@@ -598,16 +638,33 @@ bool _panel_scale_domain_valid(const DvzPanel* panel, DvzDim dim, double min, do
 void _panel_scale_domain(
     const DvzPanel* panel, DvzDim dim, double min, double max, double* out_min, double* out_max)
 {
+    _axis_scale_domain_with(_panel_axis_scale(panel, dim), min, max, out_min, out_max);
+}
+
+
+
+/**
+ * Map DATA domain endpoints to scaled endpoints through one scale (NULL for linear).
+ *
+ * @param scale the scale, or NULL
+ * @param min first DATA endpoint
+ * @param max second DATA endpoint
+ * @param out_min first scaled endpoint
+ * @param out_max second scaled endpoint
+ */
+void _axis_scale_domain_with(
+    const DvzAxisScaleDesc* scale, double min, double max, double* out_min, double* out_max)
+{
     ANN(out_min);
     ANN(out_max);
-    const DvzAxisScaleDesc* scale = _panel_axis_scale(panel, dim);
     if (scale == NULL)
     {
         *out_min = min;
         *out_max = max;
         return;
     }
-    if (!_panel_scale_domain_valid(panel, dim, min, max))
+    if (scale->kind == DVZ_AXIS_SCALE_LOG &&
+        !(isfinite(min) && isfinite(max) && min > 0.0 && max > 0.0))
     {
         bool reversed = max < min;
         min = reversed ? DVZ_AXIS_SCALE_LOG_DEFAULT_MAX : DVZ_AXIS_SCALE_LOG_DEFAULT_MIN;
@@ -615,6 +672,51 @@ void _panel_scale_domain(
     }
     *out_min = _axis_scale_forward(scale, min);
     *out_max = _axis_scale_forward(scale, max);
+}
+
+
+
+/**
+ * Map one DATA value through the scale of the domain an axis draws.
+ *
+ * @param axis the axis
+ * @param x DATA value
+ * @return scaled value
+ */
+double _axis_domain_forward(const DvzAxis* axis, double x)
+{
+    return _axis_scale_forward(_axis_domain_scale(axis), x);
+}
+
+
+
+/**
+ * Map one scaled value back through the scale of the domain an axis draws.
+ *
+ * @param axis the axis
+ * @param y scaled value
+ * @return DATA value
+ */
+double _axis_domain_inverse(const DvzAxis* axis, double y)
+{
+    return _axis_scale_inverse(_axis_domain_scale(axis), y);
+}
+
+
+
+/**
+ * Map DATA endpoints to scaled endpoints through the scale of the domain an axis draws.
+ *
+ * @param axis the axis
+ * @param min first DATA endpoint
+ * @param max second DATA endpoint
+ * @param out_min first scaled endpoint
+ * @param out_max second scaled endpoint
+ */
+void _axis_domain_scale_endpoints(
+    const DvzAxis* axis, double min, double max, double* out_min, double* out_max)
+{
+    _axis_scale_domain_with(_axis_domain_scale(axis), min, max, out_min, out_max);
 }
 
 
@@ -817,6 +919,41 @@ DvzResult dvz_panel_set_scale(DvzPanel* panel, DvzDim dim, const DvzAxisScaleDes
         panel, dim, group, (uint32_t)(sizeof(group) / sizeof(group[0])));
     for (uint32_t i = 0; i < count; i++)
         _axis_scale_store(group[i], dim, &scale);
+    return DVZ_OK;
+}
+
+
+
+DvzResult dvz_panel_set_scale_at(
+    DvzPanel* panel, DvzDim dim, uint32_t index, const DvzAxisScaleDesc* desc)
+{
+    if (index == 0)
+        return dvz_panel_set_scale(panel, dim, desc);
+    if (panel == NULL || (dim != DVZ_DIM_X && dim != DVZ_DIM_Y))
+        return DVZ_ERROR;
+    DvzAxis* twin = _scene_panel_twin_axis(panel, dim);
+    if (index != 1 || twin == NULL)
+    {
+        log_error(
+            "attach.domain_unavailable: %s domain %u does not exist on this panel",
+            dim == DVZ_DIM_X ? "X" : "Y", index);
+        return DVZ_ERROR;
+    }
+    DvzAxisScaleDesc scale = desc != NULL ? *desc : dvz_axis_scale_desc();
+    if (!_axis_scale_desc_validate(&scale))
+        return DVZ_ERROR;
+    scale = _axis_scale_canonical(&scale);
+    // A twin scale stays on its panel: controller links act on primary domains only.
+    DvzAxisScaleDesc* slot = &panel->twin_scales[(uint32_t)dim];
+    if (_axis_scale_equal(slot, &scale))
+        return DVZ_OK;
+    *slot = scale;
+    twin->tick_lstep = 0.0;
+    twin->tick_cache_valid = false;
+    twin->dirty = true;
+    twin->version++;
+    _scene_panel_view_dirty(panel);
+    _scene_notify_request_frame(panel->figure);
     return DVZ_OK;
 }
 

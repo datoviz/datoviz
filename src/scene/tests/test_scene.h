@@ -50,6 +50,7 @@ int test_scene_axis(TstSuite* suite);
 int test_scene_axis_scale(TstSuite* suite);
 int test_scene_axis_minor(TstSuite* suite);
 int test_scene_coord_foundation(TstSuite* suite);
+int test_scene_axes_twin(TstSuite* suite);
 
 int test_axis_domain_and_ticks(TstContext* suite, const TstCase* item);
 
