@@ -434,7 +434,8 @@ bool _panel_polar_box_aspect(const DvzPanel* panel, float* out_aspect)
  * panel rectangle (which contains the plot rectangle) and the largest fit over a fixed set of
  * absolute rotations, which the mirror maps onto itself: rotating or mirroring the plot never
  * changes the bucket, and the bound is at least the exact ppu, so the tessellation stays within
- * its pixel tolerance. A full circle overestimates by the reserve fraction only.
+ * its pixel tolerance. A full circle overestimates by the reserve fraction only. Panning changes
+ * neither the zoom factors nor the fit, so it never changes the bucket either.
  */
 static bool _panel_polar_bucket_ppu(
     const DvzPanel* panel, const DvzPanelView2DResolved* resolved, const float extent[4],
@@ -451,7 +452,10 @@ static bool _panel_polar_bucket_ppu(
     const double ey = (double)extent[3] - (double)extent[2];
     const double zx = ((double)resolved->view_extent[1] - (double)resolved->view_extent[0]) / ex;
     const double zy = ((double)resolved->view_extent[3] - (double)resolved->view_extent[2]) / ey;
-    const double zoom = sqrt(fabs(zx * zy));
+    // The larger zoom factor: an anisotropic programmatic zoom stretches the projected plane
+    // most along that axis, and the bound must hold in the worst direction (PA6). It equals
+    // the geometric mean under the isotropic zoom of the polar gestures.
+    const double zoom = fmax(fabs(zx), fabs(zy));
     if (!(pw > 0.0f) || !(ph > 0.0f) || !isfinite(zoom) || !(zoom > 0.0))
         return false;
     double best = 0.0;

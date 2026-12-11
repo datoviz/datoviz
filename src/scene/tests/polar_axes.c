@@ -1014,6 +1014,68 @@ static int _pa_text_route(double r0, double r1, bool log_r)
 }
 
 
+/* PA10: the unclipped DATA text probe keeps two distinct pixels on wrapped angle domains, and a
+ * rotation or zoom changes it, so the cached glyph placement refreshes. */
+static int _pa_probe_case(double t0, double t1)
+{
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 400, 400, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    AT(_pa_view(panel, t0, t1, 0.0, 10.0) == 0);
+    DvzCoordTransformDesc polar = _pa_polar(0.0, 1.0, NAN);
+    AT(dvz_panel_set_coord_transform(panel, &polar) == DVZ_OK);
+    DvzController* controller = dvz_panzoom(scene, NULL);
+    AT(dvz_panel_bind_controller(panel, controller, DVZ_DIM_MASK_XY) == DVZ_OK);
+    DvzPanzoom* pz = dvz_controller_panzoom(controller);
+    DvzText* text = dvz_text(panel, 0);
+    AT(text != NULL);
+    DvzTextPlacement placement = dvz_text_placement();
+    placement.mode = DVZ_TEXT_PLACEMENT_DATA;
+    placement.flags = DVZ_TEXT_PLACEMENT_FLAGS_NO_PLOT_CLIP;
+    placement.position[0] = t0;
+    placement.position[1] = 10.0;
+    AT(dvz_text_set_placement(text, &placement) == DVZ_OK);
+    AT(dvz_text_set_string(text, "edge") == DVZ_OK);
+    AT(_pa_emit(figure) == 0);
+    AT(text->visual_data_probe_set);
+    double p0[DVZ_TEXT_DATA_PROBE_COUNT];
+    memcpy(p0, text->visual_data_probe, sizeof(p0));
+    const double gap = hypot(p0[2] - p0[0], p0[3] - p0[1]);
+    // A rotation of the angle offset and a zoom each change the probe pixels.
+    DvzCoordTransformDesc rot = _pa_polar(0.4, 1.0, NAN);
+    AT(dvz_panel_set_coord_transform(panel, &rot) == DVZ_OK);
+    AT(_pa_emit(figure) == 0);
+    double p1[DVZ_TEXT_DATA_PROBE_COUNT];
+    memcpy(p1, text->visual_data_probe, sizeof(p1));
+    AT(dvz_panzoom_zoom(pz, (vec2){1.5f, 1.5f}) == DVZ_OK);
+    AT(_pa_emit(figure) == 0);
+    double p2[DVZ_TEXT_DATA_PROBE_COUNT];
+    memcpy(p2, text->visual_data_probe, sizeof(p2));
+    const double moved_rot = hypot(p1[2] - p0[2], p1[3] - p0[3]);
+    const double moved_zoom = hypot(p2[0] - p1[0], p2[1] - p1[1]);
+    log_info(
+        "polar text probe [%g, %g]: probes %.1f px apart; rotation moves %.1f px, zoom %.1f px",
+        t0, t1, gap, moved_rot, moved_zoom);
+    AT(gap > 50.0);
+    AT(moved_rot > 1.0 && moved_zoom > 1.0);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+static int test_polar_text_probe_wrapped(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    AT(_pa_probe_case(0.0, 4 * PA_PI) == 0);
+    AT(_pa_probe_case(-3 * PA_PI, PA_PI / 2) == 0);
+    AT(_pa_probe_case(0.0, 8 * PA_PI) == 0);
+    AT(_pa_probe_case(0.0, 2 * PA_PI) == 0);
+    AT(_pa_probe_case(0.5, 2.0) == 0);
+    return 0;
+}
+
+
 static int test_polar_text_unclipped_route(TstContext* suite, const TstCase* item)
 {
     (void)suite;
@@ -1534,6 +1596,74 @@ static void _pa_screen_px(const DvzPolarFrame* f, double deg, double frac, doubl
     const double R = f->rho_view * f->px_per_unit * frac;
     out[0] = f->pole_px[0] + R * cos(deg * PA_PI / 180.0);
     out[1] = f->pole_px[1] - R * sin(deg * PA_PI / 180.0);
+}
+
+
+/* PA6: the bucket of an anisotropic programmatic zoom follows its larger factor. */
+static int _pa_bucket_at(vec2 zoom, int32_t* out, uint64_t* builds, bool sector)
+{
+    PaNav n = {0};
+    AT(_pa_nav(&n, 0.0, sector ? PA_PI / 2 : 2 * PA_PI, 0.0, 1.0, false) == 0);
+    AT(dvz_panzoom_zoom(n.pz, zoom) == DVZ_OK);
+    uint32_t frames = 0;
+    for (; frames < 12 && (frames == 0 || !n.axes->overlay_valid); frames++)
+        AT(_pa_emit(n.figure) == 0);
+    log_info(
+        "polar zoom (%g, %g): overlay valid %d after %u frames", (double)zoom[0], (double)zoom[1],
+        n.axes->overlay_valid, frames);
+    AT(_panel_coord_bucket(n.panel, out, NULL));
+    DvzCoordAttachState st = {.struct_size = sizeof(st)};
+    AT(dvz_panel_visual_coord_state(n.panel, n.path, &st));
+    AT(st.status == DVZ_COORD_ATTACH_DRAWN && st.bucket == *out);
+    if (builds != NULL)
+    {
+        // Panning under the zoom keeps the bucket (programmatic pans move the drawn region, so
+        // they re-tessellate as under an isotropic zoom; the polar gestures lock pan).
+        const uint64_t b0 = _coord_tessellation_build_count();
+        for (uint32_t i = 0; i < 8; i++)
+        {
+            AT(dvz_panzoom_pan(n.pz, (vec2){0.01f * (float)i, -0.02f * (float)i}) == DVZ_OK);
+            AT(_pa_emit(n.figure) == 0);
+            int32_t b = INT32_MIN;
+            AT(_panel_coord_bucket(n.panel, &b, NULL) && b == *out);
+        }
+        *builds = _coord_tessellation_build_count() - b0;
+        // A new theta offset is a new transform (rebuilt), but never a new bucket.
+        for (uint32_t i = 1; i <= 8; i++)
+        {
+            DvzCoordTransformDesc rot = _pa_polar(0.3 * (double)i, 1.0, NAN);
+            AT(dvz_panel_set_coord_transform(n.panel, &rot) == DVZ_OK);
+            AT(_pa_emit(n.figure) == 0);
+            int32_t b = INT32_MIN;
+            AT(_panel_coord_bucket(n.panel, &b, NULL) && b == *out);
+        }
+    }
+    dvz_scene_destroy(n.scene);
+    return 0;
+}
+
+
+static int test_polar_aniso_bucket(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t sector = 0; sector < 2; sector++)
+    {
+        int32_t b11 = 0, b22 = 0, b44 = 0, b41 = 0, b14 = 0;
+        uint64_t builds = UINT64_MAX, builds_iso = UINT64_MAX;
+        AT(_pa_bucket_at((vec2){1, 1}, &b11, NULL, sector) == 0);
+        AT(_pa_bucket_at((vec2){2, 2}, &b22, &builds_iso, sector) == 0);
+        AT(_pa_bucket_at((vec2){4, 4}, &b44, NULL, sector) == 0);
+        AT(_pa_bucket_at((vec2){4, 1}, &b41, &builds, sector) == 0);
+        AT(_pa_bucket_at((vec2){1, 4}, &b14, NULL, sector) == 0);
+        log_info(
+            "polar %s bucket: zoom 1 -> %d, 2 -> %d, 4 -> %d, (4,1) -> %d, (1,4) -> %d; pan "
+            "rebuilds under (2,2) %" PRIu64 ", under (4,1) %" PRIu64,
+            sector ? "sector" : "circle", b11, b22, b44, b41, b14, builds_iso, builds);
+        AT(b22 == b11 + 1 && b44 == b11 + 2);
+        AT(b41 == b44 && b14 == b44);
+    }
+    return 0;
 }
 
 
@@ -3159,6 +3289,8 @@ int test_scene_polar_axes(TstSuite* suite)
     TST_CASE(test_polar_lit_fill_emits);
     TST_CASE(test_polar_unsupported_fragments);
     TST_CASE(test_polar_wgsl_variants);
+    TST_CASE(test_polar_aniso_bucket);
+    TST_CASE(test_polar_text_probe_wrapped);
     TST_CASE(test_polar_text_unclipped_route);
     TST_CASE(test_polar_fill_wedges);
     TST_CASE(test_polar_parity_samples);

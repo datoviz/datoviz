@@ -148,7 +148,7 @@ static bool _text_data_panel_pixels(
  * (1, 1) and (10, 10), which are valid on linear, log and symlog axes and distinct after f,
  * identify the affine map; any change to the bound domains, their scales, panzoom or layout alters
  * the probe. (Probing DATA 0 is undefined on a log axis.) Projected panels probe the outer radius
- * at two angles of the domain instead.
+ * at two angles of the domain instead, distinct modulo 2 pi.
  *
  * @param text text object (panel and placement domains)
  * @param out output: figure pixels of (1, 1) then (10, 10), then the signature halves
@@ -175,10 +175,15 @@ static bool _text_data_probe(const DvzText* text, double out[DVZ_TEXT_DATA_PROBE
         // log radius). The outer radius at two angles of the domain always projects: r_max lies
         // above r_origin, and distinct angles give distinct pixels; the signature covers the
         // scales and r_origin.
+        // Spans of 2 pi or more probe a quarter and a half turn from the start, so the two
+        // angles stay distinct modulo 2 pi (a span of 4 pi would put 0.25 and 0.75 of it on
+        // the same ray, PA10).
         const double span = dx.max - dx.min;
-        one[0] = dx.min + 0.25 * span;
+        const double two_pi = 6.283185307179586476925286766559;
+        const bool wraps = span >= two_pi;
+        one[0] = dx.min + (wraps ? 0.25 * two_pi : 0.25 * span);
         one[1] = dy.max;
-        ten[0] = dx.min + 0.75 * span;
+        ten[0] = dx.min + (wraps ? 0.5 * two_pi : 0.75 * span);
         ten[1] = dy.max;
     }
     const uint64_t signature =
