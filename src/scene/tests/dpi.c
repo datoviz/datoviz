@@ -417,7 +417,7 @@ static int test_scene_dpi_user_scale_marker_edge_width(TstContext* suite, const 
 
 
 /**
- * Verify user scale affects generated axis segment widths.
+ * Verify generated axis segment widths are stored once, without the user scale.
  *
  * @param suite the active test suite
  * @param item the active test item
@@ -481,9 +481,11 @@ static int test_scene_dpi_user_scale_axis_segment_width(TstContext* suite, const
     width_view = (DvzVisualDataView){0};
     AT(dvz_visual_data(axis->visual, "line_width", &width_view) == 0);
     AT(width_view.item_count == 2);
+    // The stored width stays in unscaled logical pixels: the path renderer applies the screen
+    // scale (device x user) once. Rendered widths are checked by scene/axes2/gpu_widths.
     const float thickness1 = ((const float*)width_view.data)[0];
-    AC(thickness1, style.spine_width * cfg.user_scale, 1e-6f);
-    AC(thickness1, 2.0f * thickness0, 1e-6f);
+    AC(thickness1, style.spine_width, 1e-6f);
+    AC(thickness1, thickness0, 1e-6f);
 
     dvz_scene_destroy(scene);
     return 0;

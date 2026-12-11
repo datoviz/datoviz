@@ -1278,6 +1278,105 @@ static int _ax2_sides_run(TstContext* suite, float device, const char* name)
 }
 
 
+/* Rendered widths at one row: the longest run of each color (≥ half coverage on black). */
+static void _ax2_row_runs(const Ax2Gpu* g, uint32_t row, uint32_t out[3], uint32_t* out_grid)
+{
+    out[0] = out[1] = out[2] = 0;
+    uint32_t run[3] = {0}, grid_run = 0;
+    *out_grid = 0;
+    for (uint32_t x = 0; x < g->fw; x++)
+    {
+        const uint8_t* p = &g->rgba[((size_t)row * g->fw + x) * 4];
+        for (uint32_t c = 0; c < 3; c++)
+        {
+            bool hit = p[c] >= 128 && p[(c + 1) % 3] < 64 && p[(c + 2) % 3] < 64;
+            run[c] = hit ? run[c] + 1 : 0;
+            out[c] = run[c] > out[c] ? run[c] : out[c];
+        }
+        // Gray grid: equal channels in [100, 200].
+        bool gray = p[0] >= 100 && p[0] <= 200 && abs((int)p[0] - (int)p[1]) < 8 &&
+                    abs((int)p[0] - (int)p[2]) < 8;
+        grid_run = gray ? grid_run + 1 : 0;
+        *out_grid = grid_run > *out_grid ? grid_run : *out_grid;
+    }
+}
+
+
+/* Guide stroke widths scale once with the user scale: a 3 px red spine, 3 px green twin spine
+ * and 2 px gray X grid render 3/3/2 px at scale 1, 6/6/4 px at user scale 2 and 12/12/8
+ * framebuffer px at device and user scale 2. */
+static int _ax2_widths_run(TstContext* suite, float device, float user, uint32_t out[4])
+{
+    Ax2Gpu g = {0};
+    g.scene = dvz_scene();
+    g.figure = dvz_figure(g.scene, AX2_W, AX2_H, 0);
+    g.panel = dvz_panel_full(g.figure);
+    AT(dvz_panel_set_background_color(g.panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+    // A solid panel background paints over 2D grids; a plot face keeps it below them.
+    AT(dvz_panel_set_plot_background_color(g.panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+    AT(_ax2_view(g.panel, 0.0) == 0);
+    DvzAxis* ax = dvz_panel_axis(g.panel, DVZ_DIM_X);
+    DvzAxis* ay = dvz_panel_axis(g.panel, DVZ_DIM_Y);
+    DvzAxis* twin = _ax2_twin(g.panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT);
+    AT(ax != NULL && ay != NULL && twin != NULL);
+    DvzAxisStyle sx = _ax2_colored_style(0, 0, 255), sy = _ax2_colored_style(255, 0, 0);
+    DvzAxisStyle st = _ax2_colored_style(0, 255, 0);
+    sx.show_grid = true;
+    sx.grid_width = 2.0f;
+    const uint8_t gray[4] = {150, 150, 150, 255};
+    memcpy(sx.grid_color, gray, 4);
+    sy.spine_width = st.spine_width = 3.0f;
+    DvzAxisStyle* all[3] = {&sx, &sy, &st};
+    for (uint32_t i = 0; i < 3; i++)
+        all[i]->show_major_ticks = all[i]->show_minor_ticks = all[i]->show_tick_labels = false;
+    AT(dvz_axis_set_style(ax, &sx) == DVZ_OK && dvz_axis_set_style(ay, &sy) == DVZ_OK);
+    AT(dvz_axis_set_style(twin, &st) == DVZ_OK);
+    AT(dvz_panel_set_domain_at(g.panel, DVZ_DIM_Y, 1, 0.0, 100.0) == DVZ_OK);
+    int ready = _ax2_gpu_open(suite, &g, device);
+    if (ready <= 0)
+    {
+        _ax2_gpu_free(&g);
+        return ready < 0 ? -1 : 1;
+    }
+    if (user != 1.0f)
+        AT(dvz_view_set_user_scale(g.view, user) == DVZ_OK);
+    char name[64] = {0};
+    dvz_snprintf(name, sizeof(name), "axes2_widths_d%g_u%g.png", (double)device, (double)user);
+    AT(_ax2_gpu_frame(&g, name) == 0);
+    uint32_t runs[3] = {0}, grid = 0;
+    _ax2_row_runs(&g, g.fh / 2, runs, &grid);
+    out[0] = runs[0];
+    out[1] = runs[1];
+    out[2] = grid;
+    log_info(
+        "axes2 widths device %g user %g: red spine %u, green twin spine %u, gray grid %u",
+        (double)device, (double)user, runs[0], runs[1], grid);
+    _ax2_gpu_free(&g);
+    return 0;
+}
+
+
+static int test_axes2_gpu_widths(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    // Spines are 3 px and the grid 2 px at scale 1; each scale multiplies them once, within one
+    // pixel of antialiasing.
+    const float scales[3][2] = {{1.0f, 1.0f}, {1.0f, 2.0f}, {2.0f, 2.0f}};
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        uint32_t w[4] = {0};
+        int r = _ax2_widths_run(suite, scales[i][0], scales[i][1], w);
+        AT(r >= 0);
+        if (r > 0)
+            return 0;
+        const int k = (int)lroundf(scales[i][0] * scales[i][1]);
+        AT(abs((int)w[0] - 3 * k) <= 1 && abs((int)w[1] - 3 * k) <= 1);
+        AT(abs((int)w[2] - 2 * k) <= 1);
+    }
+    return 0;
+}
+
+
 static int test_axes2_gpu_sides(TstContext* suite, const TstCase* item)
 {
     (void)item;
@@ -1309,9 +1408,11 @@ int test_scene_axes_twin(TstSuite* suite)
     TST_CASE(test_axes2_aligned_grid);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
     const char* gpu_names[] = {
-        "test_axes2_gpu_two_scales", "test_axes2_gpu_envelope", "test_axes2_gpu_sides"};
+        "test_axes2_gpu_two_scales", "test_axes2_gpu_envelope", "test_axes2_gpu_sides",
+        "test_axes2_gpu_widths"};
     TstFunction gpu_fns[] = {
-        test_axes2_gpu_two_scales, test_axes2_gpu_envelope, test_axes2_gpu_sides};
+        test_axes2_gpu_two_scales, test_axes2_gpu_envelope, test_axes2_gpu_sides,
+        test_axes2_gpu_widths};
     for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(gpu_fns); i++)
     {
         TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);

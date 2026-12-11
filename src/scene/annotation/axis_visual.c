@@ -275,6 +275,10 @@ typedef struct
     float (*positions)[3];
     uint8_t (*colors)[4];
     float* widths;
+    // Stored widths are divided by the user scale: guide widths are computed in user-scaled
+    // logical pixels (for snapping and spine geometry), and the path renderer scales stroke
+    // widths by the figure's screen scale (device x user) again.
+    float width_scale;
 } AxisLines;
 
 
@@ -283,13 +287,15 @@ typedef struct
  * Allocate the point arrays of one guide line batch.
  *
  * @param lines the batch
+ * @param user_scale the figure user scale, divided out of the stored widths
  * @return whether the arrays were allocated
  */
-static bool _axis_lines_alloc(AxisLines* lines)
+static bool _axis_lines_alloc(AxisLines* lines, float user_scale)
 {
     ANN(lines);
     const uint32_t max_points = 2 * DVZ_SCENE_MAX_AXIS_LINES;
     lines->count = 0;
+    lines->width_scale = 1.0f / _scene_scale_or_one(user_scale);
     lines->positions = (float(*)[3])dvz_calloc(max_points, sizeof(float[3]));
     lines->colors = (uint8_t(*)[4])dvz_calloc(max_points, sizeof(uint8_t[4]));
     lines->widths = (float*)dvz_calloc(max_points, sizeof(float));
@@ -345,7 +351,7 @@ static void _axis_lines_append(
         lines->positions[k][2] = z;
         for (uint32_t j = 0; j < 4; j++)
             lines->colors[k][j] = color[j];
-        lines->widths[k] = width_px;
+        lines->widths[k] = width_px * lines->width_scale;
     }
 }
 
@@ -755,10 +761,11 @@ void _axis_update_visual(DvzAxis* axis)
     AxisLines grid = {0};
     AxisLines minor_grid = {0};
     AxisLines marks[AXIS_MARK_ROLE_COUNT] = {{0}};
-    bool allocated = _axis_lines_alloc(&grid);
-    allocated = _axis_lines_alloc(&minor_grid) && allocated;
+    const float stroke_user_scale = _axis_user_scale(axis);
+    bool allocated = _axis_lines_alloc(&grid, stroke_user_scale);
+    allocated = _axis_lines_alloc(&minor_grid, stroke_user_scale) && allocated;
     for (uint32_t g = 0; g < AXIS_MARK_ROLE_COUNT; g++)
-        allocated = _axis_lines_alloc(&marks[g]) && allocated;
+        allocated = _axis_lines_alloc(&marks[g], stroke_user_scale) && allocated;
     uint32_t group[AXIS_MARK_ROLE_COUNT] = {0};
     uint32_t group_count = _axis_mark_groups(&axis->style, group);
     for (uint32_t g = 0; g < group_count; g++)
