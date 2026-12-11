@@ -1071,6 +1071,41 @@ static int test_axes2_secondary(TstContext* suite, const TstCase* item)
     AT(fabs(sec->measure_visible[0] - M_PI / 2) < 1e-9 && fabs(sec->measure_visible[1] - M_PI) < 1e-9);
     AT(_ax2_secondary_label_check(panel, sec, &ok) >= 3);
 
+    // Each recognised converter regenerates its ticks when the parent view zooms, and keeps them
+    // at their parent positions: 1/x away from 0, Celsius to Fahrenheit, day of year.
+    {
+        const DvzAxisConvertDesc convs[3] = {
+            _ax2_conv1(DVZ_AXIS_CONVERT_RECIPROCAL, 1.0, 0.0),
+            _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 1.8, 32.0),
+            _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 1.0, -366.0),
+        };
+        const double views[3][4] = {
+            {1.0, 5.0, 2.0, 2.5}, {0.0, 100.0, 20.0, 25.0}, {366.0, 731.0, 400.0, 430.0}};
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            DvzFigure* fi = dvz_figure(scene, AX2_W, AX2_H, 0);
+            DvzPanel* pi = _ax2_axes_panel(fi, NULL);
+            AT(pi != NULL && _ax2_view_x(pi, views[i][0], views[i][1]) == 0);
+            DvzAxis* si = _ax2_secondary(pi, DVZ_DIM_X, &convs[i]);
+            AT(si != NULL);
+            _ax2_layout(fi);
+            double before[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+            const uint32_t n = si->tick_count;
+            memcpy(before, si->ticks, n * sizeof(double));
+            AT(_ax2_secondary_label_check(pi, si, &convs[i]) >= 3);
+            AT(_ax2_view_x(pi, views[i][2], views[i][3]) == 0);
+            _ax2_layout(fi);
+            bool changed = si->tick_count != n;
+            for (uint32_t k = 0; !changed && k < n; k++)
+                changed = si->ticks[k] != before[k];
+            log_info(
+                "axes2 secondary converter %u: %u ticks, then %u after zoom", i, n,
+                si->tick_count);
+            AT(changed);
+            AT(_ax2_secondary_label_check(pi, si, &convs[i]) >= 3);
+        }
+    }
+
     // A panel without a 2D view maps the secondary through its parent's domain too.
     DvzFigure* f4 = dvz_figure(scene, AX2_W, AX2_H, 0);
     DvzPanel* p4 = dvz_panel_full(f4);
@@ -1830,6 +1865,79 @@ static int test_axes2_gpu_secondary(TstContext* suite, const TstCase* item)
 }
 
 
+/* Twin z-order (Matplotlib twin_axes_zorder): a large red marker on the twin domain and a small
+ * green marker on the primary domain at the same pixel. The attachment z layer decides which one
+ * paints on top, whatever domain each binds. Returns the center color channel (0 red, 1 green). */
+static int _ax2_zorder_run(
+    TstContext* suite, DvzPanelPaintOrder order, int32_t twin_z, uint32_t* out_center,
+    uint32_t* out_ring)
+{
+    Ax2Gpu g = {0};
+    g.scene = dvz_scene();
+    g.figure = dvz_figure(g.scene, AX2_W, AX2_H, 0);
+    g.panel = dvz_panel_full(g.figure);
+    AT(dvz_panel_set_paint_order(g.panel, order) == DVZ_OK);
+    AT(dvz_panel_set_background_color(g.panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+    AT(_ax2_view(g.panel, 0.0) == 0);
+    DvzAxis* twin = _ax2_twin(g.panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT);
+    AT(twin != NULL);
+    AT(dvz_panel_set_domain_at(g.panel, DVZ_DIM_Y, 1, 0.0, 100.0) == DVZ_OK);
+    // Primary (5, 5) and twin (5, 50) are the same pixel.
+    DvzVisual* green = _ax2_point(g.scene, 5.0, 5.0, dvz_color_rgba(0, 255, 0, 255));
+    DvzVisual* red = _ax2_point(g.scene, 5.0, 50.0, dvz_color_rgba(255, 0, 0, 255));
+    AT(green != NULL && red != NULL);
+    float big[1] = {40.0f};
+    AT(dvz_visual_set_data(red, "size", big, 1) == DVZ_OK);
+    // The twin fill is added first, as in Matplotlib where the twin axes is created later but
+    // ordered by zorder.
+    DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+    attach.domain_y = 1;
+    attach.z_layer = twin_z;
+    AT(dvz_panel_add_visual(g.panel, red, &attach) == DVZ_OK);
+    AT(dvz_panel_add_visual(g.panel, green, NULL) == DVZ_OK);
+    int ready = _ax2_gpu_open(suite, &g, 1.0f);
+    if (ready <= 0)
+    {
+        _ax2_gpu_free(&g);
+        return ready < 0 ? -1 : 1;
+    }
+    AT(_ax2_gpu_frame(&g, NULL) == 0);
+    double data[2] = {5.0, 5.0}, px[2] = {0};
+    AT(dvz_panel_data_to_position(g.panel, DVZ_PANEL_COORD_FIGURE_PX, data, px));
+    *out_center = _ax2_ink(&g, 1, px[0] - 2, px[1] - 2, px[0] + 2, px[1] + 2) > 0 ? 1u
+                  : _ax2_ink(&g, 0, px[0] - 2, px[1] - 2, px[0] + 2, px[1] + 2) > 0 ? 0u
+                                                                                    : 9u;
+    *out_ring = _ax2_ink(&g, 0, px[0] + 12, px[1] - 2, px[0] + 16, px[1] + 2);
+    _ax2_gpu_free(&g);
+    return 0;
+}
+
+
+static int test_axes2_gpu_zorder(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    const DvzPanelPaintOrder orders[2] = {DVZ_PANEL_PAINT_ORDER_PHASED, DVZ_PANEL_PAINT_ORDER_SOURCE};
+    const int32_t zs[2] = {-1, 1};
+    for (uint32_t o = 0; o < 2; o++)
+        for (uint32_t k = 0; k < 2; k++)
+        {
+            uint32_t center = 0, ring = 0;
+            int r = _ax2_zorder_run(suite, orders[o], zs[k], &center, &ring);
+            AT(r >= 0);
+            if (r > 0)
+                return 0;
+            log_info(
+                "axes2 zorder order %u twin z %d: center %u ring %u", (uint32_t)orders[o], zs[k],
+                center, ring);
+            // Below (z -1): the main marker covers the twin fill at the center. Above: the twin
+            // fill covers it. The twin ring shows either way.
+            AT(center == (zs[k] < 0 ? 1u : 0u));
+            AT(ring > 0);
+        }
+    return 0;
+}
+
+
 static int test_axes2_gpu_sides(TstContext* suite, const TstCase* item)
 {
     (void)item;
@@ -1865,10 +1973,10 @@ int test_scene_axes_twin(TstSuite* suite)
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
     const char* gpu_names[] = {
         "test_axes2_gpu_two_scales", "test_axes2_gpu_envelope", "test_axes2_gpu_sides",
-        "test_axes2_gpu_widths", "test_axes2_gpu_secondary"};
+        "test_axes2_gpu_widths", "test_axes2_gpu_secondary", "test_axes2_gpu_zorder"};
     TstFunction gpu_fns[] = {
         test_axes2_gpu_two_scales, test_axes2_gpu_envelope, test_axes2_gpu_sides,
-        test_axes2_gpu_widths, test_axes2_gpu_secondary};
+        test_axes2_gpu_widths, test_axes2_gpu_secondary, test_axes2_gpu_zorder};
     for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(gpu_fns); i++)
     {
         TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);
