@@ -1925,6 +1925,105 @@ static int test_scientific_queries_bank_mesh_coverage(TstContext* suite, const T
 
 
 /**
+ * Pick one data-space point at its drawn figure pixel and return the result.
+ *
+ * @param fx fixture
+ * @param data data position
+ * @param out query result
+ * @return 0 on success
+ */
+static int _sq_pick_data(SqFixture* fx, const double data[2], DvzQueryResult* out)
+{
+    double figure_px[2] = {0}, panel_px[2] = {0};
+    AT(dvz_panel_transform_point(
+        fx->panel, DVZ_PANEL_COORD_DATA, DVZ_PANEL_COORD_FIGURE_PX, data, figure_px));
+    AT(dvz_panel_transform_point(
+        fx->panel, DVZ_PANEL_COORD_FIGURE_PX, DVZ_PANEL_COORD_PANEL_PX, figure_px, panel_px));
+    return _sq_query_px(fx, panel_px[0], panel_px[1], DVZ_SCENE_TARGET_ITEM, out);
+}
+
+
+
+/**
+ * World item queries in a padded panel hit points at their drawn pixels, before and after a
+ * pan/zoom, and miss in the padding.
+ *
+ * Data-space visuals draw in the plot rectangle inside the padding; queries must map through the
+ * same attachment viewport (regression for panel-sized query frames).
+ *
+ * @param suite test context
+ * @param item test case
+ * @return 0 on success
+ */
+static int test_scientific_queries_padded_world_points(TstContext* suite, const TstCase* item)
+{
+    ANN(item);
+    SqFixture fx = {0};
+    fx.scene = dvz_scene();
+    ANN(fx.scene);
+    fx.figure = dvz_figure(fx.scene, 2 * SQ_SIZE, 2 * SQ_SIZE, 0);
+    ANN(fx.figure);
+    fx.panel = dvz_panel_full(fx.figure);
+    ANN(fx.panel);
+    fx.request_id = 1;
+    AT(dvz_panel_set_padding(
+           fx.panel,
+           &(DvzPanelReserve){
+               .left_px = 30.0f, .right_px = 7.0f, .top_px = 5.0f, .bottom_px = 22.0f}) == DVZ_OK);
+    AT(dvz_panel_set_domain(fx.panel, DVZ_DIM_X, 0.0, 10.0) == DVZ_OK);
+    AT(dvz_panel_set_domain(fx.panel, DVZ_DIM_Y, 0.0, 10.0) == DVZ_OK);
+
+    DvzVisual* point = dvz_point(fx.scene, 0);
+    ANN(point);
+    const vec3 positions[3] = {{2.0f, 3.0f, 0.0f}, {5.0f, 7.0f, 0.0f}, {8.0f, 4.0f, 0.0f}};
+    const DvzColor colors[3] = {{230, 40, 40, 255}, {40, 230, 40, 255}, {40, 40, 230, 255}};
+    const float sizes[3] = {12.0f, 12.0f, 12.0f};
+    AT(dvz_visual_set_data(point, "position", positions, 3) == 0);
+    AT(dvz_visual_set_data(point, "color", colors, 3) == 0);
+    AT(dvz_visual_set_data(point, "diameter_px", sizes, 3) == 0);
+    DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+    attach.coord_space = DVZ_VISUAL_COORD_DATA;
+    AT(dvz_panel_add_visual(fx.panel, point, &attach) == DVZ_OK);
+    dvz_visual_set_query_capabilities(point, DVZ_QUERY_CAPABILITY_ITEM);
+
+    fx.app = _test_scientific_app(suite, fx.scene);
+    if (fx.app == NULL)
+    {
+        dvz_scene_destroy(fx.scene);
+        return 0;
+    }
+    fx.view = dvz_view_offscreen(fx.app, fx.figure, 2 * SQ_SIZE, 2 * SQ_SIZE);
+    AT(fx.view != NULL);
+    AT(dvz_view_render_once(fx.view) == DVZ_CANVAS_FRAME_READY);
+
+    for (uint32_t zoom = 0; zoom < 2; zoom++)
+    {
+        if (zoom == 1)
+        {
+            AT(dvz_panel_set_domain(fx.panel, DVZ_DIM_X, 1.0, 9.0) == DVZ_OK);
+            AT(dvz_panel_set_domain(fx.panel, DVZ_DIM_Y, 1.5, 8.5) == DVZ_OK);
+            AT(dvz_view_render_once(fx.view) == DVZ_CANVAS_FRAME_READY);
+        }
+        for (uint32_t k = 0; k < 3; k++)
+        {
+            const double data[2] = {positions[k][0], positions[k][1]};
+            DvzQueryResult r = {0};
+            AT(_sq_pick_data(&fx, data, &r) == 0);
+            AT(r.status == DVZ_QUERY_STATUS_HIT && r.hit);
+            AT(r.item_id == k);
+        }
+        // Left padding, level with the first point: nothing is drawn there.
+        DvzQueryResult pad = {0};
+        AT(_sq_query_px(&fx, 10.0, 2 * SQ_SIZE / 2.0, DVZ_SCENE_TARGET_ITEM, &pad) == 0);
+        AT(!pad.hit);
+    }
+    _sq_close(&fx);
+    return 0;
+}
+
+
+
+/**
  * Check asymmetric projection against independent pixel/depth references in both draw orders.
  * @param suite test context
  * @param item test descriptor
@@ -2067,5 +2166,8 @@ void _test_scientific_queries_register(TstSuite* suite, const char* tags)
     _test_scientific_add_gpu_case(
         suite, "scientific_queries_bank_mesh_coverage", test_scientific_queries_bank_mesh_coverage,
         tags);
+    _test_scientific_add_gpu_case(
+        suite, "scientific_queries_padded_world_points",
+        test_scientific_queries_padded_world_points, tags);
 #endif
 }
