@@ -19,15 +19,17 @@ _Static_assert(DVZ_SC_OBJ_FONT == 6, "scene-call object code font");
 _Static_assert(DVZ_SC_OBJ_TEXT == 7, "scene-call object code text");
 _Static_assert(DVZ_SC_OBJ_VISUAL == 8, "scene-call object code visual");
 
-const uint8_t _dvz_sc_schema_digest[32] = {0x9c, 0x89, 0xb3, 0x08, 0x1e, 0x34, 0x9e, 0x3c, 0xa6, 0x25, 0xf2, 0xca, 0x27, 0xcc, 0xb6, 0xf0, 0x1b, 0xcb, 0x9e, 0x9b, 0x5c, 0x44, 0x35, 0xf6, 0x07, 0xa6, 0x03, 0x17, 0xf2, 0x4b, 0xe3, 0xdc};
+const uint8_t _dvz_sc_schema_digest[32] = {0xb4, 0xc2, 0x10, 0x3a, 0x55, 0x2b, 0xa8, 0x5e, 0x63, 0x36, 0xd4, 0x11, 0x77, 0x56, 0xb1, 0x8f, 0x06, 0xd6, 0xa7, 0xe2, 0x1e, 0x4e, 0xe6, 0xb6, 0xc7, 0x4f, 0xd9, 0xb0, 0x6b, 0x27, 0x7c, 0x1a};
 
 static const int64_t _sc_enum_DvzAlphaMode[] = {0, 1, 2, 3, 4};
+static const int64_t _sc_enum_DvzAxisMinorLocator[] = {0, 1};
 static const int64_t _sc_enum_DvzAxisScaleKind[] = {0, 1, 2};
 static const int64_t _sc_enum_DvzAxisScaleNonpositive[] = {0, 1};
 static const int64_t _sc_enum_DvzAxisTickDirection[] = {0, 1, 2};
 static const int64_t _sc_enum_DvzAxisTickLabelAnchor[] = {0, 1, 2};
 static const int64_t _sc_enum_DvzColorPipeline[] = {0, 1};
 static const int64_t _sc_enum_DvzControllerMode[] = {0, 1, 2, 3};
+static const int64_t _sc_enum_DvzCoordInterpolation[] = {0, 1};
 static const int64_t _sc_enum_DvzDim[] = {0, 1, 2};
 static const int64_t _sc_enum_DvzMaterialModel[] = {0, 1, 2, 3, 4};
 static const int64_t _sc_enum_DvzPanelPaintOrder[] = {0, 1};
@@ -417,7 +419,7 @@ static void _sc_default_DvzAxisTickPolicy(DvzAxisTickPolicy* out)
 static bool _sc_dec_fields_DvzAxisTickPolicy(DvzScReader* r, DvzAxisTickPolicy* out)
 {
     uint32_t count = 0;
-    if (!_sc_rd_struct_begin(r, 5u, &count, "DvzAxisTickPolicy")) return false;
+    if (!_sc_rd_struct_begin(r, 9u, &count, "DvzAxisTickPolicy")) return false;
     if (count > 0u)
     {
         {
@@ -454,18 +456,54 @@ static bool _sc_dec_fields_DvzAxisTickPolicy(DvzScReader* r, DvzAxisTickPolicy* 
             out->log_numticks = (uint32_t)v;
         }
     }
+    if (count > 5u)
+    {
+        {
+            int64_t v = 0;
+            if (!_sc_rd_enum(r, _sc_enum_DvzAxisMinorLocator, DVZ_SC_COUNT(_sc_enum_DvzAxisMinorLocator), &v, "DvzAxisTickPolicy.minor_locator")) return false;
+            out->minor_locator = (DvzAxisMinorLocator)v;
+        }
+    }
+    if (count > 6u)
+    {
+        {
+            uint64_t v = 0;
+            if (!_sc_rd_uint(r, 32, &v, "DvzAxisTickPolicy.minor_ndivs")) return false;
+            out->minor_ndivs = (uint32_t)v;
+        }
+    }
+    if (count > 7u)
+    {
+        {
+            uint64_t v = 0;
+            if (!_sc_rd_uint(r, 32, &v, "DvzAxisTickPolicy.minor_sub_count")) return false;
+            out->minor_sub_count = (uint32_t)v;
+        }
+    }
+    if (count > 8u)
+    {
+        for (uint32_t i = 0; i < 16u; i++)
+        {
+            if (!_sc_rd_f64(r, &out->minor_subs[i], "DvzAxisTickPolicy.minor_subs")) return false;
+        }
+    }
     out->struct_size = sizeof(DvzAxisTickPolicy);
     return true;
 }
 
 static void _sc_enc_fields_DvzAxisTickPolicy(DvzScWriter* w, const DvzAxisTickPolicy* in)
 {
-    _sc_wr_u64(w, 5u);
+    _sc_wr_u64(w, 9u);
     _sc_wr_u64(w, (uint64_t)(in->flags));
     _sc_wr_u64(w, (uint64_t)(in->target_count));
     _sc_wr_f32(w, in->min_pixel_spacing);
     _sc_wr_u64(w, (uint64_t)(in->minor_per_interval));
     _sc_wr_u64(w, (uint64_t)(in->log_numticks));
+    _sc_wr_i64(w, (int64_t)(in->minor_locator));
+    _sc_wr_u64(w, (uint64_t)(in->minor_ndivs));
+    _sc_wr_u64(w, (uint64_t)(in->minor_sub_count));
+    for (uint32_t i = 0; i < 16u; i++)
+        _sc_wr_f64(w, in->minor_subs[i]);
 }
 
 static void _sc_default_DvzColor(DvzColor* out)
@@ -1394,7 +1432,7 @@ static void _sc_default_DvzVisualAttachDesc(DvzVisualAttachDesc* out)
 static bool _sc_dec_fields_DvzVisualAttachDesc(DvzScReader* r, DvzVisualAttachDesc* out)
 {
     uint32_t count = 0;
-    if (!_sc_rd_struct_begin(r, 6u, &count, "DvzVisualAttachDesc")) return false;
+    if (!_sc_rd_struct_begin(r, 9u, &count, "DvzVisualAttachDesc")) return false;
     if (count > 0u)
     {
         {
@@ -1443,19 +1481,46 @@ static bool _sc_dec_fields_DvzVisualAttachDesc(DvzScReader* r, DvzVisualAttachDe
             out->viewport_rect = (DvzVisualViewportRect)v;
         }
     }
+    if (count > 6u)
+    {
+        {
+            uint64_t v = 0;
+            if (!_sc_rd_uint(r, 32, &v, "DvzVisualAttachDesc.domain_x")) return false;
+            out->domain_x = (uint32_t)v;
+        }
+    }
+    if (count > 7u)
+    {
+        {
+            uint64_t v = 0;
+            if (!_sc_rd_uint(r, 32, &v, "DvzVisualAttachDesc.domain_y")) return false;
+            out->domain_y = (uint32_t)v;
+        }
+    }
+    if (count > 8u)
+    {
+        {
+            int64_t v = 0;
+            if (!_sc_rd_enum(r, _sc_enum_DvzCoordInterpolation, DVZ_SC_COUNT(_sc_enum_DvzCoordInterpolation), &v, "DvzVisualAttachDesc.interpolation")) return false;
+            out->interpolation = (DvzCoordInterpolation)v;
+        }
+    }
     out->struct_size = sizeof(DvzVisualAttachDesc);
     return true;
 }
 
 static void _sc_enc_fields_DvzVisualAttachDesc(DvzScWriter* w, const DvzVisualAttachDesc* in)
 {
-    _sc_wr_u64(w, 6u);
+    _sc_wr_u64(w, 9u);
     _sc_wr_u64(w, (uint64_t)(in->flags));
     _sc_wr_i64(w, (int64_t)(in->z_layer));
     _sc_wr_i64(w, (int64_t)(in->controller_mode));
     _sc_wr_i64(w, (int64_t)(in->coord_space));
     _sc_wr_i64(w, (int64_t)(in->clip_rect));
     _sc_wr_i64(w, (int64_t)(in->viewport_rect));
+    _sc_wr_u64(w, (uint64_t)(in->domain_x));
+    _sc_wr_u64(w, (uint64_t)(in->domain_y));
+    _sc_wr_i64(w, (int64_t)(in->interpolation));
 }
 
 static bool _sc_call_dvz_scene(DvzScReader* r)
