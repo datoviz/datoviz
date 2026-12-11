@@ -58,6 +58,7 @@ int test_scene(TstSuite* suite)
     test_scene_log_paint(suite);
     test_scene_app(suite);
     test_scene_panel_diagnostics(suite);
+    test_scene_scene_calls(suite);
 
     return 0;
 }

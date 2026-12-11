@@ -3,6 +3,7 @@
 # -------------------------------------------------------------------------------------------------
 
 file(GLOB SCENE_SRC "${CMAKE_CURRENT_SOURCE_DIR}/*.c*")
+file(GLOB SCENE_CALLS_SRC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/calls/*.c*")
 file(GLOB SCENE_QUERY_SRC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/query/*.c*")
 file(GLOB SCENE_SHADER_SRC "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.c*")
 file(GLOB SCENE_VISUAL_SRC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/visuals/*.c*")
@@ -47,6 +48,7 @@ add_custom_target(datoviz_text_default_msdf_atlas
 list(
     APPEND
     SCENE_SRC
+    ${SCENE_CALLS_SRC}
     ${SCENE_QUERY_SRC}
     ${SCENE_SHADER_SRC}
     ${SCENE_VISUAL_SRC}
@@ -119,6 +121,7 @@ target_include_directories(datoviz_scene
     ${PROJECT_SOURCE_DIR}/external/volk
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/annotation
+    ${CMAKE_CURRENT_SOURCE_DIR}/calls
     ${CMAKE_CURRENT_SOURCE_DIR}/color
     ${CMAKE_CURRENT_SOURCE_DIR}/core
     ${CMAKE_CURRENT_SOURCE_DIR}/domain

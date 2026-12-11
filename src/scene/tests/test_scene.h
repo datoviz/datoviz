@@ -39,6 +39,7 @@ int test_scene_navigation_pan(TstSuite* suite);
 int test_scene_frame_demand(TstSuite* suite);
 
 int test_scene_panel_diagnostics(TstSuite* suite);
+int test_scene_scene_calls(TstSuite* suite);
 
 int test_figure_frame_demand_panzoom(TstContext* suite, const TstCase* item);
 
