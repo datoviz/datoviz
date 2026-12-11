@@ -210,3 +210,7 @@ void _panel_scale_domain(
  * @return false for a non-positive endpoint on a log axis
  */
 bool _panel_scale_domain_valid(const DvzPanel* panel, DvzDim dim, double min, double max);
+
+bool _axis_scale_link_compatible(
+    DvzScene* scene, const DvzController* source, const DvzController* target,
+    uint32_t components);

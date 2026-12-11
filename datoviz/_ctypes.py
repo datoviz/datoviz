@@ -12936,6 +12936,10 @@ else:
  * controller in the same scene. The first supported link mode is one-way propagation between
  * controllers of the same family.
  *
+ * A link group shares one axis scale per linked dimension. Linking two panels whose axis scales
+ * differ on a dimension the link shares (pan, zoom, or that dimension's extent) is refused;
+ * set the same scale on both panels first.
+ *
  * @param scene the scene
  * @param source the source controller
  * @param target the target controller

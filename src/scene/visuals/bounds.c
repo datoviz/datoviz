@@ -19,6 +19,7 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <vulkan/vulkan_core.h>
 
@@ -31,6 +32,7 @@
 #include "core/axis_scale_internal.h"
 #include "core/generated_visual_policy.h"
 #include "core/scene_notify_internal.h"
+#include "scene_emit/scale_build.h"
 #include "_visual_internal.h"
 #include "bounds_internal.h"
 #include "registry/registry.h"
@@ -488,6 +490,64 @@ static void _bounds_include_screen_point(
 
 
 /**
+ * Return whether a panel dimension uses a log scale.
+ *
+ * @param panel the panel
+ * @param dim the dimension
+ * @return whether the dimension is LOG
+ */
+static bool _bounds_dim_log(const DvzPanel* panel, DvzDim dim)
+{
+    const DvzAxisScaleDesc* scale = _panel_axis_scale(panel, dim);
+    return scale != NULL && scale->kind == DVZ_AXIS_SCALE_LOG;
+}
+
+
+/**
+ * Return the smallest positive finite coordinate of a visual's retained positions.
+ *
+ * This is Matplotlib's `minpos`: log autoscaling replaces a nonpositive minimum by it. The
+ * coordinates are taken after the local transform, like the visual bounds.
+ *
+ * @param visual the visual
+ * @param dim 0 for x, 1 for y
+ * @param out the smallest positive coordinate
+ * @return whether a positive finite coordinate exists in retained CPU positions
+ */
+static bool _bounds_log_minpos(const DvzVisual* visual, uint32_t dim, double* out)
+{
+    const DvzAxisScaleDesc identity[2] = {dvz_axis_scale_desc(), dvz_axis_scale_desc()};
+    double best = INFINITY;
+    for (uint32_t ai = 0; ai < visual->attr_count; ai++)
+    {
+        const DvzVisualAttr* attr = &visual->attrs[ai];
+        if (strcmp(attr->name, "position") != 0 && strcmp(attr->name, "position_start") != 0 &&
+            strcmp(attr->name, "position_end") != 0)
+            continue;
+        if (attr->buffer != NULL || attr->data == NULL || attr->item_count == 0)
+            continue;
+        uint32_t components = attr->item_size / (uint32_t)sizeof(float);
+        if (components != 2 && components != 3)
+            continue;
+        float* rows = (float*)dvz_calloc(attr->item_count * components, sizeof(float));
+        if (rows == NULL)
+            return false;
+        _scaled_build_apply(
+            visual, identity, (const float*)attr->data, rows, attr->item_count, components);
+        for (uint64_t i = 0; i < attr->item_count; i++)
+        {
+            double v = rows[components * i + dim];
+            if (v > 0.0 && isfinite(v) && v < best)
+                best = v;
+        }
+        dvz_free(rows);
+    }
+    *out = best;
+    return isfinite(best);
+}
+
+
+/**
  * Project a visual-space AABB to panel screen pixels.
  *
  * @param panel the panel
@@ -496,21 +556,6 @@ static void _bounds_include_screen_point(
  * @param out output screen bounds
  * @return whether bounds were produced
  */
-/**
- * Return whether a value is outside the domain of a log panel dimension.
- *
- * @param panel the panel
- * @param dim the dimension
- * @param value DATA value
- * @return whether the dimension is LOG and the value is not positive
- */
-static bool _bounds_log_nonpositive(const DvzPanel* panel, DvzDim dim, double value)
-{
-    const DvzAxisScaleDesc* scale = _panel_axis_scale(panel, dim);
-    return scale != NULL && scale->kind == DVZ_AXIS_SCALE_LOG && !(value > 0.0);
-}
-
-
 static bool _bounds_project_screen(
     const DvzPanel* panel, const DvzPanelAttach* attach, const DvzBounds* visual_bounds,
     DvzBounds* out)
@@ -545,22 +590,36 @@ static bool _bounds_project_screen(
         }
     }
 
+    // Like Matplotlib's log autoscaling, a nonpositive minimum on a log dimension is replaced by
+    // the smallest positive coordinate (minpos), so the CLIP sentinel never extends the bounds
+    // and the positive geometry stays inside them.
+    double lo[2] = {visual_bounds->min[0], visual_bounds->min[1]};
+    double hi[2] = {visual_bounds->max[0], visual_bounds->max[1]};
+    if (scaled)
+    {
+        const DvzDim dims[2] = {DVZ_DIM_X, DVZ_DIM_Y};
+        for (uint32_t d = 0; d < 2; d++)
+        {
+            if (!_bounds_dim_log(panel, dims[d]) || lo[d] > 0.0)
+                continue;
+            double minpos = 0.0;
+            if (!(hi[d] > 0.0) || !_bounds_log_minpos(attach->visual, d, &minpos))
+                return false;
+            lo[d] = fmin(minpos, hi[d]);
+        }
+    }
+
     for (uint32_t x = 0; x < 2; x++)
     {
         for (uint32_t y = 0; y < 2; y++)
         {
             for (uint32_t z = 0; z < 2; z++)
             {
-                double px = x == 0 ? visual_bounds->min[0] : visual_bounds->max[0];
-                double py = y == 0 ? visual_bounds->min[1] : visual_bounds->max[1];
+                double px = x == 0 ? lo[0] : hi[0];
+                double py = y == 0 ? lo[1] : hi[1];
                 double pz = z == 0 ? visual_bounds->min[2] : visual_bounds->max[2];
                 if (scaled)
                 {
-                    // Like Matplotlib's log autoscaling, nonpositive values do not extend log
-                    // bounds, even when the CLIP policy draws them far away.
-                    if (_bounds_log_nonpositive(panel, DVZ_DIM_X, px) ||
-                        _bounds_log_nonpositive(panel, DVZ_DIM_Y, py))
-                        continue;
                     px = _panel_scale_forward(panel, DVZ_DIM_X, px);
                     py = _panel_scale_forward(panel, DVZ_DIM_Y, py);
                     if (!isfinite(px) || !isfinite(py))

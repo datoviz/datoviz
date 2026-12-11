@@ -854,9 +854,20 @@ void _axis_compute_symlog_ticks(
                     values, &count, DVZ_SCENE_MAX_AXIS_TICKS, pow(base, c_lo + i * stride));
         }
     }
+    // Keep ticks within 1e-10 of the view in scaled space, like Matplotlib's
+    // _interval_contained_close: the visible range comes back through the view and the symlog
+    // inverse, so an edge decade such as 1000 can arrive as 999.999999999999.
+    const double fmin_s = _axis_scale_forward(scale, vmin);
+    const double fmax_s = _axis_scale_forward(scale, vmax);
+    const double tolerance = 1e-10 * fmax(fabs(fmax_s - fmin_s), 1e-300);
     for (uint32_t i = 0; i < count; i++)
-        if (isfinite(values[i]) && values[i] >= vmin && values[i] <= vmax)
+    {
+        if (!isfinite(values[i]))
+            continue;
+        const double f = _axis_scale_forward(scale, values[i]);
+        if (f >= fmin_s - tolerance && f <= fmax_s + tolerance)
             _axis_tick_push(axis->ticks, &axis->tick_count, DVZ_SCENE_MAX_AXIS_TICKS, values[i]);
+    }
 }
 
 

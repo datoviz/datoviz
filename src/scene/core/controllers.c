@@ -26,6 +26,7 @@
 #include "_scene.h"
 #include "frame_demand_internal.h"
 #include "pan_anchor_internal.h"
+#include "core/axis_scale_internal.h"
 #include "core/scene_notify_internal.h"
 #include "datoviz/scene.h"
 #include "interaction/internal.h"
@@ -1486,6 +1487,8 @@ DvzControllerLink* dvz_controller_link(
     if (source->scene != scene || target->scene != scene)
         return NULL;
     if (!_scene_controller_link_components_valid(source, target, components))
+        return NULL;
+    if (!_axis_scale_link_compatible(scene, source, target, components))
         return NULL;
     if ((components & DVZ_CONTROLLER_LINK_PAN) && source->arcball != NULL &&
         target->arcball != NULL &&

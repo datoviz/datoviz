@@ -540,6 +540,51 @@ static bool _axis_scale_link_shares_dim(const DvzControllerLink* link, DvzDim di
 
 
 /**
+ * Return whether two controllers can be linked without mixing axis scales.
+ *
+ * A link group owns one scale per shared dimension: dvz_panel_set_scale() applies to every
+ * linked panel, and pan or zoom propagates in scaled space. Linking panels whose scales differ
+ * on a shared dimension is refused; controllers not attached to a panel are not checked.
+ *
+ * @param scene the scene
+ * @param source the source controller
+ * @param target the target controller
+ * @param components the link components
+ * @return whether the panels agree on every shared dimension
+ */
+bool _axis_scale_link_compatible(
+    DvzScene* scene, const DvzController* source, const DvzController* target,
+    uint32_t components)
+{
+    ANN(scene);
+    DvzPanel* a = _axis_scale_controller_panel(scene, source);
+    DvzPanel* b = _axis_scale_controller_panel(scene, target);
+    if (a == NULL || b == NULL || a == b)
+        return true;
+    const DvzControllerLink probe = {.components = components, .active = true};
+    const DvzAxisScaleDesc linear = dvz_axis_scale_desc();
+    const DvzDim dims[2] = {DVZ_DIM_X, DVZ_DIM_Y};
+    for (uint32_t d = 0; d < 2; d++)
+    {
+        if (!_axis_scale_link_shares_dim(&probe, dims[d]))
+            continue;
+        const DvzAxisScaleDesc* sa = _panel_axis_scale(a, dims[d]);
+        const DvzAxisScaleDesc* sb = _panel_axis_scale(b, dims[d]);
+        if (!_axis_scale_equal(sa != NULL ? sa : &linear, sb != NULL ? sb : &linear))
+        {
+            log_error(
+                "controller link refused: the linked panels have different %s axis scales; set "
+                "the same scale on both panels first",
+                d == 0 ? "x" : "y");
+            return false;
+        }
+    }
+    return true;
+}
+
+
+
+/**
  * Collect the panels sharing one dimension with a panel through controller links.
  *
  * @param panel the starting panel

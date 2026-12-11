@@ -219,10 +219,10 @@ static void _axis_format_tick_label(
         axis->panel != NULL ? _panel_axis_scale(axis->panel, axis->dim) : NULL;
     if (scale != NULL && value != 0.0 && isfinite(value))
     {
-        // Log majors are decades; symlog majors are 0 and signed decades (simple linear-range
-        // ticks fall back to numbers).
+        // Decades get the superscript label of GSP log_tick_label; any other value, such as
+        // an explicit tick at 2 or 50, is a plain number like GSP's explicit tick labels.
         double e = log(fabs(value)) / log(scale->base);
-        if (scale->kind == DVZ_AXIS_SCALE_LOG || fabs(e - round(e)) < 1e-9)
+        if (fabs(e - round(e)) < 1e-9)
         {
             _axis_format_log_label(value, scale->base, out, out_size);
             return;
