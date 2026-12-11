@@ -324,7 +324,9 @@ static int test_coord_attach_abi(TstContext* suite, const TstCase* item)
 }
 
 
-/* A-3: a second attachment of one visual on one panel must bind the same domains. */
+/* A-3: a second attachment of one visual on one panel must bind the same domains. Composites
+ * follow the same rule: an identical re-add is a no-op, another binding is refused before any
+ * role is attached. */
 static int test_coord_binding_conflict(TstContext* suite, const TstCase* item)
 {
     (void)item;
@@ -346,6 +348,39 @@ static int test_coord_binding_conflict(TstContext* suite, const TstCase* item)
     AT(a->visual_count == 2);
     // Another panel has its own binding.
     AT(dvz_panel_add_visual(b, v, &data) == DVZ_OK);
+
+    // Composite roles: first add, identical re-add (no-op), conflicting re-add (refused).
+    const dvec2 square[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    DvzPolygon* polygon = dvz_polygon(scene, 0);
+    AT(polygon != NULL);
+    AT(dvz_polygon_set_geometry(
+           polygon, &(DvzPolygonDesc){DVZ_STRUCT_INIT_FIELDS(DvzPolygonDesc),
+                        .outer = {.xy = square, .count = 4}}) == DVZ_OK);
+    DvzComposite* composite = dvz_polygon_composite(polygon, 0);
+    AT(composite != NULL);
+    const uint32_t base = a->visual_count;
+    AT(dvz_panel_add_composite(a, composite, NULL) == DVZ_OK);
+    const uint32_t added = a->visual_count;
+    AT(added > base);
+    DvzPanelAttach snapshot[DVZ_SCENE_MAX_VISUALS];
+    memcpy(snapshot, a->visuals, added * sizeof(DvzPanelAttach));
+    AT(dvz_panel_add_composite(a, composite, NULL) == DVZ_OK);
+    AT(a->visual_count == added);
+    DvzVisualAttachDesc same = dvz_visual_attach_desc();
+    same.z_layer = 4; /* placement options do not change the binding */
+    AT(dvz_panel_add_composite(a, composite, &same) == DVZ_OK);
+    AT(a->visual_count == added);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_add_composite(a, composite, &data) != DVZ_OK);
+    AT(a->visual_count == added);
+    AT(memcmp(snapshot, a->visuals, added * sizeof(DvzPanelAttach)) == 0);
+    // A composite with one role already on a panel and the others missing is refused as a
+    // whole: no missing role is attached.
+    DvzPanel* c = dvz_panel(figure, &(DvzPanelDesc){0, 0, 1, 1});
+    AT(c != NULL);
+    AT(dvz_panel_add_visual(c, a->visuals[base].visual, NULL) == DVZ_OK);
+    AT(added - base >= 2);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_add_composite(c, composite, &data) != DVZ_OK);
+    AT(c->visual_count == 1);
     dvz_scene_destroy(scene);
     return 0;
 }

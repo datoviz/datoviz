@@ -136,6 +136,30 @@ static DvzCompositeVisual* _composite_visual_slot(DvzComposite* composite, const
 
 
 /**
+ * Return the first attachment of a visual on one panel.
+ *
+ * A-3 keeps one coordinate binding per visual and panel, so the first attachment carries it.
+ *
+ * @param panel the panel
+ * @param visual the visual
+ * @return the attachment, or NULL when the visual is not attached
+ */
+static const DvzPanelAttach* _panel_find_visual(const DvzPanel* panel, const DvzVisual* visual)
+{
+    if (panel == NULL || visual == NULL)
+        return NULL;
+
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+    {
+        if (panel->visuals[i].visual == visual)
+            return &panel->visuals[i];
+    }
+    return NULL;
+}
+
+
+
+/**
  * Return whether one panel already contains a visual.
  *
  * @param panel the panel
@@ -144,15 +168,7 @@ static DvzCompositeVisual* _composite_visual_slot(DvzComposite* composite, const
  */
 static bool _panel_has_visual(const DvzPanel* panel, const DvzVisual* visual)
 {
-    if (panel == NULL || visual == NULL)
-        return false;
-
-    for (uint32_t i = 0; i < panel->visual_count; i++)
-    {
-        if (panel->visuals[i].visual == visual)
-            return true;
-    }
-    return false;
+    return _panel_find_visual(panel, visual) != NULL;
 }
 
 
@@ -1043,8 +1059,23 @@ DvzResult dvz_panel_add_composite(
         DvzVisual* visual = composite->visuals[i].visual;
         if (visual == NULL || visual->scene != composite->scene)
             return -1;
-        if (!_panel_has_visual(panel, visual))
+        const DvzPanelAttach* existing = _panel_find_visual(panel, visual);
+        if (existing == NULL)
+        {
             missing_count++;
+            continue;
+        }
+        // A-3: a role already on this panel keeps its binding. An identical re-add is a no-op;
+        // another domain or interpolation is refused before any role is attached.
+        if (existing->domain_x != resolved.domain_x || existing->domain_y != resolved.domain_y ||
+            existing->interpolation != resolved.interpolation)
+        {
+            log_error(
+                "attach.domain_conflict: composite role %u (visual %" PRIu64 ") is already "
+                "attached to this panel with another coordinate binding",
+                i, visual->id);
+            return -1;
+        }
     }
     if (missing_count > DVZ_SCENE_MAX_VISUALS - panel->visual_count)
         return -1;
