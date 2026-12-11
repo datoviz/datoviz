@@ -4999,6 +4999,9 @@ static float _app_body_edge(const vec2 a, const vec2 b, float wa, float wb, floa
 
 
 
+// Half width of the line antialiasing ramp, DVZ_STROKE_AA_HALF in stroke.glsl/stroke.wgsl.
+#define APP_STROKE_AA_HALF 0.5f
+
 /**
  * Antialiased coverage of an edge distance, as dvz_stroke_alpha() defines it.
  *
@@ -5007,7 +5010,7 @@ static float _app_body_edge(const vec2 a, const vec2 b, float wa, float wb, floa
  */
 static float _app_edge_coverage(float edge)
 {
-    float t = fminf(fmaxf(0.5f * (edge + 1.0f), 0.0f), 1.0f);
+    float t = fminf(fmaxf((edge + APP_STROKE_AA_HALF) / (2.0f * APP_STROKE_AA_HALF), 0.0f), 1.0f);
     return 1.0f - t * t * (3.0f - 2.0f * t);
 }
 
@@ -5093,7 +5096,7 @@ int test_app_offscreen_path_tapered_join_keeps_coverage(TstContext* suite, const
                 AT((float)value + 6.0f >= ideal);
                 if (value > 8)
                 {
-                    const bool body = edge < 1.0f;
+                    const bool body = edge < APP_STROKE_AA_HALF;
                     const bool join = hypotf(cx - q[1][0], cy - q[1][1]) <= envelope;
                     AT(body || join);
                 }
@@ -6302,12 +6305,15 @@ static int _app_add_depth_path(
 /**
  * Discard the near wide fringe by ownership so the far narrow stroke wins the depth test.
  *
- * Same projected geometry as case 1 of test_app_offscreen_path_far_joint_bodies_share_ownership
- * (screen A = (1000, 129), J = (-9000, 129), J, B = (1000, 151.5), widths 40, 40, 4, 4, miter
- * limit 2000, butt caps, 256 px view, opaque), but at distinct depths. An orthographic camera at
+ * Geometry of case 1 of test_app_offscreen_path_far_joint_bodies_share_ownership shifted down a
+ * quarter pixel (screen A = (1000, 129.25), J = (-9000, 129.25), J, B = (1000, 151.5), widths 40,
+ * 40, 4, 4, miter limit 2000, butt caps, 256 px view, opaque), but at distinct depths. The shift
+ * puts the wide body's fringe row inside the one-pixel antialiasing ramp: unshifted, every fringe
+ * pixel centre lies exactly half a pixel outside the edge, with zero coverage, and the near
+ * fringe would be discarded without any ownership test. An orthographic camera at
  * z = 3 looking at the origin, height 2, maps world xy to NDC unchanged; A sits at z = 1 (near),
  * both joint rows at z = 0 and B at z = -1 (far), so the duplicate joint rows stay identical. At
- * pixel (128.5, 149.5) the wide segment is near with only a fringe (edge 0.5, coverage 0.15625)
+ * pixel (128.5, 149.5) the wide segment is near with only a fringe (edge 0.25, coverage 0.15625)
  * and the narrow segment is far with full coverage. The fringe would write its nearer depth and
  * hide the narrow stroke; ownership must discard it so the narrow stroke shows full red.
  *
@@ -6333,8 +6339,8 @@ int test_app_offscreen_path_far_joint_depth_ownership(TstContext* suite, const T
     TST_SCENE_APP_REQUIRE_VKLITE(suite);
 
     const uint32_t size = 256;
-    const double a[2] = {1000.0, 129.0};
-    const double j[2] = {-9000.0, 129.0};
+    const double a[2] = {1000.0, 129.25};
+    const double j[2] = {-9000.0, 129.25};
     const double b[2] = {1000.0, 151.5};
     const double probe[2] = {128.5, 149.5};
     // Camera-space depth (distance from the eye) of each row and the orthographic clip planes.
@@ -6453,7 +6459,9 @@ int test_app_offscreen_path_far_joint_depth_ownership(TstContext* suite, const T
     // The probe is a fringe of the wide body and inside the narrow body.
     const double e_wide_probe = _app_far_body_edge(a, j, 40.0, probe[0], probe[1]);
     const double e_narrow_probe = _app_far_body_edge(j, b, 4.0, probe[0], probe[1]);
-    AT(e_wide_probe > 0.0 && e_wide_probe < 1.0);
+    // A genuine fringe: partial coverage, strictly inside the antialiasing ramp.
+    AT(e_wide_probe > 0.0 && e_wide_probe < APP_STROKE_AA_HALF);
+    AT(_app_edge_coverage((float)e_wide_probe) > 0.1f);
     AT(e_narrow_probe <= -1.5);
 
     uint32_t deep = 0, dark = 0;
@@ -6520,7 +6528,7 @@ int test_app_offscreen_path_far_joint_depth_ownership(TstContext* suite, const T
         ANN(control.rgba);
         AT(control.width == size && control.height == size);
         const uint8_t occluded = _pixel_at(control.rgba, size, size, 128, 149)[0];
-        // Beside the probe, below the wide fringe (wide edge 1.5), the narrow stroke shows.
+        // Beside the probe, below the wide fringe (wide edge 1.25), the narrow stroke shows.
         const uint8_t visible = _pixel_at(control.rgba, size, size, 128, 150)[0];
         log_info("depth control probe red %u, unoccluded neighbour red %u", occluded, visible);
         AT(_app_far_body_edge(a, j, 40.0, 128.5, 150.5) >= 1.0);

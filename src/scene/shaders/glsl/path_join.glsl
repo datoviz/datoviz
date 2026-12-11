@@ -24,7 +24,7 @@
 // the exact pixel centre.
 //
 // Coverage is an edge distance: negative inside the stroke, alpha
-// 1 - smoothstep(-1, 1, distance), as dvz_stroke_alpha(). A segment is the
+// 1 - smoothstep(-DVZ_STROKE_AA_HALF, DVZ_STROKE_AA_HALF, distance), as dvz_stroke_alpha(). A segment is the
 // union of its body (screen-space linear width between its endpoint widths)
 // and one piece per end: an authored cap, nothing at a frustum cut, or its half
 // of the join. The bisector splits the join shape into two halves, so every
@@ -473,6 +473,6 @@ float dvz_path_coverage(
         pixel, points01, points23, nears, widths, nextWidths, ends, params, ownedAway);
     if (ownedAway)
         return -1.0;
-    return 1.0 - smoothstep(-1.0, 1.0, edge);
+    return 1.0 - smoothstep(-DVZ_STROKE_AA_HALF, DVZ_STROKE_AA_HALF, edge);
 }
 #endif

@@ -301,7 +301,7 @@ Status (`dvz_panel_path_line_status()`) is per (panel, visual) attachment and is
 
 Status: normative and implemented for the stroked lane on GLSL/Vulkan and WGSL/WebGPU.
 
-`dvz_path_set_dash(visual, &dash)` sets one `DvzStrokeDash` for the whole visual. `dvz_stroke_dash()` returns the solid default; `NULL` or `count = 0` restores a solid stroke. Axis guides use the same record through `DvzAxisStyle` (see [Guides use the path dash](#guides-use-the-path-dash)).
+`dvz_path_set_dash(visual, &dash)` sets one `DvzStrokeDash` for the whole visual. `dvz_stroke_dash()` returns the solid default, and `NULL` or `count = 0` makes the stroke solid again. Axis guides use the same record through `DvzAxisStyle` (see [Guides use the path dash](#guides-use-the-path-dash)).
 
 | Field | Meaning |
 |---|---|
@@ -312,7 +312,7 @@ Status: normative and implemented for the stroked lane on GLSL/Vulkan and WGSL/W
 
 Rules:
 
-- Lengths are logical pixels, scaled to physical pixels like `stroke_width_px`. Pan, zoom, resize and DPI changes never change dash lengths on screen.
+- Lengths are logical pixels, scaled to physical pixels like `stroke_width_px`. Dash lengths on screen do not change with pan, zoom, resize or DPI.
 - At screen arc length `s`, measured in physical pixels from the start of the finite run in the attachment's current view, the stroke is on when `(s + offset) mod period` lies in a half-open on interval `[P_2k, P_2k+1)`.
 - The pattern restarts at every subpath start and every finite run start. It continues across vertices and joins, and never restarts at clip edges, viewport edges or buffer boundaries. A closed ring starts at its first vertex and does not wrap.
 - A join is drawn when its vertex lies inside an on interval. A dash cap within half a width of a vertex continues along the next segment.
@@ -323,7 +323,7 @@ Rules:
 
 GPU arc length:
 
-- Per attachment and per view, three compute passes project the stroke segments with the draw's MVP and viewport, run a segmented prefix scan that restarts at run starts, and write the arc of each segment start, reduced modulo the period. The fragment stage adds the distance along the segment and the offset. There is no CPU dash splitting or per-frame CPU arc accumulation.
+- For each attachment and view, three compute passes project the stroke segments with the draw's MVP and viewport, run a segmented prefix scan that restarts at run starts, and write the arc at each segment start, modulo the period. The fragment stage adds the distance along the segment and the offset. The CPU does not split dashes or accumulate arcs per frame.
 - Arcs are recomputed when the stroke content, the view matrices, the viewport size or the period changes. An offset change reuses them. Each view of a figure gets its own arcs, up to four per attachment.
 - Nonlinear scales must change the positions the scan reads, or apply the same transform in the scan as in the vertex stage. A transform applied only in the vertex stage would dash untransformed arcs and is not allowed for dashed paths.
 - A draw whose arcs were computed for another view fails emission instead of drawing stale dashes.
@@ -333,8 +333,12 @@ GPU arc length:
 Axis grid lines, spines and ticks are two-point subpaths of stroked path visuals with butt caps, so they share the data-path dash and shaders. `DvzAxisStyle` has `grid_dash`, `spine_dash`, `major_tick_dash` and `minor_tick_dash`; a style struct that ends before `grid_dash` gets solid guides.
 
 - Each axis has one grid path visual. Mark roles with equal dashes share one mark path visual; a role with a different dash gets its own, created when needed. The spine draws last.
-- Generated roles, z layers, alpha modes, controller modes, clip and viewport rectangles are the same as before the migration. A grid with alpha 255 is opaque and is drawn in z order under an opaque panel background, which hides it. A translucent grid, such as the default alpha 180, is drawn in the blended pass on top of the background.
+- Guide roles, z layers, alpha modes, controller modes, clip rectangles and viewport rectangles did not change when guides moved to path visuals. A grid with alpha 255 is opaque: it is drawn in z order under an opaque panel background, which hides it. A translucent grid, such as the default alpha 180, is drawn in the blended pass on top of the background.
 - The first mark visual stays the axis guide identity; extra mark visuals are line contributions of the same guide.
+
+## Line coverage
+
+Stroked paths, dashed paths, envelope paths and segments share one antialiasing ramp. With `d` the signed distance in physical pixels from the pixel centre to the stroke edge, negative inside, coverage is `1 - smoothstep(-0.5, 0.5, d)`: it falls from 1 to 0 over one pixel. Half coverage lies on the nominal edge, so the ramp does not change the stroke width. A pixel-snapped guide one or two pixels wide fills whole pixel rows. The shaders share the half width as `DVZ_STROKE_AA_HALF`.
 
 
 ## Variant Axes

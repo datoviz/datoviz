@@ -14,6 +14,9 @@ const DVZ_STROKE_CAP_BUTT: i32 = 5;
 
 const DVZ_STROKE_CLIP_EPS: f32 = 1e-5;
 
+// Half width, in pixels, of the antialiasing ramp of every line coverage (see glsl/stroke.glsl).
+const DVZ_STROKE_AA_HALF: f32 = 0.5;
+
 fn dvz_stroke_clip_plane(
     start_clip: ptr<function, vec4f>, end_clip: ptr<function, vec4f>, start_dist: f32,
     end_dist: f32) -> bool {
@@ -79,14 +82,15 @@ fn dvz_stroke_clip_to_view(
 }
 
 fn dvz_stroke_alpha(distance: f32, line_width: f32) -> f32 {
-    let aa = 1.0;
     let half_width = max(line_width, 0.0) * 0.5;
-    return 1.0 - smoothstep(half_width - aa, half_width + aa, abs(distance));
+    return 1.0 - smoothstep(
+        half_width - DVZ_STROKE_AA_HALF, half_width + DVZ_STROKE_AA_HALF, abs(distance));
 }
 
 fn dvz_stroke_outer_half_width(line_width: f32) -> f32 {
-    let aa = 1.0;
-    return max(line_width, 0.0) * 0.5 + 1.5 * aa;
+    // Quad margin beyond the half width: covers the antialiasing ramp with room to spare.
+    let margin = 1.5;
+    return max(line_width, 0.0) * 0.5 + margin;
 }
 
 fn dvz_stroke_triangle_head_length(line_width: f32) -> f32 {
@@ -126,9 +130,10 @@ fn dvz_stroke_miter_length_limit(line_width: f32, miter_limit: f32) -> f32 {
 }
 
 fn dvz_stroke_cap_distance(cap_type: i32, dx: f32, dy: f32, line_width: f32) -> f32 {
-    let aa = 1.0;
+    // Cap geometry, not antialiasing: flat caps reach one pixel past the endpoint.
+    let cap_reach = 1.0;
     let half_width = max(line_width, 0.0) * 0.5;
-    let t = max(half_width - aa, 0.0);
+    let t = max(half_width - cap_reach, 0.0);
     let x = abs(dx);
     let y = abs(dy);
 
@@ -151,7 +156,6 @@ fn dvz_stroke_cap_distance(cap_type: i32, dx: f32, dy: f32, line_width: f32) -> 
 }
 
 fn dvz_stroke_triangle_out_alpha(dx: f32, dy: f32, line_width: f32) -> f32 {
-    let aa = 1.0;
     let x = max(dx, 0.0);
     let y = abs(dy);
     let length_px = dvz_stroke_triangle_head_length(line_width);
@@ -161,7 +165,7 @@ fn dvz_stroke_triangle_out_alpha(dx: f32, dy: f32, line_width: f32) -> f32 {
         (x / max(length_px, 1e-6) + y / max(half_width, 1e-6) - 1.0) * scale;
     let tip_distance = x - length_px;
     let distance = max(edge_distance, tip_distance);
-    return 1.0 - smoothstep(-aa, aa, distance);
+    return 1.0 - smoothstep(-DVZ_STROKE_AA_HALF, DVZ_STROKE_AA_HALF, distance);
 }
 
 fn dvz_stroke_cap_alpha(cap_type: i32, dx: f32, dy: f32, line_width: f32) -> f32 {

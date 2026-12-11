@@ -4,6 +4,13 @@ const int DVZ_STROKE_CAP_BUTT = 5;
 
 const float DVZ_STROKE_CLIP_EPS = 1e-5;
 
+/* Half width, in pixels, of the antialiasing ramp of every line coverage: alpha falls from 1 to
+ * 0 between distance -DVZ_STROKE_AA_HALF and +DVZ_STROKE_AA_HALF from the edge. The ramp is one
+ * pixel wide, close to the area coverage of a one-pixel box filter, so a pixel-snapped line one
+ * or two pixels wide covers whole rows. The half-coverage contour stays on the edge.
+ */
+const float DVZ_STROKE_AA_HALF = 0.5;
+
 
 /* Screen-space stroking projects its endpoints through
  * deviceClipToTopLeftPixel(), which divides by max(abs(w), 1e-6). That abs()
@@ -76,16 +83,17 @@ bool dvz_stroke_clip_to_view(
 
 float dvz_stroke_alpha(float distance, float lineWidth)
 {
-    float aa = 1.0;
     float halfWidth = max(lineWidth, 0.0) * 0.5;
-    return 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, abs(distance));
+    return 1.0 - smoothstep(
+        halfWidth - DVZ_STROKE_AA_HALF, halfWidth + DVZ_STROKE_AA_HALF, abs(distance));
 }
 
 
 float dvz_stroke_outer_half_width(float lineWidth)
 {
-    float aa = 1.0;
-    return max(lineWidth, 0.0) * 0.5 + 1.5 * aa;
+    // Quad margin beyond the half width: covers the antialiasing ramp with room to spare.
+    float margin = 1.5;
+    return max(lineWidth, 0.0) * 0.5 + margin;
 }
 
 
@@ -136,9 +144,10 @@ float dvz_stroke_miter_length_limit(float lineWidth, float miterLimit)
 
 float dvz_stroke_cap_distance(int capType, float dx, float dy, float lineWidth)
 {
-    float aa = 1.0;
+    // Cap geometry, not antialiasing: flat caps reach one pixel past the endpoint.
+    float capReach = 1.0;
     float halfWidth = max(lineWidth, 0.0) * 0.5;
-    float t = max(halfWidth - aa, 0.0);
+    float t = max(halfWidth - capReach, 0.0);
     float x = abs(dx);
     float y = abs(dy);
 
@@ -158,7 +167,6 @@ float dvz_stroke_cap_distance(int capType, float dx, float dy, float lineWidth)
 
 float dvz_stroke_triangle_out_alpha(float dx, float dy, float lineWidth)
 {
-    float aa = 1.0;
     float x = max(dx, 0.0);
     float y = abs(dy);
     float lengthPx = dvz_stroke_triangle_head_length(lineWidth);
@@ -167,7 +175,7 @@ float dvz_stroke_triangle_out_alpha(float dx, float dy, float lineWidth)
     float edgeDistance = (x / max(lengthPx, 1e-6) + y / max(halfWidth, 1e-6) - 1.0) * scale;
     float tipDistance = x - lengthPx;
     float distance = max(edgeDistance, tipDistance);
-    return 1.0 - smoothstep(-aa, aa, distance);
+    return 1.0 - smoothstep(-DVZ_STROKE_AA_HALF, DVZ_STROKE_AA_HALF, distance);
 }
 
 

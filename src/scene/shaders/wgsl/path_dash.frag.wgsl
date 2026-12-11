@@ -40,7 +40,7 @@ fn main(input: FragmentIn, @builtin(position) position: vec4f) -> @location(0) v
     let edge = max(solid.x, dvz_path_dash_mask(
         material.path_dash, pixel, input.points01, input.points23, input.widths, input.ends,
         input.dash_arc));
-    var alpha = 1.0 - smoothstep(-1.0, 1.0, edge);
+    var alpha = 1.0 - smoothstep(-DVZ_STROKE_AA_HALF, DVZ_STROKE_AA_HALF, edge);
     if (solid.y > 0.5) {
         alpha = -1.0;
     }

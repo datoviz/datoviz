@@ -66,7 +66,7 @@ void main()
         material.params, ownedAway);
     edge = max(edge, dvz_path_dash_mask(
         material.pathDash, pixel, fragPoints01, fragPoints23, fragWidths, fragEnds, fragDashArc));
-    float alpha = ownedAway ? -1.0 : 1.0 - smoothstep(-1.0, 1.0, edge);
+    float alpha = ownedAway ? -1.0 : 1.0 - smoothstep(-DVZ_STROKE_AA_HALF, DVZ_STROKE_AA_HALF, edge);
 // DVZ_PATH_DASH end
     alpha *= dvz_path_endpoint_coverage(fragGapStart, fragGapEnd);
     if (alpha <= 0.0)

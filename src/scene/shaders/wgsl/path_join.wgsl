@@ -353,5 +353,5 @@ fn dvz_path_coverage(
     if (edge.y > 0.5) {
         return -1.0;
     }
-    return 1.0 - smoothstep(-1.0, 1.0, edge.x);
+    return 1.0 - smoothstep(-DVZ_STROKE_AA_HALF, DVZ_STROKE_AA_HALF, edge.x);
 }

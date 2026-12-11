@@ -8,9 +8,9 @@ struct FragmentIn {
 }
 
 fn stroke_alpha(distance: f32, line_width: f32) -> f32 {
-    let aa = 1.0;
+    let aa_half = 0.5;
     let half_width = max(line_width, 0.0) * 0.5;
-    return 1.0 - smoothstep(half_width - aa, half_width + aa, abs(distance));
+    return 1.0 - smoothstep(half_width - aa_half, half_width + aa_half, abs(distance));
 }
 
 fn stroke_outer_half_width(line_width: f32) -> f32 {
@@ -26,9 +26,9 @@ fn stroke_triangle_head_half_width(line_width: f32) -> f32 {
 }
 
 fn stroke_cap_distance(cap: i32, dx: f32, dy: f32, line_width: f32) -> f32 {
-    let aa = 1.0;
+    let cap_reach = 1.0;
     let half_width = max(line_width, 0.0) * 0.5;
-    let t = max(half_width - aa, 0.0);
+    let t = max(half_width - cap_reach, 0.0);
     let x = abs(dx);
     let y = abs(dy);
 
@@ -48,7 +48,7 @@ fn stroke_cap_distance(cap: i32, dx: f32, dy: f32, line_width: f32) -> f32 {
 }
 
 fn stroke_triangle_out_alpha(dx: f32, dy: f32, line_width: f32) -> f32 {
-    let aa = 1.0;
+    let aa = 0.5;
     let x = max(dx, 0.0);
     let y = abs(dy);
     let length_px = stroke_triangle_head_length(line_width);
