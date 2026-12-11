@@ -42,6 +42,43 @@ const DVZ_SCENE_BUFFER_USAGE_INDEX = 2;
 const DVZ_SCENE_BUFFER_USAGE_UNIFORM = 4;
 const DVZ_SCENE_BUFFER_USAGE_STORAGE = 8;
 
+const DVZ_TEXT_ATLAS_REPORT_WORDS = 5;
+
+// Figure color pipelines, matching DvzColorPipeline.
+export const DvzWasmColorPipeline = Object.freeze({
+  linearSrgb: 0,
+  legacySrgbBlend: 1,
+});
+
+// Text atlas producers compiled into the WASM module (dvz_wasm_api_text_features bits).
+export const DvzWasmTextFeature = Object.freeze({
+  stbSdf: 1 << 0,
+  embeddedMsdfAscii: 1 << 1,
+  runtimeMsdf: 1 << 2,
+  freetypeBitmap: 1 << 3,
+});
+
+// Text atlas backends, matching DvzTextAtlasBackend.
+export const DvzWasmTextAtlasBackend = Object.freeze({
+  0: "builtin_bitmap",
+  1: "freetype_bitmap",
+  2: "stb_sdf",
+  3: "msdf",
+});
+
+function colorPipelineCode(value) {
+  if (value === undefined || value === null || value === "linear" || value === "linear_srgb") {
+    return DvzWasmColorPipeline.linearSrgb;
+  }
+  if (value === "legacy" || value === "legacy_srgb_blend") {
+    return DvzWasmColorPipeline.legacySrgbBlend;
+  }
+  if (value === DvzWasmColorPipeline.linearSrgb || value === DvzWasmColorPipeline.legacySrgbBlend) {
+    return value;
+  }
+  throw new Error(`unknown color pipeline ${value}`);
+}
+
 export const DvzWasmVisual = Object.freeze({
   point: 1,
   pixel: 2,
@@ -426,7 +463,11 @@ export class DatovizWasmScene {
     if (figure === 0) {
       throw new Error(diagnosticMessage(Module, scene, "dvz_wasm_api_figure failed"));
     }
-    return new DatovizWasmScene(Module, gpu, canvas, scene, figure, logical, options);
+    const wrapper = new DatovizWasmScene(Module, gpu, canvas, scene, figure, logical, options);
+    if (options.colorPipeline !== undefined) {
+      wrapper.setColorPipeline(options.colorPipeline);
+    }
+    return wrapper;
   }
 
   static async createScenario(canvas, scenarioId, options = {}) {
@@ -542,6 +583,59 @@ export class DatovizWasmScene {
     if (this.scene !== 0) {
       this.Module._dvz_wasm_api_scene_destroy(this.scene);
       this.scene = 0;
+    }
+  }
+
+  setColorPipeline(pipeline) {
+    this._requireAlive();
+    requireOk(typeof this.Module._dvz_wasm_api_figure_set_color_pipeline === "function",
+      "WASM module lacks color pipeline support; rebuild the runtime");
+    this._requireStatus(
+      this.Module._dvz_wasm_api_figure_set_color_pipeline(
+        this.scene, this.figure, colorPipelineCode(pipeline)),
+      "dvz_wasm_api_figure_set_color_pipeline failed",
+    );
+  }
+
+  textFeatures() {
+    const mask = this.Module._dvz_wasm_api_text_features?.() ?? DvzWasmTextFeature.stbSdf;
+    return {
+      mask,
+      stbSdf: (mask & DvzWasmTextFeature.stbSdf) !== 0,
+      embeddedMsdfAscii: (mask & DvzWasmTextFeature.embeddedMsdfAscii) !== 0,
+      runtimeMsdf: (mask & DvzWasmTextFeature.runtimeMsdf) !== 0,
+      freetypeBitmap: (mask & DvzWasmTextFeature.freetypeBitmap) !== 0,
+    };
+  }
+
+  textAtlases() {
+    this._requireAlive();
+    requireOk(typeof this.Module._dvz_wasm_api_text_atlases === "function",
+      "WASM module lacks text atlas reporting; rebuild the runtime");
+    const count = this.Module._dvz_wasm_api_text_atlases(this.scene, 0, 0);
+    this._requireStatus(count < 0 ? count : 0, "dvz_wasm_api_text_atlases failed");
+    if (count === 0) return [];
+    const bytes = count * DVZ_TEXT_ATLAS_REPORT_WORDS * Uint32Array.BYTES_PER_ELEMENT;
+    const pointer = this.Module._malloc(bytes);
+    requireOk(pointer !== 0, "Unable to allocate text atlas report");
+    try {
+      const written = this.Module._dvz_wasm_api_text_atlases(this.scene, pointer, count);
+      this._requireStatus(written < 0 ? written : 0, "dvz_wasm_api_text_atlases failed");
+      const words = this.Module.HEAPU32.slice(
+        pointer / 4, pointer / 4 + Math.min(count, written) * DVZ_TEXT_ATLAS_REPORT_WORDS);
+      const atlases = [];
+      for (let i = 0; i < words.length; i += DVZ_TEXT_ATLAS_REPORT_WORDS) {
+        atlases.push({
+          fontSource: words[i],
+          requested: DvzWasmTextAtlasBackend[words[i + 1]] ?? words[i + 1],
+          realized: DvzWasmTextAtlasBackend[words[i + 2]] ?? words[i + 2],
+          emPx: words[i + 3] / 1000,
+          glyphCount: words[i + 4],
+        });
+      }
+      return atlases;
+    } finally {
+      this.Module._free(pointer);
     }
   }
 

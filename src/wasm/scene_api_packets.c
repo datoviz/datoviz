@@ -15,6 +15,7 @@
 /*************************************************************************************************/
 
 #include "scene_api_internal.h"
+#include "text/text_internal.h"
 
 
 
@@ -60,6 +61,35 @@ int dvz_wasm_api_set_canvas_format(uint32_t scene_handle, uint32_t color_format)
 
 
 
+/**
+ * Select the color pipeline of one figure, as `dvz_figure_set_color_pipeline()` does natively.
+ *
+ * @param scene_handle scene handle
+ * @param figure_handle figure handle owned by the scene
+ * @param pipeline zero for linear sRGB, one for legacy sRGB blending
+ * @return zero on success, otherwise a diagnostic error
+ */
+EMSCRIPTEN_KEEPALIVE
+int dvz_wasm_api_figure_set_color_pipeline(
+    uint32_t scene_handle, uint32_t figure_handle, uint32_t pipeline)
+{
+    DvzWasmApiScene* scene = _scene(scene_handle);
+    DvzWasmApiFigure* figure = _figure(figure_handle);
+    if (scene == NULL)
+        return -1;
+    if (figure == NULL || figure->owner != scene || figure->figure == NULL)
+        return _fail(scene, "invalid WASM figure for color pipeline");
+    if (pipeline != DVZ_COLOR_PIPELINE_LINEAR_SRGB &&
+        pipeline != DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND)
+        return _fail(scene, "unsupported WASM color pipeline");
+    if (dvz_figure_set_color_pipeline(figure->figure, (DvzColorPipeline)pipeline) != DVZ_OK)
+        return _fail(scene, "figure rejected color pipeline");
+    _clear_payload(scene);
+    return 0;
+}
+
+
+
 EMSCRIPTEN_KEEPALIVE
 int dvz_wasm_api_set_capabilities(
     uint32_t scene_handle, uint32_t max_texture_dimension_2d, uint32_t max_bind_groups,
@@ -96,11 +126,89 @@ int dvz_wasm_api_set_capabilities(
 
 
 
-static DvzFramePlanEmitConfig _wasm_emit_config(const DvzWasmApiScene* scene)
+/**
+ * Return the text atlas producers compiled into this module.
+ *
+ * Bit 0 is STB SDF, bit 1 the embedded printable-ASCII MSDF products, bit 2 runtime MSDF
+ * generation, and bit 3 FreeType bitmaps. Requests outside these producers use an STB SDF atlas,
+ * which `dvz_wasm_api_text_atlases()` reports as the realized backend.
+ *
+ * @return a mask of text atlas feature bits
+ */
+EMSCRIPTEN_KEEPALIVE
+uint32_t dvz_wasm_api_text_features(void) { return _scene_text_atlas_features(); }
+
+
+
+/**
+ * Report every realized font atlas of one scene.
+ *
+ * Each entry has five words: font source id, requested backend, realized backend, em size in
+ * thousandths of a pixel, and glyph count. A requested MSDF atlas realized as STB SDF is an SDF
+ * adaptation, never MSDF output.
+ *
+ * @param scene_handle scene handle
+ * @param out_words output words, or zero to count only
+ * @param max_entries number of five-word entries that fit in the output
+ * @return the number of realized atlases, or -1 on error
+ */
+EMSCRIPTEN_KEEPALIVE
+int dvz_wasm_api_text_atlases(uint32_t scene_handle, uint32_t out_words, uint32_t max_entries)
+{
+    DvzWasmApiScene* scene = _scene(scene_handle);
+    if (scene == NULL || scene->scene == NULL)
+        return -1;
+    uint32_t* out = (uint32_t*)(uintptr_t)out_words;
+    if (out == NULL && max_entries > 0)
+        return _fail(scene, "missing WASM text atlas report output");
+    const DvzScene* owner = scene->scene;
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < owner->font_count; i++)
+    {
+        const DvzFont* font = &owner->fonts[i];
+        if (font->scene == NULL)
+            continue;
+        for (uint32_t j = 0; j < DVZ_SCENE_MAX_TEXT_ATLASES_PER_FONT; j++)
+        {
+            const DvzTextAtlasCacheEntry* entry = &font->atlas_entries[j];
+            if (!entry->active || entry->atlas == NULL)
+                continue;
+            if (out != NULL && count < max_entries)
+            {
+                const DvzTextAtlasInfo info = dvz_text_atlas_info(entry->atlas);
+                uint32_t* words = out + 5u * count;
+                words[0] = (uint32_t)font->source_id;
+                words[1] = (uint32_t)entry->request_spec.backend;
+                words[2] = (uint32_t)info.backend;
+                words[3] = (uint32_t)lroundf(entry->request_spec.em_px * 1000.0f);
+                words[4] = info.glyph_count;
+            }
+            count++;
+        }
+    }
+    return (int)count;
+}
+
+
+
+/**
+ * Build the browser frame emission config for one figure.
+ *
+ * The figure selects the color pipeline exactly as native views do. Legacy output into the
+ * linear browser target then runs the final pass that decodes the encoded working color.
+ *
+ * @param scene scene wrapper
+ * @param figure emitted figure
+ * @return emission config
+ */
+static DvzFramePlanEmitConfig
+_wasm_emit_config(const DvzWasmApiScene* scene, const DvzFigure* figure)
 {
     ANN(scene);
+    ANN(figure);
     DvzFramePlanEmitConfig emit_cfg = dvz_frame_plan_emit_config();
     emit_cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_WGSL;
+    emit_cfg.color_pipeline = dvz_figure_color_pipeline(figure);
     if (scene->transparent_output)
         emit_cfg.flags |= DVZ_FRAME_PLAN_EMIT_TRANSPARENT;
     emit_cfg.external_color_target = true;
@@ -129,7 +237,7 @@ _emit_frame_artifact(uint32_t scene_handle, uint32_t figure_handle, const char* 
     }
     _clear_payload(scene);
 
-    DvzFramePlanEmitConfig emit_cfg = _wasm_emit_config(scene);
+    DvzFramePlanEmitConfig emit_cfg = _wasm_emit_config(scene, figure->figure);
     uint64_t next_frame_index = scene->frame_index + 1;
     uint64_t next_resource_version = scene->resource_version + 1;
     scene->frame_artifact = _scene_emit_frame_artifact(
