@@ -5,9 +5,11 @@ This is the native reference for the browser player: same packet, same logical s
 scale 1, and the same click request as the WASM player (`_scene_calls_click`: item target,
 frontmost hit, panel-local pixels from the figure pixel).
 
-Usage: scene_calls_native_render.py PACKET ARENA OUTDIR [--click X Y]... [--view PACKET ARENA]...
-Writes OUTDIR/native.png, OUTDIR/view<N>.png after each view packet, and OUTDIR/native_render.json
-(pick results per click).
+Usage: scene_calls_native_render.py PACKET ARENA OUTDIR [--view PACKET ARENA]...
+                                    [--click X Y]... [--click-data X Y]...
+Writes OUTDIR/native.png, OUTDIR/view<N>.png after each view packet, and OUTDIR/native_render.json.
+Picks run after every view packet: --click takes figure pixels, --click-data takes data
+coordinates of the first panel and reports the figure pixel where they are drawn.
 """
 
 from __future__ import annotations
@@ -80,6 +82,7 @@ def main():
     ap.add_argument('out', type=Path)
     ap.add_argument('--click', nargs=2, type=float, action='append', default=[])
     ap.add_argument('--view', nargs=2, type=Path, action='append', default=[])
+    ap.add_argument('--click-data', nargs=2, type=float, action='append', default=[])
     args = ap.parse_args()
     packet = args.packet.read_bytes()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -95,8 +98,6 @@ def main():
     assert dvz.dvz_view_capture_png(view, str(png).encode()) == 0
     report = {'logical_size': [width, height], 'png': str(png.name), 'picks': []}
     panel_list = panels(session)
-    for x, y in args.click:
-        report['picks'].append({'p': [x, y], 'pick': pick(app, view, scene, panel_list, x, y)})
     report['views'] = []
     for index, (vp, va) in enumerate(args.view):
         session.apply(vp.read_bytes(), va.read_bytes())
@@ -104,6 +105,18 @@ def main():
         path = args.out / f'view{index}.png'
         assert dvz.dvz_view_capture_png(view, str(path).encode()) == 0
         report['views'].append({'packet': str(vp), 'png': path.name})
+    clicks = [(x, y, None) for x, y in args.click]
+    for dx, dy in args.click_data:
+        src = (ctypes.c_double * 2)(dx, dy)
+        dst = (ctypes.c_double * 2)()
+        assert dvz.dvz_panel_transform_point(
+            panel_list[0][1], dvz.DVZ_PANEL_COORD_DATA, dvz.DVZ_PANEL_COORD_FIGURE_PX, src, dst)
+        clicks.append((round(dst[0], 3), round(dst[1], 3), [dx, dy]))
+    for x, y, data in clicks:
+        entry = {'p': [x, y], 'pick': pick(app, view, scene, panel_list, x, y)}
+        if data is not None:
+            entry['data'] = data
+        report['picks'].append(entry)
     (args.out / 'native_render.json').write_text(json.dumps(report, indent=1) + '\n')
     print(json.dumps(report, indent=1))
     session.destroy()

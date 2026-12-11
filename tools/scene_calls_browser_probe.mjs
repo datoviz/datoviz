@@ -3,7 +3,9 @@
 //
 // Usage:
 //   node tools/scene_calls_browser_probe.mjs --packet P --arena A --out DIR
-//        [--gpu-backend=vulkan] [--click X Y]... [--drag X0 Y0 X1 Y1]... [--view PACKET ARENA]...
+//        [--gpu-backend=vulkan] [--dpr N] [--click X Y]... [--drag X0 Y0 X1 Y1]...
+//        [--view PACKET ARENA]...
+// Click and drag coordinates are CSS pixels, which equal figure logical pixels at any --dpr.
 //
 // Writes DIR/browser.png (RGBA capture), DIR/browser.rgba, DIR/view<N>.{packet,arena} for view
 // packets polled after drags, and DIR/browser.json (adapter, picks, view packets, Chrome info).
@@ -23,7 +25,7 @@ import {
 } from "./webgpu_browser_smoke.mjs";
 
 function parseArgs(argv) {
-  const args = { steps: [] };
+  const args = { steps: [], dpr: 1 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--packet") args.packet = argv[++i];
@@ -31,6 +33,7 @@ function parseArgs(argv) {
     else if (a === "--out") args.out = argv[++i];
     else if (a === "--click") args.steps.push({ kind: "click", p: argv.slice(i + 1, i + 3).map(Number) }), i += 2;
     else if (a === "--drag") args.steps.push({ kind: "drag", p: argv.slice(i + 1, i + 5).map(Number) }), i += 4;
+    else if (a === "--dpr") args.dpr = Number(argv[++i]);
     else if (a === "--view") args.steps.push({ kind: "view", files: argv.slice(i + 1, i + 3) }), i += 2;
     else if (a.startsWith("--gpu-backend=")) continue; // read by webgpu_browser_smoke.mjs
     else throw new Error(`unknown argument ${a}`);
@@ -84,7 +87,8 @@ let page;
 const report = { packet_sha256: sha(packet), arena_sha256: sha(arena), steps: [] };
 try {
   page = await createPage(chrome.debugPort);
-  await page.setDeviceMetrics(640, 480, 1);
+  await page.setDeviceMetrics(640, 480, args.dpr);
+  report.dpr = args.dpr;
   await page.navigate(`${baseUrl}/testing/browser/scene_calls.html`);
   await page.waitFor("window.sceneCallsReady === true");
   report.adapter = await page.evaluate(`(async () => {
