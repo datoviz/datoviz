@@ -1472,6 +1472,26 @@ typedef struct DvzVisualAttachDesc DvzVisualAttachDesc;
 #define DVZ_VISUAL_ATTACH_DESC_SIZE_V0 28u
 
 
+/* Placement of an axis grid in its panel's paint order (dvz_axis_set_grid_paint()). */
+struct DvzGridPaintDesc
+{
+    uint32_t struct_size;  /* sizeof(DvzGridPaintDesc), set by dvz_grid_paint_desc() */
+    DvzGridPaintMode mode; /* BELOW_DATA (default) or ORDERED */
+    int32_t z_layer;       /* ORDERED: after the data at this z_layer, before higher ones */
+    uint32_t flags;        /* reserved, must be 0 */
+};
+typedef struct DvzGridPaintDesc DvzGridPaintDesc;
+
+
+/* Requested and effective grid placement of one axis (dvz_axis_grid_paint_state()). */
+struct DvzGridPaintState
+{
+    DvzGridPaintDesc requested; /* last accepted descriptor */
+    bool effective;             /* the panel honours an ORDERED placement right now */
+};
+typedef struct DvzGridPaintState DvzGridPaintState;
+
+
 struct DvzVisualDataUpdate
 {
     const char* attr_name;

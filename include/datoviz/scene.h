@@ -2297,6 +2297,40 @@ DVZ_EXPORT DvzResult dvz_axis_set_grid(DvzAxis* axis, bool visible);
 
 
 /**
+ * Return the default grid placement: below every data visual.
+ *
+ * @return the default descriptor, with struct_size set
+ */
+DVZ_EXPORT DvzGridPaintDesc dvz_grid_paint_desc(void);
+
+
+/**
+ * Place the major and minor grid lines of one axis in its panel's paint order.
+ *
+ * With DVZ_GRID_PAINT_ORDERED, the grid joins the panel's SOURCE ordered paint pass: it draws
+ * after every data attachment at the same or a lower z_layer and before every higher one. Only
+ * the grid lines move; ticks, labels and spines stay above the data. The placement is effective
+ * only on a panel with DVZ_PANEL_PAINT_ORDER_SOURCE; otherwise it is stored and the grid draws
+ * below the data as by default. Visibility (dvz_axis_set_grid()) and placement are independent.
+ *
+ * @param axis the axis
+ * @param desc the placement, or NULL to restore the default
+ * @return DVZ_OK on success, DVZ_ERROR on invalid input (the previous placement is kept)
+ */
+DVZ_EXPORT DvzResult dvz_axis_set_grid_paint(DvzAxis* axis, const DvzGridPaintDesc* desc);
+
+
+/**
+ * Return the requested grid placement of one axis and whether the panel honours it.
+ *
+ * @param axis the axis
+ * @param[out] out the requested descriptor and the effective flag
+ * @return whether out was written
+ */
+DVZ_EXPORT bool dvz_axis_grid_paint_state(const DvzAxis* axis, DvzGridPaintState* out);
+
+
+/**
  * Set the label stored on one panel-owned axis.
  *
  * The active 2D axis path renders this label through the scene text visual pipeline.

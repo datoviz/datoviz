@@ -1168,6 +1168,7 @@ void _scene_prepare_axis_visuals(DvzFigure* figure)
     for (uint32_t pi = 0; pi < figure->panel_count; pi++)
     {
         DvzPanel* panel = &figure->panels[pi];
+        _scene_panel_check_grid_paint(panel);
         // Aligned grid panels are laid out with their grid below.
         if (_scene_panel_is_aligned(panel))
             continue;
@@ -1248,5 +1249,7 @@ bool _axis_ensure_mark_visuals(DvzAxis* axis)
         if (axis->minor_grid_visual == NULL)
             return false;
     }
+    // Grid visuals created here or by the caller take the axis grid placement.
+    (void)_scene_axis_grid_paint_sync(axis);
     return true;
 }

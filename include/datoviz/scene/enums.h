@@ -92,6 +92,14 @@ typedef enum
 } DvzPanelPaintOrder;
 
 
+/** Where an axis grid draws relative to the data of its panel. */
+typedef enum
+{
+    DVZ_GRID_PAINT_BELOW_DATA = 0, /**< Default: below every data visual (unchanged behaviour). */
+    DVZ_GRID_PAINT_ORDERED = 1,    /**< Joins the SOURCE ordered paint pass at a z-layer. */
+} DvzGridPaintMode;
+
+
 /** Render scopes that panel MSAA covers in this build, as bit flags. */
 typedef enum
 {

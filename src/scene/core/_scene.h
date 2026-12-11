@@ -2388,6 +2388,10 @@ struct DvzAxis
     DvzVisual* grid_visual;
     DvzVisual* mark_extra[2];
     DvzVisual* minor_grid_visual;
+    /* Grid placement in the panel paint order (dvz_axis_set_grid_paint()), applied to the grid
+     * and minor grid slots by _scene_axis_grid_paint_sync(). */
+    DvzGridPaintDesc grid_paint;
+    bool grid_paint_warned; /* the "ORDERED placement not effective" warning was logged */
     DvzVisual* text_visual;
     uint32_t text_count;
     char text_labels[DVZ_SCENE_MAX_AXIS_TEXTS][DVZ_SCENE_LABEL_SIZE];
@@ -2487,6 +2491,11 @@ struct DvzPanelAttach
     uint32_t parent_insertion_index;
     uint32_t role_order;
     bool source_paint; /* resolved: the panel's SOURCE paint order admits this attachment */
+    /* Axis grid slots only: the axis grid placement is effective, so the slot joins the SOURCE
+     * ordered pass after the non-grid participants of its z_layer, ranked by grid_rank =
+     * 2 x axis order + (1 for the minor grid); see _scene_panel_grid_slot_place(). */
+    bool grid_ordered;
+    uint32_t grid_rank;
 };
 
 
@@ -2990,6 +2999,10 @@ void _scene_panel_lights_detach(DvzPanel* panel);
 bool _scene_panel_attach_joins_source_order(const DvzPanel* panel, const DvzPanelAttach* attach);
 
 void _scene_panel_refresh_paint_order(DvzPanel* panel);
+bool _scene_axis_grid_paint_effective(const DvzAxis* axis);
+bool _scene_panel_grid_slot_place(DvzPanel* panel, DvzPanelAttach* slot, int32_t policy_z);
+bool _scene_axis_grid_paint_sync(DvzAxis* axis);
+void _scene_panel_check_grid_paint(DvzPanel* panel);
 bool _scene_panel_attach_set_role(
     DvzPanel* panel, DvzPanelAttach* attach, bool has_role, DvzGeneratedVisualRole role);
 void _scene_panel_remove_attach(DvzPanel* panel, uint32_t index);

@@ -434,6 +434,8 @@ void _axis_init(DvzAxis* axis, DvzPanel* panel, DvzDim dim)
     axis->domain = (DvzDataDomain){.min = -1.0, .max = +1.0};
     axis->tick_policy = _axis_default_tick_policy();
     axis->style = _axis_default_style();
+    axis->grid_paint = dvz_grid_paint_desc();
+    axis->grid_paint_warned = false;
     axis->tick_cache_valid = false;
 }
 

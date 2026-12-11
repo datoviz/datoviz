@@ -690,6 +690,29 @@ uint64_t _scene_visual_public_id(const DvzScene* scene, const DvzVisual* visual)
 
 
 /**
+ * Return the insertion and role keys that order one attachment after its z_layer.
+ *
+ * An ordered axis grid sorts after every other attachment of its z_layer, by grid rank, as in
+ * the SOURCE ordered paint pass.
+ *
+ * @param attach the attachment
+ * @param[out] out_role the role key
+ * @return the insertion key
+ */
+static uint32_t _scene_panel_attach_order_key(const DvzPanelAttach* attach, uint32_t* out_role)
+{
+    if (attach->grid_ordered)
+    {
+        *out_role = attach->grid_rank;
+        return UINT32_MAX;
+    }
+    *out_role = attach->role_order;
+    return attach->has_parent_order ? attach->parent_insertion_index : attach->insertion_index;
+}
+
+
+
+/**
  * Return panel visual attachment indices sorted by draw order.
  *
  * @param panel the panel
@@ -705,18 +728,17 @@ void _scene_panel_visual_order(const DvzPanel* panel, uint32_t* order)
     {
         uint32_t cur = order[i];
         int32_t cur_z = panel->visuals[cur].z_layer;
-        uint32_t cur_ins = panel->visuals[cur].has_parent_order ?
-            panel->visuals[cur].parent_insertion_index : panel->visuals[cur].insertion_index;
+        uint32_t cur_role = 0;
+        uint32_t cur_ins = _scene_panel_attach_order_key(&panel->visuals[cur], &cur_role);
         uint32_t j = i;
         while (j > 0)
         {
             uint32_t prev = order[j - 1];
             int32_t prev_z = panel->visuals[prev].z_layer;
-            uint32_t prev_ins = panel->visuals[prev].has_parent_order ?
-                panel->visuals[prev].parent_insertion_index : panel->visuals[prev].insertion_index;
+            uint32_t prev_role = 0;
+            uint32_t prev_ins = _scene_panel_attach_order_key(&panel->visuals[prev], &prev_role);
             if (prev_z < cur_z || (prev_z == cur_z &&
-                (prev_ins < cur_ins || (prev_ins == cur_ins &&
-                 panel->visuals[prev].role_order <= panel->visuals[cur].role_order))))
+                (prev_ins < cur_ins || (prev_ins == cur_ins && prev_role <= cur_role))))
                 break;
             order[j] = order[j - 1];
             j--;
@@ -1087,6 +1109,8 @@ DvzResult dvz_panel_add_visual(DvzPanel* panel, DvzVisual* visual, const DvzVisu
     slot->has_generated_role = false;
     slot->has_parent_order = false;
     slot->role_order = 0;
+    slot->grid_ordered = false;
+    slot->grid_rank = 0;
     slot->source_paint = _scene_panel_attach_joins_source_order(panel, slot);
     panel->visual_count++;
     if (slot->controller_mode != DVZ_CONTROLLER_FIXED)

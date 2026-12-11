@@ -1227,15 +1227,26 @@ static bool _scene_emit_ordered_paint_work(
             const DvzVisualDrawSpan* source = span_count > 0 ? &v->visual->draw_spans[j] : NULL;
             if (source != NULL && source->index_count == 0)
                 continue;
+            uint32_t parent_order = v->attach->has_parent_order ?
+                                        v->attach->parent_insertion_index : v->attach->insertion_index;
+            uint32_t item_order = source != NULL ? source->item_index : 0;
+            uint32_t role_order = v->attach->role_order;
+            // An ordered axis grid draws after every other participant of its z_layer, ranked
+            // among grids by axis order, then major before minor.
+            if (v->attach->grid_ordered)
+            {
+                parent_order = UINT32_MAX;
+                item_order = 0;
+                role_order = v->attach->grid_rank;
+            }
             work[n++] = (DvzOrderedPaintWork){
                 .span = {.visual_slot = slot, .indexed_range = source != NULL,
                          .first_index = source != NULL ? source->first_index : 0,
                          .index_count = source != NULL ? source->index_count : 0},
                 .z_layer = v->attach->z_layer,
-                .parent_order = v->attach->has_parent_order ?
-                                    v->attach->parent_insertion_index : v->attach->insertion_index,
-                .item_order = source != NULL ? source->item_index : 0,
-                .role_order = v->attach->role_order,
+                .parent_order = parent_order,
+                .item_order = item_order,
+                .role_order = role_order,
                 .source_order = j,
             };
         }

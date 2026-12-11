@@ -374,23 +374,31 @@ static inline int _scene_panel_add_generated_visual(
         DvzPanelAttach* slot = &panel->visuals[i];
         if (slot->visual != visual)
             continue;
-        bool changed =
-            slot->z_layer != attach.z_layer || slot->controller_mode != attach.controller_mode ||
-            slot->coord_space != attach.coord_space || slot->clip_rect != attach.clip_rect ||
-            slot->viewport_rect != attach.viewport_rect;
+        const int32_t z_before = slot->z_layer;
+        bool changed = slot->controller_mode != attach.controller_mode ||
+                       slot->coord_space != attach.coord_space ||
+                       slot->clip_rect != attach.clip_rect ||
+                       slot->viewport_rect != attach.viewport_rect;
         slot->z_layer = attach.z_layer;
         slot->controller_mode = attach.controller_mode;
         slot->coord_space = attach.coord_space;
         slot->clip_rect = attach.clip_rect;
         slot->viewport_rect = attach.viewport_rect;
         changed = _scene_panel_attach_set_role(panel, slot, true, role) || changed;
+        // An axis grid keeps its placement: the policy z_layer applies only below the data.
+        if (role == DVZ_GENERATED_VISUAL_AXIS_GRID)
+            changed = _scene_panel_grid_slot_place(panel, slot, attach.z_layer) || changed;
+        changed = changed || slot->z_layer != z_before;
         if (changed)
             _scene_notify_request_frame(panel->figure);
         return 0;
     }
     if (dvz_panel_add_visual(panel, visual, &attach) != 0)
         return -1;
-    _scene_panel_attach_set_role(panel, &panel->visuals[panel->visual_count - 1], true, role);
+    DvzPanelAttach* slot = &panel->visuals[panel->visual_count - 1];
+    _scene_panel_attach_set_role(panel, slot, true, role);
+    if (role == DVZ_GENERATED_VISUAL_AXIS_GRID)
+        (void)_scene_panel_grid_slot_place(panel, slot, attach.z_layer);
     return 0;
 }
 
