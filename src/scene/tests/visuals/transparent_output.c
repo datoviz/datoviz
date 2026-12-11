@@ -1038,6 +1038,86 @@ int test_scene_transparent_emit_legacy_encoding(TstContext* suite, const TstCase
 
 
 /**
+ * Opaque output converts color exactly once for every pipeline and external target format.
+ *
+ * Linear output into a display UNORM target encodes in the final pass. Legacy output keeps
+ * sRGB-encoded RGB: it writes a display UNORM target directly, and any other target (a linear
+ * float target that the host encodes, or an sRGB target that the hardware encodes) gets a final
+ * pass that decodes it. Float and sRGB targets need no final pass for linear output.
+ *
+ * @param suite the test context
+ * @param item the test case
+ * @return zero on success
+ */
+int test_scene_opaque_emit_final_pass_encoding(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+
+    // Rows: pipeline, target format, expected final pass, decode, encode.
+    const struct
+    {
+        bool legacy;
+        DvzFormat format;
+        bool final_pass;
+        bool decode;
+        bool encode;
+    } cases[8] = {
+        {false, DVZ_FORMAT_R8G8B8A8_UNORM, true, false, true},
+        {false, DVZ_FORMAT_B8G8R8A8_UNORM, true, false, true},
+        {false, DVZ_FORMAT_R16G16B16A16_SFLOAT, false, false, false},
+        {false, DVZ_FORMAT_R8G8B8A8_SRGB, false, false, false},
+        {true, DVZ_FORMAT_R8G8B8A8_UNORM, false, false, false},
+        {true, DVZ_FORMAT_B8G8R8A8_UNORM, false, false, false},
+        {true, DVZ_FORMAT_R16G16B16A16_SFLOAT, true, true, false},
+        {true, DVZ_FORMAT_R8G8B8A8_SRGB, true, true, false},
+    };
+    for (uint32_t wgsl = 0; wgsl < 2; wgsl++)
+    {
+        for (uint32_t c = 0; c < 8; c++)
+        {
+            DvzCapabilitySnapshot caps = _transparent_caps(true);
+            DvzScene* scene = dvz_scene();
+            AT(scene != NULL);
+            DvzFigure* figure = _transparent_background_figure(scene);
+            AT(figure != NULL);
+            DvzDiagnosticReport report;
+            dvz_diagnostic_report_init(&report);
+            DvzFramePlanEmitConfig cfg = _transparent_emit_config(false);
+            cfg.shader_format = wgsl ? DVZ_SCENE_SHADER_FORMAT_WGSL : DVZ_SCENE_SHADER_FORMAT_GLSL;
+            cfg.color_target_format = cases[c].format;
+            cfg.color_pipeline = cases[c].legacy ? DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND
+                                                 : DVZ_COLOR_PIPELINE_LINEAR_SRGB;
+            DvzDrp2CommandStream* stream =
+                _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+            AT(dvz_diagnostic_report_count(&report) == 0);
+            AT(stream != NULL);
+            char needle[160];
+            if (wgsl)
+                snprintf(
+                    needle, sizeof(needle),
+                    "const DVZ_UNASSOCIATE: bool = false;\nconst DVZ_DECODE: bool = %s;\n"
+                    "const DVZ_ENCODE: bool = %s;\n",
+                    cases[c].decode ? "true" : "false", cases[c].encode ? "true" : "false");
+            else
+                snprintf(
+                    needle, sizeof(needle),
+                    "#define DVZ_UNASSOCIATE 0\n#define DVZ_DECODE %u\n#define DVZ_ENCODE %u\n",
+                    cases[c].decode ? 1u : 0u, cases[c].encode ? 1u : 0u);
+            const char* any = wgsl ? "const DVZ_UNASSOCIATE: bool" : "#define DVZ_UNASSOCIATE";
+            AT(_transparent_fragment_source_count(stream, any) == (cases[c].final_pass ? 1u : 0u));
+            if (cases[c].final_pass)
+                AT(_transparent_fragment_source_count(stream, needle) == 1);
+            _test_scene_stream_destroy(stream);
+            dvz_scene_destroy(scene);
+        }
+    }
+    return 0;
+}
+
+
+
+/**
  * Opaque output blends BLENDED composite volumes with associated factors and keeps OPAQUE
  * volumes and other additive visuals unchanged.
  *

@@ -1472,6 +1472,7 @@ int test_scene_transparent_volume_associated_source(TstContext* suite, const Tst
 int test_scene_transparent_emit_alpha_quantization(TstContext* suite, const TstCase* item);
 int test_scene_transparent_shader_contract(TstContext* suite, const TstCase* item);
 int test_scene_transparent_emit_legacy_encoding(TstContext* suite, const TstCase* item);
+int test_scene_opaque_emit_final_pass_encoding(TstContext* suite, const TstCase* item);
 int test_scene_transparent_emit_resize_rebinds_final_pass(TstContext* suite, const TstCase* item);
 int test_scene_transparent_emit_rejects_additive_color(TstContext* suite, const TstCase* item);
 int test_scene_volume_opaque_output_blend_routes(TstContext* suite, const TstCase* item);

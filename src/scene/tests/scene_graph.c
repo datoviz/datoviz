@@ -328,6 +328,7 @@ int test_scene_graph(TstSuite* suite)
     TST_CASE(test_scene_transparent_emit_alpha_quantization);
     TST_CASE(test_scene_transparent_shader_contract);
     TST_CASE(test_scene_transparent_emit_legacy_encoding);
+    TST_CASE(test_scene_opaque_emit_final_pass_encoding);
     TST_CASE(test_scene_transparent_emit_resize_rebinds_final_pass);
     TST_CASE(test_scene_transparent_emit_rejects_additive_color);
     TST_CASE(test_scene_volume_opaque_output_blend_routes);

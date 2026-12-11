@@ -133,7 +133,9 @@ static uint32_t _render_pass_alpha_levels(uint32_t format)
  * Return whether scene color needs a separate working target and a final output pass.
  *
  * Transparent output always needs one because unassociation is required even when the
- * destination needs no sRGB encoding.
+ * destination needs no sRGB encoding. Legacy output blends sRGB-encoded RGB in an 8-bit UNORM
+ * working target; it needs the final pass to decode that RGB when the external target is not a
+ * plain display UNORM target, for example a linear float target that the host encodes once.
  *
  * @param cfg the emission configuration
  * @return whether the final output pass must run
@@ -142,10 +144,13 @@ static bool _render_pass_needs_final_output(const DvzFramePlanEmitConfig* cfg)
 {
     if (cfg != NULL && (cfg->flags & DVZ_FRAME_PLAN_EMIT_TRANSPARENT) != 0)
         return true;
-    if (cfg != NULL && cfg->color_pipeline == DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND)
+    if (cfg == NULL || !cfg->external_color_target || cfg->color_target_format == 0)
         return false;
-    return cfg != NULL && cfg->external_color_target &&
-           dvz_format_requires_final_srgb_encode((VkFormat)cfg->color_target_format);
+    const bool display_unorm =
+        dvz_format_requires_final_srgb_encode((VkFormat)cfg->color_target_format);
+    if (cfg->color_pipeline == DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND)
+        return !display_unorm;
+    return display_unorm;
 }
 
 
