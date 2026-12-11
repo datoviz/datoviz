@@ -290,8 +290,7 @@ subplot layout.
 5. Remaining: add examples for image grids with shared colorbar slots and main plot plus marginal
    histogram.
 6. Remaining: add shared-axis convenience only after linked-domain semantics are stable.
-7. Remaining: add automatic adornment measurement later, once text/annotation metrics and
-   categorical legends are mature.
+7. Landed: measured adornment bands for aligned grids (`dvz_grid_set_align()`); the rules are in [`../core/PANEL_LAYOUT.md`](../core/PANEL_LAYOUT.md#aligned-reserves).
 
 
 ## Open Questions

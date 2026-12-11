@@ -38,7 +38,10 @@ The active implementation resolves panel reserve from multiple contributions:
 1. the explicit user/base reserve set by `dvz_panel_set_reserve()`,
 2. attached axis reserve contributions when an explicit positive axis reserve is configured,
 3. attached colorbar reserve contributions,
-4. attached legend reserve contributions.
+4. attached legend reserve contributions,
+5. the panel title reserve.
+
+Each edge of the sum is raised to the minimum set by `dvz_panel_set_min_reserve()`. In an aligned grid, the band applied to each edge replaces the sum (see [Aligned Reserves](#aligned-reserves)).
 
 `dvz_panel_get_reserve()` and `dvz_panel_plot_rect_px()` report the resolved reserve/plot state.
 
@@ -227,6 +230,34 @@ Cells covered by a span that are not the origin cell should not also be used by 
 The scene does not enforce this, but overlapping spans produce undefined visual results.
 
 
+#### Aligned Reserves
+
+`dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES)` makes a grid an alignment group. The default, `DVZ_GRID_ALIGN_NONE`, keeps the per-panel reserves described above.
+
+In an aligned grid:
+
+- Every row and column boundary has one band: the largest space that the panels starting or ending there need. Plots in one row share their top and bottom edges; plots in one column share their left and right edges. A spanning panel takes the bands of its first and last track.
+- Bands come from guide text measured with the drawing font (tick labels, axis labels, offset text, titles), plus attached colorbar and legend reserves and the manual base reserve. Ticks and spines are drawn inside the plot rectangle and take no band.
+- Weighted tracks share the space left after margins, gutters, fixed tracks and bands, so their plot extents follow their weights. Fixed tracks keep their outer size.
+- Grid margins are the outer padding and gutters the interior spacing. No constant edge reserve is added, so panels whose shared edge has no guide text touch when the gutter is zero. Guide text is clipped to its panel, so an end tick label that passes a plot end widens that edge's band.
+- `dvz_panel_set_min_reserve()` sets a per-edge lower bound, such as an explicit source margin. An axis with an explicit style `reserve_px` contributes exactly that value.
+- A fixed plot aspect (see [Panel Fixed Aspect Ratio](#panel-fixed-aspect-ratio)) shrinks the plot inside the space the bands leave. Its shrunk edges no longer line up with its neighbours.
+- A title moves down by the part of the top band that its own panel does not use, so it stays just above its plot.
+
+The engine resolves an aligned grid in every emitted frame, before colorbars, legends, text and uploads:
+
+1. Lay out the axes of every grid panel on its current rectangle and measure the guide text.
+2. Set the bands and place the cells.
+3. Lay out the axes again on the final plot rectangles, so tick density and log or symlog ticks follow the final size.
+4. If a label no longer fits, grow its band and repeat step 3 once.
+
+The first resolution sets the bands to the measured content. After that, a band grows at once but shrinks only when the visible data ranges of the grid's panels did not change since the previous frame. Until then the panel reports `DVZ_PANEL_LAYOUT_SHRINK_PENDING` and the engine requests one more frame. Shrinks under half a pixel are ignored. With the tick-density hysteresis, this keeps edges still during pan and zoom.
+
+When the bands leave less than a quarter of the weighted space for plots, the bands of those tracks are scaled down and the panels report `DVZ_PANEL_LAYOUT_BAND_COMPRESSED`. Some guide text may then be cut. `dvz_panel_layout_flags()` reports these states, and `dvz_panel_natural_reserve()` returns the measured bands and end-label overhang of the last frame.
+
+Picking, pan and zoom, layout snapshots and queries read the same final plot rectangles. Free-placement panels are never aligned.
+
+
 #### Colorbar And Legend Placement
 
 There are two useful placement patterns, and they should not be conflated.
@@ -363,23 +394,18 @@ See the Tight Layout section below.
 
 ## Panel Fixed Aspect Ratio
 
-A panel's renderable area (inside margins) can be constrained to a fixed pixel aspect ratio:
+A panel's plot rectangle can have a fixed pixel aspect ratio:
 
 ```text
-dvz_panel_set_aspect_ratio(panel, width_over_height)   // e.g., 1.0 for square
-dvz_panel_set_aspect_ratio(panel, 0)                   // 0 = unconstrained (default)
+dvz_panel_set_plot_aspect(panel, width_over_height, anchor_x, anchor_y)  // anchors in [0, 1], y down
+dvz_panel_set_plot_aspect(panel, 0, 0.5, 0.5)                            // unconstrained (default)
 ```
 
-When a fixed aspect ratio is set:
-1. the panel resizes to the largest rectangle with that ratio that fits inside its allocated
-   grid cell (after margins),
-2. excess space is left empty (not redistributed to neighbors).
+The plot shrinks to the largest rectangle with that ratio inside the space left by padding and reserves (or the aligned bands), and the anchor places it. The leftover space stays empty; it is not given to neighbours. `dvz_panel_layout_flags()` reports `DVZ_PANEL_LAYOUT_ASPECT_SHRUNK` while the plot is smaller than that space.
 
-This is distinct from `DVZ_ASPECT_EQUAL` on a panzoom controller, which is a data-space
-constraint. A panel fixed aspect ratio is a layout constraint — it controls the panel's pixel
-shape regardless of the data domain.
+This is distinct from `DVZ_PANEL_VIEW2D_ASPECT_EQUAL`, which keeps the plot box and widens the data range. A plot aspect is a layout constraint: it sets the plot's pixel shape whatever the data domain.
 
-Typical uses: geographic maps (1:1 or geographic ratio), square heatmaps, image panels.
+Typical uses: maps, square heatmaps, image panels.
 
 
 ## Shared-Width Constraint
@@ -415,32 +441,11 @@ This preserves stable positions of neighboring panels.
 
 ## Tight Layout
 
-Tight layout adjusts panel margins to prevent axis labels and titles from being clipped or
-overlapping neighboring panels.
+There is no one-shot `dvz_figure_tight_layout()` call. Measured layout is a grid mode instead: an aligned grid (see [Aligned Reserves](#aligned-reserves)) measures tick labels and titles with the drawing font in every frame. It handles the concerns that used to keep margins manual:
 
-It is a **manual one-shot call**:
-
-```text
-dvz_figure_tight_layout(fig)
-```
-
-It is **not applied automatically**.
-Default margins are fixed system values.
-
-Reasons tight layout is manual:
-1. Axis tick label widths change when the user pans or zooms (tick values change).
-   Automatic margin updates would make panel sizes jump on every pan gesture.
-2. Some figures require pixel-identical panel sizes across subplots (papers, multi-figure
-   layouts) where automatic adjustment would break consistency.
-3. Real-time or animated figures would rerun tight layout every frame, which is expensive
-   and produces unstable layout.
-
-**When to call it**: after setting up the full figure, setting all domains and axis labels,
-and before export or display. Do not call it inside an animation loop.
-
-Tight layout measures the rendered extents of axis tick labels and titles (using font metrics)
-and sets panel margins to the minimum values that prevent clipping.
-It operates on the current axis state; if domains change significantly later, call it again.
+1. Tick labels change during pan and zoom: bands grow at once but shrink only after the view stops moving, and tick density keeps its own hysteresis.
+2. Figures that need fixed panel sizes keep `DVZ_GRID_ALIGN_NONE`, explicit reserves, minimum reserves or free placement.
+3. Repeated frames with unchanged content leave the layout unchanged.
 
 
 ## Panel Size Constraints
@@ -462,8 +467,7 @@ The layout system recomputes panel viewport rectangles on every resize event bef
 frame build.
 No user call is required.
 
-Tight layout margins are **not** recomputed on resize.
-If the figure is resized significantly, the user should call `dvz_figure_tight_layout` again.
+Aligned grids measure their bands again on every frame, so they follow resizes without a user call.
 
 
 ## v0.3 Correspondence
@@ -477,6 +481,6 @@ If the figure is resized significantly, the user should call `dvz_figure_tight_l
 | — | `dvz_figure_grid` — new |
 | — | fixed-size columns/rows — new |
 | — | row/column span — new |
-| — | `dvz_panel_set_aspect_ratio` — new |
+| — | `dvz_panel_set_plot_aspect` — new |
 | — | `dvz_grid_link_col_width` / `dvz_grid_link_row_height` — new |
-| — | `dvz_figure_tight_layout` — new |
+| — | `dvz_grid_set_align`, `dvz_panel_set_min_reserve` — new (measured, aligned reserves) |
