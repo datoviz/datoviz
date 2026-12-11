@@ -1425,10 +1425,10 @@ function expectAxes2DScenarioStreamShape(stream, label) {
     `${label} path`,
     (pipeline) => pipeline.builtin_pipeline === "scene.path",
   );
-  expectPipeline(
-    stream,
-    `${label} axes`,
-    (pipeline) => pipeline.builtin_pipeline === "scene.primitive",
+  // Spines, ticks and grid lines are stroked guide paths, drawn like the data path.
+  requireOk(
+    commandsOf(stream, "DrawIndexed").length >= 3,
+    `${label}: expected data path and axis guide path draws`,
   );
   expectPipeline(
     stream,
@@ -1438,6 +1438,24 @@ function expectAxes2DScenarioStreamShape(stream, label) {
   requireOk(commandsOf(stream, "DrawIndexed").length >= 1, `${label}: expected path draw`);
   requireOk(commandsOf(stream, "Draw").length >= 1, `${label}: expected axis or label draw`);
   requireOk(commandsOf(stream, "WriteTexture").length >= 1, `${label}: expected glyph texture upload`);
+}
+
+function expectPathDashScenarioStreamShape(stream, label) {
+  expectAllShadersWgsl(stream, label);
+  expectPipeline(stream, label, (pipeline) => pipeline.builtin_pipeline === "scene.path");
+  // Two dashed curves and two dashed grids: scan, carry and resolve passes for each.
+  requireOk(
+    commandsOf(stream, "DispatchWorkgroups").length >= 12,
+    `${label}: expected the dash scan, carry and resolve passes of four dashed paths`,
+  );
+  requireOk(
+    commandsOf(stream, "CreateComputePipeline").length >= 3,
+    `${label}: expected the three dash compute pipelines`,
+  );
+  requireOk(
+    commandsOf(stream, "DrawIndexed").length >= 5,
+    `${label}: expected curve and guide path draws`,
+  );
 }
 
 function expectStreamingDaqScenarioStreamShape(stream, label) {
@@ -2637,6 +2655,12 @@ const focusedScenarioChecks = new Map([
     minDataUpdates: 6,
     minDataBytes: 768 * 4,
   }],
+  ["features_path_dash", {
+    shape: expectPathDashScenarioStreamShape,
+  }],
+  ["features_axes_2d", {
+    shape: expectAxes2DScenarioStreamShape,
+  }],
   ["features_sampled_planes", {
     shape: expectSampledPlanesScenarioStreamShape,
     cameraStart: [200, 300],
@@ -2694,7 +2718,7 @@ if (focusedScenarioId) {
       }
     }
     expectNoDiagnostics(Module, scene, `${label} diagnostics`);
-    console.log(`PASS ${label}: packet shape, camera updates${check.frameTime !== undefined ? ", retained data updates" : ""}`);
+    console.log(`PASS ${label}: packet shape${check.cameraStart !== undefined ? ", camera updates" : ""}${check.frameTime !== undefined ? ", retained data updates" : ""}`);
   } finally {
     Module._dvz_wasm_api_scene_destroy(scene);
   }
@@ -3005,6 +3029,7 @@ try {
     "features_indexed_item_state",
     "features_scientific_3d_mix",
     "features_scientific_linked_views",
+    "features_path_dash",
   ];
   for (let i = 0; i < expectedScenarioIds.length; i++) {
     const ptr = Module._dvz_wasm_api_scenario_id(i);
@@ -3978,6 +4003,11 @@ try {
           `${label}: expected curve, control polygon, and control points`,
         );
       },
+    ],
+    [
+      "features_path_dash",
+      "path dash",
+      (stream, label) => expectPathDashScenarioStreamShape(stream, label),
     ],
     [
       "features_path_join",

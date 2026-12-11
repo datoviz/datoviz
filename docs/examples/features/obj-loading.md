@@ -4,7 +4,7 @@
 
 <nav class="dvz-example-nav dvz-example-nav--top" aria-label="Example navigation">
 <div class="dvz-example-nav__siblings">
-<span class="dvz-example-nav__previous"><a href="../path-join/">← Previous: Path Join</a></span>
+<span class="dvz-example-nav__previous"><a href="../path-dash/">← Previous: Path Dash</a></span>
 <span class="dvz-example-nav__next"><a href="../sampled-field-update/">Next: Sampled Field Update →</a></span>
 </div>
 </nav>
@@ -81,7 +81,7 @@ The example writes a compact OBJ file, loads it through dvz_geometry_obj(), assi
 
 <nav class="dvz-example-nav dvz-example-nav--bottom" aria-label="Example navigation">
 <div class="dvz-example-nav__siblings">
-<span class="dvz-example-nav__previous"><a href="../path-join/">← Previous: Path Join</a></span>
+<span class="dvz-example-nav__previous"><a href="../path-dash/">← Previous: Path Dash</a></span>
 <span class="dvz-example-nav__next"><a href="../sampled-field-update/">Next: Sampled Field Update →</a></span>
 </div>
 </nav>

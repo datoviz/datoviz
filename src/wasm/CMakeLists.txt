@@ -66,6 +66,7 @@ add_executable(datoviz_wasm_scene
     ${PROJECT_SOURCE_DIR}/examples/c/features/panel_single.c
     ${PROJECT_SOURCE_DIR}/examples/c/features/panel_view2d.c
     ${PROJECT_SOURCE_DIR}/examples/c/features/panzoom.c
+    ${PROJECT_SOURCE_DIR}/examples/c/features/path_dash.c
     ${PROJECT_SOURCE_DIR}/examples/c/features/path_join.c
     ${PROJECT_SOURCE_DIR}/examples/c/features/picking.c
     ${PROJECT_SOURCE_DIR}/examples/c/features/probe_labels.c

@@ -2,11 +2,11 @@
   "schema": "datoviz.public-examples.v1",
   "source": "examples/c/MANIFEST.yaml",
   "generated_by": "tools/build_examples_manifest.py",
-  "count": 124,
+  "count": 125,
   "categories": {
     "advanced": 6,
     "composite": 2,
-    "feature": 76,
+    "feature": 77,
     "runtime": 5,
     "showcase": 18,
     "start": 1,
@@ -16,7 +16,7 @@
     "diagnostic": 1,
     "experimental": 19,
     "prototype": 1,
-    "supported": 103
+    "supported": 104
   },
   "examples": [
     {
@@ -2650,6 +2650,58 @@
       "primary_feature": "bezier-curve-path",
       "python_source": "examples/python/gallery/features/bezier_curve_path.py",
       "python_source_url": "https://github.com/datoviz/datoviz/blob/main/examples/python/gallery/features/bezier_curve_path.py",
+      "python_status": "direct-engine"
+    },
+    {
+      "id": "features_path_dash",
+      "title": "Path Dash",
+      "category": "feature",
+      "lane": "features",
+      "stage": "v0.4_required",
+      "status": "supported",
+      "source": "examples/c/features/path_dash.c",
+      "source_url": "https://github.com/datoviz/datoviz/blob/main/examples/c/features/path_dash.c",
+      "page": "features/path-dash.md",
+      "summary": "This example dashes data lines and axis grid lines on the GPU.",
+      "validation": "smoke+screenshot",
+      "build_command": "just example-c features/path_dash",
+      "smoke_command": "./build/examples/c/features/path_dash --png",
+      "tags": [],
+      "data": {
+        "kind": "synthetic"
+      },
+      "data_kind": "synthetic",
+      "media": {
+        "screenshot": {
+          "expected": true,
+          "status": "available",
+          "source": "data/gallery/v0.4/features/features_path_dash.png",
+          "site_asset": "/assets/gallery/v0.4/features/features_path_dash.webp"
+        }
+      },
+      "webgpu_status": "webgpu-live",
+      "webgpu_status_label": "Live in browser",
+      "webgpu_requirements": [
+        "path",
+        "axes",
+        "text",
+        "panzoom"
+      ],
+      "webgpu": {
+        "status": "webgpu-live",
+        "route": "examples/webgpu/live.html?id=features_path_dash",
+        "requirements": [
+          "path",
+          "axes",
+          "text",
+          "panzoom"
+        ]
+      },
+      "webgpu_route": "examples/webgpu/live.html?id=features_path_dash",
+      "webgpu_site_route": "/examples/webgpu/live.html?id=features_path_dash",
+      "primary_feature": "path-dash",
+      "python_source": "examples/python/gallery/features/path_dash.py",
+      "python_source_url": "https://github.com/datoviz/datoviz/blob/main/examples/python/gallery/features/path_dash.py",
       "python_status": "direct-engine"
     },
     {

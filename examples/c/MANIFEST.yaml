@@ -229,6 +229,7 @@ batches:
     - visuals_path
     - features_bezier_curve_path
     - features_path_join
+    - features_path_dash
 
   review-13-guides-shapes-2d:
     - features_guide_lines
@@ -1675,6 +1676,29 @@ examples:
         - path
         - segment
         - marker
+    agent_copy_safe: true
+
+  - id: features_path_dash
+    title: Path Dash
+    stage: v0.4_required
+    category: feature
+    primary_feature: path-dash
+    lane: features
+    source: examples/c/features/path_dash.c
+    python:
+      source: examples/python/gallery/features/path_dash.py
+      status: direct-engine
+    validation: smoke+screenshot
+    data:
+      kind: synthetic
+    webgpu:
+      status: webgpu-live
+      route: examples/webgpu/live.html?id=features_path_dash
+      requirements:
+        - path
+        - axes
+        - text
+        - panzoom
     agent_copy_safe: true
 
   - id: features_path_join

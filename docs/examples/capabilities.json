@@ -3,11 +3,11 @@
   "source": "examples/c/MANIFEST.yaml",
   "generated_by": "tools/build_capabilities.py",
   "example_manifest": "docs/examples/examples.json",
-  "example_count": 124,
+  "example_count": 125,
   "categories": {
     "advanced": 6,
     "composite": 2,
-    "feature": 76,
+    "feature": 77,
     "runtime": 5,
     "showcase": 18,
     "start": 1,
@@ -17,7 +17,7 @@
     "diagnostic": 1,
     "experimental": 19,
     "prototype": 1,
-    "supported": 103
+    "supported": 104
   },
   "capabilities": {
     "composites": {
@@ -182,7 +182,7 @@
         ]
       },
       "synthetic": {
-        "count": 110,
+        "count": 111,
         "examples": [
           {
             "id": "features_basic_scene",
@@ -591,6 +591,14 @@
             "status": "supported",
             "source": "examples/c/features/bezier_curve_path.c",
             "page": "features/bezier-curve-path.md"
+          },
+          {
+            "id": "features_path_dash",
+            "title": "Path Dash",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/path_dash.c",
+            "page": "features/path-dash.md"
           },
           {
             "id": "features_path_join",
@@ -1728,6 +1736,19 @@
             "status": "supported",
             "source": "examples/c/features/panel_view2d.c",
             "page": "features/panel-view2d.md"
+          }
+        ]
+      },
+      "path-dash": {
+        "count": 1,
+        "examples": [
+          {
+            "id": "features_path_dash",
+            "title": "Path Dash",
+            "category": "feature",
+            "status": "supported",
+            "source": "examples/c/features/path_dash.c",
+            "page": "features/path-dash.md"
           }
         ]
       },

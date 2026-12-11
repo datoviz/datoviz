@@ -576,6 +576,18 @@ This example compares miter, round, and bevel joins on difficult stroked paths.
 
 <div class="card" markdown="1">
 
+### [Path Dash](features/path-dash.md)
+
+[![Path Dash](../assets/gallery/v0.4/features/features_path_dash.webp)](features/path-dash.md)
+
+`features`
+
+This example dashes data lines and axis grid lines on the GPU.
+
+</div>
+
+<div class="card" markdown="1">
+
 ### [OBJ Loading](features/obj-loading.md)
 
 [![OBJ Loading](../assets/gallery/v0.4/features/features_obj_loading.webp)](features/obj-loading.md)

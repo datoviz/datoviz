@@ -463,6 +463,11 @@ export const LIVE_EXAMPLES = [
     scenarioId: "features_bezier_curve_path",
   },
   {
+    id: "features_path_dash",
+    label: "Path Dash",
+    scenarioId: "features_path_dash",
+  },
+  {
     id: "features_path_join",
     label: "Path Join",
     scenarioId: "features_path_join",

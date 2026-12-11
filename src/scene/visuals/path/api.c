@@ -198,6 +198,22 @@ DvzResult dvz_path_set_endpoint_gaps(DvzVisual* visual, float start_px, float en
 
 
 /**
+ * Return whether a visual is a dashed path.
+ *
+ * Family-agnostic planners use this instead of testing the visual type.
+ *
+ * @param visual the visual
+ * @return whether it is a path with a non-solid dash
+ */
+bool _path_visual_is_dashed(const DvzVisual* visual)
+{
+    return visual != NULL && visual->type == DVZ_VISUAL_TYPE_PATH &&
+           _visual_family_state(visual)->path.dash.count > 0;
+}
+
+
+
+/**
  * Dash a stroked path in screen space on the GPU.
  *
  * @param visual the path visual

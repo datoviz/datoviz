@@ -8,8 +8,8 @@ generated in Vulkan-capable environments and should not be committed accidentall
 
 ## Evidence Counts
 
-- Reviewed public C examples generated for the website: 124
-- Examples declaring screenshot validation: 112
+- Reviewed public C examples generated for the website: 125
+- Examples declaring screenshot validation: 113
 - Examples that should have video or motion evidence: 10
 
 ## Commands
@@ -75,6 +75,7 @@ and should be committed through that submodule, not copied into the main reposit
 | [Visual Transform](features/visual-transform.md) | [`examples/c/features/visual_transform.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/visual_transform.c) | `supported` | `smoke+screenshot` |
 | [Panel View 2D](features/panel-view2d.md) | [`examples/c/features/panel_view2d.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/panel_view2d.c) | `supported` | `smoke+animation+screenshot` |
 | [Bezier Curve Path](features/bezier-curve-path.md) | [`examples/c/features/bezier_curve_path.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/bezier_curve_path.c) | `supported` | `smoke+screenshot` |
+| [Path Dash](features/path-dash.md) | [`examples/c/features/path_dash.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/path_dash.c) | `supported` | `smoke+screenshot` |
 | [Path Join](features/path-join.md) | [`examples/c/features/path_join.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/features/path_join.c) | `supported` | `smoke+screenshot` |
 | [Linked Panels With Axes](showcases/panel-linked-axes.md) | [`examples/c/showcases/panel_linked_axes.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/showcases/panel_linked_axes.c) | `supported` | `smoke+interaction+screenshot` |
 | [Linked Probe With Colorbar](showcases/linked-probe-colorbar.md) | [`examples/c/showcases/linked_probe_colorbar.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/showcases/linked_probe_colorbar.c) | `supported` | `smoke+readback+interaction+screenshot` |

@@ -22,6 +22,7 @@
 #include "_scene.h"
 #include "_visual_pipeline.h"
 #include "stroke/cache.h"
+#include "stroke/dash.h"
 #include "stroke/derived_upload.h"
 #include "stroke/state.h"
 #include "upload.h"
@@ -61,8 +62,6 @@ typedef struct
 
 bool _stroke_cap_valid(DvzSegmentCap cap);
 bool _stroke_join_valid(DvzPathJoin join);
-bool _stroke_dash_resolve(const DvzStrokeDash* dash, const char* who, DvzStrokeDashResolved* out);
-bool _stroke_dash_equal(const DvzStrokeDashResolved* a, const DvzStrokeDashResolved* b);
 void _stroke_dash_material(const DvzStrokeDashResolved* dash, DvzSceneMaterialParams* out);
 
 // Storage-pulled stroke quads (segments and straight vectors): four per-item row arrays

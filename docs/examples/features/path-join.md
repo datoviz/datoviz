@@ -5,7 +5,7 @@
 <nav class="dvz-example-nav dvz-example-nav--top" aria-label="Example navigation">
 <div class="dvz-example-nav__siblings">
 <span class="dvz-example-nav__previous"><a href="../bezier-curve-path/">← Previous: Bezier Curve Path</a></span>
-<span class="dvz-example-nav__next"><a href="../obj-loading/">Next: OBJ Loading →</a></span>
+<span class="dvz-example-nav__next"><a href="../path-dash/">Next: Path Dash →</a></span>
 </div>
 </nav>
 
@@ -82,6 +82,6 @@ The three columns use the same acute V, zigzag, open star, and closed star subpa
 <nav class="dvz-example-nav dvz-example-nav--bottom" aria-label="Example navigation">
 <div class="dvz-example-nav__siblings">
 <span class="dvz-example-nav__previous"><a href="../bezier-curve-path/">← Previous: Bezier Curve Path</a></span>
-<span class="dvz-example-nav__next"><a href="../obj-loading/">Next: OBJ Loading →</a></span>
+<span class="dvz-example-nav__next"><a href="../path-dash/">Next: Path Dash →</a></span>
 </div>
 </nav>

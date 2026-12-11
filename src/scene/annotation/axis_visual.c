@@ -26,7 +26,7 @@
 #include "core/generated_visual_policy.h"
 #include "datoviz/scene.h"
 #include "prepare_internal.h"
-#include "stroke/internal.h"
+#include "stroke/dash.h"
 
 
 

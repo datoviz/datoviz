@@ -25,12 +25,12 @@
 #include "_compat.h"
 #include "_log.h"
 #include "_scene.h"
+#include "annotation/text_visual_bridge.h"
 #include "axis_internal.h"
+#include "core/generated_visual_policy.h"
 #include "core/scene_notify_internal.h"
 #include "datoviz/scene.h"
-#include "core/generated_visual_policy.h"
-#include "annotation/text_visual_bridge.h"
-#include "stroke/internal.h"
+#include "stroke/dash.h"
 
 
 /*************************************************************************************************/

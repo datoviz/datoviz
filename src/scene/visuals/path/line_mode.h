@@ -49,6 +49,8 @@ struct DvzPathFiniteScan
 
 bool _path_line_row_finite(const float* position, uint64_t row);
 
+bool _path_visual_is_dashed(const DvzVisual* visual);
+
 bool _path_finite_scan(
     const float* position, uint64_t point_count, const uint32_t* subpath_lengths,
     uint32_t subpath_count, uint32_t* out_pairs, uint32_t* out_segment_ids,

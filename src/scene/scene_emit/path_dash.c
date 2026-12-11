@@ -743,11 +743,9 @@ static bool _dash_attach_live(
     if (visual_index >= scene->visual_count)
         return false;
     DvzVisual* visual = &scene->visuals[visual_index];
-    if (visual->scene != scene || visual->type != DVZ_VISUAL_TYPE_PATH || !visual->visible)
+    if (visual->scene != scene || !visual->visible || !_path_visual_is_dashed(visual))
         return false;
     const DvzPathState* path = &_visual_family_state(visual)->path;
-    if (path->dash.count == 0)
-        return false;
     const DvzPathLineState* line = &path->line;
     for (uint32_t fi = 0; fi < scene->figure_count; fi++)
     {

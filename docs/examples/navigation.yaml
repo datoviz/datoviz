@@ -140,6 +140,7 @@ sections:
           - features_marker_symbols
           - features_bezier_curve_path
           - features_path_join
+          - features_path_dash
           - features_obj_loading
       - title: Scalar Fields
         examples:

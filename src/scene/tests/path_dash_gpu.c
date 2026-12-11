@@ -1142,6 +1142,45 @@ static int _pdg_pan_run(TstContext* suite, PdgFixture* fx)
 
 
 /**
+ * Zoom a data-space dashed path with a panzoom controller after the first frame: the new view
+ * rescans the arcs, so dashes keep their screen length.
+ *
+ * @param suite test context
+ * @param fx fixture
+ * @return zero on success
+ */
+static int _pdg_panzoom_run(TstContext* suite, PdgFixture* fx)
+{
+    ANN(suite);
+    AT(_pdg_scene(fx) == 0);
+    AT(dvz_panel_set_domain(fx->panel, DVZ_DIM_X, 0.0, 256.0) == 0);
+    AT(dvz_panel_set_domain(fx->panel, DVZ_DIM_Y, 0.0, 128.0) == 0);
+    PdgRun data = {0.0f, 240.0f, 63, 0.0f, 10.0f, 6.0f, false};
+    AT(_pdg_path(fx, &data, 1, 3001, DVZ_VISUAL_COORD_DATA) != NULL);
+    AT(_pdg_app(fx) == 0);
+    DvzPanzoom* pz = dvz_view_panzoom(fx->view, fx->panel, NULL);
+    AT(pz != NULL);
+
+    uint32_t runs = 0;
+    AT(_pdg_frame(fx) == 0);
+    uint32_t row = _pdg_brightest_row(fx, 40, 90);
+    AT(_pdg_bad_runs(fx, row, 10.0f, 6.0f, &runs) == 0);
+    AT(runs >= 10);
+
+    AT(dvz_panzoom_zoom(pz, (vec2){2.0f, 1.0f}) == DVZ_OK);
+    AT(_pdg_frame(fx) == 0);
+    row = _pdg_brightest_row(fx, 40, 90);
+    uint32_t bad = _pdg_bad_runs(fx, row, 10.0f, 6.0f, &runs);
+    if (bad != 0)
+        log_warn("path dash panzoom: %u of %u runs off the pattern after zoom", bad, runs);
+    AT(runs >= 6);
+    AT(bad == 0);
+    return 0;
+}
+
+
+
+/**
  * Run the dashed path oracle test and release all test ownership on every return.
  *
  * @param suite test context
@@ -1161,7 +1200,7 @@ static int test_scene_path_dash_gpu(TstContext* suite, const TstCase* item)
         return 0;
     }
     DvzAppResources resources = fx.resources;
-    for (uint32_t phase = 0; phase < 8; phase++)
+    for (uint32_t phase = 0; phase < 9; phase++)
     {
         fx = (PdgFixture){0};
         fx.resources = resources;
@@ -1187,8 +1226,11 @@ static int test_scene_path_dash_gpu(TstContext* suite, const TstCase* item)
         case 6:
             result = _pdg_attach_run(suite, &fx);
             break;
-        default:
+        case 7:
             result = _pdg_pan_run(suite, &fx);
+            break;
+        default:
+            result = _pdg_panzoom_run(suite, &fx);
             break;
         }
         dvz_free(fx.rgba);

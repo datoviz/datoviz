@@ -75,6 +75,7 @@ DvzScenarioSpec dvz_example_panel_multi_scenario(void);
 DvzScenarioSpec dvz_example_panel_single_scenario(void);
 DvzScenarioSpec dvz_example_panel_view2d_scenario(void);
 DvzScenarioSpec dvz_example_panzoom_scenario(void);
+DvzScenarioSpec dvz_example_path_dash_scenario(void);
 DvzScenarioSpec dvz_example_path_join_scenario(void);
 DvzScenarioSpec dvz_example_scalebar_scenario(void);
 DvzScenarioSpec dvz_example_scalebar_units_scenario(void);
@@ -318,6 +319,8 @@ static DvzScenarioSpec _scenario_spec(uint32_t index)
         return dvz_example_scientific_3d_mix_scenario();
     case 96:
         return dvz_example_scientific_linked_views_scenario();
+    case 97:
+        return dvz_example_path_dash_scenario();
     default:
         return (DvzScenarioSpec){0};
     }
