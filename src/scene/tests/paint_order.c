@@ -872,7 +872,7 @@ static int test_paint_order_mixed_kinds(TstContext* suite, const TstCase* item)
 
 
 /**
- * Verify z_layer outranks attachment order and equal layers fall back to attachment order.
+ * Verify z_layer outranks attachment order, equal layers fall back to it, and destroy keeps it.
  *
  * @param suite active test context
  * @param item active test case
@@ -911,6 +911,50 @@ static int test_paint_order_z_layer(TstContext* suite, const TstCase* item)
         AT(_po_match(
             _pixel_at(pixels, PO_SIZE, PO_SIZE, 32, 32), false, &expected,
             a_on_top ? "higher z_layer first" : "equal z_layer insertion"));
+        dvz_scene_destroy(scene);
+    }
+
+    // Destroying an earlier visual compacts insertion indexes; relative order must survive, and a
+    // visual attached afterwards must land on top. Each variant captures a fresh scene once.
+    const DvzColor green = {0, 200, 0, 255};
+    for (uint32_t reattach = 0; reattach < 2; reattach++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = NULL;
+        DvzPanel* panel = _po_panel(scene, &figure, 0, 1, DVZ_PANEL_PAINT_ORDER_SOURCE);
+        DvzVisual* first =
+            _po_rect_visual(scene, PO_TRIANGLES, -.5f, -.5f, .5f, .5f, green, DVZ_ALPHA_OPAQUE);
+        DvzVisual* vb =
+            _po_rect_visual(scene, PO_TRIANGLES, -.5f, -.5f, .5f, .5f, b, DVZ_ALPHA_BLENDED);
+        DvzVisual* va =
+            _po_rect_visual(scene, PO_IMAGE, -.5f, -.5f, .5f, .5f, a, DVZ_ALPHA_OPAQUE);
+        AT(_po_attach(panel, first, 0));
+        AT(_po_attach(panel, vb, 0));
+        AT(_po_attach(panel, va, 0));
+        dvz_visual_destroy(first);
+        if (reattach)
+        {
+            DvzVisual* last = _po_rect_visual(
+                scene, PO_TRIANGLES, -.5f, -.5f, .5f, .5f, green, DVZ_ALPHA_OPAQUE);
+            AT(_po_attach(panel, last, 0));
+        }
+        AT(_po_capture(&capture, figure, false, pixels));
+        PoWork expected = {0}, reversed = {0};
+        _po_over(false, &expected, b);
+        _po_over(false, &expected, a);
+        _po_over(false, &reversed, a);
+        _po_over(false, &reversed, b);
+        if (reattach)
+        {
+            expected = (PoWork){0};
+            _po_over(false, &expected, green);
+        }
+        const uint8_t* center = _pixel_at(pixels, PO_SIZE, PO_SIZE, 32, 32);
+        AT(_po_match(
+            center, false, &expected,
+            reattach ? "visual attached after a destroy draws on top"
+                     : "order after destroying the first visual"));
+        AT(!_po_match(center, false, &reversed, "destroy must not reverse the remaining order"));
         dvz_scene_destroy(scene);
     }
     _po_capture_destroy(&capture);
