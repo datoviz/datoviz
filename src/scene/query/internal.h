@@ -269,6 +269,9 @@ bool _scene_query_rect_ndc(
 
 const DvzPanelAttach* _scene_query_visual_attach(const DvzPanel* panel, const DvzVisual* visual);
 
+bool _scene_query_attach_drawn_viewport(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach, double out[4]);
+
 void _scene_query_attachment_frame(
     const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach,
     const vec2 request_ndc, DvzMVP* mvp);

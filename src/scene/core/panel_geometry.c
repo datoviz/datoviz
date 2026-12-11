@@ -1057,32 +1057,39 @@ static bool _panel_coord_from_figure(
 
 
 /**
- * Convert a panel position to DATA in the domains bound by one attachment (F2 exact inverse).
+ * Invert one figure pixel through an attachment's drawn geometry into its bound DATA domains.
  *
- * Runs navigation^-1 and the affine^-1 like dvz_panel_position_to_data(), then the inverse scale
- * of the attachment's bound X and Y domains, in float64.
+ * The viewport is the rectangle the attachment is drawn into (its resolved PLOT, PANEL or TARGET
+ * viewport, as snapped by draw emission), in logical figure pixels. The pixel maps linearly onto
+ * the navigation extent of that viewport, then through the inverse affine DATA -> VIEW model and
+ * the inverse scales of the attachment's bound X and Y domains. The affine model and the extent
+ * are stored in float32 and evaluated in float64; the scale inverses run in float64.
  *
  * @param panel the panel
  * @param attach the attachment whose bound domains give the scales
- * @param from source pixel or VIEW coordinate space
- * @param in input position
+ * @param viewport drawn viewport as x, y, width, height in logical figure pixels
+ * @param figure_px position in logical figure pixels, top-left origin
  * @param out_data output DATA position
- * @return whether the binding resolves and the inverse is finite
+ * @return whether the binding resolves, the viewport is non-empty and the inverse is finite
  */
-bool _scene_panel_attach_position_to_data(
-    DvzPanel* panel, const DvzPanelAttach* attach, DvzPanelCoordSpace from, const double in[2],
-    double out_data[2])
+bool _scene_panel_attach_viewport_to_data(
+    DvzPanel* panel, const DvzPanelAttach* attach, const double viewport[4],
+    const double figure_px[2], double out_data[2])
 {
-    if (panel == NULL || attach == NULL || out_data == NULL ||
-        !_attach_binding_resolved(panel, attach))
+    if (panel == NULL || attach == NULL || viewport == NULL || out_data == NULL ||
+        !_panel_coord_finite2(figure_px) || !_attach_binding_resolved(panel, attach))
         return false;
-    double view[2] = {0};
-    if (from == DVZ_PANEL_COORD_DATA ||
-        !dvz_panel_transform_point(panel, from, DVZ_PANEL_COORD_VIEW, in, view))
+    if (!isfinite(viewport[0]) || !isfinite(viewport[1]) || !(viewport[2] > 0.0) ||
+        !(viewport[3] > 0.0) || !isfinite(viewport[2]) || !isfinite(viewport[3]))
         return false;
+    float extent[4] = {0};
     DvzPanelView2DResolved resolved = {0};
-    if (!_scene_panel_view2d_resolve(panel, &resolved))
+    if (!_panel_coord_view_extent(panel, extent) || !_scene_panel_view2d_resolve(panel, &resolved))
         return false;
+    const double u = (figure_px[0] - viewport[0]) / viewport[2];
+    const double v = (figure_px[1] - viewport[1]) / viewport[3];
+    const double view_x = (double)extent[0] + u * ((double)extent[1] - (double)extent[0]);
+    const double view_y = (double)extent[3] - v * ((double)extent[3] - (double)extent[2]);
     const double sx = (double)resolved.data_to_view[0][0];
     const double sy = (double)resolved.data_to_view[1][1];
     const double tx = (double)resolved.data_to_view[3][0];
@@ -1092,8 +1099,8 @@ bool _scene_panel_attach_position_to_data(
     {
         return false;
     }
-    out_data[0] = _attach_scale_inverse(panel, attach, DVZ_DIM_X, (view[0] - tx) / sx);
-    out_data[1] = _attach_scale_inverse(panel, attach, DVZ_DIM_Y, (view[1] - ty) / sy);
+    out_data[0] = _attach_scale_inverse(panel, attach, DVZ_DIM_X, (view_x - tx) / sx);
+    out_data[1] = _attach_scale_inverse(panel, attach, DVZ_DIM_Y, (view_y - ty) / sy);
     return _panel_coord_finite2(out_data);
 }
 

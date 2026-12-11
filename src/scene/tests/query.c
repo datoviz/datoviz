@@ -2339,7 +2339,8 @@ int test_scene_sphere_query_resolves_item(TstContext* suite, const TstCase* item
     AT(query.resolved_target == DVZ_SCENE_TARGET_ITEM);
     AT(query.resolved_id == 1);
     AT(query.item_id == 1);
-    // Q1: a hit on a DATA attachment of a 2D panel carries the exact inverse of the query pixel.
+    // Q1: a hit on a DATA attachment of a 2D panel carries the inverse of the query pixel; on this
+    // pixel-aligned plot it equals dvz_panel_position_to_data up to float64 rounding.
     AT(query.has_data_position);
     double expected_data[2] = {0};
     AT(dvz_panel_position_to_data(

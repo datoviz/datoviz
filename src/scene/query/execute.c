@@ -342,11 +342,12 @@ static bool _query_panel_planar(const DvzPanel* panel)
 
 
 /**
- * Fill the Q1 DATA position of a hit: the exact float64 inverse of the query pixel in the domains
- * bound by the hit attachment.
+ * Fill the Q1 DATA position of a hit: the inverse of the query pixel through the hit attachment's
+ * drawn geometry (resolved viewport, navigation, affine model) and its bound-domain scales.
  *
- * Only a HIT on a DATA attachment (not FIXED) of a planar panel whose inverse is finite sets
- * `has_data_position`; every other result leaves it false. Item ids are never changed.
+ * Only a HIT on a DATA attachment (not FIXED) of a planar panel with a non-empty viewport and a
+ * finite inverse sets `has_data_position`; every other result leaves it false. Item ids are never
+ * changed.
  *
  * @param figure the figure
  * @param pending the pending query
@@ -377,9 +378,16 @@ static void _query_fill_data_position(
     if (attach == NULL || attach->coord_space != DVZ_VISUAL_COORD_DATA ||
         attach->controller_mode == DVZ_CONTROLLER_FIXED)
         return;
+    // Invert through the rectangle the attachment was drawn into: its PLOT, PANEL or TARGET
+    // viewport, snapped like draw emission (N1), not always the plot rectangle.
+    double viewport[4] = {0};
+    if (!_scene_query_attach_drawn_viewport(panel, attach->visual, attach, viewport))
+        return;
+    const double figure_px[2] = {
+        (double)panel->desc.x * (double)figure->width + result->panel_position[0],
+        (double)panel->desc.y * (double)figure->height + result->panel_position[1]};
     double data[2] = {0};
-    if (!_scene_panel_attach_position_to_data(
-            panel, attach, DVZ_PANEL_COORD_PANEL_PX, result->panel_position, data))
+    if (!_scene_panel_attach_viewport_to_data(panel, attach, viewport, figure_px, data))
         return;
     result->data_position[0] = data[0];
     result->data_position[1] = data[1];

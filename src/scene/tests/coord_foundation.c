@@ -79,7 +79,8 @@ static int _cf_loglog(DvzPanel* panel, DvzAxisScaleNonpositive nonpositive)
 }
 
 
-static DvzVisual* _cf_points(DvzScene* scene, const double* xs, const double* ys, uint32_t n)
+static DvzVisual* _cf_points_rgb(
+    DvzScene* scene, const double* xs, const double* ys, uint32_t n, DvzColor rgb, float px)
 {
     DvzVisual* points = dvz_point(scene, 0);
     if (points == NULL || n > 16)
@@ -92,14 +93,21 @@ static DvzVisual* _cf_points(DvzScene* scene, const double* xs, const double* ys
         pos[i][0] = (float)xs[i];
         pos[i][1] = (float)ys[i];
         pos[i][2] = 0.0f;
-        color[i] = dvz_color_rgba(0, 255, 0, 255);
-        size[i] = 7.0f;
+        color[i] = rgb;
+        size[i] = px;
     }
     if (dvz_visual_set_data(points, "position", pos, n) != DVZ_OK ||
         dvz_visual_set_data(points, "color", color, n) != DVZ_OK ||
         dvz_visual_set_data(points, "size", size, n) != DVZ_OK)
         return NULL;
     return points;
+}
+
+
+/* Green 7 px DATA points. */
+static DvzVisual* _cf_points(DvzScene* scene, const double* xs, const double* ys, uint32_t n)
+{
+    return _cf_points_rgb(scene, xs, ys, n, dvz_color_rgba(0, 255, 0, 255), 7.0f);
 }
 
 
@@ -454,11 +462,55 @@ static int test_coord_probe(TstContext* suite, const TstCase* item)
     AT(dvz_visual_set_data(sphere, "position", (vec3[2]){{2, 2, 0}, {20, 20, 0}}, 2) == DVZ_OK);
     AT(dvz_visual_set_data(sphere, "radius", radius, 2) == DVZ_OK);
     AT(dvz_visual_set_data(sphere, "color", colors, 2) == DVZ_OK);
+    // dvz_labels is a categorical integer image with image placement (position, extent), not an
+    // anchor family. With a complete source it is still refused on log: the refusal is the
+    // family's, unlike an RGBA image with the same DATA placement, which has a scaled build.
     DvzVisual* labels = dvz_labels(scene, 0);
-    AT(points && straight && curved && sphere && labels);
-    DvzVisual* all[5] = {points, straight, curved, sphere, labels};
-    const bool on_log[5] = {true, true, true, false, false};
-    for (uint32_t i = 0; i < 5; i++)
+    DvzVisual* image = dvz_image(scene, 0);
+    AT(labels != NULL && image != NULL);
+    DvzScale* categories = dvz_scale(
+        scene, &(DvzScaleDesc){DVZ_STRUCT_INIT_FIELDS(DvzScaleDesc), .kind = DVZ_SCALE_CATEGORICAL});
+    AT(categories != NULL);
+    const DvzScaleCategory cats[1] = {
+        {.category_id = 1, .order = 0, .label = "one", .color = {0, 255, 0, 255}}};
+    AT(dvz_scale_set_categories(categories, cats, 1) == DVZ_OK);
+    AT(dvz_visual_set_scale(labels, "labels", categories) == 0);
+    const int32_t label_values[4] = {1, 1, 1, 1};
+    DvzSampledField* label_field = dvz_sampled_field(
+        scene, &(DvzSampledFieldDesc){DVZ_STRUCT_INIT_FIELDS(DvzSampledFieldDesc),
+                                      .dim = DVZ_FIELD_DIM_2D, .format = DVZ_FIELD_FORMAT_R32_SINT,
+                                      .semantic = DVZ_FIELD_SEMANTIC_LABEL, .width = 2,
+                                      .height = 2, .depth = 1});
+    AT(label_field != NULL);
+    AT(dvz_sampled_field_set_data(
+           label_field,
+           &(DvzFieldDataView){DVZ_STRUCT_INIT_FIELDS(DvzFieldDataView), .data = label_values,
+                               .bytes_per_row = 2 * sizeof(int32_t), .rows_per_image = 2}) ==
+       DVZ_OK);
+    AT(dvz_visual_set_field(labels, "field", label_field) == DVZ_OK);
+    const uint8_t rgba[16] = {255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255};
+    DvzSampledField* image_field = dvz_sampled_field(
+        scene, &(DvzSampledFieldDesc){DVZ_STRUCT_INIT_FIELDS(DvzSampledFieldDesc),
+                                      .dim = DVZ_FIELD_DIM_2D, .format = DVZ_FIELD_FORMAT_RGBA8_UNORM,
+                                      .semantic = DVZ_FIELD_SEMANTIC_COLOR, .width = 2,
+                                      .height = 2, .depth = 1});
+    AT(image_field != NULL);
+    AT(dvz_sampled_field_set_data(
+           image_field, &(DvzFieldDataView){DVZ_STRUCT_INIT_FIELDS(DvzFieldDataView), .data = rgba,
+                                            .bytes_per_row = 8, .rows_per_image = 2}) == DVZ_OK);
+    AT(dvz_visual_set_field(image, "field", image_field) == DVZ_OK);
+    const vec3 placement_pos[1] = {{2.0f, 2.0f, 0.0f}};
+    const vec2 placement_ext[1] = {{18.0f, 18.0f}};
+    for (uint32_t v = 0; v < 2; v++)
+    {
+        DvzVisual* placed = v == 0 ? labels : image;
+        AT(dvz_visual_set_data(placed, "position", placement_pos, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(placed, "extent", placement_ext, 1) == DVZ_OK);
+    }
+    AT(points && straight && curved && sphere);
+    DvzVisual* all[6] = {points, straight, curved, sphere, labels, image};
+    const bool on_log[6] = {true, true, true, false, false, true};
+    for (uint32_t i = 0; i < 6; i++)
     {
         AT(dvz_panel_add_visual(lin, all[i], NULL) == DVZ_OK);
         AT(dvz_panel_add_visual(lg, all[i], NULL) == DVZ_OK);
@@ -505,8 +557,83 @@ static int test_coord_probe(TstContext* suite, const TstCase* item)
 /*  Q1 inverse (CPU)                                                                             */
 /*************************************************************************************************/
 
-/* The attachment inverse equals dvz_panel_position_to_data() on log and symlog panels, after
- * domain changes, and refuses unbound attachments and pixels outside the plot. */
+/* Analytic scales written here, independent of src/scene/core/axis_scale.c: log10 and
+ * Matplotlib's symlog (base 10, linscale 1, slope k = linscale / (1 - 1/base)). */
+static double _cf_oracle_fwd(int kind, double t, double x)
+{
+    if (kind == 1)
+        return log10(x);
+    if (kind == 2)
+    {
+        const double k = 1.0 / (1.0 - 0.1);
+        return fabs(x) <= t ? x * k : copysign(t * (k + log10(fabs(x) / t)), x);
+    }
+    return x;
+}
+
+
+static double _cf_oracle_inv(int kind, double t, double y)
+{
+    if (kind == 1)
+        return pow(10.0, y);
+    if (kind == 2)
+    {
+        const double k = 1.0 / (1.0 - 0.1);
+        return fabs(y) <= t * k ? y / k : copysign(t * pow(10.0, fabs(y) / t - k), y);
+    }
+    return y;
+}
+
+
+/* Pixel -> DATA with the plot rectangle and visible domain known from the test inputs only. */
+static void _cf_oracle_pixel_to_data(
+    const double rect[4], const int kind[2], double t, const double lo[2], const double hi[2],
+    const double px[2], double out[2])
+{
+    const double u = (px[0] - rect[0]) / rect[2];
+    const double v = (px[1] - rect[1]) / rect[3];
+    const double sx0 = _cf_oracle_fwd(kind[0], t, lo[0]), sx1 = _cf_oracle_fwd(kind[0], t, hi[0]);
+    const double sy0 = _cf_oracle_fwd(kind[1], t, lo[1]), sy1 = _cf_oracle_fwd(kind[1], t, hi[1]);
+    out[0] = _cf_oracle_inv(kind[0], t, sx0 + u * (sx1 - sx0));
+    out[1] = _cf_oracle_inv(kind[1], t, sy1 - v * (sy1 - sy0));
+}
+
+
+/* DATA -> logical figure pixel with the same independent inputs. */
+static void _cf_oracle_data_to_pixel(
+    const double rect[4], const int kind[2], double t, const double lo[2], const double hi[2],
+    const double data[2], double out[2])
+{
+    const double sx0 = _cf_oracle_fwd(kind[0], t, lo[0]), sx1 = _cf_oracle_fwd(kind[0], t, hi[0]);
+    const double sy0 = _cf_oracle_fwd(kind[1], t, lo[1]), sy1 = _cf_oracle_fwd(kind[1], t, hi[1]);
+    out[0] = rect[0] + (_cf_oracle_fwd(kind[0], t, data[0]) - sx0) / (sx1 - sx0) * rect[2];
+    out[1] = rect[1] + (sy1 - _cf_oracle_fwd(kind[1], t, data[1])) / (sy1 - sy0) * rect[3];
+}
+
+
+/* Largest error of a DATA point against an oracle one, as a fraction of the visible span in
+ * the scaled space of each dimension. */
+static double _cf_oracle_scaled_err(
+    const int kind[2], double t, const double lo[2], const double hi[2], const double a[2],
+    const double b[2])
+{
+    double err = 0.0;
+    for (uint32_t k = 0; k < 2; k++)
+    {
+        const double span =
+            fabs(_cf_oracle_fwd(kind[k], t, hi[k]) - _cf_oracle_fwd(kind[k], t, lo[k]));
+        err = fmax(
+            err, fabs(_cf_oracle_fwd(kind[k], t, a[k]) - _cf_oracle_fwd(kind[k], t, b[k])) / span);
+    }
+    return err;
+}
+
+
+/* Q1's attachment inverse against an analytic oracle on a padded panel: log X and symlog Y, a
+ * domain change, a bound panzoom after zoom and pan, and linear axes. The plot rectangle is fixed
+ * by the figure size and padding; the navigation state is read back as the visible domain. The
+ * tolerance covers the float32-stored affine model and navigation extent. Pixels in the padding
+ * extrapolate through the same chain. Unbound attachments and empty viewports have no inverse. */
 static int test_coord_q1_inverse(TstContext* suite, const TstCase* item)
 {
     (void)suite;
@@ -514,58 +641,98 @@ static int test_coord_q1_inverse(TstContext* suite, const TstCase* item)
     DvzScene* scene = dvz_scene();
     DvzFigure* figure = dvz_figure(scene, 300, 200, 0);
     DvzPanel* panel = dvz_panel_full(figure);
+    AT(dvz_panel_set_padding(
+           panel, &(DvzPanelReserve){
+                      .left_px = 40.0f, .right_px = 10.0f, .top_px = 12.0f, .bottom_px = 30.0f}) ==
+       DVZ_OK);
+    const double rect[4] = {40.0, 12.0, 250.0, 158.0};
     const double xs[1] = {2.0};
     DvzVisual* points = _cf_points(scene, xs, xs, 1);
     AT(dvz_panel_add_visual(panel, points, NULL) == DVZ_OK);
     const DvzPanelAttach* attach = _cf_attach(panel, points);
     AT(attach != NULL);
+    DvzRect plot = {0};
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    AT(plot.x == 40.0f && plot.y == 12.0f && plot.width == 250.0f && plot.height == 158.0f);
+
+    const double t = 0.5;
     DvzAxisScaleDesc lg = _cf_log(DVZ_AXIS_SCALE_NONPOSITIVE_MASK);
-    DvzAxisScaleDesc sym = _cf_symlog(0.5);
-    for (uint32_t c = 0; c < 3; c++)
+    DvzAxisScaleDesc sym = _cf_symlog(t);
+    DvzPanzoom* pz = NULL;
+    double max_err = 0.0;
+    for (uint32_t c = 0; c < 4; c++)
     {
+        int kind[2] = {1, 2};
+        double lo[2] = {0}, hi[2] = {0};
         if (c == 0)
         {
             AT(dvz_panel_set_scale(panel, DVZ_DIM_X, &lg) == DVZ_OK);
             AT(dvz_panel_set_scale(panel, DVZ_DIM_Y, &sym) == DVZ_OK);
             AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 1e-3, 1e5) == DVZ_OK);
             AT(dvz_panel_set_domain(panel, DVZ_DIM_Y, -40.0, 900.0) == DVZ_OK);
+            lo[0] = 1e-3, hi[0] = 1e5, lo[1] = -40.0, hi[1] = 900.0;
         }
         else if (c == 1)
         {
-            // Zoomed and panned.
             AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 3.0, 70.0) == DVZ_OK);
             AT(dvz_panel_set_domain(panel, DVZ_DIM_Y, -2.0, 3.0) == DVZ_OK);
+            lo[0] = 3.0, hi[0] = 70.0, lo[1] = -2.0, hi[1] = 3.0;
+        }
+        else if (c == 2)
+        {
+            // Navigation: zoom then pan; the oracle reads the resulting visible domain.
+            DvzController* controller = dvz_panzoom(scene, NULL);
+            AT(controller != NULL);
+            AT(dvz_panel_bind_controller(panel, controller, DVZ_DIM_MASK_XY) == 0);
+            pz = dvz_controller_panzoom(controller);
+            AT(pz != NULL);
+            dvz_panzoom_zoom(pz, (vec2){2.5f, 1.5f});
+            dvz_panzoom_pan(pz, (vec2){0.3f, -0.2f});
+            AT(dvz_panel_visible_domain(panel, DVZ_DIM_X, &lo[0], &hi[0]));
+            AT(dvz_panel_visible_domain(panel, DVZ_DIM_Y, &lo[1], &hi[1]));
+            // The navigation really moved the view away from the set domain.
+            AT(fabs(log10(hi[0] / lo[0]) - log10(70.0 / 3.0)) > 0.1);
         }
         else
         {
             AT(dvz_panel_set_scale(panel, DVZ_DIM_X, NULL) == DVZ_OK);
             AT(dvz_panel_set_scale(panel, DVZ_DIM_Y, NULL) == DVZ_OK);
+            AT(dvz_panel_visible_domain(panel, DVZ_DIM_X, &lo[0], &hi[0]));
+            AT(dvz_panel_visible_domain(panel, DVZ_DIM_Y, &lo[1], &hi[1]));
+            kind[0] = kind[1] = 0;
         }
-        DvzRect plot = {0};
-        AT(dvz_panel_plot_rect_px(panel, &plot));
-        for (uint32_t i = 0; i <= 8; i++)
-            for (uint32_t j = 0; j <= 8; j++)
+        for (int32_t i = -1; i <= 9; i++)
+            for (int32_t j = -1; j <= 9; j++)
             {
-                const double in[2] = {
-                    (double)plot.x - (double)0 + (double)plot.width * (0.02 + 0.12 * i),
-                    (double)plot.y + (double)plot.height * (0.03 + 0.118 * j)};
+                // From the padding (i, j = -1) through the plot to the far edges.
+                const double px[2] = {
+                    rect[0] + rect[2] * (0.03 + 0.12 * i), rect[1] + rect[3] * (0.02 + 0.118 * j)};
                 double expected[2] = {0}, got[2] = {0};
-                bool ok_e = dvz_panel_position_to_data(panel, DVZ_PANEL_COORD_FIGURE_PX, in, expected);
-                bool ok_g = _scene_panel_attach_position_to_data(
-                    panel, attach, DVZ_PANEL_COORD_FIGURE_PX, in, got);
-                AT(ok_e == ok_g);
-                if (!ok_e)
-                    continue;
+                _cf_oracle_pixel_to_data(rect, kind, t, lo, hi, px, expected);
+                AT(_scene_panel_attach_viewport_to_data(panel, attach, rect, px, got));
                 for (uint32_t k = 0; k < 2; k++)
-                    AT(fabs(got[k] - expected[k]) <= 1e-12 * fmax(1.0, fabs(expected[k])));
+                {
+                    // Compare in the scaled space, where float32 storage bounds the error.
+                    const double se = _cf_oracle_fwd(kind[k], t, expected[k]);
+                    const double sg = _cf_oracle_fwd(kind[k], t, got[k]);
+                    const double span = fabs(
+                        _cf_oracle_fwd(kind[k], t, hi[k]) - _cf_oracle_fwd(kind[k], t, lo[k]));
+                    const double err = fabs(sg - se) / span;
+                    max_err = fmax(max_err, err);
+                    AT(err < 2e-6);
+                }
             }
     }
-    // An unbound attachment has no inverse.
+    log_info("q1 analytic oracle: max scaled-space error %.3g of the visible span", max_err);
+    // An unbound attachment, an empty viewport and a non-finite pixel have no inverse.
     DvzPanelAttach twin = *attach;
     twin.domain_x = 1;
     double out[2] = {0};
-    AT(!_scene_panel_attach_position_to_data(
-        panel, &twin, DVZ_PANEL_COORD_PANEL_PX, (const double[2]){50, 50}, out));
+    AT(!_scene_panel_attach_viewport_to_data(panel, &twin, rect, (const double[2]){50, 50}, out));
+    AT(!_scene_panel_attach_viewport_to_data(
+        panel, attach, (const double[4]){40, 12, 0, 158}, (const double[2]){50, 50}, out));
+    AT(!_scene_panel_attach_viewport_to_data(
+        panel, attach, rect, (const double[2]){NAN, 50}, out));
     dvz_scene_destroy(scene);
     return 0;
 }
@@ -945,7 +1112,9 @@ static int _cf_query(CfGpu* g, DvzPanel* panel, double x, double y, DvzQueryResu
 }
 
 
-/* Q1: a hit carries the exact inverse of its pixel, equal to dvz_panel_position_to_data. */
+/* Q1 on an unpadded PLOT viewport, whose plot rectangle lies on the pixel grid: the inverse of the
+ * query pixel equals dvz_panel_position_to_data up to float64 rounding (both evaluate the same
+ * float32-stored affine model and navigation extent). */
 static int _cf_check_q1(DvzPanel* panel, const DvzQueryResult* r)
 {
     AT(r->hit && r->status == DVZ_QUERY_STATUS_HIT);
@@ -1044,7 +1213,7 @@ static int _cf_anchor_run(TstContext* suite, float device, float user, const cha
     AT(fabs((c_log[1] - a_log[1]) - (c_lin[1] - a_lin[1])) <= 0.5 * g.device);
 
     // Vectors: the red ink at the mapped midpoint of each arrow shaft; query hits the source item
-    // and Q1 reports the exact inverse of the query pixel.
+    // and Q1 reports the inverse of the query pixel.
     for (uint32_t i = 0; i < 2; i++)
     {
         double ta[2], hb[2];
@@ -1084,8 +1253,10 @@ static int test_coord_gpu_anchor_families(TstContext* suite, const TstCase* item
 }
 
 
-/* Q1 on a shared point visual: log-panel hits keep the source item ids, report the exact inverse;
- * a masked item, a gap, a miss and a pixel-space visual leave the flag false. */
+/* Q1 on a shared point visual: log-panel hits keep the source item ids and report the pixel
+ * inverse; the masked item is drawn on the linear panel only; an empty pixel misses; a FIXED
+ * pixel-space marker is not a query candidate (miss); a VIEW marker is hit without a DATA
+ * position. */
 static int test_coord_gpu_q1(TstContext* suite, const TstCase* item)
 {
     (void)item;
@@ -1101,7 +1272,8 @@ static int test_coord_gpu_q1(TstContext* suite, const TstCase* item)
     AT(dvz_visual_set_query_capabilities(points, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
     AT(dvz_panel_add_visual(g.lin, points, NULL) == DVZ_OK);
     AT(dvz_panel_add_visual(g.lg, points, NULL) == DVZ_OK);
-    // A pixel-space marker in the top-left corner of the log panel.
+    // A FIXED pixel-space marker in the top-left corner of the log panel: FIXED attachments are
+    // never query candidates, so a query on it misses.
     DvzVisual* screen = dvz_point(g.scene, 0);
     vec3 spos[1] = {{12, 12, 0}};
     DvzColor scol[1] = {{255, 255, 0, 255}};
@@ -1114,6 +1286,17 @@ static int test_coord_gpu_q1(TstContext* suite, const TstCase* item)
     px.coord_space = DVZ_VISUAL_COORD_PANEL_PIXEL;
     px.controller_mode = DVZ_CONTROLLER_FIXED;
     AT(dvz_panel_add_visual(g.lg, screen, &px) == DVZ_OK);
+    // A VIEW-space marker (navigated, not DATA) near the bottom-right of the log panel.
+    DvzVisual* view_marker = dvz_point(g.scene, 0);
+    vec3 vpos[1] = {{0.8f, -0.8f, 0}};
+    DvzColor vcol[1] = {{0, 0, 255, 255}};
+    AT(dvz_visual_set_data(view_marker, "position", vpos, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(view_marker, "color", vcol, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(view_marker, "size", ssize, 1) == DVZ_OK);
+    AT(dvz_visual_set_query_capabilities(view_marker, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    DvzVisualAttachDesc vw = dvz_visual_attach_desc();
+    vw.coord_space = DVZ_VISUAL_COORD_VIEW;
+    AT(dvz_panel_add_visual(g.lg, view_marker, &vw) == DVZ_OK);
 
     int ready = _cf_gpu_app(suite, &g, 1.0f, 1.0f);
     if (ready <= 0)
@@ -1143,16 +1326,401 @@ static int test_coord_gpu_q1(TstContext* suite, const TstCase* item)
     // On the log panel, the empty plot between points misses: no DATA position.
     AT(_cf_query(&g, g.lg, 10.0, 100.0, &r) == 0);
     AT(!r.hit && !r.has_data_position);
-    // The pixel-space marker: hit but not a DATA attachment.
-    double corner[2] = {0};
-    AT(dvz_panel_position_to_data(g.lg, DVZ_PANEL_COORD_PANEL_PX, (const double[2]){12, 12}, corner));
-    AT(_cf_query(&g, g.lg, corner[0], corner[1], &r) == 0);
-    if (r.hit)
+    // The FIXED marker is drawn but is not a query candidate: a miss, no DATA position.
+    const uint8_t* yellow = &g.rgba[4 * ((size_t)12 * g.fw + 172)];
+    AT(yellow[0] > 200 && yellow[1] > 200 && yellow[2] < 60);
+    AT(dvz_panel_query_px(
+           g.lg, 12.0, 12.0,
+           &(DvzQueryRequest){
+               DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 9050,
+               .target = DVZ_SCENE_TARGET_ITEM}) == DVZ_OK);
+    AT(dvz_view_render_once(g.view) == DVZ_CANVAS_FRAME_READY);
+    AT(dvz_scene_poll_query(g.scene, &r) && r.request_id == 9050);
+    AT(!r.hit && !r.has_data_position);
+    // The VIEW marker is hit at its ink, with its own id, and carries no DATA position.
+    double c[2] = {0};
+    AT(_cf_centroid(&g, 2, 160, 0, 320, 160, c) > 20);
+    AT(dvz_panel_query_px(
+           g.lg, c[0] - 160.0, c[1],
+           &(DvzQueryRequest){
+               DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 9051,
+               .target = DVZ_SCENE_TARGET_ITEM}) == DVZ_OK);
+    AT(dvz_view_render_once(g.view) == DVZ_CANVAS_FRAME_READY);
+    AT(dvz_scene_poll_query(g.scene, &r) && r.request_id == 9051);
+    AT(r.hit && r.status == DVZ_QUERY_STATUS_HIT);
+    AT(r.visual_id == _scene_visual_public_id(g.scene, view_marker) && r.item_id == 0);
+    AT(!r.has_data_position);
+    _cf_gpu_free(&g);
+    return 0;
+}
+
+
+/* Query at a panel-local logical pixel and wait for the result. */
+static int _cf_query_px(CfGpu* g, DvzPanel* panel, double x, double y, DvzQueryResult* out)
+{
+    static uint64_t request_id = 9300;
+    request_id++;
+    AT(dvz_panel_query_px(
+           panel, x, y,
+           &(DvzQueryRequest){
+               DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = request_id,
+               .target = DVZ_SCENE_TARGET_ITEM}) == DVZ_OK);
+    AT(dvz_view_render_once(g->view) == DVZ_CANVAS_FRAME_READY);
+    DvzQueryResult result = {0};
+    AT(dvz_scene_poll_query(g->scene, &result));
+    AT(result.request_id == request_id);
+    *out = result;
+    return 0;
+}
+
+
+/* One drawn DATA point checked end to end: the ink lies where the analytic oracle puts the
+ * source point; a query at the ink returns the source visual and item; Q1 is the oracle inverse
+ * of the query pixel and lies within the point's pixel footprint of the source point. Returns 1
+ * when checked, 0 when the oracle puts the point outside the viewport, -1 on failure. */
+static int _cf_padded_item(
+    CfGpu* g, DvzPanel* panel, double panel_x, const double rect[4], const int kind[2],
+    double t, const double lo[2], const double hi[2], const double src[2], uint32_t channel,
+    const DvzVisual* visual, uint32_t item_id, double* max_q1_err)
+{
+    double pred[2] = {0};
+    _cf_oracle_data_to_pixel(rect, kind, t, lo, hi, src, pred);
+    const double margin = 8.0;
+    if (pred[0] < rect[0] + margin || pred[0] > rect[0] + rect[2] - margin ||
+        pred[1] < rect[1] + margin || pred[1] > rect[1] + rect[3] - margin)
+        return 0;
+    const double d = (double)g->device;
+    const int32_t r = (int32_t)(9.0 * d);
+    double c[2] = {0};
+    const uint32_t lit = _cf_centroid(
+        g, channel, (int32_t)(pred[0] * d) - r, (int32_t)(pred[1] * d) - r,
+        (int32_t)(pred[0] * d) + r + 1, (int32_t)(pred[1] * d) + r + 1, c);
+    if (lit == 0 || fabs(c[0] - pred[0] * d) > 1.0 * d || fabs(c[1] - pred[1] * d) > 1.0 * d)
+        log_error(
+            "padded item %u: %u lit, ink (%.2f, %.2f), oracle (%.2f, %.2f) device px", item_id,
+            lit, c[0], c[1], pred[0] * d, pred[1] * d);
+    AT(lit > 0);
+    AT(fabs(c[0] - pred[0] * d) <= 1.0 * d && fabs(c[1] - pred[1] * d) <= 1.0 * d);
+
+    // Query at the drawn ink, in panel-local logical pixels.
+    const double ink[2] = {c[0] / d, c[1] / d};
+    DvzQueryResult res = {0};
+    AT(_cf_query_px(g, panel, ink[0] - panel_x, ink[1], &res) == 0);
+    if (!res.hit || res.item_id != item_id || !res.has_data_position)
+        log_error(
+            "padded item %u: query at ink (%.2f, %.2f) hit %d item %" PRIu64 " flag %d", item_id,
+            ink[0], ink[1], res.hit, res.item_id, res.has_data_position);
+    AT(res.hit && res.status == DVZ_QUERY_STATUS_HIT);
+    AT(res.visual_id == _scene_visual_public_id(g->scene, visual) && res.item_id == item_id);
+    AT(res.has_data_position && res.data_position[2] == 0.0);
+    double expected[2] = {0};
+    _cf_oracle_pixel_to_data(rect, kind, t, lo, hi, ink, expected);
+    const double err = _cf_oracle_scaled_err(kind, t, lo, hi, res.data_position, expected);
+    *max_q1_err = fmax(*max_q1_err, err);
+    if (err > 1e-5)
+        log_error(
+            "padded item %u: Q1 (%.6g, %.6g), oracle (%.6g, %.6g), source (%.6g, %.6g)", item_id,
+            res.data_position[0], res.data_position[1], expected[0], expected[1], src[0], src[1]);
+    AT(err <= 1e-5);
+    // The ink centroid is within one device pixel of the source point.
+    AT(_cf_oracle_scaled_err(kind, t, lo, hi, res.data_position, src) * fmin(rect[2], rect[3]) <=
+       1.5);
+    return 1;
+}
+
+
+/* Render, query and Q1 agree on padded panels (N1, N2). Two panels with asymmetric padding: log-log
+ * on the left, symlog X / log Y on the right. A shared red point visual uses the default PLOT
+ * viewport on both. Green points on the log panel use the PANEL viewport. A blue VIEW marker is
+ * non-DATA. At DPR 1 and 2, before and after a zoom and pan of the log panel, the analytic oracle
+ * (padding, visible domain, scale formulas) predicts the ink, the query at the ink returns the
+ * source item, and Q1 is the oracle inverse. Queries in the padding miss. */
+static int _cf_padded_run(TstContext* suite, float device)
+{
+    CfGpu g = {0};
+    AT(_cf_gpu_scene(&g) == 0);
+    const DvzPanelReserve pad = {
+        .left_px = 34.0f, .right_px = 9.0f, .top_px = 11.0f, .bottom_px = 23.0f};
+    AT(dvz_panel_set_padding(g.lin, &pad) == DVZ_OK);
+    AT(dvz_panel_set_padding(g.lg, &pad) == DVZ_OK);
+    DvzPanel* lg = g.lin; /* left: log-log */
+    DvzPanel* sm = g.lg;  /* right: symlog X, log Y */
+    const double t = 1.0;
+    AT(_cf_loglog(lg, DVZ_AXIS_SCALE_NONPOSITIVE_MASK) == 0);
+    DvzAxisScaleDesc sym = _cf_symlog(t);
+    DvzAxisScaleDesc lgd = _cf_log(DVZ_AXIS_SCALE_NONPOSITIVE_MASK);
+    AT(dvz_panel_set_scale(sm, DVZ_DIM_X, &sym) == DVZ_OK);
+    AT(dvz_panel_set_scale(sm, DVZ_DIM_Y, &lgd) == DVZ_OK);
+    AT(dvz_panel_set_domain(sm, DVZ_DIM_X, -50.0, 1000.0) == DVZ_OK);
+    AT(dvz_panel_set_domain(sm, DVZ_DIM_Y, 1.0, 1000.0) == DVZ_OK);
+
+    const double rx[4] = {3.0, 30.0, 300.0, -6.0}, ry[4] = {3.0, 30.0, 300.0, 40.0};
+    DvzVisual* red = _cf_points_rgb(g.scene, rx, ry, 4, dvz_color_rgba(255, 0, 0, 255), 12.0f);
+    const double gx[2] = {10.0, 100.0}, gy[2] = {10.0, 100.0};
+    DvzVisual* green =
+        _cf_points_rgb(g.scene, gx, gy, 2, dvz_color_rgba(0, 255, 0, 255), 12.0f);
+    AT(red != NULL && green != NULL);
+    AT(dvz_visual_set_query_capabilities(red, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    AT(dvz_visual_set_query_capabilities(green, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    AT(dvz_panel_add_visual(lg, red, NULL) == DVZ_OK);
+    AT(dvz_panel_add_visual(sm, red, NULL) == DVZ_OK);
+    DvzVisualAttachDesc whole = dvz_visual_attach_desc();
+    whole.viewport_rect = DVZ_VISUAL_VIEWPORT_PANEL;
+    AT(dvz_panel_add_visual(lg, green, &whole) == DVZ_OK);
+    DvzVisual* blue = dvz_point(g.scene, 0);
+    AT(dvz_visual_set_data(blue, "position", (vec3[1]){{0.6f, 0.6f, 0}}, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(blue, "color", (DvzColor[1]){{0, 0, 255, 255}}, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(blue, "size", (float[1]){12.0f}, 1) == DVZ_OK);
+    AT(dvz_visual_set_query_capabilities(blue, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    DvzVisualAttachDesc vw = dvz_visual_attach_desc();
+    vw.coord_space = DVZ_VISUAL_COORD_VIEW;
+    AT(dvz_panel_add_visual(sm, blue, &vw) == DVZ_OK);
+
+    int ready = _cf_gpu_app(suite, &g, device, 1.0f);
+    if (ready <= 0)
     {
-        AT(r.visual_id == _scene_visual_public_id(g.scene, screen));
+        _cf_gpu_free(&g);
+        return ready < 0 ? -1 : 0;
+    }
+    // Oracle rectangles from the figure layout and the padding only.
+    const double plot_lg[4] = {0.0 + 34.0, 11.0, 160.0 - 43.0, 160.0 - 34.0};
+    const double plot_sm[4] = {160.0 + 34.0, 11.0, 160.0 - 43.0, 160.0 - 34.0};
+    const double whole_lg[4] = {0.0, 0.0, 160.0, 160.0};
+    const int kind_lg[2] = {1, 1}, kind_sm[2] = {2, 1};
+    double max_q1_err = 0.0;
+    for (uint32_t nav = 0; nav < 2; nav++)
+    {
+        if (nav == 1)
+        {
+            DvzController* controller = dvz_panzoom(g.scene, NULL);
+            AT(controller != NULL);
+            AT(dvz_panel_bind_controller(lg, controller, DVZ_DIM_MASK_XY) == 0);
+            DvzPanzoom* pz = dvz_controller_panzoom(controller);
+            AT(pz != NULL);
+            dvz_panzoom_zoom(pz, (vec2){1.4f, 1.25f});
+            dvz_panzoom_pan(pz, (vec2){0.12f, -0.08f});
+        }
+        char name[64] = {0};
+        snprintf(name, sizeof(name), "coord_padded_dpr%.0f_nav%u.png", device, nav);
+        AT(_cf_gpu_frame(&g, name) == 0);
+        double lo_lg[2], hi_lg[2], lo_sm[2], hi_sm[2];
+        for (uint32_t k = 0; k < 2; k++)
+        {
+            AT(dvz_panel_visible_domain(lg, (DvzDim)k, &lo_lg[k], &hi_lg[k]));
+            AT(dvz_panel_visible_domain(sm, (DvzDim)k, &lo_sm[k], &hi_sm[k]));
+        }
+        if (nav == 0)
+        {
+            // Without navigation the visible domain is the set domain.
+            AT(fabs(lo_lg[0] - 1.0) < 1e-9 && fabs(hi_lg[0] - 1000.0) < 1e-6);
+            AT(fabs(lo_sm[0] + 50.0) < 1e-9 && fabs(hi_sm[0] - 1000.0) < 1e-6);
+        }
+        else
+        {
+            AT(fabs(log10(hi_lg[0] / lo_lg[0]) - 3.0) > 0.3);
+        }
+        uint32_t checked = 0;
+        for (uint32_t i = 0; i < 4; i++)
+        {
+            const double src[2] = {rx[i], ry[i]};
+            // Item 3 has x <= 0: masked on the log panel, drawn on the symlog panel.
+            if (i < 3)
+            {
+                int rc = _cf_padded_item(
+                    &g, lg, 0.0, plot_lg, kind_lg, t, lo_lg, hi_lg, src, 0, red, i, &max_q1_err);
+                AT(rc >= 0);
+                checked += (uint32_t)rc;
+            }
+            int rc = _cf_padded_item(
+                &g, sm, 160.0, plot_sm, kind_sm, t, lo_sm, hi_sm, src, 0, red, i, &max_q1_err);
+            AT(rc >= 0);
+            checked += (uint32_t)rc;
+        }
+        // N1: PANEL-viewport DATA points invert through the whole panel rectangle.
+        for (uint32_t i = 0; i < 2; i++)
+        {
+            const double src[2] = {gx[i], gy[i]};
+            int rc = _cf_padded_item(
+                &g, lg, 0.0, whole_lg, kind_lg, t, lo_lg, hi_lg, src, 1, green, i, &max_q1_err);
+            AT(rc >= 0);
+            checked += (uint32_t)rc;
+        }
+        log_info(
+            "padded dpr %.0f nav %u: %u items checked, max Q1 oracle error %.3g of span", device,
+            nav, checked, max_q1_err);
+        AT(checked >= (nav == 0 ? 9u : 5u));
+        // Queries in the padding miss on both panels.
+        DvzQueryResult r = {0};
+        AT(_cf_query_px(&g, lg, 12.0, 80.0, &r) == 0);
+        AT(!r.hit && !r.has_data_position);
+        AT(_cf_query_px(&g, sm, 80.0, 150.0, &r) == 0);
+        AT(!r.hit && !r.has_data_position);
+        // The VIEW marker is hit at its ink and carries no DATA position.
+        double c[2] = {0};
+        const double d = (double)g.device;
+        AT(_cf_centroid(&g, 2, (int32_t)(160 * d), 0, (int32_t)g.fw, (int32_t)g.fh, c) > 10);
+        AT(_cf_query_px(&g, sm, c[0] / d - 160.0, c[1] / d, &r) == 0);
+        AT(r.hit && r.visual_id == _scene_visual_public_id(g.scene, blue));
         AT(!r.has_data_position);
     }
+    // Source rows are unchanged by derived variants and queries.
+    const float* src = (const float*)red->attrs[_attr_index(red, "position")].data;
+    AT(src[0] == 3.0f && src[9] == -6.0f && src[10] == 40.0f);
     _cf_gpu_free(&g);
+    return 0;
+}
+
+
+static int test_coord_gpu_padded(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    AT(_cf_padded_run(suite, 1.0f) == 0);
+    AT(_cf_padded_run(suite, 2.0f) == 0);
+    return 0;
+}
+
+
+/* Queue many pixel queries, render until all are answered, and return them in request order. */
+static int _cf_query_px_batch(
+    CfGpu* g, DvzPanel* panel, const double (*px)[2], uint32_t n, DvzQueryResult* out)
+{
+    static uint64_t base = 20000;
+    // Stay within the pending-request queue: chunk large batches.
+    const uint32_t chunk = DVZ_SCENE_MAX_PENDING_REQUESTS / 2;
+    if (n > chunk)
+    {
+        for (uint32_t i = 0; i < n; i += chunk)
+            AT(_cf_query_px_batch(g, panel, px + i, n - i < chunk ? n - i : chunk, out + i) == 0);
+        return 0;
+    }
+    for (uint32_t i = 0; i < n; i++)
+        AT(dvz_panel_query_px(
+               panel, px[i][0], px[i][1],
+               &(DvzQueryRequest){
+                   DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = base + i,
+                   .target = DVZ_SCENE_TARGET_ITEM}) == DVZ_OK);
+    uint32_t got = 0;
+    for (uint32_t frame = 0; frame < n + 4 && got < n; frame++)
+    {
+        AT(dvz_view_render_once(g->view) == DVZ_CANVAS_FRAME_READY);
+        DvzQueryResult r = {0};
+        while (dvz_scene_poll_query(g->scene, &r))
+        {
+            AT(r.request_id >= base && r.request_id < base + n);
+            out[r.request_id - base] = r;
+            got++;
+        }
+    }
+    AT(got == n);
+    base += n;
+    return 0;
+}
+
+
+/* Port of the padded world-points regression of main 02e174eca ("Map world queries through each
+ * attachment viewport and clip rect"), whose paint-query harness this base lacks. Same sub-panel,
+ * points, colours, sizes, padding and zoomed window: data-space points on a linear panel, with
+ * and without padding, full and zoomed (two points clipped at the plot edge). Every sampled pixel
+ * showing a point colour must hit that point; background pixels, the padding and the clipped
+ * parts must miss. */
+static int test_coord_gpu_padded_sweep(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    const DvzPanelDesc sub = {0.12f, 0.08f, 0.76f, 0.80f};
+    const DvzColor colors[4] = {
+        {230, 40, 40, 255}, {40, 230, 40, 255}, {40, 40, 230, 255}, {230, 230, 40, 255}};
+    const vec3 positions[4] = {
+        {2.55f, 3.6f, 0.0f}, {5.0f, 5.5f, 0.0f}, {7.45f, 8.4f, 0.0f}, {3.5f, 7.0f, 0.0f}};
+    const float sizes[4] = {16.0f, 14.0f, 16.0f, 12.0f};
+    const DvzPanelReserve reserve = {
+        .left_px = 22.0f, .right_px = 7.0f, .bottom_px = 17.0f, .top_px = 5.0f};
+    for (uint32_t padded = 0; padded < 2; padded++)
+    {
+        CfGpu g = {0};
+        g.scene = dvz_scene();
+        g.figure = dvz_figure(g.scene, CF_W, CF_H, 0);
+        DvzPanel* panel = dvz_panel(g.figure, &sub);
+        AT(panel != NULL);
+        if (padded)
+            AT(dvz_panel_set_padding(panel, &reserve) == DVZ_OK);
+        AT(dvz_panel_set_background_color(panel, (DvzColor){12, 14, 16, 255}) == DVZ_OK);
+        DvzVisual* point = dvz_point(g.scene, 0);
+        AT(dvz_visual_set_data(point, "position", positions, 4) == DVZ_OK);
+        AT(dvz_visual_set_data(point, "color", colors, 4) == DVZ_OK);
+        AT(dvz_visual_set_data(point, "diameter_px", sizes, 4) == DVZ_OK);
+        AT(dvz_visual_set_query_capabilities(point, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+        AT(dvz_panel_add_visual(panel, point, NULL) == DVZ_OK);
+        int ready = _cf_gpu_app(suite, &g, 1.0f, 1.0f);
+        if (ready <= 0)
+        {
+            _cf_gpu_free(&g);
+            return ready < 0 ? -1 : 0;
+        }
+        const uint64_t vid = _scene_visual_public_id(g.scene, point);
+        for (uint32_t view = 0; view < 2; view++)
+        {
+            AT(dvz_panel_set_domain(panel, DVZ_DIM_X, view == 0 ? 0.0 : 2.5, view == 0 ? 10.0 : 7.5) ==
+               DVZ_OK);
+            AT(dvz_panel_set_domain(panel, DVZ_DIM_Y, view == 0 ? 0.0 : 3.0, view == 0 ? 10.0 : 9.0) ==
+               DVZ_OK);
+            AT(_cf_gpu_frame(&g, NULL) == 0);
+            const uint32_t px0 = (uint32_t)(sub.x * CF_W + 0.5f), py0 = (uint32_t)(sub.y * CF_H + 0.5f);
+            const uint32_t pw = (uint32_t)(sub.width * CF_W + 0.5f);
+            const uint32_t ph = (uint32_t)(sub.height * CF_H + 0.5f);
+            const uint8_t* bg = &g.rgba[4 * ((size_t)(py0 + 1) * g.fw + (px0 + 1))];
+            enum { CAP = 4096 };
+            static double req[CAP][2];
+            static int role[CAP];
+            static DvzQueryResult res[CAP];
+            uint32_t n = 0;
+            for (uint32_t y = py0 + 1; y + 1 < py0 + ph; y += 3)
+                for (uint32_t x = px0 + 1; x + 1 < px0 + pw; x += 3)
+                {
+                    AT(n < CAP);
+                    const uint8_t* c = &g.rgba[4 * ((size_t)y * g.fw + x)];
+                    int k = -2;
+                    for (uint32_t q = 0; q < 4; q++)
+                        if (abs((int)c[0] - colors[q].r) <= 2 && abs((int)c[1] - colors[q].g) <= 2 &&
+                            abs((int)c[2] - colors[q].b) <= 2)
+                            k = (int)q;
+                    const bool is_bg = c[0] == bg[0] && c[1] == bg[1] && c[2] == bg[2];
+                    if (k == -2 && !is_bg)
+                        continue; // anti-aliased edge
+                    req[n][0] = (double)x + 0.5 - (double)sub.x * CF_W;
+                    req[n][1] = (double)y + 0.5 - (double)sub.y * CF_H;
+                    role[n] = k;
+                    n++;
+                }
+            AT(_cf_query_px_batch(&g, panel, (const double(*)[2])req, n, res) == 0);
+            uint32_t hits[4] = {0}, background = 0, background_hit = 0, wrong = 0;
+            for (uint32_t i = 0; i < n; i++)
+            {
+                if (role[i] >= 0)
+                {
+                    if (res[i].hit && res[i].visual_id == vid && res[i].item_id == (uint64_t)role[i])
+                        hits[role[i]]++;
+                    else
+                        wrong++;
+                }
+                else
+                {
+                    background++;
+                    background_hit += res[i].hit ? 1u : 0u;
+                }
+            }
+            log_info(
+                "padded sweep (padded %u, view %u): %u samples, points=%u/%u/%u/%u wrong=%u bg=%u "
+                "bg_hits=%u",
+                padded, view, n, hits[0], hits[1], hits[2], hits[3], wrong, background,
+                background_hit);
+            for (uint32_t k = 0; k < 4; k++)
+                AT(hits[k] > 0);
+            AT(wrong == 0);
+            AT(background > 0);
+            AT(background_hit * 10 < hits[0] + hits[1] + hits[2] + hits[3]);
+        }
+        _cf_gpu_free(&g);
+    }
     return 0;
 }
 
@@ -1246,6 +1814,130 @@ static int test_coord_gpu_unclipped_text(TstContext* suite, const TstCase* item)
 }
 
 
+/* Unclipped DATA text anchors follow data, navigation and the scale at DPR 2 (N4 render half).
+ * Log-log on the left, symlog X / log Y on the right, both padded. Each panel has one blue "W"
+ * inside the plot and one green "W" left of the plot. Before and after zooms and pans of both
+ * panels, the ink keeps the same offset from the analytic oracle anchor (padding, visible domain,
+ * scale formulas) as the first frame, on both scales and in the margin. */
+static int test_coord_gpu_unclipped_nav(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    CfGpu g = {0};
+    AT(_cf_gpu_scene(&g) == 0);
+    const DvzPanelReserve pad = {.left_px = 44.0f, .right_px = 6.0f, .top_px = 8.0f, .bottom_px = 18.0f};
+    DvzPanel* panels[2] = {g.lin, g.lg};
+    const double t = 1.0;
+    AT(_cf_loglog(panels[0], DVZ_AXIS_SCALE_NONPOSITIVE_MASK) == 0);
+    DvzAxisScaleDesc sym = _cf_symlog(t);
+    DvzAxisScaleDesc lgd = _cf_log(DVZ_AXIS_SCALE_NONPOSITIVE_MASK);
+    AT(dvz_panel_set_scale(panels[1], DVZ_DIM_X, &sym) == DVZ_OK);
+    AT(dvz_panel_set_scale(panels[1], DVZ_DIM_Y, &lgd) == DVZ_OK);
+    AT(dvz_panel_set_domain(panels[1], DVZ_DIM_X, -20.0, 500.0) == DVZ_OK);
+    AT(dvz_panel_set_domain(panels[1], DVZ_DIM_Y, 1.0, 1000.0) == DVZ_OK);
+    // Inside-plot anchors, and margin anchors left of the plot (x below the visible minimum).
+    const double inside[2][2] = {{20.0, 30.0}, {4.0, 30.0}};
+    const double outside[2][2] = {{0.6, 300.0}, {-40.0, 300.0}};
+    for (uint32_t p = 0; p < 2; p++)
+    {
+        AT(dvz_panel_set_padding(panels[p], &pad) == DVZ_OK);
+        DvzText* text = dvz_text(panels[p], 0);
+        AT(text != NULL);
+        DvzTextPlacement placement = dvz_text_placement();
+        placement.mode = DVZ_TEXT_PLACEMENT_DATA;
+        placement.flags = DVZ_TEXT_PLACEMENT_FLAGS_NO_PLOT_CLIP;
+        AT(dvz_text_set_placement(text, &placement) == DVZ_OK);
+        DvzTextItem it[2] = {
+            {DVZ_STRUCT_INIT_FIELDS(DvzTextItem)}, {DVZ_STRUCT_INIT_FIELDS(DvzTextItem)}};
+        for (uint32_t i = 0; i < 2; i++)
+        {
+            const double* a = i == 0 ? inside[p] : outside[p];
+            it[i].string = "W";
+            it[i].position[0] = a[0];
+            it[i].position[1] = a[1];
+            it[i].size_px = 16.0f;
+            it[i].color = i == 0 ? dvz_color_rgba(0, 0, 255, 255) : dvz_color_rgba(0, 255, 0, 255);
+        }
+        AT(dvz_text_set_items(text, it, 2) == DVZ_OK);
+    }
+    int ready = _cf_gpu_app(suite, &g, 2.0f, 1.0f);
+    if (ready <= 0)
+    {
+        _cf_gpu_free(&g);
+        return ready < 0 ? -1 : 0;
+    }
+    const double d = (double)g.device;
+    const int kinds[2][2] = {{1, 1}, {2, 1}};
+    DvzPanzoom* pz[2] = {NULL, NULL};
+    double ref[2] = {NAN, NAN};
+    uint32_t checked = 0, margin_checked = 0;
+    for (uint32_t nav = 0; nav < 3; nav++)
+    {
+        if (nav == 1)
+        {
+            for (uint32_t p = 0; p < 2; p++)
+            {
+                DvzController* controller = dvz_panzoom(g.scene, NULL);
+                AT(controller != NULL);
+                AT(dvz_panel_bind_controller(panels[p], controller, DVZ_DIM_MASK_XY) == 0);
+                pz[p] = dvz_controller_panzoom(controller);
+                AT(pz[p] != NULL);
+                dvz_panzoom_zoom(pz[p], (vec2){1.3f, 1.2f});
+            }
+        }
+        else if (nav == 2)
+        {
+            for (uint32_t p = 0; p < 2; p++)
+                dvz_panzoom_pan(pz[p], (vec2){-0.15f, 0.1f});
+        }
+        AT(_cf_gpu_frame(&g, nav == 2 ? "coord_unclipped_nav.png" : NULL) == 0);
+        for (uint32_t p = 0; p < 2; p++)
+        {
+            double lo[2], hi[2];
+            for (uint32_t k = 0; k < 2; k++)
+                AT(dvz_panel_visible_domain(panels[p], (DvzDim)k, &lo[k], &hi[k]));
+            const double x0 = 160.0 * p;
+            const double rect[4] = {x0 + 44.0, 8.0, 160.0 - 50.0, 160.0 - 26.0};
+            for (uint32_t i = 0; i < 2; i++)
+            {
+                const double* src = i == 0 ? inside[p] : outside[p];
+                double a[2] = {0};
+                _cf_oracle_data_to_pixel(rect, kinds[p], t, lo, hi, src, a);
+                // Keep anchors whose glyph stays inside the panel; margin ones must be left of
+                // the plot.
+                if (a[0] < x0 + 6.0 || a[0] > x0 + 150.0 || a[1] < 20.0 || a[1] > 150.0)
+                    continue;
+                if (i == 1 && a[0] >= rect[0])
+                    continue;
+                double c[2] = {0};
+                const int32_t r = (int32_t)(20.0 * d);
+                const uint32_t lit = _cf_centroid(
+                    &g, i == 0 ? 2u : 1u, (int32_t)(a[0] * d) - r, (int32_t)(a[1] * d) - r,
+                    (int32_t)(a[0] * d) + r, (int32_t)(a[1] * d) + r, c);
+                const double off[2] = {c[0] / d - a[0], c[1] / d - a[1]};
+                if (isnan(ref[0]))
+                {
+                    ref[0] = off[0];
+                    ref[1] = off[1];
+                }
+                if (lit <= 5 || fabs(off[0] - ref[0]) > 1.0 || fabs(off[1] - ref[1]) > 1.0)
+                    log_error(
+                        "unclipped nav %u panel %u item %u: %u lit, offset (%.2f, %.2f), "
+                        "reference (%.2f, %.2f) logical px",
+                        nav, p, i, lit, off[0], off[1], ref[0], ref[1]);
+                AT(lit > 5);
+                AT(fabs(off[0] - ref[0]) <= 1.0 && fabs(off[1] - ref[1]) <= 1.0);
+                checked++;
+                margin_checked += i;
+            }
+        }
+    }
+    log_info("unclipped nav dpr 2: %u anchors checked, %u in the margin", checked, margin_checked);
+    AT(checked >= 8 && margin_checked >= 2);
+    _cf_gpu_free(&g);
+    return 0;
+}
+
+
 /* Families with no derived form stay unsupported on a log panel: not drawn (no silent stale
  * draw), probe false; the same visuals draw on the linear panel. */
 static int test_coord_gpu_unsupported(TstContext* suite, const TstCase* item)
@@ -1306,13 +1998,16 @@ int test_scene_coord_foundation(TstSuite* suite)
     TST_CASE(test_coord_cache_lifecycle);
     TST_CASE(test_coord_bounds);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
-    const char* gpu_names[4] = {
-        "test_coord_gpu_anchor_families", "test_coord_gpu_q1", "test_coord_gpu_unclipped_text",
+    const char* gpu_names[] = {
+        "test_coord_gpu_anchor_families", "test_coord_gpu_q1", "test_coord_gpu_padded",
+        "test_coord_gpu_padded_sweep",
+        "test_coord_gpu_unclipped_text", "test_coord_gpu_unclipped_nav",
         "test_coord_gpu_unsupported"};
-    TstFunction gpu_fns[4] = {
-        test_coord_gpu_anchor_families, test_coord_gpu_q1, test_coord_gpu_unclipped_text,
-        test_coord_gpu_unsupported};
-    for (uint32_t i = 0; i < 4; i++)
+    TstFunction gpu_fns[] = {
+        test_coord_gpu_anchor_families, test_coord_gpu_q1, test_coord_gpu_padded,
+        test_coord_gpu_padded_sweep,
+        test_coord_gpu_unclipped_text, test_coord_gpu_unclipped_nav, test_coord_gpu_unsupported};
+    for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(gpu_fns); i++)
     {
         TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);
         desc.tags = "scene";

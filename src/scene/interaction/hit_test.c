@@ -21,6 +21,7 @@
 #include "datoviz/math/_cglm.h"
 #include "_assertions.h"
 #include "_scene.h"
+#include "core/raster_rect.h"
 #include "frame_plan/emit.h"
 #include "query/internal.h"
 
@@ -277,6 +278,60 @@ void _scene_query_attachment_frame(
         mvp->proj[col][0] = (float)(sx * x + ox * w);
         mvp->proj[col][1] = (float)(sy * y + oy * w);
     }
+}
+
+
+
+/**
+ * Return the rectangle one attachment was drawn into, in logical figure pixels.
+ *
+ * Resolves the attachment's viewport selection (PLOT, PANEL or TARGET) and snaps it on the
+ * committed physical target grid exactly as draw emission does, then converts the integer edges
+ * back to logical figure pixels. Before any frame is committed (queries resolved without a view),
+ * the grid is the logical figure, which is the frame the query itself rasterizes in.
+ *
+ * @param panel the panel
+ * @param visual the attached visual
+ * @param attach the attachment
+ * @param out output x, y, width, height in logical figure pixels, top-left origin
+ * @return whether the rectangle is non-empty
+ */
+bool _scene_query_attach_drawn_viewport(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach, double out[4])
+{
+    ANN(panel);
+    ANN(out);
+    const DvzFigure* figure = panel->figure;
+    if (figure == NULL || visual == NULL || attach == NULL || figure->width == 0 ||
+        figure->height == 0)
+        return false;
+    const bool committed =
+        figure->committed_target_width != 0 && figure->committed_target_height != 0;
+    const uint32_t target_width = committed ? figure->committed_target_width : figure->width;
+    const uint32_t target_height = committed ? figure->committed_target_height : figure->height;
+    DvzPanelDesc rect = {.width = (float)target_width, .height = (float)target_height};
+    const DvzFramePlanViewportRect selection = _scene_visual_viewport_rect(panel, visual, attach);
+    if (selection != DVZ_FRAME_PLAN_VIEWPORT_TARGET)
+    {
+        // Same float products as draw emission, then the shared global-grid snap.
+        const DvzPanelDesc norm = selection == DVZ_FRAME_PLAN_VIEWPORT_PLOT
+                                      ? _scene_panel_plot_desc(panel)
+                                      : panel->desc;
+        const float w = (float)target_width, h = (float)target_height;
+        const DvzPanelDesc global = {
+            .x = norm.x * w, .y = norm.y * h, .width = norm.width * w, .height = norm.height * h};
+        rect = _scene_raster_domain_rect(
+            global, (DvzSceneRasterTarget){.width = target_width, .height = target_height});
+    }
+    if (!(rect.width > 0) || !(rect.height > 0))
+        return false;
+    const double kx = (double)figure->width / (double)target_width;
+    const double ky = (double)figure->height / (double)target_height;
+    out[0] = (double)rect.x * kx;
+    out[1] = (double)rect.y * ky;
+    out[2] = (double)rect.width * kx;
+    out[3] = (double)rect.height * ky;
+    return true;
 }
 
 
