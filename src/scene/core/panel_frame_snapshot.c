@@ -21,8 +21,10 @@
 
 #include "_alloc.h"
 #include "_assertions.h"
+#include "_log.h"
 #include "_scene.h"
 #include "core/axis_scale_internal.h"
+#include "annotation/axis_internal.h"
 #include "annotation/prepare_internal.h"
 #include "datoviz/math/_cglm.h"
 #include "datoviz/scene.h"
@@ -809,16 +811,41 @@ _snapshot_collect_panel_title(DvzPanelFrameSnapshot* snapshot, const DvzPanelTit
 
 
 
+/* Collect one axis guide and tag its records with the axis identity. */
+static void _snapshot_collect_axis_tagged(
+    DvzPanelFrameSnapshot* snapshot, const DvzPanel* panel, const DvzAxis* axis)
+{
+    const uint32_t first = snapshot->guide_count;
+    _snapshot_collect_axis(snapshot, panel, axis);
+    for (uint32_t i = first; i < snapshot->guide_count; i++)
+    {
+        DvzGuideLayout* g = &snapshot->guides[i];
+        g->axis_role = (uint32_t)axis->role;
+        g->axis_side = _axis_resolved_side(axis);
+        g->axis_domain = axis->role == DVZ_AXIS_ROLE_SECONDARY ? axis->parent_domain
+                         : axis->role == DVZ_AXIS_ROLE_TWIN    ? 1u
+                                                               : 0u;
+        g->has_axis = true;
+    }
+}
+
+
 static void _snapshot_collect_guides(DvzPanelFrameSnapshot* snapshot, const DvzPanel* panel)
 {
     ANN(snapshot);
     ANN(panel);
-    _snapshot_collect_axis(snapshot, panel, &panel->axes[DVZ_DIM_X]);
-    _snapshot_collect_axis(snapshot, panel, &panel->axes[DVZ_DIM_Y]);
-    // Twin and secondary guides follow the primary guides.
+    _snapshot_collect_axis_tagged(snapshot, panel, &panel->axes[DVZ_DIM_X]);
+    _snapshot_collect_axis_tagged(snapshot, panel, &panel->axes[DVZ_DIM_Y]);
+    // Twin and secondary guides follow the primary guides, in their add order.
+    const DvzAxis* extras[2] = {panel->extra_axes[DVZ_DIM_X], panel->extra_axes[DVZ_DIM_Y]};
+    if (extras[0] != NULL && extras[1] != NULL && extras[1]->add_order < extras[0]->add_order)
+    {
+        extras[0] = panel->extra_axes[DVZ_DIM_Y];
+        extras[1] = panel->extra_axes[DVZ_DIM_X];
+    }
     for (uint32_t d = 0; d < 2; d++)
-        if (panel->extra_axes[d] != NULL && panel->extra_axes[d]->panel == panel)
-            _snapshot_collect_axis(snapshot, panel, panel->extra_axes[d]);
+        if (extras[d] != NULL && extras[d]->panel == panel)
+            _snapshot_collect_axis_tagged(snapshot, panel, extras[d]);
     _snapshot_collect_guide_lines(snapshot, panel);
     _snapshot_collect_guide_spans(snapshot, panel);
     _snapshot_collect_colorbars(snapshot, panel);
@@ -875,12 +902,29 @@ uint32_t dvz_panel_frame_guide_count(const DvzPanelFrameSnapshot* snapshot)
 }
 
 
+/* Copied size of an appended output record: 0 or the full size copies all of it, the V0 size
+ * copies the original prefix, other sizes are refused (0). */
+static size_t _snapshot_out_size(uint32_t requested, size_t v0, size_t full)
+{
+    if (requested == 0 || requested == full)
+        return full;
+    if (requested == v0)
+        return v0;
+    log_error("unsupported output struct_size %u", requested);
+    return 0;
+}
+
+
 bool dvz_panel_frame_guide_layout(
     const DvzPanelFrameSnapshot* snapshot, uint32_t index, DvzGuideLayout* out)
 {
     if (snapshot == NULL || out == NULL || index >= snapshot->guide_count)
         return false;
-    *out = snapshot->guides[index];
+    const size_t n = _snapshot_out_size(out->struct_size, DVZ_GUIDE_LAYOUT_SIZE_V0, sizeof(*out));
+    if (n == 0)
+        return false;
+    memcpy(out, &snapshot->guides[index], n);
+    out->struct_size = (uint32_t)n;
     return true;
 }
 
@@ -895,21 +939,30 @@ bool dvz_panel_frame_guide_hit(
         const DvzGuideLayout* guide = &snapshot->guides[i - 1];
         if (!_snapshot_rect_contains(&guide->box_px, x_px, y_px))
             continue;
-        *out = (DvzGuideHit){DVZ_STRUCT_INIT_FIELDS(DvzGuideHit)};
-        out->snapshot_id = snapshot->info.snapshot_id;
-        out->guide_id = guide->guide_id;
-        out->kind = guide->kind;
-        out->role = guide->role;
-        out->part = guide->part;
-        out->box_px = guide->box_px;
-        out->point_px[0] = x_px;
-        out->point_px[1] = y_px;
-        out->data_value = guide->data_value;
-        out->has_data_value = guide->has_data_value;
-        out->item_index = guide->item_index;
-        out->has_item_index = guide->has_item_index;
-        out->hit = true;
-        _snapshot_copy_label(out->label, guide->label);
+        const size_t n = _snapshot_out_size(out->struct_size, DVZ_GUIDE_HIT_SIZE_V0, sizeof(*out));
+        if (n == 0)
+            return false;
+        DvzGuideHit hit = {DVZ_STRUCT_INIT_FIELDS(DvzGuideHit)};
+        hit.snapshot_id = snapshot->info.snapshot_id;
+        hit.guide_id = guide->guide_id;
+        hit.kind = guide->kind;
+        hit.role = guide->role;
+        hit.part = guide->part;
+        hit.box_px = guide->box_px;
+        hit.point_px[0] = x_px;
+        hit.point_px[1] = y_px;
+        hit.data_value = guide->data_value;
+        hit.has_data_value = guide->has_data_value;
+        hit.item_index = guide->item_index;
+        hit.has_item_index = guide->has_item_index;
+        hit.hit = true;
+        _snapshot_copy_label(hit.label, guide->label);
+        hit.axis_role = guide->axis_role;
+        hit.axis_side = guide->axis_side;
+        hit.axis_domain = guide->axis_domain;
+        hit.has_axis = guide->has_axis;
+        memcpy(out, &hit, n);
+        out->struct_size = (uint32_t)n;
         return true;
     }
     return false;

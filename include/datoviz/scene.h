@@ -1013,6 +1013,10 @@ DVZ_EXPORT uint32_t dvz_panel_frame_guide_count(const DvzPanelFrameSnapshot* sna
 /**
  * Copy one first-class guide layout record by index.
  *
+ * `out->struct_size` selects the copied size: 0 or sizeof(DvzGuideLayout) copies every field,
+ * DVZ_GUIDE_LAYOUT_SIZE_V0 copies the fields before the appended axis identity; any other value
+ * is refused. On success `out->struct_size` holds the copied size.
+ *
  * @param snapshot the panel frame snapshot
  * @param index guide layout index
  * @param out output guide layout
@@ -1024,6 +1028,9 @@ DVZ_EXPORT bool dvz_panel_frame_guide_layout(
 
 /**
  * Return the topmost first-class guide layout containing a figure logical-pixel point.
+ *
+ * `out->struct_size` selects the copied size as in dvz_panel_frame_guide_layout(), with
+ * DVZ_GUIDE_HIT_SIZE_V0 as the short size.
  *
  * @param snapshot the panel frame snapshot
  * @param x_px x coordinate in figure logical pixels

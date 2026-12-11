@@ -6682,6 +6682,11 @@ DvzGuideHit._fields_ = [
     ('has_item_index', ctypes.c_bool),
     ('label', (ctypes.c_char * 128)),
     ('_ctypes_padding_1', (ctypes.c_uint8 * 1)),
+    ('axis_role', ctypes.c_uint32),
+    ('axis_side', ctypes.c_int),
+    ('axis_domain', ctypes.c_uint32),
+    ('has_axis', ctypes.c_bool),
+    ('_ctypes_padding_2', (ctypes.c_uint8 * 3)),
 ]
 
 
@@ -6703,6 +6708,11 @@ DvzGuideLayout._fields_ = [
     ('has_data_value', ctypes.c_bool),
     ('has_item_index', ctypes.c_bool),
     ('label', (ctypes.c_char * 128)),
+    ('axis_role', ctypes.c_uint32),
+    ('axis_side', ctypes.c_int),
+    ('axis_domain', ctypes.c_uint32),
+    ('has_axis', ctypes.c_bool),
+    ('_ctypes_padding_1', (ctypes.c_uint8 * 3)),
 ]
 
 
@@ -26115,6 +26125,9 @@ else:
     dvz_panel_frame_guide_hit.__doc__ = """/**
  * Return the topmost first-class guide layout containing a figure logical-pixel point.
  *
+ * `out->struct_size` selects the copied size as in dvz_panel_frame_guide_layout(), with
+ * DVZ_GUIDE_HIT_SIZE_V0 as the short size.
+ *
  * @param snapshot the panel frame snapshot
  * @param x_px x coordinate in figure logical pixels
  * @param y_px y coordinate in figure logical pixels
@@ -26132,6 +26145,10 @@ except AttributeError:
 else:
     dvz_panel_frame_guide_layout.__doc__ = """/**
  * Copy one first-class guide layout record by index.
+ *
+ * `out->struct_size` selects the copied size: 0 or sizeof(DvzGuideLayout) copies every field,
+ * DVZ_GUIDE_LAYOUT_SIZE_V0 copies the fields before the appended axis identity; any other value
+ * is refused. On success `out->struct_size` holds the copied size.
  *
  * @param snapshot the panel frame snapshot
  * @param index guide layout index

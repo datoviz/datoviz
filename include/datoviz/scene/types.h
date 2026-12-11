@@ -634,8 +634,18 @@ struct DvzGuideLayout
     bool has_data_value;
     bool has_item_index;
     char label[DVZ_SCENE_LABEL_SIZE];
+    /* Appended: the 2D axis guide this record belongs to, when has_axis. axis_role is 0 for a
+     * primary axis, else a DvzAxisRole; axis_domain is the bound domain (0 primary, 1 twin), or a
+     * secondary's parent domain. A struct_size of DVZ_GUIDE_LAYOUT_SIZE_V0 omits these fields. */
+    uint32_t axis_role;
+    DvzAxisSide axis_side;
+    uint32_t axis_domain;
+    bool has_axis;
 };
 typedef struct DvzGuideLayout DvzGuideLayout;
+
+/* Size of DvzGuideLayout before the appended axis identity fields. */
+#define DVZ_GUIDE_LAYOUT_SIZE_V0 208u
 
 
 struct DvzGuideHit
@@ -655,8 +665,17 @@ struct DvzGuideHit
     bool has_data_value;
     bool has_item_index;
     char label[DVZ_SCENE_LABEL_SIZE];
+    /* Appended: the axis identity of the hit guide, as in DvzGuideLayout. A struct_size of
+     * DVZ_GUIDE_HIT_SIZE_V0 omits these fields. */
+    uint32_t axis_role;
+    DvzAxisSide axis_side;
+    uint32_t axis_domain;
+    bool has_axis;
 };
 typedef struct DvzGuideHit DvzGuideHit;
+
+/* Size of DvzGuideHit before the appended axis identity fields. */
+#define DVZ_GUIDE_HIT_SIZE_V0 208u
 
 
 struct DvzRenderedContribution

@@ -726,8 +726,8 @@ class RepositoryConcreteRecordTests(unittest.TestCase):
         portable = {
             "DvzBounds": 56,
             "DvzFieldGeometry": 104,
-            "DvzGuideHit": 208,
-            "DvzGuideLayout": 208,
+            "DvzGuideHit": 224,
+            "DvzGuideLayout": 224,
             "DvzPanzoomEval": 24,
             "DvzPanelView3DState": 304,
             "DvzPanelDataBox3D": 80,

@@ -16,8 +16,8 @@ DEFAULT_ABI = ROOT_DIR / 'build' / 'bindings' / 'ctypes_abi.json'
 REQUIRED_RECORD_FACTS = {
     'DvzBounds': (56, 8, {'min': 8, 'max': 32}),
     'DvzFieldGeometry': (104, 8, {'origin': 24, 'unit': 72}),
-    'DvzGuideHit': (208, 8, {'box_px': 36, 'data_value': 64, 'label': 79}),
-    'DvzGuideLayout': (208, 8, {'box_px': 36, 'data_value': 64, 'label': 80}),
+    'DvzGuideHit': (224, 8, {'box_px': 36, 'data_value': 64, 'label': 79, 'axis_role': 208, 'has_axis': 220}),
+    'DvzGuideLayout': (224, 8, {'box_px': 36, 'data_value': 64, 'label': 80, 'axis_role': 208, 'has_axis': 220}),
     'DvzMVP': (208, 16, {'model': 0, 'view': 64, 'proj': 128, 'time': 192}),
     'DvzPanelFrameInfo': (
         4544,

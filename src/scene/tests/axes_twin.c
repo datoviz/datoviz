@@ -25,6 +25,7 @@
 /*************************************************************************************************/
 
 #include <math.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1369,6 +1370,93 @@ static int test_axes2_add_order(TstContext* suite, const TstCase* item)
 }
 
 
+/* Guide records name their axis (AX2-09): role, resolved side and domain for the primary, twin
+ * and secondary guides; V0-sized copies leave the appended fields alone, other sizes fail. */
+static int test_axes2_guide_identity(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    AT(offsetof(DvzGuideLayout, axis_role) == DVZ_GUIDE_LAYOUT_SIZE_V0);
+    AT(offsetof(DvzGuideHit, axis_role) == DVZ_GUIDE_HIT_SIZE_V0);
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* panel = _ax2_axes_panel(figure, NULL);
+    AT(panel != NULL);
+    AT(_ax2_twin(panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT) != NULL);
+    const DvzAxisConvertDesc c = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 2.0, 0.0);
+    AT(_ax2_secondary(panel, DVZ_DIM_X, &c) != NULL);
+    _ax2_layout(figure);
+    DvzPanelFrameSnapshot* frame = dvz_panel_resolve_frame(panel);
+    AT(frame != NULL);
+    // Tick-label records per (role, side, domain).
+    uint32_t seen[4] = {0}; // primary X bottom, primary Y left, twin Y right, secondary X top
+    uint32_t twin_label = UINT32_MAX;
+    for (uint32_t g = 0; g < dvz_panel_frame_guide_count(frame); g++)
+    {
+        DvzGuideLayout l = {0};
+        AT(dvz_panel_frame_guide_layout(frame, g, &l));
+        AT(l.struct_size == sizeof(DvzGuideLayout));
+        if (l.kind != DVZ_GUIDE_KIND_AXIS)
+        {
+            AT(!l.has_axis);
+            continue;
+        }
+        AT(l.has_axis);
+        if (l.role != DVZ_GUIDE_ROLE_AXIS_TICK_LABEL)
+            continue;
+        if (l.axis_role == 0 && l.axis_side == DVZ_AXIS_SIDE_BOTTOM && l.axis_domain == 0)
+            seen[0]++;
+        else if (l.axis_role == 0 && l.axis_side == DVZ_AXIS_SIDE_LEFT && l.axis_domain == 0)
+            seen[1]++;
+        else if (
+            l.axis_role == DVZ_AXIS_ROLE_TWIN && l.axis_side == DVZ_AXIS_SIDE_RIGHT &&
+            l.axis_domain == 1)
+        {
+            seen[2]++;
+            twin_label = g;
+        }
+        else if (
+            l.axis_role == DVZ_AXIS_ROLE_SECONDARY && l.axis_side == DVZ_AXIS_SIDE_TOP &&
+            l.axis_domain == 0)
+            seen[3]++;
+        else
+            AT(false);
+    }
+    log_info("axes2 guide identity: %u %u %u %u tick labels", seen[0], seen[1], seen[2], seen[3]);
+    for (uint32_t k = 0; k < 4; k++)
+        AT(seen[k] >= 3);
+
+    // A V0-sized copy leaves the appended fields as they were; other sizes are refused.
+    DvzGuideLayout v0 = {0};
+    memset(&v0, 0xA5, sizeof(v0));
+    v0.struct_size = DVZ_GUIDE_LAYOUT_SIZE_V0;
+    AT(dvz_panel_frame_guide_layout(frame, twin_label, &v0));
+    AT(v0.struct_size == DVZ_GUIDE_LAYOUT_SIZE_V0 && v0.role == DVZ_GUIDE_ROLE_AXIS_TICK_LABEL);
+    AT(v0.axis_role == 0xA5A5A5A5u && v0.axis_domain == 0xA5A5A5A5u);
+    DvzGuideLayout bad = {0};
+    bad.struct_size = 100;
+    AT_EXPECTED_ERROR_STRICT(suite, !dvz_panel_frame_guide_layout(frame, 0, &bad));
+
+    // A hit on the twin tick label reports the twin identity.
+    DvzGuideLayout tl = {0};
+    AT(dvz_panel_frame_guide_layout(frame, twin_label, &tl));
+    DvzGuideHit hit = {0};
+    AT(dvz_panel_frame_guide_hit(
+        frame, tl.box_px.x + 0.5f * tl.box_px.width, tl.box_px.y + 0.5f * tl.box_px.height, &hit));
+    AT(hit.struct_size == sizeof(DvzGuideHit) && hit.has_axis);
+    AT(hit.axis_role == DVZ_AXIS_ROLE_TWIN && hit.axis_side == DVZ_AXIS_SIDE_RIGHT &&
+       hit.axis_domain == 1);
+    DvzGuideHit hv0 = {0};
+    memset(&hv0, 0x5A, sizeof(hv0));
+    hv0.struct_size = DVZ_GUIDE_HIT_SIZE_V0;
+    AT(dvz_panel_frame_guide_hit(
+        frame, tl.box_px.x + 0.5f * tl.box_px.width, tl.box_px.y + 0.5f * tl.box_px.height, &hv0));
+    AT(hv0.struct_size == DVZ_GUIDE_HIT_SIZE_V0 && hv0.hit && hv0.axis_role == 0x5A5A5A5Au);
+    dvz_panel_frame_unref(frame);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
 /* Secondary axes: refusals with the panel unchanged, a guide on the free side, and ticks that are
  * nice numbers of the converted range, drawn where their parent values are. */
 static int test_axes2_secondary(TstContext* suite, const TstCase* item)
@@ -2378,6 +2466,7 @@ int test_scene_axes_twin(TstSuite* suite)
     TST_CASE(test_axes2_projection_orders);
     TST_CASE(test_axes2_tick_label_values);
     TST_CASE(test_axes2_add_order);
+    TST_CASE(test_axes2_guide_identity);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
     const char* gpu_names[] = {
         "test_axes2_gpu_two_scales", "test_axes2_gpu_envelope", "test_axes2_gpu_sides",
