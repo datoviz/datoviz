@@ -1399,10 +1399,16 @@ bool dvz_drp2_stream_create_bind_group_layout_entries(
         return false;
     command->u.create_bind_group_layout.id = id;
     command->u.create_bind_group_layout.entry_count = entry_count;
-    dvz_memcpy(
-        command->u.create_bind_group_layout.entries,
-        sizeof(command->u.create_bind_group_layout.entries), entries,
-        entry_count * sizeof(DvzDrp2BindGroupLayoutEntry));
+    // Copy field by field: the zeroed command keeps struct padding deterministic on the wire.
+    for (uint32_t i = 0; i < entry_count; i++)
+    {
+        DvzDrp2BindGroupLayoutEntry* dst = &command->u.create_bind_group_layout.entries[i];
+        dst->binding = entries[i].binding;
+        dst->binding_type = entries[i].binding_type;
+        dst->visibility = entries[i].visibility;
+        dst->access = entries[i].access;
+        dst->has_dynamic_offset = entries[i].has_dynamic_offset;
+    }
     return true;
 }
 
@@ -1520,9 +1526,17 @@ bool dvz_drp2_stream_create_bind_group_entries(
     command->u.create_bind_group.id = id;
     command->u.create_bind_group.bind_group_layout_id = bind_group_layout_id;
     command->u.create_bind_group.entry_count = entry_count;
-    dvz_memcpy(
-        command->u.create_bind_group.entries, sizeof(command->u.create_bind_group.entries),
-        entries, entry_count * sizeof(DvzDrp2BindGroupEntry));
+    // Copy field by field: the zeroed command keeps struct padding deterministic on the wire.
+    for (uint32_t i = 0; i < entry_count; i++)
+    {
+        DvzDrp2BindGroupEntry* dst = &command->u.create_bind_group.entries[i];
+        dst->binding = entries[i].binding;
+        dst->binding_type = entries[i].binding_type;
+        dst->resource_kind = entries[i].resource_kind;
+        dst->resource_id = entries[i].resource_id;
+        dst->offset = entries[i].offset;
+        dst->size = entries[i].size;
+    }
     return true;
 }
 
