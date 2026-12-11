@@ -1157,9 +1157,10 @@ static int test_coord_gpu_q1(TstContext* suite, const TstCase* item)
 }
 
 
-/* Unclipped DATA text on a log MASK axis follows domain changes (the old DATA-0 probe was
- * undefined there and kept stale placements): its ink stays at the same pixel offset from the
- * mapped anchor as on a linear reference panel. */
+/* Unclipped DATA text on a log MASK axis keeps its NO_PLOT_CLIP route. The old DATA-0 probe was
+ * undefined there, so such text silently fell back to the plot-clipped route and vanished in the
+ * panel margin. Here the text inside the plot keeps the pixel offset of a linear reference across
+ * domain changes, and text anchored in the left margin is still drawn. */
 static int test_coord_gpu_unclipped_text(TstContext* suite, const TstCase* item)
 {
     (void)item;
@@ -1168,6 +1169,9 @@ static int test_coord_gpu_unclipped_text(TstContext* suite, const TstCase* item)
     AT(_cf_loglog(g.lg, DVZ_AXIS_SCALE_NONPOSITIVE_MASK) == 0);
     AT(dvz_panel_set_domain(g.lin, DVZ_DIM_X, 0.0, 3.0) == DVZ_OK);
     AT(dvz_panel_set_domain(g.lin, DVZ_DIM_Y, 0.0, 3.0) == DVZ_OK);
+    const DvzPanelReserve margin = {.left_px = 40.0f};
+    AT(dvz_panel_set_reserve(g.lg, &margin) == DVZ_OK);
+    AT(dvz_panel_set_reserve(g.lin, &margin) == DVZ_OK);
     DvzPanel* panels[2] = {g.lin, g.lg};
     for (uint32_t p = 0; p < 2; p++)
     {
@@ -1176,13 +1180,19 @@ static int test_coord_gpu_unclipped_text(TstContext* suite, const TstCase* item)
         placement.mode = DVZ_TEXT_PLACEMENT_DATA;
         placement.flags = DVZ_TEXT_PLACEMENT_FLAGS_NO_PLOT_CLIP;
         AT(dvz_text_set_placement(text, &placement) == DVZ_OK);
-        DvzTextItem it = {DVZ_STRUCT_INIT_FIELDS(DvzTextItem)};
-        it.string = "W";
-        it.position[0] = p == 0 ? 1.0 : 10.0;
-        it.position[1] = p == 0 ? log10(30.0) : 30.0;
-        it.size_px = 16.0f;
-        it.color = dvz_color_rgba(0, 0, 255, 255);
-        AT(dvz_text_set_items(text, &it, 1) == DVZ_OK);
+        // Item 0 inside the plot (blue), item 1 in the left margin (green): x = 0.5 < 1.
+        DvzTextItem it[2] = {
+            {DVZ_STRUCT_INIT_FIELDS(DvzTextItem)}, {DVZ_STRUCT_INIT_FIELDS(DvzTextItem)}};
+        for (uint32_t i = 0; i < 2; i++)
+        {
+            const double x = i == 0 ? 10.0 : 0.5;
+            it[i].string = "W";
+            it[i].position[0] = p == 0 ? log10(x) : x;
+            it[i].position[1] = p == 0 ? log10(30.0) : 30.0;
+            it[i].size_px = 16.0f;
+            it[i].color = i == 0 ? dvz_color_rgba(0, 0, 255, 255) : dvz_color_rgba(0, 255, 0, 255);
+        }
+        AT(dvz_text_set_items(text, it, 2) == DVZ_OK);
     }
     int ready = _cf_gpu_app(suite, &g, 1.0f, 1.0f);
     if (ready <= 0)
@@ -1212,6 +1222,23 @@ static int test_coord_gpu_unclipped_text(TstContext* suite, const TstCase* item)
             log_error(
                 "unclipped text at domain %u: ink offset (%.2f, %.2f), reference (%.2f, %.2f)", d,
                 c[0] - a[0], c[1] - a[1], ref[0], ref[1]);
+        AT(fabs(c[0] - a[0] - ref[0]) <= 1.0 && fabs(c[1] - a[1] - ref[1]) <= 1.0);
+        if (d == 2)
+            continue; // the margin anchor leaves the panel on the zoomed domain
+        // The margin text: left of the plot, still drawn at the same offset.
+        DvzRect plot = {0};
+        AT(dvz_panel_plot_rect_px(g.lg, &plot));
+        AT(_cf_dev(&g, g.lg, 0.5, 30.0, a) == 0);
+        AT(a[0] < (double)plot.x);
+        uint32_t lit = _cf_centroid(
+            &g, 1, (int32_t)a[0] - 24, (int32_t)a[1] - 24, (int32_t)a[0] + 24, (int32_t)a[1] + 24,
+            c);
+        if (lit <= 5 || fabs(c[0] - a[0] - ref[0]) > 1.0 || fabs(c[1] - a[1] - ref[1]) > 1.0)
+            log_error(
+                "margin text at domain %u: %u lit, ink offset (%.2f, %.2f), reference (%.2f, "
+                "%.2f)",
+                d, lit, c[0] - a[0], c[1] - a[1], ref[0], ref[1]);
+        AT(lit > 5);
         AT(fabs(c[0] - a[0] - ref[0]) <= 1.0 && fabs(c[1] - a[1] - ref[1]) <= 1.0);
     }
     _cf_gpu_free(&g);
