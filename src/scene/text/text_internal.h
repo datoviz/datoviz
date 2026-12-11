@@ -60,6 +60,8 @@ void _scene_text_atlas_destroy(DvzTextAtlas* atlas);
 
 bool _scene_font_ensure_bytes(DvzFont* font);
 
+bool _scene_font_line_extent_em(DvzFont* font, const char* string, float out_extent[2]);
+
 void _scene_font_release(DvzFont* font);
 
 EXTERN_C_OFF

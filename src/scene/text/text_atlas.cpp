@@ -2332,6 +2332,85 @@ bool _scene_font_ensure_bytes(DvzFont* font)
 
 
 /**
+ * Add the outline box of one glyph to a running vertical ink extent, in font units.
+ *
+ * @param info the stb_truetype font
+ * @param codepoint the codepoint
+ * @param ink running extent as lowest and highest outline y
+ * @param has_ink whether `ink` already holds one glyph box
+ */
+static void _scene_font_add_glyph_ink(
+    const stbtt_fontinfo* info, uint32_t codepoint, float ink[2], bool* has_ink)
+{
+    int x0 = 0;
+    int y0 = 0;
+    int x1 = 0;
+    int y1 = 0;
+    if (stbtt_GetCodepointBox(info, (int)codepoint, &x0, &y0, &x1, &y1) == 0 || y1 <= y0)
+        return;
+    ink[0] = *has_ink ? fminf(ink[0], (float)y0) : (float)y0;
+    ink[1] = *has_ink ? fmaxf(ink[1], (float)y1) : (float)y1;
+    *has_ink = true;
+}
+
+
+
+/**
+ * Measure the vertical extent of Matplotlib's text box for one single-line string.
+ *
+ * Matplotlib lays out one text line from its ink ascent and descent, raised to at least those
+ * of the reference string "lp" (its font-measurement rule; the default DejaVu Sans has
+ * typographic metrics equal to these). Glyph boxes are the outline boxes FreeType also reports.
+ *
+ * @param font the font
+ * @param string a single-line UTF-8 string
+ * @param out_extent output ascent above and descent below the baseline, in em
+ * @return whether every glyph of the string is in the font
+ */
+bool _scene_font_line_extent_em(DvzFont* font, const char* string, float out_extent[2])
+{
+    ANN(font);
+    ANN(out_extent);
+    if (string == NULL || string[0] == '\0' || !_text_sdf_font_bytes(font))
+        return false;
+    stbtt_fontinfo info = {};
+    if (!_text_sdf_init_font(font, &info))
+        return false;
+    float em = stbtt_ScaleForMappingEmToPixels(&info, 1.0f);
+    if (!(em > 0.0f))
+        return false;
+
+    float ink[2] = {0};
+    bool has_ink = false;
+    uint32_t index = 0;
+    uint32_t codepoint = 0;
+    while (_text_atlas_utf8_next(string, &index, &codepoint))
+    {
+        if (codepoint == '\n' || stbtt_FindGlyphIndex(&info, (int)codepoint) == 0)
+            return false;
+        _scene_font_add_glyph_ink(&info, codepoint, ink, &has_ink);
+    }
+    float lp[2] = {0};
+    bool lp_ink = false;
+    _scene_font_add_glyph_ink(&info, 'l', lp, &lp_ink);
+    _scene_font_add_glyph_ink(&info, 'p', lp, &lp_ink);
+    if (!lp_ink)
+        return false;
+    float ascent = lp[1];
+    float descent = -lp[0];
+    if (has_ink)
+    {
+        ascent = fmaxf(ascent, ink[1]);
+        descent = fmaxf(descent, -ink[0]);
+    }
+    out_extent[0] = ascent * em;
+    out_extent[1] = descent * em;
+    return out_extent[0] + out_extent[1] > 0.0f;
+}
+
+
+
+/**
  * Return a font atlas matching a requested spec, including SDF fallback atlases.
  *
  * @param font the scene font

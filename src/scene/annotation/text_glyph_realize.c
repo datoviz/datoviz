@@ -1269,6 +1269,68 @@ bool _text_visual_measure(
 
 
 
+/**
+ * Measure one single-line string's Matplotlib text box within its SDF layout box.
+ *
+ * The layout box is the box the per-item `anchor` attribute refers to; its top lies the atlas
+ * ascent above the baseline. The Matplotlib box has the layout width and reaches the ink of the
+ * string and of "lp" vertically (see `_scene_font_line_extent_em()`). Bitmap text, multi-line
+ * text and strings with glyphs outside the primary font have no such box.
+ *
+ * @param figure the figure owning the visual (selects the screen scale), or NULL
+ * @param visual the text visual
+ * @param string the string
+ * @param size_px the item text size in logical pixels
+ * @param spec_size_px the largest item size of the visual (selects the SDF atlas)
+ * @param out_box output box in unscaled logical pixels
+ * @return whether the string has a Matplotlib text box
+ */
+bool _text_visual_measure_line_box(
+    const DvzFigure* figure, DvzVisual* visual, const char* string, float size_px,
+    float spec_size_px, DvzTextLineBox* out_box)
+{
+    ANN(out_box);
+    *out_box = (DvzTextLineBox){0};
+    float width = 0.0f;
+    float height = 0.0f;
+    if (!_text_visual_measure(figure, visual, string, size_px, spec_size_px, &width, &height))
+        return false;
+
+    float screen_scale = figure != NULL ? _scene_screen_scale(figure) : 1.0f;
+    if (!(screen_scale > 0.0f) || !isfinite(screen_scale))
+        screen_scale = 1.0f;
+    if (spec_size_px <= 0.0f)
+        spec_size_px = visual->scene->font_defaults.text_size_px;
+    DvzTextStyle backend_style = {
+        DVZ_STRUCT_INIT_FIELDS(DvzTextStyle),
+        .font = _visual_family_state(visual)->text.font,
+        .size_px = spec_size_px * screen_scale,
+        .renderer = _visual_family_state(visual)->text.renderer,
+    };
+    DvzTextAtlasBackend backend = _text_renderer_backend(
+        backend_style.renderer, &backend_style, visual->scene->font_defaults.text_size_px);
+    if (backend == DVZ_TEXT_ATLAS_BACKEND_BUILTIN_BITMAP)
+        return false;
+    DvzFont* font = _text_sdf_font(visual->scene, &backend_style);
+    if (font == NULL)
+        return false;
+    DvzTextAtlasSpec spec = _scene_text_atlas_spec(backend, spec_size_px * screen_scale);
+    DvzTextAtlas* atlas = _text_font_atlas(font, &spec);
+    float extent[2] = {0};
+    if (atlas == NULL || !(atlas->em_px > 0.0f) ||
+        !_scene_font_line_extent_em(font, string, extent))
+        return false;
+
+    out_box->layout_width = width;
+    out_box->layout_height = height;
+    out_box->baseline = atlas->ascent / atlas->em_px * size_px;
+    out_box->ascent = extent[0] * size_px;
+    out_box->descent = extent[1] * size_px;
+    return true;
+}
+
+
+
 bool _text_visual_prepare(
     DvzFigure* figure, DvzPanel* panel, const DvzPanelAttach* attach, DvzVisual* visual)
 {

@@ -114,6 +114,8 @@ instead of endpoint equality at the plot boundary. Tick and label placement that
 grid line should project the tick value through DATA -> VIEW and then map that view coordinate back
 into the fixed panel overlay interval.
 
+Tick labels are placed from Matplotlib's single-line text box: the advance width, with an ascent and descent equal to the label's glyph ink, raised to at least the ink of `"lp"` in the drawing font. This is Matplotlib's font-measurement rule; for its default DejaVu Sans it equals the typographic box, while the native Source Sans 3 has a 1 em ascender above 0.65 em digits. Y labels are right-aligned with the tick halfway between the baseline and the box top (`center_baseline`); unrotated X labels hang from the box top; rotated X labels put the top edge of their rotated box on the tick-label line and its `xtick` anchor edge on the tick, at the rendered (user-scaled) size. Bitmap text without font outlines uses its layout box.
+
 Linear, log and symlog scales are implemented for 2D panels. Categorical, datetime, polar, geographic, and
 full 3D placement behavior are deferred until implementation pressure justifies their contracts.
 

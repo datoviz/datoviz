@@ -660,14 +660,15 @@ static int test_grid_align_plot_aspect(TstContext* suite, const TstCase* item)
     rb = _ga_plot(b);
     AT(_ga_eq(rb.x + 0.5f * rb.width, before.x + 0.5f * before.width));
 
-    // The inverse mapping follows the shrunk box: plot corners map to the data corners.
-    double corner[2] = {rb.x, rb.y + rb.height};
+    // The inverse mapping follows the shrunk box: plot corners map to the data corners. Sum in
+    // double like the containment check, so float rounding cannot put a corner outside.
+    double corner[2] = {rb.x, (double)rb.y + (double)rb.height};
     double data[2] = {0};
     AT(dvz_panel_transform_point(
         b, DVZ_PANEL_COORD_FIGURE_PX, DVZ_PANEL_COORD_DATA, corner, data));
     AT(fabs(data[0] - 0.0) < 1e-3);
     AT(fabs(data[1] - 0.0) < 1e-3);
-    corner[0] = rb.x + rb.width;
+    corner[0] = (double)rb.x + (double)rb.width;
     corner[1] = rb.y;
     AT(dvz_panel_transform_point(
         b, DVZ_PANEL_COORD_FIGURE_PX, DVZ_PANEL_COORD_DATA, corner, data));

@@ -383,7 +383,7 @@ static float _axis_text_label_offset(const DvzAxis* axis)
     {
         // Rotated tick labels push the axis label below their tallest rotated box.
         if (_axis_text_rotated(axis) && axis->rotated_extent_valid)
-            tick_size = axis->rotated_label_height_px;
+            tick_size = axis->rotated_label_height_px * _axis_text_user_scale(axis);
         return tick_gap + tick_size + label_gap;
     }
     return tick_gap + 2.25f * tick_size + label_gap;
@@ -418,6 +418,65 @@ static bool _axis_text_measure(
 
 
 /**
+ * Measure one tick label's text box, as Matplotlib lays out tick labels.
+ *
+ * The box has the advance width and spans the ink of the label and of "lp" vertically, so tick
+ * labels align on their glyphs rather than on the font's typographic box, which can sit well
+ * above the glyphs (Source Sans 3 has a 1 em ascender for 0.65 em digits). Without font
+ * metrics (bitmap text), the layout box stands in for the text box, with its bottom on the
+ * baseline.
+ *
+ * @param axis the axis, with its text visual and renderer ready
+ * @param text the label
+ * @param size text size in logical pixels
+ * @param spec_size atlas size the text visual selects
+ * @param out_box output box in unscaled logical pixels
+ * @return whether the label was measured
+ */
+static bool _axis_text_label_box(
+    const DvzAxis* axis, const char* text, float size, float spec_size, DvzTextLineBox* out_box)
+{
+    ANN(axis);
+    ANN(out_box);
+    *out_box = (DvzTextLineBox){0};
+    if (text == NULL || text[0] == '\0' || axis->text_visual == NULL)
+        return false;
+    if (_text_visual_measure_line_box(
+            axis->panel->figure, axis->text_visual, text, size, spec_size, out_box))
+        return true;
+    float w = 0.0f;
+    float h = 0.0f;
+    if (!_axis_text_measure(axis, text, size, spec_size, &w, &h))
+        return false;
+    out_box->layout_width = w;
+    out_box->layout_height = h;
+    out_box->baseline = h;
+    out_box->ascent = h;
+    return true;
+}
+
+
+
+/**
+ * Return the text anchor, relative to the layout box, of one point of a tick label's text box.
+ *
+ * @param box the measured text box
+ * @param fraction_x horizontal fraction of the box (0 left, 0.5 centre, 1 right)
+ * @param below_baseline point offset below the baseline in unscaled logical pixels
+ * @param out_anchor output anchor as fractions of the layout box (0, 0 is its top-left)
+ */
+static void _axis_text_box_anchor(
+    const DvzTextLineBox* box, float fraction_x, float below_baseline, float out_anchor[2])
+{
+    ANN(box);
+    ANN(out_anchor);
+    out_anchor[0] = fraction_x;
+    out_anchor[1] = (box->baseline + below_baseline) / box->layout_height;
+}
+
+
+
+/**
  * Return the horizontal fraction of the tick-label box placed on the tick.
  *
  * @param anchor the tick-label anchor
@@ -440,11 +499,11 @@ static float _axis_text_anchor_fraction(DvzAxisTickLabelAnchor anchor)
 /**
  * Place one rotated X tick label the way Matplotlib does.
  *
- * The label rotates about its layout-box centre. Its rotated axis-aligned bounding box has its
+ * The label rotates about its text-box centre. Its rotated axis-aligned bounding box has its
  * top edge on the tick-label line and its anchor edge (left, centre or right) on the tick.
  *
- * @param width unrotated layout width in logical pixels
- * @param height unrotated layout height in logical pixels
+ * @param width unrotated text-box width in pixels
+ * @param height unrotated text-box height in pixels
  * @param angle rotation in radians, counter-clockwise positive
  * @param anchor horizontal anchor of the rotated box
  * @param tick_x tick position in panel pixels
@@ -574,7 +633,11 @@ void _axis_update_text(
     bool rotated_measured = false;
     float plot_lo_px = 0.0f;
     float plot_hi_px = 0.0f;
+    // Measure with the atlas the text visual will select (largest item size).
     float spec_size = tick_size;
+    if (label_plan.has_offset_label || axis->label[0] != '\0')
+        spec_size =
+            fmaxf(spec_size, _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE));
     // Aligned grids size their bands from the measured guide text of every axis.
     const bool measure = _scene_panel_is_aligned(axis->panel);
     const float text_scale = _axis_text_user_scale(axis);
@@ -585,11 +648,11 @@ void _axis_update_text(
     float plot_top_px = 0.0f;
     float plot_bottom_px = 0.0f;
     axis->measure_valid = false;
+    // Tick labels are placed from their measured text boxes.
+    const bool text_ready = visible_tick_count > 0 && _axis_ensure_text_visual(axis) &&
+                            _axis_apply_text_renderer(axis);
     if (measure)
     {
-        if (label_plan.has_offset_label || axis->label[0] != '\0')
-            spec_size =
-                fmaxf(spec_size, _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE));
         _axis_text_visual_to_pixels(snapshot, x0, y0, &plot_lo_px, &plot_bottom_px);
         _axis_text_visual_to_pixels(snapshot, x1, y1, &plot_hi_px, &plot_top_px);
         if (!_axis_ensure_text_visual(axis) || !_axis_apply_text_renderer(axis))
@@ -597,97 +660,93 @@ void _axis_update_text(
     }
     if (rotated)
     {
-        // Measure with the atlas the text visual will select (largest item size).
-        if (label_plan.has_offset_label || axis->label[0] != '\0')
-            spec_size =
-                fmaxf(spec_size, _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE));
+        if (!text_ready)
+            goto cleanup;
         float unused = 0.0f;
         _axis_text_visual_to_pixels(snapshot, x0, y0, &plot_lo_px, &unused);
         _axis_text_visual_to_pixels(snapshot, x1, y0, &plot_hi_px, &unused);
-        if (!_axis_ensure_text_visual(axis) || !_axis_apply_text_renderer(axis))
-            goto cleanup;
     }
 
     for (uint32_t i = 0; i < visible_tick_count; i++)
     {
+        const char* label = label_plan.tick_labels[i];
+        DvzTextLineBox box = {0};
+        const bool has_box =
+            text_ready && _axis_text_label_box(axis, label, tick_size, spec_size, &box);
+        const float box_w = box.layout_width;
+        const float box_h = box.ascent + box.descent;
+        float anchor[2] = {0};
         float px = 0.0f;
         float py = 0.0f;
         if (axis->dim == DVZ_DIM_X)
         {
             _axis_text_visual_to_pixels(snapshot, tick_positions[i], y0, &px, &py);
             py += _axis_text_tick_offset(axis);
-            float label_w = 0.0f;
-            float label_h = 0.0f;
-            if (rotated && count < DVZ_SCENE_MAX_AXIS_TEXTS &&
-                _text_visual_measure(
-                    axis->panel->figure, axis->text_visual, label_plan.tick_labels[i], tick_size,
-                    spec_size, &label_w, &label_h))
+            if (rotated && has_box && count < DVZ_SCENE_MAX_AXIS_TEXTS)
             {
                 float center[2] = {0};
-                float box[4] = {0};
+                float rbox[4] = {0};
                 _axis_text_rotated_place(
-                    label_w, label_h, axis->style.tick_label_angle, axis->style.tick_label_anchor,
-                    px, py, center, box);
+                    box_w * text_scale, box_h * text_scale, axis->style.tick_label_angle,
+                    axis->style.tick_label_anchor, px, py, center, rbox);
                 box_valid[count] = true;
-                memcpy(boxes[count], box, sizeof(box));
+                memcpy(boxes[count], rbox, sizeof(rbox));
                 rotated_measured = true;
-                rotated_height = fmaxf(rotated_height, box[3]);
-                overhang_lo = fmaxf(overhang_lo, plot_lo_px - box[0]);
-                overhang_hi = fmaxf(overhang_hi, box[0] + box[2] - plot_hi_px);
+                // Rotated extents are recorded in unscaled pixels, like the reserves.
+                rotated_height = fmaxf(rotated_height, rbox[3] / text_scale);
+                overhang_lo = fmaxf(overhang_lo, (plot_lo_px - rbox[0]) / text_scale);
+                overhang_hi = fmaxf(overhang_hi, (rbox[0] + rbox[2] - plot_hi_px) / text_scale);
+                // The label rotates about its text-box centre.
+                _axis_text_box_anchor(&box, 0.5f, 0.5f * (box.descent - box.ascent), anchor);
                 _axis_append_text_item(
-                    &count, labels, strings, positions, anchors, sizes, colors, angles,
-                    label_plan.tick_labels[i], center[0], center[1], 0.5f, 0.5f, tick_size,
+                    &count, labels, strings, positions, anchors, sizes, colors, angles, label,
+                    center[0], center[1], anchor[0], anchor[1], tick_size,
                     axis->style.major_tick_color, axis->style.tick_label_angle);
                 continue;
             }
-            if (measure_ok)
+            // Unrotated X tick labels hang from the top of their text box.
+            float frac = _axis_text_anchor_fraction(axis->style.tick_label_anchor);
+            anchor[0] = frac;
+            anchor[1] = 0.0f;
+            if (has_box)
+                _axis_text_box_anchor(&box, frac, -box.ascent, anchor);
+            if (measure_ok && has_box)
             {
-                float w = 0.0f;
-                float h = 0.0f;
-                if (_axis_text_measure(
-                        axis, label_plan.tick_labels[i], tick_size, spec_size, &w, &h))
-                {
-                    float frac = _axis_text_anchor_fraction(axis->style.tick_label_anchor);
-                    float left = px - frac * w * text_scale;
-                    measure_extent = fmaxf(measure_extent, h);
-                    measure_lo = fmaxf(measure_lo, (plot_lo_px - left) / text_scale);
-                    measure_hi =
-                        fmaxf(measure_hi, (left + w * text_scale - plot_hi_px) / text_scale);
-                }
-                else
-                    measure_ok = false;
+                float left = px - frac * box_w * text_scale;
+                measure_extent = fmaxf(measure_extent, box_h);
+                measure_lo = fmaxf(measure_lo, (plot_lo_px - left) / text_scale);
+                float right = left + box_w * text_scale;
+                measure_hi = fmaxf(measure_hi, (right - plot_hi_px) / text_scale);
             }
+            else
+                measure_ok = false;
             _axis_append_text_item(
-                &count, labels, strings, positions, anchors, sizes, colors, angles,
-                label_plan.tick_labels[i], px, py,
-                _axis_text_anchor_fraction(axis->style.tick_label_anchor), 0.0f, tick_size,
-                axis->style.major_tick_color, 0.0f);
+                &count, labels, strings, positions, anchors, sizes, colors, angles, label, px, py,
+                anchor[0], anchor[1], tick_size, axis->style.major_tick_color, 0.0f);
         }
         else
         {
             _axis_text_visual_to_pixels(snapshot, x0, tick_positions[i], &px, &py);
             px -= _axis_text_tick_offset(axis);
-            if (measure_ok)
+            // Y tick labels are right-aligned on the column and centred on the tick halfway
+            // between the baseline and the text-box top (Matplotlib "center_baseline").
+            anchor[0] = 1.0f;
+            anchor[1] = 0.5f;
+            if (has_box)
+                _axis_text_box_anchor(&box, 1.0f, -0.5f * box.ascent, anchor);
+            if (measure_ok && has_box)
             {
-                float w = 0.0f;
-                float h = 0.0f;
-                if (_axis_text_measure(
-                        axis, label_plan.tick_labels[i], tick_size, spec_size, &w, &h))
-                {
-                    // Y tick labels are right-aligned on the column and centred on the tick.
-                    float half = 0.5f * h * text_scale;
-                    measure_extent = fmaxf(measure_extent, w);
-                    measure_hi = fmaxf(measure_hi, (plot_top_px - (py - half)) / text_scale);
-                    measure_lo = fmaxf(measure_lo, ((py + half) - plot_bottom_px) / text_scale);
-                }
-                else
-                    measure_ok = false;
+                float above = 0.5f * box.ascent * text_scale;
+                float below = (0.5f * box.ascent + box.descent) * text_scale;
+                measure_extent = fmaxf(measure_extent, box_w);
+                measure_hi = fmaxf(measure_hi, (plot_top_px - (py - above)) / text_scale);
+                measure_lo = fmaxf(measure_lo, ((py + below) - plot_bottom_px) / text_scale);
             }
+            else
+                measure_ok = false;
             _axis_append_text_item(
-                &count, labels, strings, positions, anchors, sizes, colors, angles,
-                label_plan.tick_labels[i], px, py, 1.0f, 0.5f,
-                _axis_text_size(axis->style.tick_size_px, AXIS_TEXT_TICK_SIZE),
-                axis->style.major_tick_color, 0.0f);
+                &count, labels, strings, positions, anchors, sizes, colors, angles, label, px, py,
+                anchor[0], anchor[1], tick_size, axis->style.major_tick_color, 0.0f);
         }
     }
 

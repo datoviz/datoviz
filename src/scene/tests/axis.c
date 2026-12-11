@@ -1385,19 +1385,21 @@ static bool _axis_test_rotated_item_box(DvzAxis* axis, uint32_t index, float out
     float sizes_max = 0.0f;
     for (uint32_t i = 0; i < axis->text_count; i++)
         sizes_max = fmaxf(sizes_max, axis->text_sizes[i]);
-    float w = 0.0f;
-    float h = 0.0f;
-    if (!_text_visual_measure(
+    DvzTextLineBox line = {0};
+    if (!_text_visual_measure_line_box(
             axis->panel->figure, axis->text_visual, axis->text_labels[index],
-            axis->text_sizes[index], sizes_max, &w, &h))
+            axis->text_sizes[index], sizes_max, &line))
         return false;
+    float w = line.layout_width;
+    float h = line.layout_height;
     float a = axis->text_angles[index];
     float c = cosf(a);
     float s = sinf(a);
     float ax = axis->text_anchors[index][0];
     float ay = axis->text_anchors[index][1];
+    // The rotated box is the text box: the layout width by the ascent and descent of the label.
     float lx[2] = {-ax * w, (1.0f - ax) * w};
-    float ly[2] = {-ay * h, (1.0f - ay) * h};
+    float ly[2] = {line.baseline - line.ascent - ay * h, line.baseline + line.descent - ay * h};
     out_box[0] = out_box[1] = +INFINITY;
     out_box[2] = out_box[3] = -INFINITY;
     for (uint32_t i = 0; i < 2; i++)
@@ -1470,6 +1472,83 @@ static bool _axis_test_rotated_labels_match(
 }
 
 
+/**
+ * Tick labels lay out on Matplotlib's text box: the advance width by the ink of the label and of
+ * "lp", from the font's glyph outline boxes.
+ */
+static int test_axis_tick_label_text_box(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzTextStyle text_style = {DVZ_STRUCT_INIT_FIELDS(DvzTextStyle)};
+    DvzFont* font = _text_sdf_font(scene, &text_style);
+    ANN(font);
+    // Source Sans 3 outline boxes in font units of 1000, as FreeType reports them (Matplotlib's
+    // FT2Font, unscaled): 'l' tops at 712, 'p' bottoms at -205, '(' tops at 732.
+    float extent[2] = {0};
+    AT(_scene_font_line_extent_em(font, "1400", extent));
+    AC(extent[0], 0.712f, 1e-4f);
+    AC(extent[1], 0.205f, 1e-4f);
+    AT(_scene_font_line_extent_em(font, "(1)", extent));
+    AC(extent[0], 0.732f, 1e-4f);
+    AC(extent[1], 0.205f, 1e-4f);
+    AT(_scene_font_line_extent_em(font, "-", extent));
+    AC(extent[0], 0.712f, 1e-4f);
+    AT(!_scene_font_line_extent_em(font, "1\n2", extent));
+
+    DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_Y, 0.0, 2.0) == 0);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 0.0, 2.0) == 0);
+    DvzAxis* y_axis = dvz_panel_axis(panel, DVZ_DIM_Y);
+    ANN(y_axis);
+    const double values[] = {0.0, 1.0, 2.0};
+    const char* labels[] = {"0", "-0.5", "Egypt"};
+    AT(dvz_axis_set_ticks(
+           y_axis, &(DvzAxisTicks){
+                       DVZ_STRUCT_INIT_FIELDS(DvzAxisTicks), .count = 3, .values = values,
+                       .labels = labels}) == DVZ_OK);
+    _scene_prepare_axis_visuals(figure);
+    _scene_prepare_axis_visuals(figure);
+    AT(y_axis->text_count == 3);
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        DvzTextLineBox line = {0};
+        AT(_text_visual_measure_line_box(
+            figure, y_axis->text_visual, labels[i], y_axis->text_sizes[i], y_axis->text_sizes[i],
+            &line));
+        // The layout box top is the 1 em ascender, so the baseline is 1 em below it.
+        AC(line.baseline, y_axis->text_sizes[i], 1e-3f);
+        AC(line.layout_height, y_axis->text_sizes[i], 1e-3f);
+        // Y labels are centred halfway between the baseline and the text-box top, the same
+        // for every label whose ink stays within "lp" (Matplotlib "center_baseline").
+        AC(y_axis->text_anchors[i][0], 1.0f, 1e-6f);
+        AC(y_axis->text_anchors[i][1], (line.baseline - 0.5f * line.ascent) / line.layout_height,
+           1e-5f);
+        AC(y_axis->text_anchors[i][1], 1.0f - 0.5f * 0.712f, 1e-3f);
+    }
+
+    // Bitmap text has no font outlines: its layout box stands in and placement is unchanged.
+    DvzAxisStyle style = y_axis->style;
+    style.text_renderer = DVZ_TEXT_RENDERER_SMALL_BITMAP_ATLAS;
+    AT(dvz_axis_set_style(y_axis, &style) == DVZ_OK);
+    _scene_prepare_axis_visuals(figure);
+    _scene_prepare_axis_visuals(figure);
+    DvzTextLineBox bitmap = {0};
+    AT(!_text_visual_measure_line_box(
+        figure, y_axis->text_visual, labels[0], y_axis->text_sizes[0], y_axis->text_sizes[0],
+        &bitmap));
+    AC(y_axis->text_anchors[0][1], 0.5f, 1e-6f);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
 static int test_axis_rotated_tick_labels(TstContext* suite, const TstCase* item)
 {
     ANN(suite);
@@ -1509,8 +1588,15 @@ static int test_axis_rotated_tick_labels(TstContext* suite, const TstCase* item)
     AT(!x_axis->rotated_extent_valid);
     for (uint32_t i = 0; i < x_axis->text_count; i++)
         AT(!x_axis->text_box_valid[i] && x_axis->text_angles[i] == 0.0f);
+    // Unrotated labels hang from the top of their text box, which for Source Sans 3 lies below
+    // the top of the em-high layout box (1 em ascender, 0.71 em "l").
+    DvzTextLineBox line0 = {0};
+    AT(_text_visual_measure_line_box(
+        figure, x_axis->text_visual, labels[0], x_axis->text_sizes[0], x_axis->text_sizes[n],
+        &line0));
     AC(x_axis->text_anchors[0][0], 0.5f, 1e-6f);
-    AC(x_axis->text_anchors[0][1], 0.0f, 1e-6f);
+    AC(x_axis->text_anchors[0][1], (line0.baseline - line0.ascent) / line0.layout_height, 1e-5f);
+    AT(x_axis->text_anchors[0][1] > 0.2f);
     DvzPanelReserve flat = {0};
     AT(dvz_panel_get_reserve(panel, &flat));
     float flat_label_y = x_axis->text_positions[n][1];
@@ -1616,7 +1702,7 @@ static int test_axis_rotated_tick_labels(TstContext* suite, const TstCase* item)
     AT(dvz_axis_set_style(x_axis, &style) == DVZ_OK);
     _scene_prepare_axis_visuals(figure);
     AC(x_axis->text_anchors[0][0], 1.0f, 1e-6f);
-    AC(x_axis->text_anchors[0][1], 0.0f, 1e-6f);
+    AC(x_axis->text_anchors[0][1], (line0.baseline - line0.ascent) / line0.layout_height, 1e-5f);
     AT(x_axis->text_angles[0] == 0.0f);
 
     // Invalid values and the Y axis are refused; the previous style is kept.
@@ -4289,6 +4375,7 @@ int test_scene_axis(TstSuite* suite)
     TST_CASE(test_axis_tick_density_tracks_panel_size);
     TST_CASE(test_axis_text_labels);
     TST_CASE(test_axis_hidden_tick_labels);
+    TST_CASE(test_axis_tick_label_text_box);
     TST_CASE(test_axis_rotated_tick_labels);
     TST_CASE(test_axis_explicit_ticks_and_labels);
     TST_CASE(test_axis_explicit_reversed_ticks_grid_alignment);

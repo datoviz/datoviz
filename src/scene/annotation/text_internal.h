@@ -72,6 +72,25 @@ bool _text_visual_measure(
     const DvzFigure* figure, DvzVisual* visual, const char* string, float size_px,
     float spec_size_px, float* out_width, float* out_height);
 
+/**
+ * Matplotlib text box of one single-line string, relative to its SDF layout box.
+ *
+ * The text box has the layout width (the advance width, like Matplotlib's). `baseline` is from
+ * the layout box top; `ascent` and `descent` are from the baseline. All in unscaled logical px.
+ */
+typedef struct
+{
+    float layout_width;
+    float layout_height;
+    float baseline;
+    float ascent;
+    float descent;
+} DvzTextLineBox;
+
+bool _text_visual_measure_line_box(
+    const DvzFigure* figure, DvzVisual* visual, const char* string, float size_px,
+    float spec_size_px, DvzTextLineBox* out_box);
+
 bool _scalebar_prepare_visual(DvzFigure* figure, DvzAnnotation* annotation);
 
 DvzFont* _text_sdf_font(DvzScene* scene, const DvzTextStyle* style);

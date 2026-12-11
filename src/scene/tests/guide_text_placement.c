@@ -1006,6 +1006,207 @@ static int test_guide_text_gpu_figure_title(TstContext* suite, const TstCase* it
     return 0;
 }
 
+
+
+#define GT_TL_W 720
+#define GT_TL_H 420
+
+static const double GT_TL_Y_VALUES[5] = {0.0, 1.0, 2.0, 3.0, 4.0};
+static const char* const GT_TL_Y_LABELS[5] = {"0", "0.25", "12", "1400", "3.5"};
+static const double GT_TL_X_VALUES[4] = {0.5, 1.5, 2.5, 3.5};
+static const char* const GT_TL_X_LABELS[4] = {"India", "Philippines", "Egypt", "Vietnam"};
+#define GT_TL_TICK 5.0f
+
+
+
+/**
+ * Return the coverage of one red-on-white pixel, 0 for anything that is not red ink.
+ *
+ * @param p the pixel
+ * @return ink coverage in [0, 1]
+ */
+static float _gt_red_coverage(const uint8_t* p)
+{
+    if (p[0] < 160 || (int)p[2] > (int)p[0] - 40)
+        return 0.0f;
+    return 1.0f - (float)p[1] / 255.0f;
+}
+
+
+
+/**
+ * Build one panel with red tick labels on a white background for tick-label alignment checks.
+ *
+ * @param figure the figure
+ * @param size tick-label size in logical pixels
+ * @param angle_deg X tick-label angle in degrees
+ * @param anchor X tick-label anchor
+ * @return the panel
+ */
+static DvzPanel* _gt_tick_label_panel(
+    DvzFigure* figure, float size, float angle_deg, DvzAxisTickLabelAnchor anchor)
+{
+    DvzPanel* panel = dvz_panel_full(figure);
+    ANN(panel);
+    (void)dvz_panel_set_background_color(panel, (DvzColor){255, 255, 255, 255});
+    (void)dvz_panel_set_domain(panel, DVZ_DIM_X, 0.0, 4.0);
+    (void)dvz_panel_set_domain(panel, DVZ_DIM_Y, -0.5, 4.5);
+    const uint8_t red[4] = {255, 0, 0, 255};
+    const uint8_t blue[4] = {0, 0, 255, 255};
+    for (uint32_t dim = 0; dim < 2; dim++)
+    {
+        DvzAxis* axis = dvz_panel_axis(panel, (DvzDim)dim);
+        DvzAxisStyle style = axis->style;
+        style.tick_size_px = size;
+        style.major_tick_length = GT_TL_TICK;
+        style.tick_gap_px = GT_TL_TICK;
+        style.show_grid = false;
+        style.show_minor_ticks = false;
+        dvz_memcpy(style.major_tick_color, 4, red, 4);
+        dvz_memcpy(style.spine_color, 4, blue, 4);
+        if (dim == DVZ_DIM_X && angle_deg != 0.0f)
+        {
+            style.tick_label_angle = angle_deg * (float)M_PI / 180.0f;
+            style.tick_label_anchor = anchor;
+        }
+        (void)dvz_axis_set_style(axis, &style);
+        DvzAxisTicks ticks = {DVZ_STRUCT_INIT_FIELDS(DvzAxisTicks)};
+        ticks.count = dim == DVZ_DIM_X ? 4 : 5;
+        ticks.values = dim == DVZ_DIM_X ? GT_TL_X_VALUES : GT_TL_Y_VALUES;
+        ticks.labels = dim == DVZ_DIM_X ? GT_TL_X_LABELS : GT_TL_Y_LABELS;
+        (void)dvz_axis_set_ticks(axis, &ticks);
+    }
+    return panel;
+}
+
+
+
+/**
+ * Rendered tick labels sit on their ticks like Matplotlib's default text layout.
+ *
+ * Every number is measured per tick on the captured pixels (red label ink), in em of the
+ * rendered size. The bands come from Matplotlib 3.11 with its default font (DejaVu Sans)
+ * measured the same way: Y digits centred on the tick (ink centroid 0.00 to 0.06 em below it);
+ * rotated X labels with their ink centred on the line through the tick-label point along the
+ * text direction (mean offset -0.06 to 0.01 em), 45 degree labels ending 0.54 to 0.71 em before
+ * the tick along the text; unrotated X labels with mean ink depth 0.46 to 0.49 em below the
+ * tick-label line.
+ */
+static int test_guide_text_gpu_tick_label_alignment(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    static uint8_t rgba[GT_TL_W * GT_TL_H * 4 * 4];
+    struct
+    {
+        float size;
+        float angle;
+        DvzAxisTickLabelAnchor anchor;
+        float device;
+        float user;
+    } cases[] = {
+        {14.0f, 45.0f, DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT, 1.0f, 1.0f},
+        {14.0f, 45.0f, DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT, 2.0f, 1.0f},
+        {14.0f, 45.0f, DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT, 1.0f, 2.0f},
+        {11.0f, -45.0f, DVZ_AXIS_TICK_LABEL_ANCHOR_LEFT, 1.0f, 1.0f},
+        {20.0f, 90.0f, DVZ_AXIS_TICK_LABEL_ANCHOR_CENTER, 1.0f, 1.0f},
+        {14.0f, 0.0f, DVZ_AXIS_TICK_LABEL_ANCHOR_CENTER, 1.0f, 1.0f},
+    };
+    for (uint32_t k = 0; k < sizeof(cases) / sizeof(cases[0]); k++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, GT_TL_W, GT_TL_H, 0);
+        DvzPanel* panel =
+            _gt_tick_label_panel(figure, cases[k].size, cases[k].angle, cases[k].anchor);
+        char name[64] = {0};
+        (void)snprintf(name, sizeof(name), "guide_text_tick_labels_%u.png", k);
+        float dev = cases[k].device;
+        float user = cases[k].user;
+        int rc = _gt_render(suite, scene, figure, GT_TL_W, GT_TL_H, dev, user, name, rgba);
+        DvzRect plot = _gt_plot(panel);
+        dvz_scene_destroy(scene);
+        if (rc == 0)
+            return 0;
+        AT(rc == 1);
+        uint32_t fw = (uint32_t)lroundf((float)GT_TL_W * dev);
+        uint32_t fh = (uint32_t)lroundf((float)GT_TL_H * dev);
+        float em = cases[k].size * user;
+        float tick = GT_TL_TICK * user;
+
+        // Y labels: coverage-weighted ink centroid against each tick, within half a tick step.
+        float band = fminf(1.2f * em, 0.48f * plot.height / 5.0f);
+        for (uint32_t i = 0; i < 5; i++)
+        {
+            float ty = plot.y + (1.0f - ((float)GT_TL_Y_VALUES[i] + 0.5f) / 5.0f) * plot.height;
+            int y0 = (int)floorf((ty - band) * dev), y1 = (int)ceilf((ty + band) * dev);
+            int x1 = (int)floorf((plot.x - tick - 1.0f) * dev);
+            double sw = 0.0, sy = 0.0;
+            for (int y = y0 > 0 ? y0 : 0; y < y1 && y < (int)fh; y++)
+                for (int x = 0; x < x1; x++)
+                {
+                    float c = _gt_red_coverage(&rgba[4 * ((size_t)y * fw + (size_t)x)]);
+                    sw += c;
+                    sy += c * ((double)y + 0.5);
+                }
+            AT(sw > 1.0);
+            float offset = ((float)(sy / sw) / dev - ty) / em;
+            log_info(
+                "case %u Y '%s': ink centroid %+.3f em from tick", k, GT_TL_Y_LABELS[i], offset);
+            AT(fabsf(offset) <= 0.11f);
+        }
+
+        // X labels: ink in the label frame, relative to the tick-label point.
+        float a = cases[k].angle * (float)M_PI / 180.0f;
+        float dx = cosf(a), dy = -sinf(a), nx = sinf(a), ny = cosf(a);
+        float line_y = plot.y + plot.height + 2.0f * tick;
+        float spacing = plot.width / 4.0f;
+        float side = cases[k].anchor == DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT  ? -0.3f :
+                     cases[k].anchor == DVZ_AXIS_TICK_LABEL_ANCHOR_LEFT ? 0.3f :
+                                                                          0.0f;
+        for (uint32_t i = 0; i < 4; i++)
+        {
+            float tx = plot.x + (float)GT_TL_X_VALUES[i] / 4.0f * plot.width;
+            int x0 = (int)floorf((tx + (side - 0.5f) * spacing) * dev);
+            int x1 = (int)ceilf((tx + (side + 0.5f) * spacing) * dev);
+            int y0 = (int)floorf(line_y * dev);
+            double sw = 0.0, sp = 0.0;
+            float cmax = 0.0f;
+            for (int y = y0; y < (int)fh; y++)
+                for (int x = x0 > 0 ? x0 : 0; x < x1 && x < (int)fw; x++)
+                {
+                    float c = _gt_red_coverage(&rgba[4 * ((size_t)y * fw + (size_t)x)]);
+                    float px = ((float)x + 0.5f) / dev - tx, py = ((float)y + 0.5f) / dev - line_y;
+                    sw += c;
+                    sp += c * (px * nx + py * ny);
+                    cmax = fmaxf(cmax, c);
+                }
+            AT(sw > 1.0);
+            float along = -INFINITY;
+            for (int y = y0; y < (int)fh; y++)
+                for (int x = x0 > 0 ? x0 : 0; x < x1 && x < (int)fw; x++)
+                {
+                    float c = _gt_red_coverage(&rgba[4 * ((size_t)y * fw + (size_t)x)]);
+                    float px = ((float)x + 0.5f) / dev - tx, py = ((float)y + 0.5f) / dev - line_y;
+                    if (c >= 0.4f * cmax)
+                        along = fmaxf(along, px * dx + py * dy);
+                }
+            float perp = (float)(sp / sw) / em;
+            along /= em;
+            log_info(
+                "case %u X '%s': mean ink offset %+.3f em, ink end %+.3f em along the text", k,
+                GT_TL_X_LABELS[i], perp, along);
+            if (cases[k].angle == 0.0f)
+            {
+                AT(perp >= 0.30f && perp <= 0.60f);
+                continue;
+            }
+            AT(fabsf(perp) <= 0.10f);
+            if (cases[k].angle == 45.0f)
+                AT(along >= -0.85f && along <= -0.40f);
+        }
+    }
+    return 0;
+}
+
 #endif
 
 
@@ -1025,13 +1226,13 @@ int test_scene_guide_text_placement(TstSuite* suite)
     TST_CASE(test_guide_text_title_glyph_scale);
     TST_CASE(test_guide_text_title_band_collapse);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
-    const char* gpu_names[3] = {
+    const char* gpu_names[4] = {
         "test_guide_text_gpu_aligned_ylabel", "test_guide_text_gpu_title",
-        "test_guide_text_gpu_figure_title"};
-    TstFunction gpu_fns[3] = {
+        "test_guide_text_gpu_figure_title", "test_guide_text_gpu_tick_label_alignment"};
+    TstFunction gpu_fns[4] = {
         test_guide_text_gpu_aligned_ylabel, test_guide_text_gpu_title,
-        test_guide_text_gpu_figure_title};
-    for (uint32_t i = 0; i < 3; i++)
+        test_guide_text_gpu_figure_title, test_guide_text_gpu_tick_label_alignment};
+    for (uint32_t i = 0; i < 4; i++)
     {
         TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);
         desc.tags = "scene";
