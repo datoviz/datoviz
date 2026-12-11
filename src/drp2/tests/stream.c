@@ -382,6 +382,72 @@ int test_drp2_packet_roundtrip_payload_arena(TstContext* suite, const TstCase* i
 
 
 
+#if defined(_MSC_VER)
+#define DRP2_TEST_NOINLINE __declspec(noinline)
+#else
+#define DRP2_TEST_NOINLINE __attribute__((noinline))
+#endif
+
+/* Fill a stack region with a byte pattern so uninitialized encoder locals pick it up. */
+static DRP2_TEST_NOINLINE void _drp2_dirty_stack(uint8_t pattern)
+{
+    volatile uint8_t junk[4096];
+    for (size_t i = 0; i < sizeof(junk); i++)
+        junk[i] = pattern;
+    (void)junk[pattern];
+}
+
+
+
+static void* _drp2_encode_write_texture(uint8_t pattern, uint64_t* out_size)
+{
+    static const uint8_t texels[16] = {0};
+    DvzDrp2CommandStream* stream = dvz_drp2_stream();
+    if (stream == NULL)
+        return NULL;
+    void* packet = NULL;
+    void* arena = NULL;
+    uint64_t arena_size = 0;
+    if (dvz_drp2_stream_write_texture_2d_borrowed(stream, 2, 0, 2, 2, 8, 2, texels))
+    {
+        _drp2_dirty_stack(pattern);
+        if (!dvz_drp2_packet_encode_stream(
+                stream, DVZ_DRP2_PACKET_UPDATE, 1, 1, &packet, out_size, &arena, &arena_size))
+            packet = NULL;
+    }
+    dvz_drp2_packet_destroy(arena);
+    dvz_drp2_stream_destroy(stream);
+    return packet;
+}
+
+
+
+int test_drp2_packet_write_texture_padding(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    // A write-texture body is a u64 id and nine u32 fields: 44 bytes padded to 48. The 4 tail
+    // bytes must encode as zero whatever the stack held, so equal streams give equal packets.
+    uint64_t size_a = 0, size_b = 0;
+    uint8_t* a = (uint8_t*)_drp2_encode_write_texture(0xA5, &size_a);
+    uint8_t* b = (uint8_t*)_drp2_encode_write_texture(0x5A, &size_b);
+    ANN(a);
+    ANN(b);
+    const uint64_t body = 56 + 32; // packet header, then the first record prefix
+    AT(size_a == size_b && size_a >= body + 48);
+    uint32_t body_size = 0;
+    memcpy(&body_size, a + 56 + 8, sizeof(body_size));
+    AT(body_size == 48);
+    for (uint32_t i = 44; i < 48; i++)
+        AT(a[body + i] == 0 && b[body + i] == 0);
+    AT(memcmp(a, b, (size_t)size_a) == 0);
+    dvz_drp2_packet_destroy(a);
+    dvz_drp2_packet_destroy(b);
+    return 0;
+}
+
+
+
 int test_drp2_packet_roundtrip_frame_metadata(TstContext* suite, const TstCase* item)
 {
     ANN(suite);

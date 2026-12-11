@@ -153,18 +153,20 @@ static const void* _body_ptr(const DvzDrp2Command* command, uint8_t* scratch)
     }
     if (command->type == DVZ_DRP2_COMMAND_WRITE_TEXTURE)
     {
-        PacketWriteTextureBody body = {
-            command->u.write_texture.texture_id,
-            command->u.write_texture.mip_level,
-            command->u.write_texture.origin_x,
-            command->u.write_texture.origin_y,
-            command->u.write_texture.origin_z,
-            command->u.write_texture.width,
-            command->u.write_texture.height,
-            command->u.write_texture.depth,
-            command->u.write_texture.bytes_per_row,
-            command->u.write_texture.rows_per_image,
-        };
+        // Nine u32 fields after the u64 id leave 4 bytes of tail padding that a brace
+        // initializer does not clear; zero the whole body so the wire bytes are deterministic.
+        PacketWriteTextureBody body;
+        memset(&body, 0, sizeof(body));
+        body.texture_id = command->u.write_texture.texture_id;
+        body.mip_level = command->u.write_texture.mip_level;
+        body.origin_x = command->u.write_texture.origin_x;
+        body.origin_y = command->u.write_texture.origin_y;
+        body.origin_z = command->u.write_texture.origin_z;
+        body.width = command->u.write_texture.width;
+        body.height = command->u.write_texture.height;
+        body.depth = command->u.write_texture.depth;
+        body.bytes_per_row = command->u.write_texture.bytes_per_row;
+        body.rows_per_image = command->u.write_texture.rows_per_image;
         memcpy(scratch, &body, sizeof(body));
         return scratch;
     }
