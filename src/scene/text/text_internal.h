@@ -34,6 +34,14 @@ int _scene_text_block_realize_image(
 
 EXTERN_C_ON
 
+/* Text atlas producers compiled into this build. STB SDF is always available. */
+#define DVZ_TEXT_ATLAS_FEATURE_STB_SDF             (1u << 0)
+#define DVZ_TEXT_ATLAS_FEATURE_EMBEDDED_MSDF_ASCII (1u << 1)
+#define DVZ_TEXT_ATLAS_FEATURE_RUNTIME_MSDF        (1u << 2)
+#define DVZ_TEXT_ATLAS_FEATURE_FREETYPE_BITMAP     (1u << 3)
+
+uint32_t _scene_text_atlas_features(void);
+
 DvzTextAtlasSpec _scene_text_atlas_spec(DvzTextAtlasBackend backend, float size_px);
 
 DvzTextAtlas* _scene_text_atlas_get(DvzFont* font, const DvzTextAtlasSpec* spec);

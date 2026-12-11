@@ -77,7 +77,8 @@ build_mode()
         -DDVZ_WITH_MSDF_ATLAS=OFF
         -DDVZ_ENABLE_KVAZAAR=OFF
         -DDVZ_WITH_GLFW=OFF
-        -DDVZ_WITH_ZLIB=OFF
+        # zlib loads the embedded printable-ASCII MSDF atlas products; runtime MSDF stays off.
+        -DDVZ_WITH_ZLIB=ON
     )
     if [[ -n "$c_flags" ]]; then
         cmake_args+=("-DCMAKE_C_FLAGS_${flag_config}=${c_flags}")

@@ -249,7 +249,18 @@ endif()
 set(DVZ_HAS_GLFW "${DVZ_HAS_GLFW}" CACHE INTERNAL "GLFW availability flag" FORCE)
 
 if(DVZ_WITH_ZLIB)
-    find_package(ZLIB QUIET)
+    if(EMSCRIPTEN)
+        # Emscripten builds its hash-pinned zlib port when a target compiles or links with it.
+        if(NOT TARGET ZLIB::ZLIB)
+            add_library(ZLIB::ZLIB INTERFACE IMPORTED GLOBAL)
+            set_target_properties(ZLIB::ZLIB PROPERTIES
+                INTERFACE_COMPILE_OPTIONS "SHELL:-sUSE_ZLIB=1"
+                INTERFACE_LINK_OPTIONS "SHELL:-sUSE_ZLIB=1")
+        endif()
+        set(ZLIB_FOUND TRUE)
+    else()
+        find_package(ZLIB QUIET)
+    endif()
 
     if(ZLIB_FOUND)
         set(DVZ_HAS_ZLIB 1)

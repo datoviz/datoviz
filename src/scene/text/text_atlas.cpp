@@ -2035,7 +2035,17 @@ static bool _text_atlas_ensure_exact_set(
     if (spec->backend == DVZ_TEXT_ATLAS_BACKEND_STB_SDF)
         return false;
     if (spec->backend == DVZ_TEXT_ATLAS_BACKEND_MSDF)
-        log_debug("MSDF atlas generation failed; falling back to SDF atlas");
+    {
+        // Builds without runtime MSDF generation only cover the embedded printable-ASCII
+        // products; any other request is an explicit SDF adaptation, reported by the atlas.
+        log_warn(
+            "text atlas: MSDF unavailable for this request (%s, em=%.3f, glyphs=%u); using an "
+            "STB SDF atlas instead",
+            (_scene_text_atlas_features() & DVZ_TEXT_ATLAS_FEATURE_RUNTIME_MSDF) != 0
+                ? "runtime MSDF generation failed"
+                : "no runtime MSDF generator and no matching embedded product",
+            (double)spec->em_px, set.count);
+    }
     if (spec->backend == DVZ_TEXT_ATLAS_BACKEND_FREETYPE_BITMAP)
         log_debug("FreeType bitmap atlas generation failed; falling back to SDF atlas");
     DvzTextAtlasSpec fallback = _text_atlas_fallback_spec(spec);
@@ -2250,6 +2260,27 @@ const DvzTextAtlasGlyph* dvz_text_atlas_glyph(const DvzTextAtlas* atlas, uint32_
             return glyph;
     }
     return NULL;
+}
+
+
+/**
+ * Return the text atlas producers compiled into this build.
+ *
+ * @return a mask of DVZ_TEXT_ATLAS_FEATURE_* bits
+ */
+uint32_t _scene_text_atlas_features(void)
+{
+    uint32_t features = DVZ_TEXT_ATLAS_FEATURE_STB_SDF;
+#if defined(DVZ_HAS_ZLIB) && DVZ_HAS_ZLIB
+    features |= DVZ_TEXT_ATLAS_FEATURE_EMBEDDED_MSDF_ASCII;
+#endif
+#if defined(DVZ_HAS_MSDF_ATLAS) && DVZ_HAS_MSDF_ATLAS
+    features |= DVZ_TEXT_ATLAS_FEATURE_RUNTIME_MSDF;
+#endif
+#if defined(DVZ_HAS_FREETYPE) && DVZ_HAS_FREETYPE
+    features |= DVZ_TEXT_ATLAS_FEATURE_FREETYPE_BITMAP;
+#endif
+    return features;
 }
 
 
