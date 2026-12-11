@@ -1784,6 +1784,114 @@ DVZ_EXPORT DvzResult dvz_panel_set_data_box3d(DvzPanel* panel, const DvzPanelDat
 DVZ_EXPORT bool dvz_panel_data_box3d(const DvzPanel* panel, DvzPanelDataBox3D* out);
 
 
+
+/**
+ * Return the 3D axes of a panel, creating them on first use.
+ *
+ * The panel needs a 3D view (a camera) and a DATA box; a panel has 2D or 3D axes, never both, and
+ * 3D axes need the PHASED paint order. Each frame, the axes choose the far panes and the tick
+ * edges from the live camera (`axes3d_far_panes_v1`), draw the panes and grids below the data
+ * with depth test off, and draw axis lines, ticks and labels in the overlay phase after the
+ * data. A box corner behind a perspective camera draws no axes for that frame.
+ *
+ * @param panel the panel
+ * @return the panel-owned 3D axes, or NULL when refused (the panel is unchanged)
+ */
+DVZ_EXPORT DvzAxes3D* dvz_panel_axes3d(DvzPanel* panel);
+
+
+/**
+ * Show or hide all 3D axes parts.
+ *
+ * @param axes the 3D axes
+ * @param visible whether the axes draw
+ * @return DVZ_OK on success, DVZ_ERROR on NULL input
+ */
+DVZ_EXPORT DvzResult dvz_axes3d_set_visible(DvzAxes3D* axes, bool visible);
+
+
+/**
+ * Select the drawn parts of one 3D axis.
+ *
+ * @param axes the 3D axes
+ * @param dim DVZ_DIM_X, DVZ_DIM_Y or DVZ_DIM_Z
+ * @param parts a mask of `DvzAxes3DPart` values (all parts by default)
+ * @return DVZ_OK on success, DVZ_ERROR on invalid input
+ */
+DVZ_EXPORT DvzResult dvz_axes3d_set_parts(DvzAxes3D* axes, DvzDim dim, uint32_t parts);
+
+
+/**
+ * Set the label of one 3D axis.
+ *
+ * @param axes the 3D axes
+ * @param dim DVZ_DIM_X, DVZ_DIM_Y or DVZ_DIM_Z
+ * @param label UTF-8 label, or NULL or "" for none
+ * @return DVZ_OK on success, DVZ_ERROR on invalid input
+ */
+DVZ_EXPORT DvzResult dvz_axes3d_set_label(DvzAxes3D* axes, DvzDim dim, const char* label);
+
+
+/**
+ * Set the automatic tick policy of one 3D axis.
+ *
+ * The tick count follows the projected tick-edge length: `floor(length / min_pixel_spacing)`
+ * clamped to [2, target_count]. The default (6 ticks, 45 px) is the `axes3d_far_panes_v1` rule.
+ * Ticks use the 2D linear generator and labels the 2D formatter. Other fields are ignored.
+ *
+ * @param axes the 3D axes
+ * @param dim DVZ_DIM_X, DVZ_DIM_Y or DVZ_DIM_Z
+ * @param policy the tick policy, or NULL for the default
+ * @return DVZ_OK on success, DVZ_ERROR on invalid input
+ */
+DVZ_EXPORT DvzResult
+dvz_axes3d_set_tick_policy(DvzAxes3D* axes, DvzDim dim, const DvzAxisTickPolicy* policy);
+
+
+/**
+ * Set explicit ticks for one 3D axis.
+ *
+ * Values outside the DATA box limits are not drawn. `labels` may be NULL to format the values.
+ * The tick-edge length still hides labels on a foreshortened axis.
+ *
+ * @param axes the 3D axes
+ * @param dim DVZ_DIM_X, DVZ_DIM_Y or DVZ_DIM_Z
+ * @param ticks explicit ticks, or NULL to return to automatic ticks
+ * @return DVZ_OK on success, DVZ_ERROR on invalid input
+ */
+DVZ_EXPORT DvzResult dvz_axes3d_set_ticks(DvzAxes3D* axes, DvzDim dim, const DvzAxisTicks* ticks);
+
+
+/**
+ * Return the default 3D axes style.
+ *
+ * @return the default style
+ */
+DVZ_EXPORT DvzAxes3DStyle dvz_axes3d_style(void);
+
+
+/**
+ * Set the style of the 3D axes.
+ *
+ * @param axes the 3D axes
+ * @param style the style, or NULL for the default
+ * @return DVZ_OK on success, DVZ_ERROR on invalid input (the style is unchanged)
+ */
+DVZ_EXPORT DvzResult dvz_axes3d_set_style(DvzAxes3D* axes, const DvzAxes3DStyle* style);
+
+
+/**
+ * Copy the selection of one 3D axis for the last prepared frame.
+ *
+ * @param axes the 3D axes
+ * @param dim DVZ_DIM_X, DVZ_DIM_Y or DVZ_DIM_Z
+ * @param out output selection (`struct_size` must be set)
+ * @return whether a selection was prepared and written
+ */
+DVZ_EXPORT bool
+dvz_axes3d_selection(const DvzAxes3D* axes, DvzDim dim, DvzAxes3DSelection* out);
+
+
 /**
  * Return the current visible data domain for one panel dimension.
  *

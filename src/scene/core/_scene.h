@@ -398,6 +398,10 @@ typedef enum
     DVZ_GENERATED_VISUAL_OVERLAY_CARD,
     DVZ_GENERATED_VISUAL_OVERLAY_TEXT,
     DVZ_GENERATED_VISUAL_BOUNDS_OVERLAY,
+    DVZ_GENERATED_VISUAL_AXES3D_PANE,
+    DVZ_GENERATED_VISUAL_AXES3D_GRID,
+    DVZ_GENERATED_VISUAL_AXES3D_LINE,
+    DVZ_GENERATED_VISUAL_AXES3D_TEXT,
 } DvzGeneratedVisualRole;
 typedef struct DvzTextBlock DvzTextBlock;
 
@@ -891,6 +895,7 @@ bool _scene_panel_data_model(const DvzPanel* panel, mat4 out);
 bool _scene_panel_has_active_data_box3d(const DvzPanel* panel);
 void _scene_data_box3d_to_world(const DvzPanelDataBox3D* box, const double in[3], double out[3]);
 void _scene_data_box3d_matrix(const DvzPanelDataBox3D* box, double out[4][4]);
+void _scene_panel_axes3d_release(DvzPanel* panel);
 bool _scene_panel_attachment_mvp(
     const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach,
     const DvzMVP* apply_mvp, DvzMVP* out);

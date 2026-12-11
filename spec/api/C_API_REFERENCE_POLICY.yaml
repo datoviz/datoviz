@@ -137,6 +137,7 @@ pages:
       - anim
       - annotation
       - arcball
+      - axes3d
       - axis
       - band
       - bars

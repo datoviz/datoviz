@@ -16386,6 +16386,7 @@ int test_scene_app(TstSuite* suite)
     _test_path_envelope_lifecycle_gpu_register(suite, tags);
     _test_path_dash_gpu_register(suite, tags);
     _test_axis_scale_gpu_register(suite, tags);
+    _test_axes3d_gpu_register(suite, tags);
 #endif
 
     return 0;

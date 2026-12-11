@@ -140,9 +140,8 @@ void _axes3d_counter_rotate_offset(const double offset[2], double angle_deg, dou
  * @return the distance
  */
 double _axes3d_axis_label_distance(
-    const double outward[2], double angle_deg, double label_w, double label_h,
-    double tick_label_w, double tick_label_h, double tick_length, double tick_gap,
-    double label_gap)
+    const double outward[2], double angle_deg, double label_w, double label_h, double tick_label_w,
+    double tick_label_h, double tick_length, double tick_gap, double label_gap)
 {
     double ox = outward[0];
     double oy = outward[1];
@@ -379,8 +378,8 @@ uint32_t _axes3d_rule_select(const DvzAxes3DRuleInput* input, DvzAxes3DRuleAxis 
  * @param kept output: whether each box is kept
  * @return number of culled candidate boxes
  */
-uint32_t _axes3d_cull_boxes(
-    const float (*boxes)[4], const bool* candidate, uint32_t count, bool* kept)
+uint32_t
+_axes3d_cull_boxes(const float (*boxes)[4], const bool* candidate, uint32_t count, bool* kept)
 {
     uint32_t culled = 0;
     for (uint32_t k = 0; k < count; k++)

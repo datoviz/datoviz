@@ -587,6 +587,11 @@ DvzAxis* dvz_panel_axis(DvzPanel* panel, DvzDim dim)
     DvzAxis* axis = _panel_axis_slot(panel, dim);
     if (axis == NULL || panel->figure == NULL || panel->figure->scene == NULL)
         return NULL;
+    if (panel->axes3d != NULL)
+    {
+        log_error("dvz_panel_axis: the panel has 3D axes; a panel has 2D or 3D axes, not both");
+        return NULL;
+    }
     _axis_init(axis, panel, dim);
     if (axis->visual == NULL)
     {

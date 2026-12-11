@@ -141,3 +141,6 @@ void _test_path_envelope_lifecycle_gpu_register(TstSuite* suite, const char* tag
 
 void _test_path_dash_gpu_register(TstSuite* suite, const char* tags);
 void _test_axis_scale_gpu_register(TstSuite* suite, const char* tags);
+
+/* src/scene/tests/axes3d_gpu.c (ARCH-3D-1 stage 3D-3 real-GPU qualification). */
+void _test_axes3d_gpu_register(TstSuite* suite, const char* tags);

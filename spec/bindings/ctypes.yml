@@ -177,6 +177,8 @@ layout_records:
     - DvzPanelView3DDesc
     - DvzPanelView3DState
     - DvzPanelDataBox3D
+    - DvzAxes3DStyle
+    - DvzAxes3DSelection
     - DvzMVP
     - DvzPanelFrameInfo
     - DvzPathLineStatus

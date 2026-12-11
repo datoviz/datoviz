@@ -815,6 +815,7 @@ struct DvzPanelDataBox3D
 typedef struct DvzPanelDataBox3D DvzPanelDataBox3D;
 
 
+
 struct DvzAxisTickPolicy
 {
     uint32_t struct_size;
@@ -882,6 +883,65 @@ struct DvzStrokeDash
     DvzSegmentCap cap;
 };
 typedef struct DvzStrokeDash DvzStrokeDash;
+
+
+/**
+ * Style of the 3D axes of a panel.
+ *
+ * Colors are RGBA. Panes are opaque in v1: a pane alpha below 255 is pre-blended with the figure
+ * background and reported by `DVZ_AXES3D_SELECTION_PANE_PREBLENDED`. Lengths and sizes use
+ * logical pixels; the figure user scale multiplies them. `grid_dash` is a screen-space pattern
+ * applied on the GPU (`count == 0` is solid).
+ */
+struct DvzAxes3DStyle
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    uint8_t pane_color[3][4]; /* pane normal to x, y, z */
+    uint8_t grid_color[4];
+    uint8_t axis_color[4]; /* axis lines, ticks and labels */
+    float grid_width_px;
+    float axis_width_px;
+    float tick_length_px;
+    float tick_width_px;
+    float tick_label_size_px;
+    float tick_label_gap_px;
+    float axis_label_size_px;
+    float axis_label_gap_px;
+    DvzStrokeDash grid_dash;
+};
+typedef struct DvzAxes3DStyle DvzAxes3DStyle;
+
+
+/** `DvzAxes3DSelection.flags`: a translucent pane color was pre-blended with the background. */
+#define DVZ_AXES3D_SELECTION_PANE_PREBLENDED 0x01u
+
+
+/**
+ * Camera-side selection of one 3D axis for the last prepared frame.
+ *
+ * `status` is 0 (ok), 1 (a box corner is behind a perspective camera; no axes drawn), 2
+ * (degenerate camera or viewport) or 3 (no data box). `far_side` is the far face of this axis (0
+ * lo, 1 hi). `tick_edge` is the edge carrying the axis line, ticks and labels: bit 0 is the side
+ * of the first other axis and bit 1 the side of the second one, in x, y, z order. `outward_px` is
+ * the unit screen vector (y down) from the box towards the labels.
+ */
+struct DvzAxes3DSelection
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    uint64_t camera_revision;
+    uint32_t status;
+    uint32_t far_side;
+    uint32_t tick_edge;
+    float outward_px[2];
+    float edge_length_px;
+    float label_angle_deg; /* counter-clockwise, folded into (-75, 105] */
+    uint32_t tick_target;
+    bool labels_hidden;
+    uint32_t culled_labels;
+};
+typedef struct DvzAxes3DSelection DvzAxes3DSelection;
 
 
 struct DvzAxisStyle

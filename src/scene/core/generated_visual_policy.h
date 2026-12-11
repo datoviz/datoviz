@@ -252,6 +252,52 @@ _scene_generated_visual_policy(DvzGeneratedVisualRole role)
             .depth_test = true,
             .alpha_mode = DVZ_ALPHA_BLENDED,
         };
+    case DVZ_GENERATED_VISUAL_AXES3D_PANE:
+        // 3D panes and grids: opaque phase, below the data, depth test and write off.
+        return (DvzGeneratedVisualPolicy){
+            .role = role,
+            .z_layer = -12,
+            .controller_mode = DVZ_CONTROLLER_APPLY,
+            .coord_space = DVZ_VISUAL_COORD_DATA,
+            .clip_rect = DVZ_FRAME_PLAN_CLIP_RECT_PLOT,
+            .viewport_rect = DVZ_FRAME_PLAN_VIEWPORT_PLOT,
+            .depth_test = false,
+            .alpha_mode = DVZ_ALPHA_OPAQUE,
+        };
+    case DVZ_GENERATED_VISUAL_AXES3D_GRID:
+        return (DvzGeneratedVisualPolicy){
+            .role = role,
+            .z_layer = -11,
+            .controller_mode = DVZ_CONTROLLER_APPLY,
+            .coord_space = DVZ_VISUAL_COORD_DATA,
+            .clip_rect = DVZ_FRAME_PLAN_CLIP_RECT_PLOT,
+            .viewport_rect = DVZ_FRAME_PLAN_VIEWPORT_PLOT,
+            .depth_test = false,
+            .alpha_mode = DVZ_ALPHA_OPAQUE,
+        };
+    case DVZ_GENERATED_VISUAL_AXES3D_LINE:
+        // 3D axis lines, ticks and labels: overlay phase, panel pixels, after the data.
+        return (DvzGeneratedVisualPolicy){
+            .role = role,
+            .z_layer = 1000,
+            .controller_mode = DVZ_CONTROLLER_FIXED,
+            .coord_space = DVZ_VISUAL_COORD_PANEL_PIXEL,
+            .clip_rect = DVZ_FRAME_PLAN_CLIP_RECT_PANEL,
+            .viewport_rect = DVZ_FRAME_PLAN_VIEWPORT_PANEL,
+            .depth_test = false,
+            .alpha_mode = DVZ_ALPHA_OPAQUE,
+        };
+    case DVZ_GENERATED_VISUAL_AXES3D_TEXT:
+        return (DvzGeneratedVisualPolicy){
+            .role = role,
+            .z_layer = 1001,
+            .controller_mode = DVZ_CONTROLLER_FIXED,
+            .coord_space = DVZ_VISUAL_COORD_PANEL_PIXEL,
+            .clip_rect = DVZ_FRAME_PLAN_CLIP_RECT_PANEL,
+            .viewport_rect = DVZ_FRAME_PLAN_VIEWPORT_PANEL,
+            .depth_test = false,
+            .alpha_mode = DVZ_ALPHA_BLENDED,
+        };
     case DVZ_GENERATED_VISUAL_DATA_DEFAULT:
     default:
         return (DvzGeneratedVisualPolicy){

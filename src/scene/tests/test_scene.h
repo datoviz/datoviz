@@ -73,6 +73,25 @@ int test_scene_axes3d(TstSuite* suite);
 
 int test_scene_axes3d_rule(TstSuite* suite);
 
+int test_scene_axes3d_guide(TstSuite* suite);
+
+int test_axes3d_guide_guards_keep_panel(TstContext* suite, const TstCase* item);
+
+int test_axes3d_guide_roles_route_to_phases(TstContext* suite, const TstCase* item);
+
+int test_axes3d_guide_selection_matches_view_state(TstContext* suite, const TstCase* item);
+
+int test_axes3d_guide_behind_camera(TstContext* suite, const TstCase* item);
+
+int test_axes3d_guide_drag_rebuilds(TstContext* suite, const TstCase* item);
+
+int test_axes3d_guide_resize_and_scale(TstContext* suite, const TstCase* item);
+
+int test_axes3d_guide_ticks_policy_style(TstContext* suite, const TstCase* item);
+
+int test_axes3d_guide_panel_destroy(TstContext* suite, const TstCase* item);
+
+
 int test_axes3d_rule_reference_conformance(TstContext* suite, const TstCase* item);
 
 int test_axes3d_rule_label_fold_continuity(TstContext* suite, const TstCase* item);

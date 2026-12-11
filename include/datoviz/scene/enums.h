@@ -792,6 +792,15 @@ typedef enum
 } DvzAxisTickDirection;
 
 
+/** Parts of one 3D axis, as a bit mask. */
+typedef enum
+{
+    DVZ_AXES3D_PART_AXIS = 0x01, /**< Axis line, ticks, tick labels and axis label. */
+    DVZ_AXES3D_PART_GRID = 0x02, /**< Grid lines on the two far panes that hold this axis. */
+    DVZ_AXES3D_PART_PANE = 0x04, /**< The far pane normal to this axis. */
+} DvzAxes3DPart;
+
+
 
 /**
  * Minor tick locator of an axis.

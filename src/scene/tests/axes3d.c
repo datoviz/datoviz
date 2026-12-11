@@ -211,8 +211,8 @@ int test_axes3d_data_box_refusals_keep_panel(TstContext* suite, const TstCase* i
     bad[5].box_aspect[1] = -1.0;
     bad[6].box_aspect[2] = NAN;
     bad[7].box_aspect[2] = INFINITY;
-    bad[8].struct_size = 8; /* wrong ABI */
-    bad[9].flags = 1u;      /* unknown flag */
+    bad[8].struct_size = 8;          /* wrong ABI */
+    bad[9].flags = 1u;               /* unknown flag */
     bad[10].limits[0][0] = -1.7e308; /* range overflows */
     bad[10].limits[0][1] = 1.7e308;
     bad[11].box_aspect[0] = 1e-320; /* scale underflows to a subnormal or zero */

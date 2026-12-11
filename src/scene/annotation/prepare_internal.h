@@ -14,6 +14,8 @@
 
 void _scene_prepare_axis_visuals(DvzFigure* figure);
 
+void _scene_prepare_axes3d_visuals(DvzFigure* figure);
+
 void _scene_prepare_colorbar_visuals(DvzFigure* figure, DvzDiagnosticReport* report);
 
 void _scene_prepare_legend_visuals(DvzFigure* figure, DvzDiagnosticReport* report);
