@@ -32,7 +32,7 @@ inconsistent combinations instead of silently building a partial API.
 | `DVZ_ENABLE_CUDA` | platform-dependent | Enable CUDA external-memory hooks, examples, and tests when the toolkit is available. This is independent of NVENC availability. |
 | `DVZ_ENABLE_KVAZAAR` | `ON` | Enable the optional Kvazaar software HEVC backend. |
 | `DVZ_WITH_GLFW` | `ON` | Enable the GLFW window backend. |
-| `DVZ_WITH_ZLIB` | `ON` | Enable zlib support for gzip-compressed data files. |
+| `DVZ_WITH_ZLIB` | `ON` | Enable zlib for gzip-compressed data files and the embedded MSDF text atlases, in native and WASM builds. Without it, text uses STB SDF atlases. WASM builds use the hash-pinned Emscripten zlib port, which is downloaded on the first build unless `EM_CACHE` already contains it. |
 | `DVZ_WITH_FREETYPE` | `ON` | Enable FreeType-backed scene text atlases when available. |
 | `DVZ_WITH_MSDF_ATLAS` | `ON` | Enable msdf-atlas-gen scene text atlases when available. |
 | `DVZ_WITH_MSDF_SVG` | `ON` | Enable SVG path import through msdfgen when tinyxml2 is available. |

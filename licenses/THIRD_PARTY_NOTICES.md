@@ -8,6 +8,8 @@ The inventory covers vendored libraries, embedded fonts and provider libraries c
 
 These checks establish file coverage. The release owner still reviews the applicable distribution terms and source availability. FreeType offers alternative licenses; its FreeType License text is included. Graphite2's LGPL text and alternative-license notice are included. Its source-access instructions are in `runtime/GRAPHITE2-SOURCE.txt`; the release source packet retains the matching provider source, patches and recipe. Review the final source-access arrangement before publication. The Microsoft runtime notice identifies proprietary DLLs whose redistribution depends on the applicable Visual Studio terms; Datoviz's MIT license does not apply to them. Provider or dependency updates require another notice review.
 
+The browser WASM module is not a wheel payload. With `DVZ_WITH_ZLIB` on (the default), it statically links zlib 1.3.1 from the Emscripten port. zlib uses the zlib license, and [`runtime/zlib-vcpkg.txt`](runtime/zlib-vcpkg.txt) holds the same license text. Ship that text with any published browser module.
+
 Validate the source inventory before packaging:
 
 ```sh
