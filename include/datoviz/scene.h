@@ -443,14 +443,15 @@ DVZ_EXPORT bool dvz_grid_resolve(
  * Set how a grid resolves its cells and the reserves of its panels.
  *
  * With DVZ_GRID_ALIGN_RESERVES the grid is an alignment group. Every emitted frame, the engine
- * measures the guide text of each grid panel with the drawing font, gives every row and column
+ * measures the axis text of each grid panel with the drawing font, gives every row and column
  * boundary the largest band its panels need, and sizes weighted tracks so their plot extents are
  * proportional to their weights. Plots in one row share their top and bottom edges; plots in one
  * column share their left and right edges. Grid margins are the outer padding, gutters the
- * interior spacing; interior edges get no constant edge reserve, so panels whose shared edge has
- * no guide text touch. End tick labels that pass a plot end widen that edge so they are not cut.
- * Bands grow at once and shrink only when the grid's views stop moving. DVZ_GRID_ALIGN_NONE (the
- * default) keeps the per-panel reserves.
+ * interior spacing; interior edges get no constant edge reserve. With a zero gutter, plots touch
+ * when no spine or guide text sits on their shared edge; a spine there separates them by its
+ * width. End tick labels that pass a plot end widen that edge so they are not cut. Bands grow at
+ * once and shrink only when the grid's views stop moving. DVZ_GRID_ALIGN_NONE (the default)
+ * keeps the per-panel reserves.
  *
  * @param grid the grid
  * @param align grid layout mode
@@ -858,9 +859,9 @@ DVZ_EXPORT bool dvz_panel_get_min_reserve(const DvzPanel* panel, DvzPanelReserve
  * Return the measured guide bands of a panel in an aligned grid.
  *
  * The band is the space each edge's guides need, without minimums, alignment or aspect slack:
- * ticks, tick labels, axis label, offset text, title, attached colorbars and legends, and the
- * manual base reserve. The overhang is how far end tick labels extend along an axis past each plot
- * end. Values come from the last emitted frame, in logical pixels.
+ * the spine, measured tick labels, axis label and offset text, the title, attached colorbars and
+ * legends, and the manual base reserve. The overhang is how far end tick labels extend along an
+ * axis past each plot end. Values come from the last emitted frame, in logical pixels.
  *
  * @param panel the panel
  * @param out_band output band per edge, or NULL
