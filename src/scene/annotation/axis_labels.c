@@ -388,7 +388,10 @@ static bool _axis_label_plan_numeric_offset(
         if (!_scene_units_format(
                 axis->units, offset, &offset_context, offset_units, sizeof(offset_units)))
             return false;
-        dvz_snprintf(out->offset_label, sizeof(out->offset_label), "+%s", offset_units);
+        // Matplotlib prefixes "+" only to a positive offset; a negative one keeps its own sign.
+        dvz_snprintf(
+            out->offset_label, sizeof(out->offset_label), offset < 0.0 ? "%s" : "+%s",
+            offset_units);
 
         double residual_min = visible_min - offset;
         double residual_max = visible_max - offset;
@@ -410,7 +413,9 @@ static bool _axis_label_plan_numeric_offset(
     {
         char offset_text[DVZ_SCENE_LABEL_SIZE] = {0};
         _axis_format_compact_number(offset, step, offset_text, sizeof(offset_text));
-        dvz_snprintf(out->offset_label, sizeof(out->offset_label), "+%s", offset_text);
+        dvz_snprintf(
+            out->offset_label, sizeof(out->offset_label), offset < 0.0 ? "%s" : "+%s",
+            offset_text);
         for (uint32_t i = 0; i < tick_count; i++)
             _axis_format_compact_number(
                 ticks[i] - offset, step, out->tick_labels[i], sizeof(out->tick_labels[i]));

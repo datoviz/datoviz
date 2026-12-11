@@ -1949,6 +1949,25 @@ static int test_axis_numeric_offset_labels(TstContext* suite, const TstCase* ite
     }
     AT(!saw_plain_offset);
 
+    // A negative offset reads "-1000000.00001", never "+-1000000.00001" (Matplotlib adds "+"
+    // only when the offset is positive).
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, -1000000.00001, -1000000.0) == 0);
+    _scene_prepare_axis_visuals(figure);
+    string_count = _visual_family_state(axis->text_visual)->text.string_count;
+    bool saw_negative_offset = false;
+    bool saw_plus_minus = false;
+    for (uint32_t i = 0; i < string_count; i++)
+    {
+        const char* string = _visual_family_state(axis->text_visual)->text.strings[i];
+        log_debug("negative offset label %u: '%s'", i, string);
+        if (strncmp(string, "+-", 2) == 0)
+            saw_plus_minus = true;
+        if (strcmp(string, "-1000000.00001") == 0)
+            saw_negative_offset = true;
+    }
+    AT(!saw_plus_minus);
+    AT(saw_negative_offset);
+
     dvz_scene_destroy(scene);
     return 0;
 }
@@ -1988,6 +2007,24 @@ static int test_axis_unit_offset_labels(TstContext* suite, const TstCase* item)
     }
     AT(saw_offset);
     AT(saw_residual);
+
+    // Negative offset with units: "-1000 km", never "+-1000 km".
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, -1000000.00001, -1000000.0) == 0);
+    _scene_prepare_axis_visuals(figure);
+    string_count = _visual_family_state(axis->text_visual)->text.string_count;
+    bool saw_negative_offset = false;
+    bool saw_plus_minus = false;
+    for (uint32_t i = 0; i < string_count; i++)
+    {
+        const char* string = _visual_family_state(axis->text_visual)->text.strings[i];
+        log_debug("negative unit offset label %u: '%s'", i, string);
+        if (strncmp(string, "+-", 2) == 0)
+            saw_plus_minus = true;
+        if (strcmp(string, "-1000 km") == 0)
+            saw_negative_offset = true;
+    }
+    AT(!saw_plus_minus);
+    AT(saw_negative_offset);
 
     dvz_scene_destroy(scene);
     return 0;
