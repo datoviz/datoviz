@@ -67,8 +67,7 @@ or other ordinary families while still satisfying those family contracts.
 | primary domain | bound `DvzDataDomain` from [TRANSFORM_PIPELINE.md](../pipeline/TRANSFORM_PIPELINE.md) |
 | secondary domain | dual-axis domains bind to per-visual override domains |
 
-Axis scale (`DVZ_SCALE_LINEAR` or `DVZ_SCALE_LOG`) and direction (normal or inverted) come from the
-bound domain. Tick generation and formatting must honor both.
+Axis direction (normal or inverted) comes from the bound domain. The axis scale (`DVZ_AXIS_SCALE_LINEAR`, `DVZ_AXIS_SCALE_LOG` or `DVZ_AXIS_SCALE_SYMLOG`) is per-panel state; see [Per-Axis Scales](../pipeline/TRANSFORM_PIPELINE.md#per-axis-scales). Tick generation and formatting must honor both.
 
 
 ## Visible Domain Selection
@@ -115,7 +114,7 @@ instead of endpoint equality at the plot boundary. Tick and label placement that
 grid line should project the tick value through DATA -> VIEW and then map that view coordinate back
 into the fixed panel overlay interval.
 
-The first required scale models are linear and log. Categorical, datetime, polar, geographic, and
+Linear, log and symlog scales are implemented for 2D panels. Categorical, datetime, polar, geographic, and
 full 3D placement behavior are deferred until implementation pressure justifies their contracts.
 
 

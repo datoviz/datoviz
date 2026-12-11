@@ -108,7 +108,8 @@ policy. `DvzDataDomain` has:
 |---|---|
 | `min` | lower bound in data-space units; may be greater than `max` for inversion |
 | `max` | upper bound in data-space units |
-| `scale` | `DVZ_SCALE_LINEAR` or `DVZ_SCALE_LOG` |
+
+The axis scale is separate panel state; see [Per-Axis Scales](#per-axis-scales).
 
 Domain source modes:
 
@@ -120,12 +121,51 @@ Domain source modes:
 
 Rules:
 
-1. Log domains map values through `log10` before interpolation; nonpositive values are diagnostic.
+1. A nonlinear axis maps its domain through the axis scale before interpolation.
 2. `min > max` inverts the axis; ticks follow the declared order from `min` toward `max`.
 3. All visuals using the same panel domain must already share the same data coordinate system; the
    scene does not reconcile mixed physical units.
 4. For ordinary `min < max` linear domains, smaller X values appear to the left, larger X values
    appear to the right, smaller Y values appear lower, and larger Y values appear higher.
+
+
+## Per-Axis Scales
+
+Status: normative for 2D panels. Each panel dimension has a `DvzAxisScaleDesc`, set with `dvz_panel_set_scale()`. The default is linear. Panels whose controllers are linked by pan, zoom or matching extent share the scale.
+
+| Kind | `f(x)` | Nonpositive and invalid input |
+|---|---|---|
+| `DVZ_AXIS_SCALE_LINEAR` | `x` | NaN stays NaN |
+| `DVZ_AXIS_SCALE_LOG` | `log10(x)` for every base | `x <= 0`: `CLIP` gives `-1000 * log10(base)`, `MASK` gives NaN |
+| `DVZ_AXIS_SCALE_SYMLOG` | Matplotlib `SymmetricalLogTransform` with `base`, `linthresh`, `linscale` | NaN stays NaN |
+
+The log base selects ticks and labels only. `dvz_axis_scale_forward()` and `dvz_axis_scale_inverse()` expose `f` and its inverse in F64.
+
+Rules:
+
+1. Stage A applies `f` on the CPU in F64 to the positions of `DVZ_VISUAL_COORD_DATA` attachments and uploads F32 results. Scaled geometry is stored per visual and scale signature, so one visual can draw on linear and log panels at the same time. The retained source data never changes.
+2. The scale signature hashes both axis scales and is zero when both are linear. Attachments with a zero signature use the linear path unchanged.
+3. A local visual transform is applied before `f`, on the CPU, as `f(local * p)`.
+4. Stage B fits the affine DATA-to-VIEW map on `[f(min), f(max)]`. Stage C stays affine: pan and zoom never rerun Stage A.
+5. Domain endpoints stay in DATA units. On a log axis, `dvz_panel_set_domain()` rejects nonpositive endpoints; a domain stored before the switch to log resolves to `[1, 10]` until a positive domain is set.
+6. Source data, scale and local-transform changes rebuild scaled geometry. Scaled resources no longer used by any attachment are released at the end of the frame plan.
+7. A NaN from `MASK`, or from the source, breaks finite runs. Path drawing and dash arc length use the same scaled geometry and revision.
+8. `dvz_panel_data_to_position()`, `dvz_panel_position_to_data()`, visible domains, axis ticks, frame guides and screen-space bounds apply `f` or its inverse. Nonpositive values do not extend log screen-space bounds. Visual-space bounds stay in source values.
+9. Queries test the scaled geometry and return the original item ids. Image sample-value queries are declined on nonlinear axes.
+
+| Family | On a panel with a nonlinear axis |
+|---|---|
+| point, pixel, marker, mesh, primitive, glyph, splat | positions are scaled |
+| path (stroked or thin) | positions are scaled and the stroke bundle is rebuilt; envelope and automatic modes draw stroked |
+| segment | endpoints are scaled |
+| image with generated quads | the quad uses scaled corners, and the fragment shader inverts `f` so texels stay uniform in DATA; an image whose extent reaches a nonpositive value on a log axis, or whose local transform is not axis-aligned, draws nothing |
+| image with explicit vertices or pixel-space placement, sphere, volume, labels, vector, text | not drawn and not queryable; one warning per visual |
+
+Only vertices are transformed. Triangle edges stay straight in scaled space, so a producer that needs curved edges must tessellate in scaled space.
+
+Log ticks follow GSP `auto-log-v1`, a port of Matplotlib's `LogLocator`. Decade labels use Unicode superscripts, such as `10³` or `2⁻³`. Minor ticks have no labels. `DvzAxisTickPolicy.log_numticks` sets the tick density. Symlog ticks follow Matplotlib's `SymmetricalLogLocator`.
+
+Polar, 3D and custom nonlinear axes remain deferred; see [Coordinate Transform Stage](#coordinate-transform-stage).
 
 
 ## Coordinate Transform Stage

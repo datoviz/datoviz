@@ -16,7 +16,7 @@ cannot be expressed as a matrix multiply.
 Examples:
 - geographic projections: Mercator, equirectangular, orthographic globe
 - polar / radial coordinates: (r, θ) → (x, y)
-- logarithmic spatial axes (distinct from log scale on a color attribute)
+- custom nonlinear spatial axes; log and symlog 2D axes are native, see [Per-Axis Scales](../pipeline/TRANSFORM_PIPELINE.md#per-axis-scales)
 - custom user-defined projections
 
 

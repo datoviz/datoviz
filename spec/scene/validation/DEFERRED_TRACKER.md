@@ -56,7 +56,7 @@ These items are in scope for v0.4 but deferred beyond the initial implementation
 | Scene-level animation timeline coordination | `spec/scene/interaction/ANIMATION.md` |
 | Multi-scene GPU resource sharing across threads | `spec/scene/integration/THREAD_SAFETY.md` |
 | Polar axis geometry (circular gridlines, radial labels) | `spec/scene/pipeline/TRANSFORM_PIPELINE.md` |
-| Log/symlog/datetime axes and explicit screen/panel/data/world/NDC coordinate-system gallery examples beyond the active linear 2D axes slice | `spec/scene/examples/PLANNING.md`, `spec/scene/pipeline/TRANSFORM_PIPELINE.md` |
+| Datetime axes, 3D log/symlog axes, and explicit screen/panel/data/world/NDC coordinate-system gallery examples beyond the active linear 2D axes slice | `spec/scene/examples/PLANNING.md`, `spec/scene/pipeline/TRANSFORM_PIPELINE.md` |
 | Map tile loading and LOD management | `spec/scene/pipeline/TRANSFORM_PIPELINE.md` |
 | Per-item material / PBR lighting for sphere | `spec/scene/visuals/SPHERE.md` |
 | Full PBR material model beyond current material/Phong/depth-cue slices | `spec/scene/semantics/LIGHTING.md`, `spec/scene/proposals/active/MATERIAL_LIGHTING_API.md` |
