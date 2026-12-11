@@ -47,6 +47,7 @@ int test_scene(TstSuite* suite)
     test_scene_text_atlas(suite);
     test_scene_polygon_paint(suite);
     test_scene_paint_order(suite);
+    test_scene_log_paint(suite);
     test_scene_app(suite);
     test_scene_panel_diagnostics(suite);
 

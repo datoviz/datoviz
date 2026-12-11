@@ -37,21 +37,12 @@
 #include "domain/field_internal.h"
 #include "render_contract/render_contract.h"
 #include "helpers.h"
+#include "paint_capture.h"
 #include "test_scene.h"
 #include "testing.h"
 #include "visuals/_visual_internal.h"
 #include "visuals/_visual_pipeline.h"
 #include "visuals/registry/registry.h"
-
-
-
-/*************************************************************************************************/
-/*  Constants                                                                                    */
-/*************************************************************************************************/
-
-#define PO_SIZE  64
-#define PO_BYTES (PO_SIZE * PO_SIZE * 4)
-#define PO_TOL   2
 
 
 
@@ -66,11 +57,6 @@ typedef enum
     PO_MARKER,
     PO_PATH,
 } PoKind;
-
-typedef struct
-{
-    double rgb[3]; /* working-space value: linear light, or encoded for the legacy pipeline */
-} PoWork;
 
 
 
@@ -100,7 +86,7 @@ static double _po_linear_to_srgb(double c)
  * @param dst destination working value, updated in place
  * @param src authored source color
  */
-static void _po_over(bool legacy, PoWork* dst, DvzColor src)
+void _po_over(bool legacy, PoWork* dst, DvzColor src)
 {
     const double a = src.a / 255.0;
     const uint8_t c[3] = {src.r, src.g, src.b};
@@ -123,7 +109,7 @@ static void _po_over(bool legacy, PoWork* dst, DvzColor src)
  * @param channel RGB channel index
  * @return expected sRGB byte
  */
-static int _po_byte(bool legacy, const PoWork* work, uint32_t channel)
+int _po_byte(bool legacy, const PoWork* work, uint32_t channel)
 {
     double v = legacy ? work->rgb[channel] : _po_linear_to_srgb(work->rgb[channel]);
     v = v < 0 ? 0 : (v > 1 ? 1 : v);
@@ -141,7 +127,7 @@ static int _po_byte(bool legacy, const PoWork* work, uint32_t channel)
  * @param label log label
  * @return whether all three channels match
  */
-static bool _po_match(const uint8_t* pixel, bool legacy, const PoWork* expected, const char* label)
+bool _po_match(const uint8_t* pixel, bool legacy, const PoWork* expected, const char* label)
 {
     int e[3] = {0};
     bool ok = true;
@@ -167,7 +153,7 @@ static bool _po_match(const uint8_t* pixel, bool legacy, const PoWork* expected,
  * @param b second expectation
  * @return whether some channel differs by more than twice the tolerance
  */
-static bool _po_distinct(bool la, const PoWork* a, bool lb, const PoWork* b)
+bool _po_distinct(bool la, const PoWork* a, bool lb, const PoWork* b)
 {
     for (uint32_t i = 0; i < 3; i++)
         if (abs(_po_byte(la, a, i) - _po_byte(lb, b, i)) > 2 * PO_TOL)
@@ -317,7 +303,7 @@ _po_panel(DvzScene* scene, DvzFigure** out_figure, float x, float width, DvzPane
  * @param report diagnostic report, initialized by the caller
  * @return whether a stream was produced
  */
-static bool _po_emits(DvzFigure* figure, DvzDiagnosticReport* report)
+bool _po_emits(DvzFigure* figure, DvzDiagnosticReport* report)
 {
     DvzCapabilitySnapshot caps = dvz_capability_snapshot();
     caps.supports_color_blending = true;
@@ -351,7 +337,7 @@ static bool _po_emits(DvzFigure* figure, DvzDiagnosticReport* report)
  * @param needle substring
  * @return whether some diagnostic contains the substring
  */
-static bool _po_report_contains(const DvzDiagnosticReport* report, const char* needle)
+bool _po_report_contains(const DvzDiagnosticReport* report, const char* needle)
 {
     for (uint32_t i = 0; i < dvz_diagnostic_report_count(report); i++)
     {
@@ -369,19 +355,6 @@ static bool _po_report_contains(const DvzDiagnosticReport* report, const char* n
 /*  GPU capture                                                                                  */
 /*************************************************************************************************/
 
-typedef struct
-{
-    DvzGpuCtx* ctx;
-    DvzDrp2Runtime* runtime;
-    uint32_t serial;
-    bool keep_runtime; /* reuse the runtime: later captures continue the same figure's frames */
-    /* WGSL export mode: emit WebGPU streams with a readback instead of rendering natively. */
-    bool wgsl;
-    const char* export_dir; /* optional output directory for streams and expectations */
-    FILE* manifest;         /* expectation lines, one JSON object per probe */
-    char name[64];          /* current stream name */
-} PoCapture;
-
 bool _dvz_drp2_runtime_vklite_download_buffer(
     DvzDrp2Runtime* runtime, uint64_t buffer_id, uint64_t offset, uint64_t size, void* out);
 
@@ -393,7 +366,7 @@ bool _dvz_drp2_runtime_vklite_download_buffer(
  * @param suite active test context
  * @return owned context, or NULL when unavailable
  */
-static DvzGpuCtx* _po_gpu(TstContext* suite)
+DvzGpuCtx* _po_gpu(TstContext* suite)
 {
     if (!_scene_vklite_runtime_available())
         return NULL;
@@ -496,7 +469,7 @@ static bool _po_export_wgsl(PoCapture* capture, DvzFigure* figure, bool legacy)
  * @param reject optional working value the pixel must not match
  * @param label probe label
  */
-static void _po_expect(
+void _po_expect(
     PoCapture* capture, bool legacy, uint32_t x, uint32_t y, const PoWork* expected,
     const PoWork* reject, const char* label)
 {
@@ -531,7 +504,7 @@ static void _po_expect(
  * @param pixels output buffer of PO_BYTES bytes
  * @return whether emission, execution and readback succeeded
  */
-static bool _po_capture(PoCapture* capture, DvzFigure* figure, bool legacy, uint8_t* pixels)
+bool _po_capture(PoCapture* capture, DvzFigure* figure, bool legacy, uint8_t* pixels)
 {
     if (capture->wgsl)
         return _po_export_wgsl(capture, figure, legacy);
@@ -617,7 +590,7 @@ static bool _po_capture(PoCapture* capture, DvzFigure* figure, bool legacy, uint
  *
  * @param capture capture state
  */
-static void _po_capture_destroy(PoCapture* capture)
+void _po_capture_destroy(PoCapture* capture)
 {
     if (capture->runtime != NULL)
         dvz_drp2_runtime_destroy(capture->runtime);
@@ -1282,7 +1255,7 @@ static int test_paint_order_envelope_path(TstContext* suite, const TstCase* item
  * @param pixels RGBA8 pixels
  * @return pointer to the pixel with the largest RGB sum
  */
-static const uint8_t* _po_brightest(const uint8_t* pixels)
+const uint8_t* _po_brightest(const uint8_t* pixels)
 {
     const uint8_t* best = pixels;
     for (uint32_t i = 0; i < PO_SIZE * PO_SIZE; i++)
