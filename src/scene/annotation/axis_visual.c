@@ -23,6 +23,7 @@
 #include "_assertions.h"
 #include "_compat.h"
 #include "axis_internal.h"
+#include "core/axis_scale_internal.h"
 #include "core/generated_visual_policy.h"
 #include "datoviz/scene.h"
 #include "prepare_internal.h"
@@ -259,7 +260,8 @@ static float _axis_tick_visual_position(
         float plot_clip = _axis_forward_panzoom_coord(extent, lo_idx, hi_idx, source);
         return _axis_plot_clip_to_fixed(plot_clip, plot_min, plot_max);
     }
-    return _axis_data_to_visual(value, visible_min, visible_max, plot_min, plot_max);
+    return _axis_scaled_data_to_visual(
+        axis, value, visible_min, visible_max, plot_min, plot_max);
 }
 
 
@@ -681,7 +683,9 @@ void _axis_update_visual(DvzAxis* axis)
                 axis, &snapshot, major, p, x0, y0, z, len, axis->style.major_tick_color,
                 axis->style.major_tick_width * user_scale);
         }
-        if (axis->style.show_minor_ticks && i + 1 < axis->tick_count)
+        // Nonlinear axes draw their computed minor ticks below; linear ones subdivide.
+        if (axis->style.show_minor_ticks && i + 1 < axis->tick_count &&
+            _panel_axis_scale(axis->panel, axis->dim) == NULL)
         {
             uint32_t minor_count = _axis_minor_count(axis);
             float len =
@@ -698,6 +702,22 @@ void _axis_update_visual(DvzAxis* axis)
                     axis, &snapshot, minor, mp, x0, y0, z, len, axis->style.minor_tick_color,
                     axis->style.minor_tick_width * user_scale);
             }
+        }
+    }
+    if (axis->style.show_minor_ticks && _panel_axis_scale(axis->panel, axis->dim) != NULL)
+    {
+        float len =
+            _axis_tick_length(axis, &snapshot, axis->style.minor_tick_length * user_scale);
+        for (uint32_t i = 0; i < axis->minor_tick_count; i++)
+        {
+            float mp = _axis_tick_visual_position(
+                axis, axis->minor_ticks[i], extent, plot_min, plot_max, visible_min,
+                visible_max);
+            if (mp < plot_min - 0.0001f || mp > plot_max + 0.0001f)
+                continue;
+            _axis_append_tick(
+                axis, &snapshot, minor, mp, x0, y0, z, len, axis->style.minor_tick_color,
+                axis->style.minor_tick_width * user_scale);
         }
     }
 

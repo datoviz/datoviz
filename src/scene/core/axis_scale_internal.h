@@ -1,0 +1,212 @@
+/*
+ * Copyright (c) 2021 Cyrille Rossant and contributors. All rights reserved.
+ * Licensed under the MIT license. See LICENSE file in the project root for details.
+ * SPDX-License-Identifier: MIT
+ */
+
+/*************************************************************************************************/
+/*  Per-axis panel scales: the float64 forward/inverse pair and panel helpers                    */
+/*************************************************************************************************/
+
+#pragma once
+
+
+
+/*************************************************************************************************/
+/*  Includes                                                                                     */
+/*************************************************************************************************/
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "datoviz/scene.h"
+
+
+
+/*************************************************************************************************/
+/*  Constants                                                                                    */
+/*************************************************************************************************/
+
+/* Matplotlib LogTransform maps x <= 0 to -1000 (in log-base units) with nonpositive='clip'. */
+#define DVZ_AXIS_SCALE_CLIP_DECADES 1000.0
+
+/* Log axis domain used while the stored domain has a non-positive endpoint (Matplotlib's
+ * LogLocator.nonsingular default). */
+#define DVZ_AXIS_SCALE_LOG_DEFAULT_MIN 1.0
+#define DVZ_AXIS_SCALE_LOG_DEFAULT_MAX 10.0
+
+
+
+/*************************************************************************************************/
+/*  Forward declarations                                                                         */
+/*************************************************************************************************/
+
+typedef struct DvzPanel DvzPanel;
+typedef struct DvzPanelAttach DvzPanelAttach;
+typedef struct DvzVisual DvzVisual;
+
+
+
+/*************************************************************************************************/
+/*  Scale math                                                                                   */
+/*************************************************************************************************/
+
+/**
+ * Return whether a scale descriptor is the identity.
+ *
+ * @param scale the scale, or NULL for linear
+ * @return whether the scale is linear
+ */
+bool _axis_scale_is_linear(const DvzAxisScaleDesc* scale);
+
+
+/**
+ * Map one DATA value to scaled space (float64). Linear returns the value unchanged.
+ *
+ * @param scale the scale, or NULL for linear
+ * @param x DATA value
+ * @return scaled value: log10(x), the clip sentinel, or NaN (mask)
+ */
+double _axis_scale_forward(const DvzAxisScaleDesc* scale, double x);
+
+
+/**
+ * Map one scaled value back to DATA (float64). Linear returns the value unchanged.
+ *
+ * @param scale the scale, or NULL for linear
+ * @param y scaled value
+ * @return DATA value
+ */
+double _axis_scale_inverse(const DvzAxisScaleDesc* scale, double y);
+
+
+/**
+ * Return the scaled value of `x <= 0` on a clipping log axis: -1000 * log10(base).
+ *
+ * @param scale a log scale
+ * @return the clip value in log10 units
+ */
+double _axis_scale_log_clip_value(const DvzAxisScaleDesc* scale);
+double _axis_scale_symlog_slope(const DvzAxisScaleDesc* scale);
+
+
+/**
+ * Return the signature of an (X, Y) scale pair: 0 when both are linear.
+ *
+ * @param sx X scale, or NULL for linear
+ * @param sy Y scale, or NULL for linear
+ * @return the signature
+ */
+uint64_t _axis_scale_pair_signature(const DvzAxisScaleDesc* sx, const DvzAxisScaleDesc* sy);
+
+
+/**
+ * Transform vec3 float positions through the X and Y scales; Z is copied.
+ *
+ * Every row is evaluated in float64 and stored as float32. Row count and order are kept.
+ *
+ * @param sx X scale
+ * @param sy Y scale
+ * @param src source rows (3 floats each)
+ * @param dst destination rows (3 floats each), may alias src
+ * @param count row count
+ */
+void _axis_scale_transform_vec3(
+    const DvzAxisScaleDesc* sx, const DvzAxisScaleDesc* sy, const float* src, float* dst,
+    uint64_t count);
+
+
+
+/*************************************************************************************************/
+/*  Panel helpers                                                                                */
+/*************************************************************************************************/
+
+/**
+ * Return the scale of one panel dimension, or NULL for linear or a non-2D dimension.
+ *
+ * @param panel the panel
+ * @param dim the dimension
+ * @return the nonlinear scale, or NULL
+ */
+const DvzAxisScaleDesc* _panel_axis_scale(const DvzPanel* panel, DvzDim dim);
+
+
+/**
+ * Return whether one panel has a nonlinear X or Y scale.
+ *
+ * @param panel the panel
+ * @return whether a scale is nonlinear
+ */
+bool _panel_has_axis_scale(const DvzPanel* panel);
+
+
+/**
+ * Return the scale signature of one panel: 0 when both axes are linear.
+ *
+ * Equal signatures mean equal derived positions, whatever the domains.
+ *
+ * @param panel the panel
+ * @return the signature
+ */
+uint64_t _panel_axis_scale_signature(const DvzPanel* panel);
+
+
+/**
+ * Return whether one attachment draws transformed (scaled) positions.
+ *
+ * @param panel the panel
+ * @param attach the attachment
+ * @return whether the attachment is a DATA attachment on a panel with a nonlinear scale
+ */
+bool _panel_attach_scaled(const DvzPanel* panel, const DvzPanelAttach* attach);
+
+
+/**
+ * Map one DATA value of a panel dimension to scaled space.
+ *
+ * @param panel the panel
+ * @param dim the dimension
+ * @param x DATA value
+ * @return scaled value
+ */
+double _panel_scale_forward(const DvzPanel* panel, DvzDim dim, double x);
+
+
+/**
+ * Map one scaled value of a panel dimension back to DATA.
+ *
+ * @param panel the panel
+ * @param dim the dimension
+ * @param y scaled value
+ * @return DATA value
+ */
+double _panel_scale_inverse(const DvzPanel* panel, DvzDim dim, double y);
+
+
+/**
+ * Map stored DATA domain endpoints to scaled endpoints.
+ *
+ * Linear endpoints are returned unchanged. A log domain with a non-positive or non-finite
+ * endpoint resolves to [1, 10] in DATA, keeping its orientation.
+ *
+ * @param panel the panel
+ * @param dim the dimension
+ * @param min stored first endpoint
+ * @param max stored second endpoint
+ * @param out_min output scaled first endpoint
+ * @param out_max output scaled second endpoint
+ */
+void _panel_scale_domain(
+    const DvzPanel* panel, DvzDim dim, double min, double max, double* out_min, double* out_max);
+
+
+/**
+ * Return whether a DATA domain is valid for the scale of one panel dimension.
+ *
+ * @param panel the panel
+ * @param dim the dimension
+ * @param min first endpoint
+ * @param max second endpoint
+ * @return false for a non-positive endpoint on a log axis
+ */
+bool _panel_scale_domain_valid(const DvzPanel* panel, DvzDim dim, double min, double max);

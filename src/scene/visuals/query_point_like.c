@@ -263,12 +263,16 @@ bool _scene_query_point_like_build_ex(
     _dvz_scene_query_resource_id(ctx, "color", color_id, sizeof(color_id));
     _dvz_scene_query_resource_id(ctx, "size", size_id, sizeof(size_id));
 
+    // Nonlinear axes: the query draws the attachment's scaled geometry, like the render.
+    const void* position_rows = _scene_query_scaled_positions(
+        ctx->panel, visual, &out_plan->scratch, pos_attr->data, pos_attr->item_count,
+        pos_attr->item_size);
     bool owned = _dvz_scene_query_plan_owned(ctx);
     DvzFramePlan* plan = _dvz_scene_query_plan_open(ctx, plan_id);
-    bool ok = plan != NULL;
+    bool ok = plan != NULL && position_rows != NULL;
     ok = ok &&
          _query_point_like_upload_bytes(
-             plan, position_id, position_bytes, "position", pos_attr->data,
+             plan, position_id, position_bytes, "position", position_rows,
              DVZ_FRAME_PLAN_RESOURCE_ROLE_POSITION, metadata_visual_type, pos_attr->item_count, 0) &&
          _query_point_like_upload_bytes(
              plan, color_id, color_bytes, "query_id", out_plan->scratch.query_identity,

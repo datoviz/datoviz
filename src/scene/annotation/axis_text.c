@@ -55,7 +55,8 @@ static float _axis_text_tick_visual_position(
         float plot_clip = _axis_forward_panzoom_coord(extent, lo_idx, hi_idx, source);
         return _axis_text_plot_clip_to_fixed(plot_clip, plot_min, plot_max);
     }
-    return _axis_data_to_visual(value, visible_min, visible_max, plot_min, plot_max);
+    return _axis_scaled_data_to_visual(
+        axis, value, visible_min, visible_max, plot_min, plot_max);
 }
 
 

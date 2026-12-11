@@ -78,3 +78,13 @@ bool _scene_image_visual_shader_desc(
 bool _scene_image_visual_draw_desc(
     const DvzSceneVisualDesc* visual, DvzSceneShaderFormat shader_format,
     DvzSceneVisualDrawDesc* out);
+
+
+/* Scaled geometry on nonlinear 2D axes (scaled.c); see scene_emit/scale_build.h. */
+typedef struct DvzScaledBuild DvzScaledBuild;
+bool _scene_image_scaled_supported(const DvzVisual* visual, const DvzVisualLowering* lowering);
+uint64_t _scene_image_scaled_stamp(
+    const DvzFigure* figure, const DvzVisual* visual, const DvzVisualLowering* lowering,
+    uint64_t h);
+bool _scene_image_scaled_build(
+    DvzVisual* visual, const DvzVisualLowering* lowering, DvzScaledBuild* build);

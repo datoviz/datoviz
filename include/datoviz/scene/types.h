@@ -691,6 +691,26 @@ struct DvzDataDomain
 typedef struct DvzDataDomain DvzDataDomain;
 
 
+/**
+ * Per-axis scale of a 2D panel.
+ *
+ * The scale function `f` maps DATA values to scaled values before the affine panel view fit:
+ * `log` uses `log10(x)` for every base (the base only chooses the ticks), `symlog` follows
+ * Matplotlib's `SymmetricalLogTransform`. Fields that do not apply to `kind` are ignored.
+ */
+struct DvzAxisScaleDesc
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    DvzAxisScaleKind kind;
+    DvzAxisScaleNonpositive nonpositive; /* log only: x <= 0 clipped far away or masked */
+    double base;                         /* log and symlog: > 1 */
+    double linthresh;                    /* symlog only: > 0 */
+    double linscale;                     /* symlog only: > 0 */
+};
+typedef struct DvzAxisScaleDesc DvzAxisScaleDesc;
+
+
 typedef enum
 {
     DVZ_PANEL_VIEW2D_NONE = 0,
@@ -778,6 +798,8 @@ struct DvzAxisTickPolicy
     uint32_t target_count;
     float min_pixel_spacing;
     uint32_t minor_per_interval;
+    /* Log axes: requested major tick count (Matplotlib `numticks`), 0 for automatic. */
+    uint32_t log_numticks;
 };
 typedef struct DvzAxisTickPolicy DvzAxisTickPolicy;
 

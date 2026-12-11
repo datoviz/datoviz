@@ -55,8 +55,27 @@ bool _path_stroke_upload_payloads(
     ANN(out_payloads);
     ANN(out_count);
     *out_count = 0;
-    DvzPathGpuCache* cache =
+    const DvzPathGpuCache* cache =
         visual->type == DVZ_VISUAL_TYPE_VECTOR ? &_visual_family_state(visual)->vector.path_gpu : &_visual_family_state(visual)->path.gpu;
+    return _path_stroke_bundle_payloads(cache, out_payloads, out_count);
+}
+
+
+
+/**
+ * Fill the upload payload descriptors of one path-stroke bundle cache.
+ *
+ * @param cache the bundle cache
+ * @param out_payloads output payload descriptors, at least PATH_STROKE_UPLOAD_PAYLOAD_COUNT
+ * @param out_count output payload count
+ * @return whether payload descriptors were written
+ */
+bool _path_stroke_bundle_payloads(
+    const DvzPathGpuCache* cache, DvzVisualUploadPayload* out_payloads, uint32_t* out_count)
+{
+    ANN(cache);
+    ANN(out_payloads);
+    ANN(out_count);
 
     out_payloads[0] = (DvzVisualUploadPayload){
         .name = "position_start",

@@ -22,6 +22,7 @@
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_scene.h"
+#include "core/axis_scale_internal.h"
 #include "annotation/prepare_internal.h"
 #include "datoviz/math/_cglm.h"
 #include "datoviz/scene.h"
@@ -216,7 +217,11 @@ static double _snapshot_domain_visual_to_data(const DvzAxis* axis, float value)
     if (!axis->domain_set)
         return (double)value;
     double t = 0.5 * ((double)value + 1.0);
-    return axis->domain.min + t * (axis->domain.max - axis->domain.min);
+    if (axis->panel == NULL || _panel_axis_scale(axis->panel, axis->dim) == NULL)
+        return axis->domain.min + t * (axis->domain.max - axis->domain.min);
+    double a = 0.0, b = 0.0;
+    _panel_scale_domain(axis->panel, axis->dim, axis->domain.min, axis->domain.max, &a, &b);
+    return _panel_scale_inverse(axis->panel, axis->dim, a + t * (b - a));
 }
 
 
@@ -237,16 +242,16 @@ static bool _snapshot_visible_domain_dim(
     {
         a_view = extent[lo_idx];
         b_view = extent[hi_idx];
-        double data_min = dim == DVZ_DIM_X ? resolved->data_x[0] : resolved->data_y[0];
-        double data_max = dim == DVZ_DIM_X ? resolved->data_x[1] : resolved->data_y[1];
+        double data_min = dim == DVZ_DIM_X ? resolved->scaled_x[0] : resolved->scaled_y[0];
+        double data_max = dim == DVZ_DIM_X ? resolved->scaled_x[1] : resolved->scaled_y[1];
         double view_min = (double)resolved->view_extent[lo_idx];
         double view_max = (double)resolved->view_extent[hi_idx];
         double scale = (view_max - view_min) / (data_max - data_min);
         double translate = view_min - scale * data_min;
         if (isfinite(scale) && fabs(scale) >= PANEL_FRAME_SNAPSHOT_EPS && isfinite(translate))
         {
-            out[0] = ((double)a_view - translate) / scale;
-            out[1] = ((double)b_view - translate) / scale;
+            out[0] = _panel_scale_inverse(panel, dim, ((double)a_view - translate) / scale);
+            out[1] = _panel_scale_inverse(panel, dim, ((double)b_view - translate) / scale);
             return _snapshot_interval_valid(out[0], out[1]);
         }
         return false;
@@ -299,10 +304,10 @@ bool _scene_panel_frame_snapshot(const DvzPanel* panel, DvzPanelFrameResolved* o
     if (has_resolved_view)
     {
         out->has_view2d = panel->view2d_enabled;
-        out->source_data_x[0] = resolved.data_x[0];
-        out->source_data_x[1] = resolved.data_x[1];
-        out->source_data_y[0] = resolved.data_y[0];
-        out->source_data_y[1] = resolved.data_y[1];
+        out->source_data_x[0] = _panel_scale_inverse(panel, DVZ_DIM_X, resolved.scaled_x[0]);
+        out->source_data_x[1] = _panel_scale_inverse(panel, DVZ_DIM_X, resolved.scaled_x[1]);
+        out->source_data_y[0] = _panel_scale_inverse(panel, DVZ_DIM_Y, resolved.scaled_y[0]);
+        out->source_data_y[1] = _panel_scale_inverse(panel, DVZ_DIM_Y, resolved.scaled_y[1]);
         out->has_valid_source_x =
             _snapshot_interval_valid(out->source_data_x[0], out->source_data_x[1]);
         out->has_valid_source_y =

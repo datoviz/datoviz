@@ -44,3 +44,5 @@ typedef struct DvzAxisLabelPlan
 bool _axis_label_plan(
     const DvzAxis* axis, const double* ticks, uint32_t tick_count, double visible_min,
     double visible_max, DvzAxisLabelPlan* out);
+
+void _axis_format_log_label(double value, double base, char* out, uint32_t out_size);

@@ -78,6 +78,7 @@ SUPPORTED_WGSL_SHADER_PAIRS = [
     "primitive",
     "primitive_lit",
     "image",
+    "image_scaled",
     "mesh_textured",
     "sphere",
 ]
@@ -98,6 +99,7 @@ COMMON_GLSL_VERTEX_SHADERS = [
     "primitive.vert",
     "primitive_lit.vert",
     "image.vert",
+    "image_scaled.vert",
     "marker.vert",
     "segment.vert",
     "sphere.vert",
@@ -123,6 +125,7 @@ COMMON_WGSL_VERTEX_SHADERS = [
     "primitive.vert.wgsl",
     "primitive_lit.vert.wgsl",
     "image.vert.wgsl",
+    "image_scaled.vert.wgsl",
     "mesh_textured.vert.wgsl",
     "sphere.vert.wgsl",
 ]
@@ -264,11 +267,12 @@ def _failures() -> list[str]:
         if "@location(0) @interpolate(flat) id: u32" not in text:
             failures.append(f"integer query id is not flat-interpolated: {name}")
 
-    image_frag = (GLSL_DIR / "image.frag").read_text(encoding="utf8")
-    if "uniform sampler2D tex" in image_frag:
-        failures.append("image.frag still uses combined sampler2D binding")
-    if "uniform texture2D tex" not in image_frag or "uniform sampler samp" not in image_frag:
-        failures.append("image.frag does not use split texture/sampler bindings")
+    for name in ["image.frag", "image_scaled.frag"]:
+        image_frag = _shader_source(GLSL_DIR / name)
+        if "uniform sampler2D tex" in image_frag:
+            failures.append(f"{name} still uses combined sampler2D binding")
+        if "uniform texture2D tex" not in image_frag or "uniform sampler samp" not in image_frag:
+            failures.append(f"{name} does not use split texture/sampler bindings")
     clip_vertices = ["primitive", "primitive_lit", "primitive_indexed_item_state",
                      "primitive_lit_indexed_item_state", "primitive_query_valid_u32"]
     for stem in clip_vertices:

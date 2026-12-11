@@ -42,6 +42,7 @@
 #include "registry/registry.h"
 #include "stroke/cache.h"
 #include "stroke/state.h"
+#include "scene_emit/scale_stage.h"
 
 
 /*************************************************************************************************/
@@ -417,6 +418,7 @@ void _scene_visual_reset(DvzVisual* visual, bool release_owned_resources)
         _stroke_quad_gpu_cache_free(&state->vector.stroke_gpu);
         _path_stroke_gpu_cache_free(&state->vector.path_gpu);
         _image_gpu_cache_free(&state->image_gpu);
+        _scene_scale_stage_free(visual);
         dvz_free(state->path.subpath_lengths);
         state->path.subpath_lengths = NULL;
         state->path.subpath_count = 0;

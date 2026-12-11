@@ -140,3 +140,4 @@ void _test_path_envelope_query_gpu_register(TstSuite* suite, const char* tags);
 void _test_path_envelope_lifecycle_gpu_register(TstSuite* suite, const char* tags);
 
 void _test_path_dash_gpu_register(TstSuite* suite, const char* tags);
+void _test_axis_scale_gpu_register(TstSuite* suite, const char* tags);

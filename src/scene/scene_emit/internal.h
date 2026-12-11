@@ -114,6 +114,11 @@ bool _scene_emit_visual_buffer_payloads(
     const DvzFigure* figure, DvzFramePlan* plan, const DvzVisual* visual, uint32_t visual_index,
     const DvzVisualUploadPayload* payloads, uint32_t payload_count, uint32_t position_topology);
 
+bool _scene_emit_visual_buffer_payloads_keyed(
+    const DvzFigure* figure, DvzFramePlan* plan, const DvzVisual* visual, uint32_t visual_index,
+    const DvzVisualUploadPayload* payloads, uint32_t payload_count, uint32_t position_topology,
+    const char* key_suffix, const uint64_t* producer_stamps);
+
 // Resolve retained color inputs before GPU upload; scalar NaNs produce transparent RGBA.
 bool _scene_visual_color_rgba(
     const DvzVisual* visual, const DvzVisualAttr* attr, uint64_t first, uint64_t count,

@@ -14,6 +14,7 @@
 /*  Includes                                                                                     */
 /*************************************************************************************************/
 
+#include <float.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -21,6 +22,7 @@
 #include "_assertions.h"
 #include "_scene.h"
 #include "axis_internal.h"
+#include "core/axis_scale_internal.h"
 #include "core/units_internal.h"
 
 
@@ -451,11 +453,19 @@ float _axis_data_to_source_visual(const DvzAxis* axis, double value)
         if (_scene_panel_data_model(axis->panel, data_to_view))
         {
             uint32_t dim = axis->dim == DVZ_DIM_X ? 0 : 1;
-            return data_to_view[dim][dim] * (float)value + data_to_view[3][dim];
+            float scaled = (float)_panel_scale_forward(axis->panel, axis->dim, value);
+            return data_to_view[dim][dim] * scaled + data_to_view[3][dim];
         }
     }
     if (!axis->domain_set)
         return (float)value;
+    if (axis->panel != NULL && _panel_axis_scale(axis->panel, axis->dim) != NULL)
+    {
+        double a = 0.0, b = 0.0;
+        _panel_scale_domain(axis->panel, axis->dim, axis->domain.min, axis->domain.max, &a, &b);
+        return _axis_data_to_visual(
+            _panel_scale_forward(axis->panel, axis->dim, value), a, b, -1.0f, +1.0f);
+    }
     return _axis_data_to_visual(value, axis->domain.min, axis->domain.max, -1.0f, +1.0f);
 }
 
@@ -474,6 +484,12 @@ static double _axis_visual_to_data(const DvzAxis* axis, float value)
     if (fabs(denom) < AXIS_EPS)
         return axis->domain.min;
     double t = ((double)value + 1.0) / denom;
+    if (axis->panel != NULL && _panel_axis_scale(axis->panel, axis->dim) != NULL)
+    {
+        double a = 0.0, b = 0.0;
+        _panel_scale_domain(axis->panel, axis->dim, axis->domain.min, axis->domain.max, &a, &b);
+        return _panel_scale_inverse(axis->panel, axis->dim, a + t * (b - a));
+    }
     return axis->domain.min + t * (axis->domain.max - axis->domain.min);
 }
 
@@ -525,16 +541,20 @@ bool _axis_visible_domain(const DvzAxis* axis, double* out_min, double* out_max)
         DvzPanelView2DResolved resolved = {0};
         if (_scene_panel_view2d_resolve(axis->panel, &resolved))
         {
-            double data_min = axis->dim == DVZ_DIM_X ? resolved.data_x[0] : resolved.data_y[0];
-            double data_max = axis->dim == DVZ_DIM_X ? resolved.data_x[1] : resolved.data_y[1];
+            double data_min =
+                axis->dim == DVZ_DIM_X ? resolved.scaled_x[0] : resolved.scaled_y[0];
+            double data_max =
+                axis->dim == DVZ_DIM_X ? resolved.scaled_x[1] : resolved.scaled_y[1];
             double view_min = (double)resolved.view_extent[lo_idx];
             double view_max = (double)resolved.view_extent[hi_idx];
             double scale = (view_max - view_min) / (data_max - data_min);
             double translate = view_min - scale * data_min;
             if (isfinite(scale) && fabs(scale) >= AXIS_EPS && isfinite(translate))
             {
-                double a = ((double)a_view - translate) / scale;
-                double b = ((double)b_view - translate) / scale;
+                double a = _panel_scale_inverse(
+                    axis->panel, axis->dim, ((double)a_view - translate) / scale);
+                double b = _panel_scale_inverse(
+                    axis->panel, axis->dim, ((double)b_view - translate) / scale);
                 *out_min = a;
                 *out_max = b;
                 return isfinite(*out_min) && isfinite(*out_max) &&
@@ -575,6 +595,273 @@ bool _axis_visible_sorted_interval(const DvzAxis* axis, double* out_min, double*
 
 
 /**
+ * Return log_base(value) like Matplotlib's LogLocator._log_b (exact for bases 10 and 2).
+ *
+ * @param value positive value
+ * @param base log base
+ * @return the logarithm
+ */
+static double _axis_log_b(double value, double base)
+{
+    if (base == 10.0)
+        return log10(value);
+    if (base == 2.0)
+        return log2(value);
+    return log(value) / log(base);
+}
+
+
+
+/**
+ * Return whether a value's log position lies in [efmin, efmax] with Matplotlib's tolerance.
+ *
+ * @param value candidate tick value
+ * @param efmin log of the visible minimum
+ * @param efmax log of the visible maximum
+ * @param base log base
+ * @return whether the tick is in view
+ */
+static bool _axis_log_in_range(double value, double efmin, double efmax, double base)
+{
+    double tolerance = 1e-10 * fmax(efmax - efmin, 1e-300);
+    if (!(value > 0.0) || !isfinite(value))
+        return false;
+    double e = _axis_log_b(value, base);
+    return efmin - tolerance <= e && e <= efmax + tolerance;
+}
+
+
+
+/**
+ * Return the requested major log tick count (Matplotlib `numticks`).
+ *
+ * `log_numticks` when set, otherwise `clip(tick_space, 2, 9)` with Matplotlib's tick space:
+ * the plot axis length over 3 (X) or 2 (Y) tick label font sizes.
+ *
+ * @param axis the axis
+ * @return the requested count
+ */
+static int64_t _axis_log_numticks(const DvzAxis* axis)
+{
+    ANN(axis);
+    if (axis->tick_policy.log_numticks > 0)
+        return (int64_t)axis->tick_policy.log_numticks;
+    DvzRect plot = {0};
+    float length = 0.0f;
+    if (axis->panel != NULL && dvz_panel_plot_rect_px(axis->panel, &plot))
+        length = axis->dim == DVZ_DIM_X ? plot.width : plot.height;
+    float font = axis->style.tick_size_px > 0.0f ? axis->style.tick_size_px : AXIS_TEXT_TICK_SIZE;
+    double size = (double)font * (axis->dim == DVZ_DIM_X ? 3.0 : 2.0);
+    int64_t space = (isfinite(length) && length > 0.0f && size > 0.0)
+                        ? (int64_t)floor((double)length / size)
+                        : 9;
+    return space < 2 ? 2 : (space > 9 ? 9 : space);
+}
+
+
+
+/**
+ * Append one tick value to an axis tick array.
+ *
+ * @param values tick array
+ * @param count current count, incremented
+ * @param capacity array capacity
+ * @param value tick value
+ */
+static void _axis_tick_push(double* values, uint32_t* count, uint32_t capacity, double value)
+{
+    ANN(values);
+    ANN(count);
+    if (*count < capacity)
+        values[(*count)++] = value;
+}
+
+
+
+/**
+ * Compute the ticks of a log axis: GSP-SCENE-030 auto-log-v1, i.e. Matplotlib 3.11
+ * `LogLocator.tick_values` (non-classic mode) for majors and `subs='auto'` minors.
+ *
+ * Majors sit at decades `base**k` thinned by Matplotlib's stride and offset rule, only in view.
+ * Minor ticks (2..ceil(base)-1 per decade) exist when the stride is one decade, fewer than ten
+ * decades are available and base >= 3, and not where Matplotlib switches to AutoLocator minors.
+ *
+ * @param axis the axis
+ * @param vmin sorted visible DATA minimum
+ * @param vmax sorted visible DATA maximum
+ * @param base the log base
+ */
+void _axis_compute_log_ticks(DvzAxis* axis, double vmin, double vmax, double base)
+{
+    ANN(axis);
+    axis->tick_count = 0;
+    axis->minor_tick_count = 0;
+    axis->tick_lstep = 0.0;
+    axis->tick_cache_valid = false;
+    // A view panned past the clip value underflows to 0: keep the smallest positive double.
+    if (!(vmin > 0.0))
+        vmin = DBL_MIN;
+    if (!(vmax > vmin) || !isfinite(vmax) || !(base > 1.0))
+        return;
+
+    int64_t n_request = _axis_log_numticks(axis);
+    const double efmin = _axis_log_b(vmin, base);
+    const double efmax = _axis_log_b(vmax, base);
+    const int64_t emin = (int64_t)ceil(efmin);
+    const int64_t emax = (int64_t)floor(efmax);
+    const int64_t n_avail = emax - emin + 1;
+    int64_t stride = n_avail / (n_request + 1) + 1;
+    int64_t nr = (n_avail + stride - 1) / stride;
+    if (n_avail <= 0)
+        nr = 0;
+    if (nr <= n_request)
+        n_request = nr;
+
+    double decades[DVZ_SCENE_MAX_AXIS_TICKS + 4] = {0};
+    uint32_t decade_count = 0;
+    const uint32_t decade_capacity = (uint32_t)(sizeof(decades) / sizeof(decades[0]));
+    if (n_request == 0)
+    {
+        _axis_tick_push(decades, &decade_count, decade_capacity, (double)(emin - 1));
+        _axis_tick_push(decades, &decade_count, decade_capacity, (double)(emax + 1));
+        stride = (emax + 1) - (emin - 1);
+    }
+    else if (n_request == 1)
+    {
+        int64_t mid = (int64_t)llround(0.5 * (efmin + efmax));
+        int64_t lo = mid - (emin - 1);
+        int64_t hi = (emax + 1) - mid;
+        stride = lo > hi ? lo : hi;
+        _axis_tick_push(decades, &decade_count, decade_capacity, (double)(mid - stride));
+        _axis_tick_push(decades, &decade_count, decade_capacity, (double)mid);
+        _axis_tick_push(decades, &decade_count, decade_capacity, (double)(mid + stride));
+    }
+    else
+    {
+        stride = (n_avail - 1) / (n_request - 1);
+        if ((double)stride < (double)n_avail / (double)n_request)
+            stride = n_avail / n_request;
+        if (stride < 1)
+            stride = 1;
+        int64_t olo = n_avail - stride * n_request;
+        olo = olo > 0 ? olo : 0;
+        int64_t ohi = n_avail - stride * (n_request - 1);
+        ohi = ohi < stride ? ohi : stride;
+        int64_t offset = ((-emin) % stride + stride) % stride;
+        if (!(olo <= offset && offset < ohi))
+            offset = olo;
+        for (int64_t d = emin + offset - stride; d < emax + stride + 1; d += stride)
+            _axis_tick_push(decades, &decade_count, decade_capacity, (double)d);
+    }
+
+    for (uint32_t i = 0; i < decade_count; i++)
+    {
+        double value = pow(base, decades[i]);
+        if (_axis_log_in_range(value, efmin, efmax, base))
+            _axis_tick_push(axis->ticks, &axis->tick_count, DVZ_SCENE_MAX_AXIS_TICKS, value);
+    }
+
+    if (n_avail < 10 && base >= 3.0 && (stride == 1 || n_avail <= 1))
+    {
+        const int64_t sub_end = (int64_t)ceil(base);
+        for (int64_t d = emin - 1; d < emax + 1; d++)
+        {
+            double decade = pow(base, (double)d);
+            for (int64_t sub = 2; sub < sub_end; sub++)
+            {
+                double value = (double)sub * decade;
+                if (_axis_log_in_range(value, efmin, efmax, base))
+                    _axis_tick_push(
+                        axis->minor_ticks, &axis->minor_tick_count,
+                        DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS, value);
+            }
+        }
+        // Matplotlib switches to AutoLocator minors here; version 1 draws none.
+        if ((int64_t)decade_count - 2 + (int64_t)axis->minor_tick_count <= 1)
+            axis->minor_tick_count = 0;
+    }
+}
+
+
+
+/**
+ * Compute the major ticks of a symlog axis: Matplotlib 3.11 `SymmetricalLogLocator`
+ * (`subs=[1]`, `numticks=15`): 0 and signed decades outside the linear threshold.
+ *
+ * @param axis the axis
+ * @param vmin sorted visible DATA minimum
+ * @param vmax sorted visible DATA maximum
+ * @param scale the symlog scale
+ */
+void _axis_compute_symlog_ticks(
+    DvzAxis* axis, double vmin, double vmax, const DvzAxisScaleDesc* scale)
+{
+    ANN(axis);
+    ANN(scale);
+    axis->tick_count = 0;
+    axis->minor_tick_count = 0;
+    axis->tick_lstep = 0.0;
+    axis->tick_cache_valid = false;
+    const double t = scale->linthresh;
+    const double base = scale->base;
+    const int64_t numticks = 15;
+    double values[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+    uint32_t count = 0;
+    if (-t <= vmin && vmin < vmax && vmax <= t)
+    {
+        // Only the linear range is in view: Matplotlib shows vmin, 0 and vmax.
+        _axis_tick_push(values, &count, DVZ_SCENE_MAX_AXIS_TICKS, vmin);
+        if (vmin < 0.0 && vmax > 0.0)
+            _axis_tick_push(values, &count, DVZ_SCENE_MAX_AXIS_TICKS, 0.0);
+        _axis_tick_push(values, &count, DVZ_SCENE_MAX_AXIS_TICKS, vmax);
+    }
+    else
+    {
+        const bool has_a = vmin < -t;
+        const bool has_c = vmax > t;
+        const bool has_b = (has_a && vmax > -t) || (has_c && vmin < t);
+        const double log_base = log(base);
+        double a_lo = 0.0, a_hi = 0.0, c_lo = 0.0, c_hi = 0.0;
+        if (has_a)
+        {
+            double upper = fmin(-t, vmax);
+            a_lo = floor(log(fabs(upper)) / log_base);
+            a_hi = ceil(log(fabs(vmin) + 1.0) / log_base);
+        }
+        if (has_c)
+        {
+            double lower = fmax(t, vmin);
+            c_lo = floor(log(lower) / log_base);
+            c_hi = ceil(log(vmax + 1.0) / log_base);
+        }
+        double total = (a_hi - a_lo) + (c_hi - c_lo) + (has_b ? 1.0 : 0.0);
+        double stride = floor(total / (double)(numticks - 1));
+        stride = stride > 1.0 ? stride : 1.0;
+        if (has_a)
+        {
+            uint32_t n = (uint32_t)fmax(0.0, ceil((a_hi - a_lo) / stride));
+            for (uint32_t i = n; i-- > 0;)
+                _axis_tick_push(
+                    values, &count, DVZ_SCENE_MAX_AXIS_TICKS, -pow(base, a_lo + i * stride));
+        }
+        if (has_b)
+            _axis_tick_push(values, &count, DVZ_SCENE_MAX_AXIS_TICKS, 0.0);
+        if (has_c)
+        {
+            uint32_t n = (uint32_t)fmax(0.0, ceil((c_hi - c_lo) / stride));
+            for (uint32_t i = 0; i < n; i++)
+                _axis_tick_push(
+                    values, &count, DVZ_SCENE_MAX_AXIS_TICKS, pow(base, c_lo + i * stride));
+        }
+    }
+    for (uint32_t i = 0; i < count; i++)
+        if (isfinite(values[i]) && values[i] >= vmin && values[i] <= vmax)
+            _axis_tick_push(axis->ticks, &axis->tick_count, DVZ_SCENE_MAX_AXIS_TICKS, values[i]);
+}
+
+
+
+/**
  * Compute major tick values for one axis.
  *
  * @param axis the axis
@@ -583,6 +870,7 @@ void _axis_compute_ticks(DvzAxis* axis)
 {
     ANN(axis);
     axis->tick_count = 0;
+    axis->minor_tick_count = 0;
     if (axis->explicit_ticks_enabled)
     {
         axis->tick_count = axis->explicit_tick_count;
@@ -604,6 +892,18 @@ void _axis_compute_ticks(DvzAxis* axis)
     if (axis->datetime_format != NULL && axis->datetime_range_set)
     {
         _axis_compute_datetime_ticks(axis, min, max, target);
+        return;
+    }
+    const DvzAxisScaleDesc* scale =
+        axis->panel != NULL ? _panel_axis_scale(axis->panel, axis->dim) : NULL;
+    if (scale != NULL && scale->kind == DVZ_AXIS_SCALE_LOG)
+    {
+        _axis_compute_log_ticks(axis, min, max, scale->base);
+        return;
+    }
+    if (scale != NULL && scale->kind == DVZ_AXIS_SCALE_SYMLOG)
+    {
+        _axis_compute_symlog_ticks(axis, min, max, scale);
         return;
     }
 

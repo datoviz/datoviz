@@ -69,6 +69,10 @@ void _axis_plot_interval(const DvzAxis* axis, float* out_min, float* out_max);
 float _axis_data_to_visual(
     double value, double min, double max, float visual_min, float visual_max);
 
+float _axis_scaled_data_to_visual(
+    const DvzAxis* axis, double value, double min, double max, float visual_min,
+    float visual_max);
+
 float _axis_inverse_panzoom_coord(
     const float extent[4], uint32_t lo_idx, uint32_t hi_idx, float value);
 
@@ -84,6 +88,9 @@ bool _axis_visible_domain(const DvzAxis* axis, double* out_min, double* out_max)
 bool _axis_visible_sorted_interval(const DvzAxis* axis, double* out_min, double* out_max);
 
 void _axis_compute_ticks(DvzAxis* axis);
+void _axis_compute_log_ticks(DvzAxis* axis, double vmin, double vmax, double base);
+void _axis_compute_symlog_ticks(
+    DvzAxis* axis, double vmin, double vmax, const DvzAxisScaleDesc* scale);
 
 void _axis_hide_text(DvzAxis* axis);
 

@@ -28,6 +28,7 @@
 #include "point/internal.h"
 #include "primitive/internal.h"
 #include "path/internal.h"
+#include "scene_emit/scale_build.h"
 #include "scene_emit/visual_lowering.h"
 #include "segment/internal.h"
 #include "splat/internal.h"
@@ -259,6 +260,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
          _scene_point_visual_draw_desc, _scene_point_visual_desc_from_metadata),
      VISUAL_SURFACE_DEPTH,
      .family = DVZ_SCENE_VISUAL_FAMILY_POINT, .renderable_kind = DVZ_RENDERABLE_POINT_LIKE,
+     .scaled_supported = _scene_scaled_supported_dense, .scaled_build = _scene_scaled_build_dense,
      .desc_kind = DVZ_SCENE_VISUAL_DESC_POINT,
      .attrs = POINT_ATTRS, .attr_count = DVZ_ARRAY_COUNT(POINT_ATTRS),
      .expected_attrs = "position, color, diameter_px, item_state",
@@ -274,6 +276,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
          _scene_pixel_visual_draw_desc, _scene_pixel_visual_desc_from_metadata),
      VISUAL_SURFACE_DEPTH,
      .family = DVZ_SCENE_VISUAL_FAMILY_PIXEL, .renderable_kind = DVZ_RENDERABLE_POINT_LIKE,
+     .scaled_supported = _scene_scaled_supported_dense, .scaled_build = _scene_scaled_build_dense,
      .desc_kind = DVZ_SCENE_VISUAL_DESC_PIXEL,
      .attrs = PIXEL_ATTRS, .attr_count = DVZ_ARRAY_COUNT(PIXEL_ATTRS),
      .expected_attrs = "position, color, pixel_size_px, item_state",
@@ -288,6 +291,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
          _scene_marker_visual_desc_from_metadata),
      VISUAL_SURFACE_DEPTH,
      .family = DVZ_SCENE_VISUAL_FAMILY_MARKER, .renderable_kind = DVZ_RENDERABLE_POINT_LIKE,
+     .scaled_supported = _scene_scaled_supported_dense, .scaled_build = _scene_scaled_build_dense,
      .desc_kind = DVZ_SCENE_VISUAL_DESC_MARKER,
      .attrs = MARKER_ATTRS, .attr_count = DVZ_ARRAY_COUNT(MARKER_ATTRS),
      .expected_attrs = "position, color, diameter_px, item_state, angle, shape/symbol, tex_rect",
@@ -303,6 +307,8 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
          _scene_segment_visual_draw_desc, _scene_segment_visual_desc_from_metadata),
      VISUAL_SURFACE_DEPTH,
      .family = DVZ_SCENE_VISUAL_FAMILY_SEGMENT, .renderable_kind = DVZ_RENDERABLE_STROKE_QUAD,
+     .scaled_supported = _scene_segment_scaled_supported,
+     .scaled_stamp = _scene_segment_scaled_stamp, .scaled_build = _scene_segment_scaled_build,
      .desc_kind = DVZ_SCENE_VISUAL_DESC_SEGMENT,
      .attrs = SEGMENT_ATTRS, .attr_count = DVZ_ARRAY_COUNT(SEGMENT_ATTRS),
      .expected_attrs = "position_start, position_end, color, stroke_width_px",
@@ -316,6 +322,8 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
          _scene_path_visual_draw_desc, _scene_path_visual_desc_from_metadata),
      VISUAL_SURFACE_DEPTH,
      .family = DVZ_SCENE_VISUAL_FAMILY_PATH, .renderable_kind = DVZ_RENDERABLE_PATH_STROKE,
+     .scaled_supported = _scene_path_scaled_supported, .scaled_stamp = _scene_path_scaled_stamp,
+     .scaled_build = _scene_path_scaled_build, .scaled_free = _scene_path_scaled_free,
      .desc_kind = DVZ_SCENE_VISUAL_DESC_PATH,
      .default_material_kind = DVZ_MATERIAL_KIND_LIT,
      .default_material_model = DVZ_MATERIAL_MODEL_PHONG,
@@ -338,6 +346,8 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
          _scene_image_visual_draw_desc, _scene_image_visual_desc_from_metadata),
      VISUAL_SURFACE_COLOR,
      .family = DVZ_SCENE_VISUAL_FAMILY_IMAGE, .renderable_kind = DVZ_RENDERABLE_TEXTURED_QUAD,
+     .scaled_supported = _scene_image_scaled_supported, .scaled_stamp = _scene_image_scaled_stamp,
+     .scaled_build = _scene_image_scaled_build,
      .desc_kind = DVZ_SCENE_VISUAL_DESC_IMAGE,
      .attrs = IMAGE_ATTRS, .attr_count = DVZ_ARRAY_COUNT(IMAGE_ATTRS),
      .expected_attrs = "position, extent, position_px, extent_px, anchor, tex_rect, texcoords",
@@ -349,6 +359,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
          _scene_mesh_visual_desc_from_metadata),
      VISUAL_SURFACE_LIT,
      .family = DVZ_SCENE_VISUAL_FAMILY_MESH, .renderable_kind = DVZ_RENDERABLE_INDEXED_MESH,
+     .scaled_supported = _scene_scaled_supported_dense, .scaled_build = _scene_scaled_build_dense,
      .desc_kind = DVZ_SCENE_VISUAL_DESC_PRIMITIVE,
      .default_material_kind = DVZ_MATERIAL_KIND_LIT,
      .default_material_model = DVZ_MATERIAL_MODEL_PHONG, .supports_material = true,
@@ -379,6 +390,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
          _scene_primitive_visual_draw_desc, _scene_primitive_visual_desc_from_metadata),
      VISUAL_SURFACE_LIT,
      .family = DVZ_SCENE_VISUAL_FAMILY_PRIMITIVE,
+     .scaled_supported = _scene_scaled_supported_dense, .scaled_build = _scene_scaled_build_dense,
      .renderable_kind = DVZ_RENDERABLE_INDEXED_MESH,
      .desc_kind = DVZ_SCENE_VISUAL_DESC_PRIMITIVE,
      .default_material_kind = DVZ_MATERIAL_KIND_LIT,
@@ -410,6 +422,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
          _scene_glyph_visual_draw_desc, _scene_glyph_visual_desc_from_metadata),
      VISUAL_SURFACE_COLOR,
      .family = DVZ_SCENE_VISUAL_FAMILY_GLYPH, .renderable_kind = DVZ_RENDERABLE_TEXTURED_QUAD,
+     .scaled_supported = _scene_scaled_supported_dense, .scaled_build = _scene_scaled_build_dense,
      .desc_kind = DVZ_SCENE_VISUAL_DESC_GLYPH,
      .attrs = GLYPH_ATTRS, .attr_count = DVZ_ARRAY_COUNT(GLYPH_ATTRS),
      .expected_attrs = "position, bounds, texcoords, color, angle, plus a bound 2D field",
@@ -445,6 +458,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
          _scene_splat_visual_draw_desc, _scene_splat_visual_desc_from_metadata),
      VISUAL_SURFACE_DEPTH,
      .family = DVZ_SCENE_VISUAL_FAMILY_SPLAT, .renderable_kind = DVZ_RENDERABLE_POINT_LIKE,
+     .scaled_supported = _scene_scaled_supported_dense, .scaled_build = _scene_scaled_build_dense,
      .desc_kind = DVZ_SCENE_VISUAL_DESC_SPLAT,
      .attrs = SPLAT_ATTRS, .attr_count = DVZ_ARRAY_COUNT(SPLAT_ATTRS),
      .expected_attrs = "position, color, sigma, angle",

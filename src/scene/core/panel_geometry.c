@@ -20,6 +20,7 @@
 #include "_assertions.h"
 #include "_controllers.h"
 #include "_scene.h"
+#include "core/axis_scale_internal.h"
 #include "controller_internal.h"
 #include "datoviz/math/_cglm.h"
 #include "datoviz/scene.h"
@@ -395,7 +396,9 @@ bool _scene_panel_attachment_mvp(
         glm_mat4_copy(composed, out->model);
     }
 
-    if (visual->has_local_transform)
+    // A nonlinear-axis attachment draws scaled geometry in which the local transform is baked
+    // before the axis scales: applying it again here would be wrong.
+    if (visual->has_local_transform && !_panel_attach_scaled(panel, attach))
     {
         mat4 local = GLM_MAT4_IDENTITY_INIT;
         mat4 composed = GLM_MAT4_IDENTITY_INIT;
@@ -769,8 +772,8 @@ static bool _panel_coord_data_to_view(const DvzPanel* panel, const double data[2
     const double sy = (double)resolved.data_to_view[1][1];
     const double tx = (double)resolved.data_to_view[3][0];
     const double ty = (double)resolved.data_to_view[3][1];
-    view[0] = sx * data[0] + tx;
-    view[1] = sy * data[1] + ty;
+    view[0] = sx * _panel_scale_forward(panel, DVZ_DIM_X, data[0]) + tx;
+    view[1] = sy * _panel_scale_forward(panel, DVZ_DIM_Y, data[1]) + ty;
     return _panel_coord_finite2(view);
 }
 
@@ -791,8 +794,8 @@ static bool _panel_coord_view_to_data(const DvzPanel* panel, const double view[2
     {
         return false;
     }
-    data[0] = (view[0] - tx) / sx;
-    data[1] = (view[1] - ty) / sy;
+    data[0] = _panel_scale_inverse(panel, DVZ_DIM_X, (view[0] - tx) / sx);
+    data[1] = _panel_scale_inverse(panel, DVZ_DIM_Y, (view[1] - ty) / sy);
     return _panel_coord_finite2(data);
 }
 

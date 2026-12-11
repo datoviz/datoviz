@@ -21,6 +21,8 @@
 #include "_overflow.h"
 #include "datoviz/math/_cglm.h"
 #include "internal.h"
+#include "core/axis_scale_internal.h"
+#include "scene_emit/scale_stage.h"
 
 
 
@@ -88,6 +90,103 @@ void _scene_query_scratch_destroy(DvzSceneQueryScratch* plan)
     plan->query_path_distance = NULL;
     dvz_free(plan->query_indices);
     plan->query_indices = NULL;
+    for (uint32_t i = 0; i < plan->query_scaled_count; i++)
+    {
+        dvz_free(plan->query_scaled[i]);
+        plan->query_scaled[i] = NULL;
+    }
+    plan->query_scaled_count = 0;
+}
+
+
+
+/**
+ * Return the attachment of a visual in a panel, or NULL.
+ */
+static const DvzPanelAttach* _scene_query_attach(const DvzPanel* panel, const DvzVisual* visual)
+{
+    if (panel == NULL || visual == NULL)
+        return NULL;
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+        if (panel->visuals[i].visual == visual)
+            return &panel->visuals[i];
+    return NULL;
+}
+
+
+
+/**
+ * Return whether a visual draws scaled geometry in a panel (DATA attachment, nonlinear axis).
+ *
+ * @param panel the panel
+ * @param visual the visual
+ * @return whether its query geometry must be scaled like its draw
+ */
+bool _scene_query_attach_scaled(const DvzPanel* panel, const DvzVisual* visual)
+{
+    const DvzPanelAttach* attach = _scene_query_attach(panel, visual);
+    return attach != NULL && _panel_attach_scaled(panel, attach);
+}
+
+
+
+/**
+ * Return the position rows a query uploads: the retained rows, or their scaled copy.
+ *
+ * The scaled copy is f(local * p) per axis, as drawn by the attachment, and is owned by the
+ * scratch. Item ids and retained values are unchanged, so readouts report source values.
+ *
+ * @param panel the panel
+ * @param visual the visual
+ * @param scratch the query scratch owning the copy
+ * @param rows the retained rows
+ * @param count row count
+ * @param item_size bytes per row: 8 (vec2) or 12 (vec3)
+ * @return the rows to upload, or NULL on allocation failure
+ */
+const void* _scene_query_scaled_positions(
+    const DvzPanel* panel, const DvzVisual* visual, DvzSceneQueryScratch* scratch,
+    const void* rows, uint64_t count, uint32_t item_size)
+{
+    ANN(scratch);
+    if (rows == NULL || !_scene_query_attach_scaled(panel, visual))
+        return rows;
+    if ((item_size != 2 * sizeof(float) && item_size != 3 * sizeof(float)) ||
+        scratch->query_scaled_count >= 4)
+        return NULL;
+    float* scaled = _scene_scale_stage_positions(
+        panel, visual, (const float*)rows, count, item_size / (uint32_t)sizeof(float));
+    if (scaled == NULL)
+        return NULL;
+    scratch->query_scaled[scratch->query_scaled_count++] = scaled;
+    return scaled;
+}
+
+
+
+/**
+ * Scale query geometry rows in place when the attachment draws scaled geometry.
+ *
+ * @param panel the panel
+ * @param visual the visual
+ * @param rows query-owned rows
+ * @param count row count
+ * @param components floats per row, 2 or 3
+ * @return false on allocation failure
+ */
+bool _scene_query_scale_inplace(
+    const DvzPanel* panel, const DvzVisual* visual, float* rows, uint64_t count,
+    uint32_t components)
+{
+    if (rows == NULL || count == 0 || !_scene_query_attach_scaled(panel, visual))
+        return true;
+    float* scaled = _scene_scale_stage_positions(panel, visual, rows, count, components);
+    if (scaled == NULL)
+        return false;
+    dvz_memcpy(
+        rows, count * components * sizeof(float), scaled, count * components * sizeof(float));
+    dvz_free(scaled);
+    return true;
 }
 
 

@@ -1,0 +1,685 @@
+/*
+ * Copyright (c) 2021 Cyrille Rossant and contributors. All rights reserved.
+ * Licensed under the MIT license. See LICENSE file in the project root for details.
+ * SPDX-License-Identifier: MIT
+ */
+
+/*************************************************************************************************/
+/*  Per-axis panel scales                                                                        */
+/*************************************************************************************************/
+
+/*
+ * One float64 forward/inverse pair per axis scale, used by Stage A position derivation, the
+ * panel view fit, coordinate queries, ticks and bounds (contract C-SCALE):
+ *
+ *     DATA -(f per axis)-> scaled -(affine data_to_view)-> VIEW -(pan/zoom)-> clip
+ *
+ * Log: f(x) = log10(x) for every base; x <= 0 maps to -1000 * log10(base) (clip, Matplotlib's
+ * -1000 in log-base units) or NaN (mask). Symlog: Matplotlib's SymmetricalLogTransform.
+ */
+
+
+
+/*************************************************************************************************/
+/*  Includes                                                                                     */
+/*************************************************************************************************/
+
+#include <inttypes.h>
+#include <math.h>
+#include <string.h>
+
+#include "_assertions.h"
+#include "_log.h"
+#include "_scene.h"
+#include "annotation/axis_internal.h"
+#include "core/axis_scale_internal.h"
+#include "core/scene_notify_internal.h"
+#include "datoviz/scene.h"
+
+
+
+/*************************************************************************************************/
+/*  Constants                                                                                    */
+/*************************************************************************************************/
+
+#define DVZ_AXIS_SCALE_DESC_KNOWN_FLAGS 0u
+
+// Matplotlib's default symlog threshold (SymmetricalLogScale linthresh=2).
+#define DVZ_AXIS_SCALE_DEFAULT_LINTHRESH 2.0
+
+
+
+/*************************************************************************************************/
+/*  Scale math                                                                                   */
+/*************************************************************************************************/
+
+/**
+ * Return whether a scale descriptor is the identity.
+ *
+ * @param scale the scale, or NULL for linear
+ * @return whether the scale is linear
+ */
+bool _axis_scale_is_linear(const DvzAxisScaleDesc* scale)
+{
+    return scale == NULL || scale->kind == DVZ_AXIS_SCALE_LINEAR;
+}
+
+
+
+/**
+ * Return Matplotlib's symlog linear-region slope `linscale / (1 - 1/base)`.
+ *
+ * @param scale a symlog scale
+ * @return the slope
+ */
+double _axis_scale_symlog_slope(const DvzAxisScaleDesc* scale)
+{
+    ANN(scale);
+    return scale->linscale / (1.0 - 1.0 / scale->base);
+}
+
+
+
+/**
+ * Return the scaled value of `x <= 0` on a clipping log axis, in log10 units.
+ *
+ * @param scale a log scale
+ * @return -1000 * log10(base)
+ */
+double _axis_scale_log_clip_value(const DvzAxisScaleDesc* scale)
+{
+    ANN(scale);
+    return -DVZ_AXIS_SCALE_CLIP_DECADES * log10(scale->base);
+}
+
+
+
+/**
+ * Map one DATA value to its scaled value.
+ *
+ * Non-finite inputs stay non-finite (source-invalid rows stay invalid). Masked log values map to
+ * NaN.
+ *
+ * @param scale the scale, or NULL for linear
+ * @param x DATA value
+ * @return scaled value
+ */
+double _axis_scale_forward(const DvzAxisScaleDesc* scale, double x)
+{
+    if (_axis_scale_is_linear(scale) || isnan(x))
+        return x;
+    if (scale->kind == DVZ_AXIS_SCALE_LOG)
+    {
+        if (x > 0.0)
+            return log10(x);
+        if (isinf(x))
+            return NAN;
+        if (scale->nonpositive == DVZ_AXIS_SCALE_NONPOSITIVE_MASK)
+            return NAN;
+        return _axis_scale_log_clip_value(scale);
+    }
+    // Symlog (Matplotlib 3.11 SymmetricalLogTransform.transform_non_affine).
+    if (!isfinite(x))
+        return x;
+    const double a = _axis_scale_symlog_slope(scale);
+    const double thresh = scale->linthresh;
+    const double ax = fabs(x);
+    if (ax <= thresh)
+        return x * a;
+    const double y = thresh * (a + log(ax / thresh) / log(scale->base));
+    return x < 0.0 ? -y : y;
+}
+
+
+
+/**
+ * Map one scaled value back to its DATA value.
+ *
+ * @param scale the scale, or NULL for linear
+ * @param y scaled value
+ * @return DATA value
+ */
+double _axis_scale_inverse(const DvzAxisScaleDesc* scale, double y)
+{
+    if (_axis_scale_is_linear(scale) || isnan(y))
+        return y;
+    if (scale->kind == DVZ_AXIS_SCALE_LOG)
+        return pow(10.0, y);
+    // Symlog (Matplotlib 3.11 InvertedSymmetricalLogTransform).
+    const double a = _axis_scale_symlog_slope(scale);
+    const double thresh = scale->linthresh;
+    const double ay = fabs(y);
+    if (ay <= thresh * a)
+        return y / a;
+    const double x = thresh * pow(scale->base, ay / thresh - a);
+    return y < 0.0 ? -x : x;
+}
+
+
+
+/**
+ * Transform X and Y of a float32 vec3 array through two axis scales in float64.
+ *
+ * @param sx X scale, or NULL for linear
+ * @param sy Y scale, or NULL for linear
+ * @param src source rows
+ * @param dst destination rows, may alias src
+ * @param count row count
+ */
+void _axis_scale_transform_vec3(
+    const DvzAxisScaleDesc* sx, const DvzAxisScaleDesc* sy, const float* src, float* dst,
+    uint64_t count)
+{
+    ANN(src);
+    ANN(dst);
+    const bool lx = _axis_scale_is_linear(sx);
+    const bool ly = _axis_scale_is_linear(sy);
+    for (uint64_t i = 0; i < count; i++)
+    {
+        const float x = src[3 * i + 0];
+        const float y = src[3 * i + 1];
+        const float z = src[3 * i + 2];
+        dst[3 * i + 0] = lx ? x : (float)_axis_scale_forward(sx, (double)x);
+        dst[3 * i + 1] = ly ? y : (float)_axis_scale_forward(sy, (double)y);
+        dst[3 * i + 2] = z;
+    }
+}
+
+
+
+/*************************************************************************************************/
+/*  Validation                                                                                   */
+/*************************************************************************************************/
+
+/**
+ * Validate a public axis scale descriptor.
+ *
+ * Fields that do not apply to the kind are not checked.
+ *
+ * @param desc the descriptor
+ * @return whether it is valid
+ */
+static bool _axis_scale_desc_validate(const DvzAxisScaleDesc* desc)
+{
+    if (!DVZ_STRUCT_VALID(desc, DvzAxisScaleDesc, DVZ_AXIS_SCALE_DESC_KNOWN_FLAGS))
+    {
+        log_error("invalid axis scale descriptor ABI");
+        return false;
+    }
+    switch (desc->kind)
+    {
+    case DVZ_AXIS_SCALE_LINEAR:
+        return true;
+    case DVZ_AXIS_SCALE_LOG:
+    case DVZ_AXIS_SCALE_SYMLOG:
+        break;
+    default:
+        log_error("unknown axis scale kind %d", (int)desc->kind);
+        return false;
+    }
+    if (!isfinite(desc->base) || !(desc->base > 1.0))
+    {
+        log_error("axis scale base must be a finite value above 1");
+        return false;
+    }
+    if (desc->kind == DVZ_AXIS_SCALE_LOG && desc->nonpositive != DVZ_AXIS_SCALE_NONPOSITIVE_CLIP &&
+        desc->nonpositive != DVZ_AXIS_SCALE_NONPOSITIVE_MASK)
+    {
+        log_error("unknown axis scale nonpositive policy %d", (int)desc->nonpositive);
+        return false;
+    }
+    if (desc->kind == DVZ_AXIS_SCALE_SYMLOG &&
+        (!isfinite(desc->linthresh) || !(desc->linthresh > 0.0) || !isfinite(desc->linscale) ||
+         !(desc->linscale > 0.0)))
+    {
+        log_error("symlog linthresh and linscale must be finite positive values");
+        return false;
+    }
+    return true;
+}
+
+
+
+/**
+ * Return the canonical form of a valid descriptor: fields unused by its kind get defaults.
+ *
+ * Two descriptors with the same function compare equal and share one signature.
+ *
+ * @param desc a valid descriptor
+ * @return the canonical descriptor
+ */
+static DvzAxisScaleDesc _axis_scale_canonical(const DvzAxisScaleDesc* desc)
+{
+    ANN(desc);
+    DvzAxisScaleDesc out = dvz_axis_scale_desc();
+    out.kind = desc->kind;
+    if (desc->kind == DVZ_AXIS_SCALE_LOG)
+    {
+        out.base = desc->base;
+        out.nonpositive = desc->nonpositive;
+    }
+    else if (desc->kind == DVZ_AXIS_SCALE_SYMLOG)
+    {
+        out.base = desc->base;
+        out.linthresh = desc->linthresh;
+        out.linscale = desc->linscale;
+    }
+    return out;
+}
+
+
+
+/**
+ * Return whether two canonical descriptors describe the same function.
+ *
+ * @param a first descriptor
+ * @param b second descriptor
+ * @return whether they are equal
+ */
+static bool _axis_scale_equal(const DvzAxisScaleDesc* a, const DvzAxisScaleDesc* b)
+{
+    ANN(a);
+    ANN(b);
+    if (_axis_scale_is_linear(a) || _axis_scale_is_linear(b))
+        return _axis_scale_is_linear(a) && _axis_scale_is_linear(b);
+    return a->kind == b->kind && a->base == b->base && a->linthresh == b->linthresh &&
+           a->linscale == b->linscale && a->nonpositive == b->nonpositive;
+}
+
+
+
+/*************************************************************************************************/
+/*  Panel helpers                                                                                */
+/*************************************************************************************************/
+
+/**
+ * Return the nonlinear scale of one panel dimension.
+ *
+ * @param panel the panel
+ * @param dim DVZ_DIM_X or DVZ_DIM_Y
+ * @return the scale, or NULL when linear
+ */
+const DvzAxisScaleDesc* _panel_axis_scale(const DvzPanel* panel, DvzDim dim)
+{
+    if (panel == NULL || (dim != DVZ_DIM_X && dim != DVZ_DIM_Y))
+        return NULL;
+    const DvzAxisScaleDesc* scale = &panel->axis_scales[(uint32_t)dim];
+    return _axis_scale_is_linear(scale) ? NULL : scale;
+}
+
+
+
+/**
+ * Return whether one panel has a nonlinear X or Y scale.
+ *
+ * @param panel the panel
+ * @return whether a scale is set
+ */
+bool _panel_has_axis_scale(const DvzPanel* panel)
+{
+    return _panel_axis_scale(panel, DVZ_DIM_X) != NULL ||
+           _panel_axis_scale(panel, DVZ_DIM_Y) != NULL;
+}
+
+
+
+/**
+ * Mix bytes into an FNV-1a hash.
+ *
+ * @param h running hash
+ * @param data bytes
+ * @param size byte count
+ * @return the new hash
+ */
+static uint64_t _axis_scale_hash(uint64_t h, const void* data, size_t size)
+{
+    const uint8_t* bytes = (const uint8_t*)data;
+    for (size_t i = 0; i < size; i++)
+    {
+        h ^= bytes[i];
+        h *= UINT64_C(1099511628211);
+    }
+    return h;
+}
+
+
+
+/**
+ * Return the 64-bit signature of an (X, Y) scale pair, 0 when both are linear.
+ *
+ * Only the fields that change `f` enter the signature (the stored scales are canonical).
+ *
+ * @param sx X scale, or NULL for linear
+ * @param sy Y scale, or NULL for linear
+ * @return the signature
+ */
+uint64_t _axis_scale_pair_signature(const DvzAxisScaleDesc* sx, const DvzAxisScaleDesc* sy)
+{
+    if (_axis_scale_is_linear(sx) && _axis_scale_is_linear(sy))
+        return 0;
+    uint64_t h = UINT64_C(1469598103934665603);
+    const DvzAxisScaleDesc* scales[2] = {sx, sy};
+    for (uint32_t d = 0; d < 2; d++)
+    {
+        const DvzAxisScaleDesc* scale = _axis_scale_is_linear(scales[d]) ? NULL : scales[d];
+        uint32_t kind = scale != NULL ? (uint32_t)scale->kind : 0u;
+        uint32_t nonpositive = scale != NULL ? (uint32_t)scale->nonpositive : 0u;
+        double params[3] = {
+            scale != NULL ? scale->base : 0.0,
+            scale != NULL ? scale->linthresh : 0.0,
+            scale != NULL ? scale->linscale : 0.0,
+        };
+        h = _axis_scale_hash(h, &kind, sizeof(kind));
+        h = _axis_scale_hash(h, &nonpositive, sizeof(nonpositive));
+        h = _axis_scale_hash(h, params, sizeof(params));
+    }
+    return h != 0 ? h : 1;
+}
+
+
+
+/**
+ * Return the scale signature of one panel, 0 when both axes are linear.
+ *
+ * @param panel the panel
+ * @return the signature
+ */
+uint64_t _panel_axis_scale_signature(const DvzPanel* panel)
+{
+    return _axis_scale_pair_signature(
+        _panel_axis_scale(panel, DVZ_DIM_X), _panel_axis_scale(panel, DVZ_DIM_Y));
+}
+
+
+
+/**
+ * Return whether one panel attachment draws through Stage A scaled positions.
+ *
+ * @param panel the panel
+ * @param attach the attachment
+ * @return whether the attachment is a DATA attachment on a scaled panel
+ */
+bool _panel_attach_scaled(const DvzPanel* panel, const DvzPanelAttach* attach)
+{
+    return panel != NULL && attach != NULL && attach->coord_space == DVZ_VISUAL_COORD_DATA &&
+           _panel_has_axis_scale(panel);
+}
+
+
+
+/**
+ * Map one DATA value through one panel dimension's scale.
+ *
+ * @param panel the panel
+ * @param dim the dimension
+ * @param x DATA value
+ * @return scaled value
+ */
+double _panel_scale_forward(const DvzPanel* panel, DvzDim dim, double x)
+{
+    return _axis_scale_forward(_panel_axis_scale(panel, dim), x);
+}
+
+
+
+/**
+ * Map one scaled value back through one panel dimension's scale.
+ *
+ * @param panel the panel
+ * @param dim the dimension
+ * @param y scaled value
+ * @return DATA value
+ */
+double _panel_scale_inverse(const DvzPanel* panel, DvzDim dim, double y)
+{
+    return _axis_scale_inverse(_panel_axis_scale(panel, dim), y);
+}
+
+
+
+/**
+ * Return whether DATA domain endpoints are in a panel dimension's scale domain.
+ *
+ * @param panel the panel
+ * @param dim the dimension
+ * @param min first endpoint
+ * @param max second endpoint
+ * @return whether a log axis gets positive endpoints (always true otherwise)
+ */
+bool _panel_scale_domain_valid(const DvzPanel* panel, DvzDim dim, double min, double max)
+{
+    const DvzAxisScaleDesc* scale = _panel_axis_scale(panel, dim);
+    if (scale == NULL || scale->kind != DVZ_AXIS_SCALE_LOG)
+        return true;
+    return isfinite(min) && isfinite(max) && min > 0.0 && max > 0.0;
+}
+
+
+
+/**
+ * Map DATA domain endpoints to scaled endpoints.
+ *
+ * A log domain with a non-positive endpoint (stored before the scale was set) resolves to
+ * [1, 10] (Matplotlib's LogLocator.nonsingular default), keeping its orientation.
+ *
+ * @param panel the panel
+ * @param dim the dimension
+ * @param min first DATA endpoint
+ * @param max second DATA endpoint
+ * @param out_min first scaled endpoint
+ * @param out_max second scaled endpoint
+ */
+void _panel_scale_domain(
+    const DvzPanel* panel, DvzDim dim, double min, double max, double* out_min, double* out_max)
+{
+    ANN(out_min);
+    ANN(out_max);
+    const DvzAxisScaleDesc* scale = _panel_axis_scale(panel, dim);
+    if (scale == NULL)
+    {
+        *out_min = min;
+        *out_max = max;
+        return;
+    }
+    if (!_panel_scale_domain_valid(panel, dim, min, max))
+    {
+        bool reversed = max < min;
+        min = reversed ? DVZ_AXIS_SCALE_LOG_DEFAULT_MAX : DVZ_AXIS_SCALE_LOG_DEFAULT_MIN;
+        max = reversed ? DVZ_AXIS_SCALE_LOG_DEFAULT_MIN : DVZ_AXIS_SCALE_LOG_DEFAULT_MAX;
+    }
+    *out_min = _axis_scale_forward(scale, min);
+    *out_max = _axis_scale_forward(scale, max);
+}
+
+
+
+/**
+ * Return the panel owning one controller in a scene, if any.
+ *
+ * @param scene the scene
+ * @param controller the controller
+ * @return the panel, or NULL
+ */
+static DvzPanel* _axis_scale_controller_panel(DvzScene* scene, const DvzController* controller)
+{
+    ANN(scene);
+    if (controller == NULL)
+        return NULL;
+    for (uint32_t fi = 0; fi < scene->figure_count; fi++)
+    {
+        DvzFigure* figure = &scene->figures[fi];
+        for (uint32_t pi = 0; pi < figure->panel_count; pi++)
+        {
+            DvzPanel* panel = &figure->panels[pi];
+            for (uint32_t c = 0; c < 3; c++)
+                if (panel->controllers[c] == controller)
+                    return panel;
+        }
+    }
+    return NULL;
+}
+
+
+
+/**
+ * Return whether a controller link shares one panel dimension.
+ *
+ * @param link the link
+ * @param dim the dimension
+ * @return whether pan, zoom or the matching extent component is linked
+ */
+static bool _axis_scale_link_shares_dim(const DvzControllerLink* link, DvzDim dim)
+{
+    ANN(link);
+    uint32_t mask = (uint32_t)DVZ_CONTROLLER_LINK_PAN | (uint32_t)DVZ_CONTROLLER_LINK_ZOOM |
+                    (uint32_t)(dim == DVZ_DIM_X ? DVZ_CONTROLLER_LINK_EXTENT_X
+                                                : DVZ_CONTROLLER_LINK_EXTENT_Y);
+    return link->active && (link->components & mask) != 0;
+}
+
+
+
+/**
+ * Collect the panels sharing one dimension with a panel through controller links.
+ *
+ * @param panel the starting panel
+ * @param dim the dimension
+ * @param out output panels, the starting panel first
+ * @param capacity output capacity
+ * @return the panel count
+ */
+static uint32_t
+_axis_scale_link_group(DvzPanel* panel, DvzDim dim, DvzPanel** out, uint32_t capacity)
+{
+    ANN(panel);
+    ANN(out);
+    uint32_t count = 0;
+    out[count++] = panel;
+    DvzScene* scene = panel->figure != NULL ? panel->figure->scene : NULL;
+    if (scene == NULL)
+        return count;
+    // Transitive closure over the scene's links, both directions.
+    for (uint32_t head = 0; head < count; head++)
+    {
+        const DvzPanel* current = out[head];
+        for (uint32_t li = 0; li < scene->controller_link_count; li++)
+        {
+            const DvzControllerLink* link = &scene->controller_links[li];
+            if (!_axis_scale_link_shares_dim(link, dim))
+                continue;
+            DvzPanel* a = _axis_scale_controller_panel(scene, link->source);
+            DvzPanel* b = _axis_scale_controller_panel(scene, link->target);
+            DvzPanel* other = a == current ? b : (b == current ? a : NULL);
+            if (other == NULL)
+                continue;
+            bool seen = false;
+            for (uint32_t k = 0; k < count && !seen; k++)
+                seen = out[k] == other;
+            if (!seen && count < capacity)
+                out[count++] = other;
+        }
+    }
+    return count;
+}
+
+
+
+/**
+ * Store a canonical scale on one panel dimension and invalidate what depends on it.
+ *
+ * @param panel the panel
+ * @param dim the dimension
+ * @param scale the canonical scale
+ */
+static void _axis_scale_store(DvzPanel* panel, DvzDim dim, const DvzAxisScaleDesc* scale)
+{
+    ANN(panel);
+    ANN(scale);
+    DvzAxisScaleDesc* slot = &panel->axis_scales[(uint32_t)dim];
+    bool same = _axis_scale_equal(slot, scale);
+    *slot = *scale;
+    if (same)
+        return;
+    DvzAxis* axis = _panel_axis_slot(panel, dim);
+    if (axis != NULL)
+    {
+        axis->tick_lstep = 0.0;
+        axis->tick_cache_valid = false;
+        axis->dirty = true;
+        axis->version++;
+    }
+    _scene_panel_view_dirty(panel);
+    _scene_notify_request_frame(panel->figure);
+}
+
+
+
+/*************************************************************************************************/
+/*  Functions                                                                                    */
+/*************************************************************************************************/
+
+DvzAxisScaleDesc dvz_axis_scale_desc(void)
+{
+    return (DvzAxisScaleDesc){
+        DVZ_STRUCT_INIT_FIELDS(DvzAxisScaleDesc),
+        .kind = DVZ_AXIS_SCALE_LINEAR,
+        .nonpositive = DVZ_AXIS_SCALE_NONPOSITIVE_CLIP,
+        .base = 10.0,
+        .linthresh = DVZ_AXIS_SCALE_DEFAULT_LINTHRESH,
+        .linscale = 1.0,
+    };
+}
+
+
+
+DvzResult dvz_panel_set_scale(DvzPanel* panel, DvzDim dim, const DvzAxisScaleDesc* desc)
+{
+    if (panel == NULL || (dim != DVZ_DIM_X && dim != DVZ_DIM_Y))
+        return DVZ_ERROR;
+    DvzAxisScaleDesc scale = desc != NULL ? *desc : dvz_axis_scale_desc();
+    if (!_axis_scale_desc_validate(&scale))
+        return DVZ_ERROR;
+    scale = _axis_scale_canonical(&scale);
+
+    DvzPanel* group[DVZ_SCENE_MAX_PANELS * DVZ_SCENE_MAX_FIGURES] = {0};
+    uint32_t count = _axis_scale_link_group(
+        panel, dim, group, (uint32_t)(sizeof(group) / sizeof(group[0])));
+    for (uint32_t i = 0; i < count; i++)
+        _axis_scale_store(group[i], dim, &scale);
+    return DVZ_OK;
+}
+
+
+
+bool dvz_panel_scale(const DvzPanel* panel, DvzDim dim, DvzAxisScaleDesc* out)
+{
+    if (panel == NULL || out == NULL || (dim != DVZ_DIM_X && dim != DVZ_DIM_Y))
+        return false;
+    const DvzAxisScaleDesc* scale = _panel_axis_scale(panel, dim);
+    *out = scale != NULL ? *scale : dvz_axis_scale_desc();
+    return true;
+}
+
+
+
+DvzResult dvz_axis_scale_forward(
+    const DvzAxisScaleDesc* desc, uint64_t count, const double* values, double* out)
+{
+    if (!_axis_scale_desc_validate(desc) || (count > 0 && (values == NULL || out == NULL)))
+        return DVZ_ERROR;
+    for (uint64_t i = 0; i < count; i++)
+        out[i] = _axis_scale_forward(desc, values[i]);
+    return DVZ_OK;
+}
+
+
+
+DvzResult dvz_axis_scale_inverse(
+    const DvzAxisScaleDesc* desc, uint64_t count, const double* values, double* out)
+{
+    if (!_axis_scale_desc_validate(desc) || (count > 0 && (values == NULL || out == NULL)))
+        return DVZ_ERROR;
+    for (uint64_t i = 0; i < count; i++)
+        out[i] = _axis_scale_inverse(desc, values[i]);
+    return DVZ_OK;
+}

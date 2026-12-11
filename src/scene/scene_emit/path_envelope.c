@@ -53,6 +53,7 @@
 #include "registry/registry.h"
 #include "scene_emit/internal.h"
 #include "scene_emit/path_dash.h"
+#include "scene_emit/scale_stage.h"
 #include "scene_emit/path_envelope.h"
 #include "scene_emit/path_envelope_layout.h"
 #include "scene_emit/visual_lowering.h"
@@ -1165,6 +1166,7 @@ bool _scene_path_visual_plan_attach(
     EnvDraw draws[ENV_MAX_DRAWS];
     uint32_t draw_count = 0;
     uint32_t picking_draws = 0;
+    uint32_t scaled_draws = 0;
     bool too_many = false;
     uint32_t visual_index = UINT32_MAX;
     for (uint32_t ni = 0; ni < plan->count; ni++)
@@ -1177,6 +1179,8 @@ bool _scene_path_visual_plan_attach(
             const DvzFramePlanVisualMeta* meta = &node->u.render.visual_metadata[vi];
             if (meta->source_attach_serial != attach->attach_serial)
                 continue;
+            if (meta->scale_signature != 0)
+                scaled_draws++;
             if (node->u.render.picking)
             {
                 picking_draws++;
@@ -1221,6 +1225,11 @@ bool _scene_path_visual_plan_attach(
         return _env_fallback_attach(
             figure, visual, entry, DVZ_PATH_LINE_REASON_UNSUPPORTED_VIEW, picking_draws, 0,
             NULL);
+    // Nonlinear axes: the attachment draws the stroke bundle of its scaled geometry variant.
+    // The envelope reduces source positions, so it would not match that geometry.
+    if (scaled_draws > 0)
+        return _env_fallback_attach(
+            figure, visual, entry, DVZ_PATH_LINE_REASON_UNSUPPORTED_VIEW, scaled_draws, 0, NULL);
     DvzPathEnvelopeState* state = line->envelope;
     if (state == NULL)
         return _env_fallback_attach(
@@ -1519,8 +1528,9 @@ static bool _env_build_stroke(
         for (uint32_t vi = 0; vi < node->u.render.visual_count; vi++)
         {
             DvzFramePlanVisualMeta* meta = &node->u.render.visual_metadata[vi];
+            // Scaled attachments keep the counts of their own variant bundle.
             if (meta->visual_index != visual_index || meta->source_attach_serial == 0 ||
-                meta->path_envelope_stamp != 0)
+                meta->path_envelope_stamp != 0 || meta->scale_signature != 0)
                 continue;
             meta->vertex_count = (uint32_t)cache->vertex_count;
             meta->index_count = (uint32_t)cache->index_count;
@@ -1837,6 +1847,8 @@ bool _scene_path_envelope_finish_plan(DvzFigure* figure, DvzFramePlan* plan)
     if (!_env_sweep(figure, plan, &more))
         return false;
     if (!_scene_path_dash_sweep(figure, plan, &more))
+        return false;
+    if (!_scene_scale_stage_sweep(figure, plan, &more))
         return false;
     figure->envelope_sweep_staged = more;
     return true;

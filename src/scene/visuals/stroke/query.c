@@ -259,6 +259,19 @@ bool _stroke_query_build(
         return false;
     }
 
+    // Nonlinear axes: the query draws the attachment's scaled geometry, like the render.
+    float* query_rows[4] = {
+        out_plan->scratch.query_position_start, out_plan->scratch.query_position_curr,
+        out_plan->scratch.query_position_end, out_plan->scratch.query_position_next};
+    for (uint32_t r = 0; r < 4; r++)
+    {
+        if (!_scene_query_scale_inplace(ctx->panel, ctx->visual, query_rows[r], vertex_count, 3))
+        {
+            _scene_query_scratch_destroy(&out_plan->scratch);
+            return false;
+        }
+    }
+
     // Query targets use logical panel dimensions. Only user scale applies here;
     // render uploads separately lower styles to the physical framebuffer plane.
     const float screen_scale = _scene_scale_or_one(ctx->figure->user_scale);

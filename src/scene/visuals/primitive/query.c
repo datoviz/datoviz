@@ -134,7 +134,11 @@ static bool _primitive_query_build(
     bool owned = _dvz_scene_query_plan_owned(ctx);
     DvzFramePlan* plan = _dvz_scene_query_plan_open(ctx, "figure.query.primitive");
     out_plan->scratch.plan = owned ? plan : NULL;
-    bool ok = plan != NULL;
+    // Nonlinear axes: the query draws the attachment's scaled geometry, like the render.
+    bool ok = plan != NULL &&
+              _scene_query_scale_inplace(
+                  ctx->panel, ctx->visual, (float*)out_plan->scratch.query_positions,
+                  position_bytes / sizeof(vec3), 3);
     DvzFramePlanUploadDesc position_upload = dvz_frame_plan_upload_desc();
     position_upload.resource_id = position_id;
     position_upload.byte_size = position_bytes;

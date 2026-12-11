@@ -1049,6 +1049,13 @@ typedef struct DvzFramePlanVisualMeta
      * emitting emitter. */
     uint64_t path_dash_stamp;
     char path_dash_flags_arc_id[DVZ_SCENE_LABEL_SIZE];
+    /* Nonlinear axis scales of the attachment: the signature of its scaled geometry variant
+     * (0 for linear attachments, which read the source resources) and the variant content
+     * stamp. Scaled image draws also read the per-vertex inverse-sampling rows. */
+    uint64_t scale_signature;
+    uint64_t scale_stamp;
+    bool image_scaled;
+    char image_warp_id[DVZ_SCENE_LABEL_SIZE];
 } DvzFramePlanVisualMeta;
 
 

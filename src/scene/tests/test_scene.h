@@ -42,6 +42,7 @@ int test_figure_frame_demand_controller_families(TstContext* suite, const TstCas
 int test_figure_frame_demand_ignores_unbound_controller(TstContext* suite, const TstCase* item);
 
 int test_scene_axis(TstSuite* suite);
+int test_scene_axis_scale(TstSuite* suite);
 
 int test_axis_domain_and_ticks(TstContext* suite, const TstCase* item);
 

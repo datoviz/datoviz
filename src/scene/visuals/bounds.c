@@ -28,6 +28,7 @@
 #include "_log.h"
 #include "_overflow.h"
 #include "_scene.h"
+#include "core/axis_scale_internal.h"
 #include "core/generated_visual_policy.h"
 #include "core/scene_notify_internal.h"
 #include "_visual_internal.h"
@@ -495,6 +496,21 @@ static void _bounds_include_screen_point(
  * @param out output screen bounds
  * @return whether bounds were produced
  */
+/**
+ * Return whether a value is outside the domain of a log panel dimension.
+ *
+ * @param panel the panel
+ * @param dim the dimension
+ * @param value DATA value
+ * @return whether the dimension is LOG and the value is not positive
+ */
+static bool _bounds_log_nonpositive(const DvzPanel* panel, DvzDim dim, double value)
+{
+    const DvzAxisScaleDesc* scale = _panel_axis_scale(panel, dim);
+    return scale != NULL && scale->kind == DVZ_AXIS_SCALE_LOG && !(value > 0.0);
+}
+
+
 static bool _bounds_project_screen(
     const DvzPanel* panel, const DvzPanelAttach* attach, const DvzBounds* visual_bounds,
     DvzBounds* out)
@@ -507,7 +523,10 @@ static bool _bounds_project_screen(
     DvzMVP mvp = {0};
     if (!_scene_panel_attachment_mvp(panel, attach->visual, attach, NULL, &mvp))
         return false;
-    if (attach->visual->has_local_transform)
+    // Nonlinear axes: the attachment MVP has no local transform (the scaled geometry bakes it),
+    // and the bounds corners go through the axis scales before the affine projection.
+    const bool scaled = _panel_attach_scaled(panel, attach);
+    if (attach->visual->has_local_transform && !scaled)
     {
         mat4 local = GLM_MAT4_IDENTITY_INIT;
         for (uint32_t col = 0; col < 4; col++)
@@ -535,6 +554,18 @@ static bool _bounds_project_screen(
                 double px = x == 0 ? visual_bounds->min[0] : visual_bounds->max[0];
                 double py = y == 0 ? visual_bounds->min[1] : visual_bounds->max[1];
                 double pz = z == 0 ? visual_bounds->min[2] : visual_bounds->max[2];
+                if (scaled)
+                {
+                    // Like Matplotlib's log autoscaling, nonpositive values do not extend log
+                    // bounds, even when the CLIP policy draws them far away.
+                    if (_bounds_log_nonpositive(panel, DVZ_DIM_X, px) ||
+                        _bounds_log_nonpositive(panel, DVZ_DIM_Y, py))
+                        continue;
+                    px = _panel_scale_forward(panel, DVZ_DIM_X, px);
+                    py = _panel_scale_forward(panel, DVZ_DIM_Y, py);
+                    if (!isfinite(px) || !isfinite(py))
+                        continue;
+                }
                 _bounds_include_screen_point(&mvp, panel, px, py, pz, out);
             }
         }

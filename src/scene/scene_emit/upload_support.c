@@ -776,6 +776,37 @@ bool _scene_emit_visual_buffer_payloads(
     const DvzFigure* figure, DvzFramePlan* plan, const DvzVisual* visual, uint32_t visual_index,
     const DvzVisualUploadPayload* payloads, uint32_t payload_count, uint32_t position_topology)
 {
+    return _scene_emit_visual_buffer_payloads_keyed(
+        figure, plan, visual, visual_index, payloads, payload_count, position_topology, NULL,
+        NULL);
+}
+
+
+
+/**
+ * Emit derived buffer payloads under suffixed resource keys, with optional producer stamps.
+ *
+ * Same contract as `_scene_emit_visual_buffer_payloads()`. Each resource key is the payload's
+ * ordinary key followed by `key_suffix` when it is not NULL, so per-attachment variants of one
+ * visual never overwrite its source resources. A non-zero `producer_stamps[i]` is recorded on
+ * the resource once the upload executes.
+ *
+ * @param figure the figure
+ * @param plan the destination frame plan
+ * @param visual the visual
+ * @param visual_index the scene visual index
+ * @param payloads prepared payload descriptors
+ * @param payload_count number of prepared payload descriptors
+ * @param position_topology topology to set on position payloads, or zero to leave unset
+ * @param key_suffix optional resource key suffix
+ * @param producer_stamps optional per-payload producer stamps
+ * @return whether every payload and its metadata were appended
+ */
+bool _scene_emit_visual_buffer_payloads_keyed(
+    const DvzFigure* figure, DvzFramePlan* plan, const DvzVisual* visual, uint32_t visual_index,
+    const DvzVisualUploadPayload* payloads, uint32_t payload_count, uint32_t position_topology,
+    const char* key_suffix, const uint64_t* producer_stamps)
+{
     ANN(figure);
     ANN(plan);
     ANN(visual);
@@ -792,6 +823,16 @@ bool _scene_emit_visual_buffer_payloads(
             log_error("derived payload '%s' has no resource key", payload->name);
             return false;
         }
+        if (key_suffix != NULL &&
+            strlen(resource_id) + strlen(key_suffix) >= DVZ_SCENE_LABEL_SIZE)
+        {
+            log_error("derived payload '%s' resource key is too long", payload->name);
+            return false;
+        }
+        if (key_suffix != NULL)
+            dvz_strlcpy(
+                resource_id + strlen(resource_id), key_suffix,
+                sizeof(resource_id) - strlen(resource_id));
         uint64_t byte_size = 0;
         if (_dvz_mul_u64_overflows(payload->item_count, payload->item_size, &byte_size))
         {
@@ -866,6 +907,8 @@ bool _scene_emit_visual_buffer_payloads(
             return false;
         }
         DvzFramePlanNode* node = &plan->nodes[plan->count - 1];
+        if (producer_stamps != NULL && producer_stamps[i] != 0)
+            node->u.upload.producer_stamp = producer_stamps[i];
         if (payload->index)
         {
             node->u.upload.buffer_usage =

@@ -22,6 +22,7 @@
 #include "_log.h"
 #include "_scene.h"
 #include "annotation/axis_internal.h"
+#include "core/axis_scale_internal.h"
 #include "core/scene_notify_internal.h"
 #include "datoviz/scene.h"
 
@@ -315,8 +316,14 @@ bool dvz_panel_view2d_state(const DvzPanel* panel, DvzPanelView2DState* out)
         .has_domain_x = panel->view2d_domain_x_set,
         .has_domain_y = panel->view2d_domain_y_set,
     };
-    DvzDataDomain source_x = {.min = resolved.data_x[0], .max = resolved.data_x[1]};
-    DvzDataDomain source_y = {.min = resolved.data_y[0], .max = resolved.data_y[1]};
+    DvzDataDomain source_x = {
+        .min = _panel_scale_inverse(panel, DVZ_DIM_X, resolved.scaled_x[0]),
+        .max = _panel_scale_inverse(panel, DVZ_DIM_X, resolved.scaled_x[1]),
+    };
+    DvzDataDomain source_y = {
+        .min = _panel_scale_inverse(panel, DVZ_DIM_Y, resolved.scaled_y[0]),
+        .max = _panel_scale_inverse(panel, DVZ_DIM_Y, resolved.scaled_y[1]),
+    };
     out->has_valid_source_x =
         _scene_panel_domain_endpoints(&source_x, &out->domain_x[0], &out->domain_x[1]);
     out->has_valid_source_y =
@@ -422,16 +429,21 @@ bool _scene_panel_view2d_resolve(const DvzPanel* panel, DvzPanelView2DResolved* 
     out->view_extent[1] = +1.0f;
     out->view_extent[2] = -1.0f;
     out->view_extent[3] = +1.0f;
-    out->data_x[0] = -1.0;
-    out->data_x[1] = +1.0;
-    out->data_y[0] = -1.0;
-    out->data_y[1] = +1.0;
+    out->scaled_x[0] = -1.0;
+    out->scaled_x[1] = +1.0;
+    out->scaled_y[0] = -1.0;
+    out->scaled_y[1] = +1.0;
     glm_mat4_identity(out->data_to_view);
 
     DvzDataDomain source_x = {0};
     DvzDataDomain source_y = {0};
     if (!_scene_panel_source_domains(panel, &source_x, &source_y))
         return false;
+
+    // DATA domains enter scaled space here; padding, aspect and the affine view act on scaled
+    // values, so a log view never reaches x <= 0.
+    _panel_scale_domain(panel, DVZ_DIM_X, source_x.min, source_x.max, &source_x.min, &source_x.max);
+    _panel_scale_domain(panel, DVZ_DIM_Y, source_y.min, source_y.max, &source_y.min, &source_y.max);
 
     double xmin = 0.0, xmax = 0.0, ymin = 0.0, ymax = 0.0;
     if (
@@ -499,10 +511,10 @@ bool _scene_panel_view2d_resolve(const DvzPanel* panel, DvzPanelView2DResolved* 
         }
     }
 
-    out->data_x[0] = xmin;
-    out->data_x[1] = xmax;
-    out->data_y[0] = ymin;
-    out->data_y[1] = ymax;
+    out->scaled_x[0] = xmin;
+    out->scaled_x[1] = xmax;
+    out->scaled_y[0] = ymin;
+    out->scaled_y[1] = ymax;
 
     const double data_x_span = (double)out->view_extent[1] - (double)out->view_extent[0];
     const double data_y_span = (double)out->view_extent[3] - (double)out->view_extent[2];

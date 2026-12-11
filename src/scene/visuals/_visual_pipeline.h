@@ -133,6 +133,8 @@ typedef struct DvzSceneVisualDesc
     uint64_t item_state_words_buffer_id;
     uint64_t image_texture_id;
     bool image_pixel_space;
+    // Nonlinear-axis image: a third vertex buffer carries the inverse-sampling rows.
+    bool image_scaled;
     bool image_nearest_sampler;
     bool image_hanning_sampler;
     DvzColorRole image_color_role;

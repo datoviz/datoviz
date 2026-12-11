@@ -217,6 +217,9 @@ bool _scene_image_query_plan(
     ANN(request_ndc);
     ANN(out_plan);
 
+    // Texture samples on nonlinear axes would need the inverse-sampling shader: declined.
+    if (_scene_query_attach_scaled(panel, visual))
+        return false;
     int pos_idx = _attr_index(visual, "position");
     if (pos_idx < 0)
         return false;

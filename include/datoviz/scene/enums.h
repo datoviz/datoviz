@@ -739,6 +739,35 @@ typedef enum
 
 
 
+/**
+ * Per-axis scale of a 2D panel dimension.
+ *
+ * The scale maps DATA values to scaled values before the affine panel view. Ranges, tick values
+ * and retained positions stay in DATA units. `DVZ_SCALE_*` names belong to colour scales.
+ */
+typedef enum
+{
+    /** Identity: the panel maps DATA values affinely, as before scales existed. */
+    DVZ_AXIS_SCALE_LINEAR = 0,
+    /** Logarithmic: `log10(x)` for every base; the base only places ticks. */
+    DVZ_AXIS_SCALE_LOG = 1,
+    /** Symmetric logarithm, Matplotlib's `SymmetricalLogTransform`. */
+    DVZ_AXIS_SCALE_SYMLOG = 2,
+} DvzAxisScaleKind;
+
+
+
+/** Treatment of non-positive DATA values on a logarithmic axis. */
+typedef enum
+{
+    /** Map `x <= 0` to `-1000 * log10(base)`, Matplotlib's default `nonpositive='clip'`. */
+    DVZ_AXIS_SCALE_NONPOSITIVE_CLIP = 0,
+    /** Map `x <= 0` to NaN, which breaks a path run like a non-finite row. */
+    DVZ_AXIS_SCALE_NONPOSITIVE_MASK = 1,
+} DvzAxisScaleNonpositive;
+
+
+
 typedef enum
 {
     DVZ_SCENE_ANCHOR_NONE = 0,

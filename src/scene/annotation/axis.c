@@ -27,6 +27,7 @@
 #include "_scene.h"
 #include "annotation/text_visual_bridge.h"
 #include "axis_internal.h"
+#include "core/axis_scale_internal.h"
 #include "core/generated_visual_policy.h"
 #include "core/scene_notify_internal.h"
 #include "datoviz/scene.h"
@@ -43,15 +44,37 @@
 #define DVZ_PANEL_AXES_2D_DESC_KNOWN_FLAGS 0u
 
 
-static bool _axis_tick_policy_validate(const DvzAxisTickPolicy* policy)
+// DvzAxisTickPolicy size before log_numticks was appended.
+#define AXIS_TICK_POLICY_SIZE_V1 ((uint32_t)offsetof(DvzAxisTickPolicy, log_numticks))
+
+
+/**
+ * Resolve a caller tick policy, accepting the previous ABI size with automatic log ticks.
+ *
+ * @param policy caller policy, or NULL for defaults
+ * @param out resolved policy
+ * @return whether the policy is valid
+ */
+static bool _axis_tick_policy_resolve(const DvzAxisTickPolicy* policy, DvzAxisTickPolicy* out)
 {
+    ANN(out);
+    *out = _axis_default_tick_policy();
     if (policy == NULL)
         return true;
+    if (policy->struct_size == AXIS_TICK_POLICY_SIZE_V1 &&
+        !DVZ_STRUCT_UNKNOWN_FLAGS(policy, DVZ_AXIS_TICK_POLICY_KNOWN_FLAGS))
+    {
+        memcpy(out, policy, AXIS_TICK_POLICY_SIZE_V1);
+        out->struct_size = DVZ_STRUCT_SIZE(DvzAxisTickPolicy);
+        out->log_numticks = 0;
+        return true;
+    }
     if (!DVZ_STRUCT_VALID(policy, DvzAxisTickPolicy, DVZ_AXIS_TICK_POLICY_KNOWN_FLAGS))
     {
         log_error("invalid axis tick policy ABI");
         return false;
     }
+    *out = *policy;
     return true;
 }
 
@@ -350,6 +373,35 @@ float _axis_data_to_visual(
 
 
 
+/**
+ * Map one data coordinate of an axis to fixed visual coordinates through the axis scale.
+ *
+ * The value and the interval endpoints go through the panel's scale for the axis dimension
+ * before the linear interpolation; a linear axis matches `_axis_data_to_visual()`.
+ *
+ * @param axis the axis
+ * @param value data value
+ * @param min interval minimum (data)
+ * @param max interval maximum (data)
+ * @param visual_min visual coordinate of min
+ * @param visual_max visual coordinate of max
+ * @return visual coordinate
+ */
+float _axis_scaled_data_to_visual(
+    const DvzAxis* axis, double value, double min, double max, float visual_min,
+    float visual_max)
+{
+    ANN(axis);
+    if (axis->panel == NULL || _panel_axis_scale(axis->panel, axis->dim) == NULL)
+        return _axis_data_to_visual(value, min, max, visual_min, visual_max);
+    return _axis_data_to_visual(
+        _panel_scale_forward(axis->panel, axis->dim, value),
+        _panel_scale_forward(axis->panel, axis->dim, min),
+        _panel_scale_forward(axis->panel, axis->dim, max), visual_min, visual_max);
+}
+
+
+
 /*************************************************************************************************/
 /*  Functions                                                                                    */
 /*************************************************************************************************/
@@ -359,6 +411,12 @@ static int _panel_set_domain(DvzPanel* panel, DvzDim dim, double min, double max
     DvzAxis* axis = _panel_axis_slot(panel, dim);
     if (axis == NULL || !isfinite(min) || !isfinite(max) || fabs(max - min) <= AXIS_EPS)
         return -1;
+    // A log axis domain must be positive (Matplotlib ignores non-positive log limits).
+    if (!_panel_scale_domain_valid(panel, dim, min, max))
+    {
+        log_error("a log axis domain needs positive endpoints");
+        return -1;
+    }
     (void)clear_fit;
     if (dim == DVZ_DIM_X)
     {
@@ -597,9 +655,10 @@ DvzResult dvz_axis_set_tick_policy(DvzAxis* axis, const DvzAxisTickPolicy* polic
 {
     if (axis == NULL)
         return DVZ_ERROR;
-    if (!_axis_tick_policy_validate(policy))
+    DvzAxisTickPolicy resolved = {0};
+    if (!_axis_tick_policy_resolve(policy, &resolved))
         return DVZ_ERROR;
-    axis->tick_policy = policy != NULL ? *policy : _axis_default_tick_policy();
+    axis->tick_policy = resolved;
     axis->tick_lstep = 0.0;
     _axis_mark_dirty(axis);
     return DVZ_OK;

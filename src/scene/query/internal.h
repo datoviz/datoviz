@@ -175,6 +175,10 @@ struct DvzSceneQueryScratch
     uint32_t* query_path_flags;
     float* query_path_distance;
     uint32_t* query_indices;
+    /* Scaled position copies of a nonlinear-axis attachment (log/symlog), uploaded instead of
+     * the retained positions so the query draws the same geometry as the render. */
+    float* query_scaled[4];
+    uint32_t query_scaled_count;
 };
 
 
@@ -333,6 +337,16 @@ bool _dvz_scene_query_decode_target_id(
     DvzSceneTargetKind target, DvzQueryResult* out_result);
 
 void _scene_query_scratch_destroy(DvzSceneQueryScratch* plan);
+
+bool _scene_query_attach_scaled(const DvzPanel* panel, const DvzVisual* visual);
+
+const void* _scene_query_scaled_positions(
+    const DvzPanel* panel, const DvzVisual* visual, DvzSceneQueryScratch* scratch,
+    const void* rows, uint64_t count, uint32_t item_size);
+
+bool _scene_query_scale_inplace(
+    const DvzPanel* panel, const DvzVisual* visual, float* rows, uint64_t count,
+    uint32_t components);
 
 bool _dvz_scene_query_alloc(
     const char* label, void** out_ptr, uint64_t count, uint64_t item_size);

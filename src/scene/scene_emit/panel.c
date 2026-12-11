@@ -42,6 +42,7 @@
 #include "registry/registry.h"
 #include "render_contract/render_contract.h"
 #include "scene_emit/internal.h"
+#include "scene_emit/scale_stage.h"
 #include "scene_emit/panel_render_plan.h"
 #include "scene_emit/scene_emit.h"
 #include "scene_emit/visual_lowering.h"
@@ -731,6 +732,16 @@ static bool _scene_append_visual_to_render_pass(
         metadata.scene_occluded = false;
         metadata.volume_occluded = false;
     }
+    DvzScaleStageDraw scaled =
+        _scene_scale_stage_apply_meta(figure, panel, attach, visual, visual_index, &metadata);
+    if (scaled == DVZ_SCALE_STAGE_DRAW_FAILED)
+    {
+        _scene_emit_graph_report(report, "visual %s has no scaled geometry", visual_id);
+        return false;
+    }
+    // A visual that cannot draw on this panel's nonlinear axes is not drawn there.
+    if (scaled == DVZ_SCALE_STAGE_DRAW_SKIP)
+        return true;
     metadata.clip_rect = _scene_visual_clip_rect(panel, visual, attach);
     metadata.viewport_rect = _scene_visual_viewport_rect(panel, visual, attach);
     metadata.source_attach_serial = attach->attach_serial;

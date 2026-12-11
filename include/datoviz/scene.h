@@ -1608,6 +1608,83 @@ DVZ_EXPORT bool
 dvz_panel_visible_domain(DvzPanel* panel, DvzDim dim, double* out_min, double* out_max);
 
 
+
+/**
+ * Return the default axis scale descriptor.
+ *
+ * Linear, base 10, symlog linthresh 2 and linscale 1, log nonpositive values clipped.
+ *
+ * @return axis scale descriptor
+ */
+DVZ_EXPORT DvzAxisScaleDesc dvz_axis_scale_desc(void);
+
+
+/**
+ * Set the scale of one 2D panel dimension.
+ *
+ * The scale `f` maps DATA values to scaled values before the affine panel view: DATA -> f ->
+ * affine view -> pan/zoom -> clip. Domains, visible domains, tick values and retained positions
+ * stay in DATA units; pan and zoom act on scaled values, so zooming a log axis is
+ * multiplicative. A log axis uses `f(x) = log10(x)` for every base; `nonpositive` decides
+ * whether `x <= 0` becomes `-1000 * log10(base)` (clip) or NaN (mask). Symlog follows
+ * Matplotlib's `SymmetricalLogTransform`. Positions of DATA attachments are transformed on the
+ * CPU in float64, per attachment, and the retained source stays unchanged.
+ *
+ * The scale applies to the panel and to every panel whose controller is linked to it with a
+ * pan, zoom or matching extent component. A stored log domain with a non-positive endpoint
+ * resolves to [1, 10] until a positive domain is set. Invalid input returns DVZ_ERROR and leaves
+ * every panel unchanged.
+ *
+ * @param panel the panel
+ * @param dim DVZ_DIM_X or DVZ_DIM_Y
+ * @param desc scale descriptor, or NULL for linear
+ * @return DVZ_OK on success, DVZ_ERROR otherwise
+ */
+DVZ_EXPORT DvzResult dvz_panel_set_scale(DvzPanel* panel, DvzDim dim, const DvzAxisScaleDesc* desc);
+
+
+/**
+ * Return the scale of one 2D panel dimension.
+ *
+ * @param panel the panel
+ * @param dim DVZ_DIM_X or DVZ_DIM_Y
+ * @param out output scale descriptor
+ * @return whether the descriptor was written
+ */
+DVZ_EXPORT bool dvz_panel_scale(const DvzPanel* panel, DvzDim dim, DvzAxisScaleDesc* out);
+
+
+/**
+ * Map DATA values to scaled values with one axis scale, in float64.
+ *
+ * This is the function the panel applies to positions, domains, ticks and queries. Log scales
+ * return log10 values. `values` and `out` may alias.
+ *
+ * @param desc axis scale descriptor
+ * @param count number of values
+ * @param values input DATA values
+ * @param out output scaled values
+ * @return DVZ_OK on success, DVZ_ERROR on an invalid descriptor or NULL arrays
+ */
+DVZ_EXPORT DvzResult dvz_axis_scale_forward(
+    const DvzAxisScaleDesc* desc, uint64_t count, const double* values, double* out);
+
+
+/**
+ * Map scaled values back to DATA values with one axis scale, in float64.
+ *
+ * `values` and `out` may alias.
+ *
+ * @param desc axis scale descriptor
+ * @param count number of values
+ * @param values input scaled values
+ * @param out output DATA values
+ * @return DVZ_OK on success, DVZ_ERROR on an invalid descriptor or NULL arrays
+ */
+DVZ_EXPORT DvzResult dvz_axis_scale_inverse(
+    const DvzAxisScaleDesc* desc, uint64_t count, const double* values, double* out);
+
+
 /**
  * Return a panel-owned axis, creating its geometry visual on first use.
  *

@@ -67,6 +67,19 @@ bool _scene_image_visual_pipeline_desc(
     out->attr_count = 2;
     _scene_visual_pipeline_attr(out, 0, 0, 0, DVZ_FORMAT_R32G32B32_SFLOAT, 3 * sizeof(float));
     _scene_visual_pipeline_attr(out, 1, 1, 1, DVZ_FORMAT_R32G32_SFLOAT, 2 * sizeof(float));
+    if (visual->image_scaled)
+    {
+        // Inverse-sampling rows: four vec4 per vertex (x warp, y warp, DATA rect, UV rect).
+        out->vertex_buffer_count = 3;
+        out->binding_count = 3;
+        out->attr_count = 6;
+        for (uint32_t i = 0; i < 4; i++)
+        {
+            _scene_visual_pipeline_attr(
+                out, 2 + i, 2, 2 + i, DVZ_FORMAT_R32G32B32A32_SFLOAT, 16 * sizeof(float));
+            out->offsets[2 + i] = i * 4 * sizeof(float);
+        }
+    }
     out->needs_common_layout = caps.uses_common_set;
     out->needs_image_layout = caps.uses_image_set;
     return visual->kind == DVZ_SCENE_VISUAL_DESC_IMAGE;

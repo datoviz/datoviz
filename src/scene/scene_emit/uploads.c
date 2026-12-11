@@ -26,6 +26,7 @@
 #include "domain/polygon_internal.h"
 #include "registry/registry.h"
 #include "scene_emit/internal.h"
+#include "scene_emit/scale_stage.h"
 #include "scene_emit/scene_emit.h"
 #include "visuals/bounds_internal.h"
 #include "_visual_pipeline_internal.h"
@@ -185,6 +186,12 @@ bool _scene_emit_visual_uploads(
                 if (bank != NULL || clipped)
                     return false;
                 continue;
+            }
+            // Scaled geometry of a nonlinear-axis attachment, built from the current source.
+            if (!_scene_scale_stage_emit(figure, plan, panel, &panel->visuals[vi], visual, vidx))
+            {
+                (void)dvz_diagnostic_report_add(report, "scaled geometry emission failed");
+                return false;
             }
             if (finished_visual)
                 continue;

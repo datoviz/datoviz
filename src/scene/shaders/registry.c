@@ -239,6 +239,8 @@ const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bool frag
         return fragment ? "image_frag" : "image_vert";
     case DVZ_SCENE_BUILTIN_SHADER_IMAGE_PIXEL:
         return fragment ? "image_frag" : "image_pixel_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_IMAGE_SCALED:
+        return fragment ? "image_scaled_frag" : "image_scaled_vert";
     case DVZ_SCENE_BUILTIN_SHADER_LABELS_SINT:
         return fragment ? "labels_sint_frag" : "image_vert";
     case DVZ_SCENE_BUILTIN_SHADER_LABELS_UINT:
@@ -856,6 +858,7 @@ bool _scene_builtin_shader_alpha_coverage_contract(DvzSceneBuiltinShader shader)
     case DVZ_SCENE_BUILTIN_SHADER_MESH_TEXTURED:
     case DVZ_SCENE_BUILTIN_SHADER_IMAGE:
     case DVZ_SCENE_BUILTIN_SHADER_IMAGE_PIXEL:
+    case DVZ_SCENE_BUILTIN_SHADER_IMAGE_SCALED:
     case DVZ_SCENE_BUILTIN_SHADER_LABELS_SINT:
     case DVZ_SCENE_BUILTIN_SHADER_LABELS_UINT:
     case DVZ_SCENE_BUILTIN_SHADER_GLYPH:

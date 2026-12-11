@@ -462,6 +462,7 @@ static uint64_t _dash_cache_key(
 {
     uint64_t h = UINT64_C(1469598103934665603);
     h = _dash_hash_u64(h, content_stamp);
+    h = _dash_hash_u64(h, meta->scale_stamp);
     h = _dash_hash_u64(h, segments);
     h = _dash_hash_bytes(h, view, sizeof(*view));
     h = _dash_hash_bytes(h, &period, sizeof(period));
@@ -507,20 +508,6 @@ bool _scene_path_dash_plan_attach(
     if (path->dash.count == 0)
         return true;
     const DvzPathGpuCache* cache = &path->gpu;
-    uint64_t segments = cache->vertex_count / 4;
-    if (segments == 0)
-        return true;
-
-    // Every storage binding must fit the portable limit; refuse explicitly rather than draw
-    // solid or wrong dashes.
-    if (12 * 4 * segments > DVZ_PATH_DASH_MAX_BINDING_BYTES || segments > UINT32_MAX)
-    {
-        log_error(
-            "dashed path: %" PRIu64 " segments exceed the dash scan storage limit of %" PRIu64
-            " bytes per binding",
-            segments, DVZ_PATH_DASH_MAX_BINDING_BYTES);
-        return false;
-    }
 
     // A new bundle content gets a scene-unique stamp.
     if (path->dash_content_serial != cache->content_serial || path->dash_content_stamp == 0)
@@ -602,6 +589,23 @@ bool _scene_path_dash_plan_attach(
             first->path_flags_id[0] == '\0')
         {
             log_error("dashed path: the draw has no stroked bundle to scan");
+            return false;
+        }
+
+        // A nonlinear-axis attachment scans the bundle of its scaled geometry variant, whose
+        // segment count and content stamp are its own; others scan the source bundle.
+        uint64_t segments =
+            first->scale_signature != 0 ? first->vertex_count / 4 : cache->vertex_count / 4;
+        if (segments == 0)
+            continue;
+        // Every storage binding must fit the portable limit; refuse explicitly rather than draw
+        // solid or wrong dashes.
+        if (12 * 4 * segments > DVZ_PATH_DASH_MAX_BINDING_BYTES || segments > UINT32_MAX)
+        {
+            log_error(
+                "dashed path: %" PRIu64 " segments exceed the dash scan storage limit of %" PRIu64
+                " bytes per binding",
+                segments, DVZ_PATH_DASH_MAX_BINDING_BYTES);
             return false;
         }
 

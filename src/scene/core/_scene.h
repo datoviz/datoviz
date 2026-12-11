@@ -106,6 +106,8 @@
 #define DVZ_SCENE_MAX_AXIS_TICKS 64
 #define DVZ_SCENE_MAX_AXIS_TEXTS (DVZ_SCENE_MAX_AXIS_TICKS + 2)
 #define DVZ_SCENE_MAX_AXIS_MINOR_TICKS 8
+// Minor ticks of a log axis: up to 8 per decade over fewer than ten decades, plus margins.
+#define DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS 128
 #define DVZ_SCENE_MAX_REQUEST_FRAME_SUBSCRIPTIONS 16
 #define DVZ_SCENE_MAX_CONTROLLERS 128
 #define DVZ_SCENE_MAX_CONTROLLER_LINKS 128
@@ -411,8 +413,10 @@ bool _scene_runtime_emitter_reset(DvzScene* scene);
 struct DvzPanelView2DResolved
 {
     float view_extent[4];
-    double data_x[2];
-    double data_y[2];
+    /* Resolved domain endpoints in SCALED space (equal to DATA on a linear axis); the affine
+     * data_to_view maps scaled values to VIEW. */
+    double scaled_x[2];
+    double scaled_y[2];
     mat4 data_to_view;
 };
 
@@ -2169,6 +2173,8 @@ struct DvzVisual
     mat4                   local_transform;
     bool                   has_local_transform;
     uint64_t               local_transform_version;
+    /* Scaled geometry variants drawn by attachments on nonlinear axes (owned, may be NULL). */
+    struct DvzScaleStage*  scale_stage;
     bool                   has_item_range;
     uint32_t               item_range_first;
     uint32_t               item_range_count;
@@ -2300,6 +2306,10 @@ struct DvzAxis
     double explicit_ticks[DVZ_SCENE_MAX_AXIS_TICKS];
     char explicit_tick_labels[DVZ_SCENE_MAX_AXIS_TICKS][DVZ_SCENE_LABEL_SIZE];
     double ticks[DVZ_SCENE_MAX_AXIS_TICKS];
+    /* Minor tick values of a nonlinear (log) axis, computed with the majors; linear axes
+     * subdivide major intervals instead (minor_per_interval). */
+    uint32_t minor_tick_count;
+    double minor_ticks[DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS];
     /* Guide path visuals: marks (spine and ticks of the first dash group), grid, and the mark
      * groups whose dash differs, created on demand (see _axis_mark_groups()). */
     DvzVisual* visual;
@@ -2436,6 +2446,8 @@ struct DvzPanel
     bool bounds_visible;
     DvzTurntable* turntable; /* optional turntable camera controller (owned) */
     DvzAxis axes[2];
+    /* Per-axis X/Y scales (zero-initialized = linear); see core/axis_scale.c. */
+    DvzAxisScaleDesc axis_scales[2];
     DvzInteractionPolicy* interaction;
     DvzItemInteraction* item_interaction;
     DvzHoverState hover;

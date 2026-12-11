@@ -106,6 +106,17 @@ typedef const char* (*DvzVisualFamilyAttrStorageNameFn)(const char* attr_name);
 typedef bool (*DvzVisualFamilyQueryTargetCountFn)(
     const DvzVisual* visual, DvzSceneTargetKind target, uint32_t* out_count);
 
+// Scaled geometry of nonlinear 2D axes; see scene_emit/scale_build.h.
+typedef struct DvzScaledBuild DvzScaledBuild;
+typedef bool (*DvzVisualFamilyScaledSupportedFn)(
+    const DvzVisual* visual, const DvzVisualLowering* lowering);
+typedef uint64_t (*DvzVisualFamilyScaledStampFn)(
+    const DvzFigure* figure, const DvzVisual* visual, const DvzVisualLowering* lowering,
+    uint64_t stamp);
+typedef bool (*DvzVisualFamilyScaledBuildFn)(
+    DvzVisual* visual, const DvzVisualLowering* lowering, DvzScaledBuild* build);
+typedef void (*DvzVisualFamilyScaledFreeFn)(void* family_data);
+
 struct DvzVisualFamilyOps
 {
     DvzVisualType type;
@@ -151,6 +162,13 @@ struct DvzVisualFamilyOps
     DvzVisualFamilyBeforeRangeFn before_attr_range_set;
     DvzVisualFamilyAttrStorageNameFn attr_storage_name;
     DvzVisualFamilyQueryTargetCountFn query_target_count;
+    // Scaled geometry on panels with a log or symlog axis. A NULL builder means the family is
+    // not drawn there; `scaled_supported` refines the current lowering, `scaled_stamp` folds
+    // family inputs of the build into the variant stamp, `scaled_free` releases the family slot.
+    DvzVisualFamilyScaledSupportedFn scaled_supported;
+    DvzVisualFamilyScaledStampFn scaled_stamp;
+    DvzVisualFamilyScaledBuildFn scaled_build;
+    DvzVisualFamilyScaledFreeFn scaled_free;
     bool upload_position_topology;
     bool upload_material_params;
     bool skip_visual_uploads;

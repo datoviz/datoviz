@@ -521,6 +521,28 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
     DvzPathGpuCache* cache = visual->type == DVZ_VISUAL_TYPE_VECTOR
                                  ? &_visual_family_state(visual)->vector.path_gpu
                                  : &_visual_family_state(visual)->path.gpu;
+    return _path_stroke_cache_build(visual, cache, NULL);
+}
+
+
+
+/**
+ * Build one path-stroke bundle into a given cache from given vec3 positions.
+ *
+ * The retained visual supplies colors, widths, subpaths and gaps; `position` replaces the
+ * retained positions when not NULL (the per-attachment scaled geometry of nonlinear axes) and
+ * must hold one vec3 per retained point. Non-finite positions break finite runs exactly like
+ * non-finite retained positions.
+ *
+ * @param visual the path or curved vector visual
+ * @param cache the destination bundle cache
+ * @param position optional replacement positions, or NULL for the retained ones
+ * @return whether the cache is ready for upload
+ */
+bool _path_stroke_cache_build(DvzVisual* visual, DvzPathGpuCache* cache, const float* position)
+{
+    ANN(visual);
+    ANN(cache);
     uint64_t point_count = 0;
     uint64_t vertex_count = 0;
     uint64_t index_count = 0;
@@ -559,7 +581,8 @@ bool _path_stroke_cache_rebuild(DvzVisual* visual)
         return false;
     }
 
-    const float* position = (const float*)visual->attrs[_attr_index(visual, "position")].data;
+    if (position == NULL)
+        position = (const float*)visual->attrs[_attr_index(visual, "position")].data;
     const DvzColor* color = (const DvzColor*)visual->attrs[_attr_index(visual, "color")].data;
     const float* line_width = (const float*)visual->attrs[_attr_index(visual, "line_width")].data;
 

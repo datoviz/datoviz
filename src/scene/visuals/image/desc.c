@@ -62,6 +62,18 @@ bool _scene_image_visual_desc_from_metadata(
     if (out->image_color_role == DVZ_COLOR_ROLE_NONE)
         out->image_color_role = meta->image_color_role;
     out->vbuf_ids[out->vbuf_count++] = uv_id;
+    out->image_scaled = meta->image_scaled;
+    if (meta->image_scaled)
+    {
+        uint64_t warp_id = _scene_visual_desc_resource(emitter, meta->image_warp_id);
+        if (warp_id == 0 || meta->image_pixel_space)
+        {
+            if (error != NULL)
+                *error = "typed image metadata missing image_warp resource";
+            return false;
+        }
+        out->vbuf_ids[out->vbuf_count++] = warp_id;
+    }
     out->image_texture_id = tex_id;
     uint64_t pos_buf = out->vbuf_ids[0];
     out->topology = _scene_visual_desc_resource_topology(emitter, pos_buf);

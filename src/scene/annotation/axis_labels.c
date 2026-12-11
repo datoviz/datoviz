@@ -17,6 +17,8 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "_alloc.h"
@@ -25,6 +27,7 @@
 #include "_scene.h"
 #include "axis_internal.h"
 #include "axis_labels_internal.h"
+#include "core/axis_scale_internal.h"
 #include "core/units_internal.h"
 
 
@@ -126,6 +129,66 @@ static bool _axis_numeric_offset(
 }
 
 
+/**
+ * Format a decade label like Matplotlib's LogFormatterSciNotation, in Unicode (U-05).
+ *
+ * The base is written with `%d` when integral, then the exponent `round(log_base|value|)` in
+ * superscript digits with U+207B as its minus: `10⁻³`, `10⁰`, `2⁵`, `-10²`. This matches
+ * `gsp.protocol.ticks.log_tick_label`, so imported and regenerated labels look the same.
+ *
+ * @param value tick value (non-zero)
+ * @param base log base
+ * @param out output buffer
+ * @param out_size output buffer size
+ */
+void _axis_format_log_label(double value, double base, char* out, uint32_t out_size)
+{
+    ANN(out);
+    if (out_size == 0)
+        return;
+    static const char* const superscripts[10] = {
+        "⁰", "¹", "²", "³", "⁴",
+        "⁵", "⁶", "⁷", "⁸", "⁹",
+    };
+    double magnitude = fabs(value);
+    double exponent_f = base == 10.0  ? log10(magnitude)
+                        : base == 2.0 ? log2(magnitude)
+                                      : log(magnitude) / log(base);
+    if (!isfinite(exponent_f))
+    {
+        _axis_format_numeric_tick(value, 0.0, out, out_size);
+        return;
+    }
+    long long exponent = llround(exponent_f);
+    char base_text[32] = {0};
+    if (base == floor(base) && fabs(base) < 1e15)
+        (void)snprintf(base_text, sizeof(base_text), "%lld", (long long)base);
+    else
+    {
+        // Shortest round-trip text, like Python's str(float).
+        for (int precision = 1; precision <= 17; precision++)
+        {
+            (void)snprintf(base_text, sizeof(base_text), "%.*g", precision, base);
+            if (strtod(base_text, NULL) == base)
+                break;
+        }
+    }
+    char digits[32] = {0};
+    (void)snprintf(digits, sizeof(digits), "%lld", exponent < 0 ? -exponent : exponent);
+    // Sign, base (at most 31 bytes), U+207B and at most 20 three-byte digits fit in 128 bytes.
+    char text[128] = {0};
+    if (value < 0.0)
+        strcat(text, "-");
+    strcat(text, base_text);
+    if (exponent < 0)
+        strcat(text, "\u207b");
+    for (const char* d = digits; *d >= '0' && *d <= '9'; d++)
+        strcat(text, superscripts[*d - '0']);
+    dvz_strlcpy(out, text, out_size);
+}
+
+
+
 static void _axis_format_tick_label(
     const DvzAxis* axis, double value, double visible_min, double visible_max, char* out,
     uint32_t out_size)
@@ -151,6 +214,19 @@ static void _axis_format_tick_label(
         };
         if (_scene_units_format(axis->units, value, &context, out, out_size))
             return;
+    }
+    const DvzAxisScaleDesc* scale =
+        axis->panel != NULL ? _panel_axis_scale(axis->panel, axis->dim) : NULL;
+    if (scale != NULL && value != 0.0 && isfinite(value))
+    {
+        // Log majors are decades; symlog majors are 0 and signed decades (simple linear-range
+        // ticks fall back to numbers).
+        double e = log(fabs(value)) / log(scale->base);
+        if (scale->kind == DVZ_AXIS_SCALE_LOG || fabs(e - round(e)) < 1e-9)
+        {
+            _axis_format_log_label(value, scale->base, out, out_size);
+            return;
+        }
     }
     _axis_format_numeric_tick(value, axis->tick_lstep, out, out_size);
 }
@@ -209,6 +285,9 @@ static bool _axis_label_plan_numeric_offset(
     ANN(axis);
     ANN(ticks);
     ANN(out);
+    // Log ticks span decades: an additive offset label never applies.
+    if (axis->panel != NULL && _panel_axis_scale(axis->panel, axis->dim) != NULL)
+        return false;
     double offset = 0.0;
     if (!_axis_numeric_offset(ticks, tick_count, visible_min, visible_max, &offset))
         return false;
