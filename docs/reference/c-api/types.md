@@ -254,6 +254,9 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzGrid`](scene.md#type-dvzgrid) | typedef | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzGridAlign`](scene.md#type-dvzgridalign) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzGridCell`](scene.md#type-dvzgridcell) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzGridPaintDesc`](scene.md#type-dvzgridpaintdesc) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzGridPaintMode`](scene.md#type-dvzgridpaintmode) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzGridPaintState`](scene.md#type-dvzgridpaintstate) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzGridSizeMode`](scene.md#type-dvzgridsizemode) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzGui`](app.md#type-dvzgui) | typedef | App, Window, And I/O API | `include/datoviz/gui.h` |
 | [`DvzGuiCallback`](app.md#type-dvzguicallback) | typedef | App, Window, And I/O API | `include/datoviz/gui.h` |
@@ -357,6 +360,7 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzMaterialDesc`](visuals.md#type-dvzmaterialdesc) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
 | [`DvzMaterialModel`](visuals.md#type-dvzmaterialmodel) | enum | Visuals And Composites API | `include/datoviz/scene/enums.h` |
 | [`DvzMsaaDesc`](techniques.md#type-dvzmsaadesc) | record | Rendering Techniques API | `include/datoviz/scene/types.h` |
+| [`DvzMsaaScope`](techniques.md#type-dvzmsaascope) | enum | Rendering Techniques API | `include/datoviz/scene/enums.h` |
 | [`DvzOrientationGizmo`](scene.md#type-dvzorientationgizmo) | typedef | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzOrientationGizmoDesc`](scene.md#type-dvzorientationgizmodesc) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzOverlay`](scene.md#type-dvzoverlay) | typedef | Scene API | `include/datoviz/scene/types.h` |
