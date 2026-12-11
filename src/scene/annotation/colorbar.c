@@ -24,6 +24,7 @@
 #include "_compat.h"
 #include "_log.h"
 #include "_scene.h"
+#include "annotation/axis_internal.h"
 #include "annotation/text_internal.h"
 #include "annotation/text_visual_bridge.h"
 #include "colormap_internal.h"
@@ -1290,16 +1291,30 @@ static void _colorbar_ramp_rect(
     plot_x -= panel_x;
     plot_y -= panel_y;
 
-    if (_colorbar_vertical(colorbar))
+    // An attached ramp starts outside the axis guide on its side (primary, twin or secondary),
+    // like the panel title: the panel reserves both bands, so the guide keeps its own.
+    const DvzPanel* panel = colorbar->panel;
+    const float scale =
+        _scene_scale_or_one(panel->figure != NULL ? panel->figure->user_scale : 1.0f);
+    const bool vertical = _colorbar_vertical(colorbar);
+    const DvzAxisSide side =
+        vertical ? (colorbar->anchor == DVZ_SCENE_ANCHOR_PANEL_LEFT ? DVZ_AXIS_SIDE_LEFT :
+                                                                       DVZ_AXIS_SIDE_RIGHT) :
+                   (colorbar->anchor == DVZ_SCENE_ANCHOR_PANEL_TOP ? DVZ_AXIS_SIDE_TOP :
+                                                                      DVZ_AXIS_SIDE_BOTTOM);
+    const float gap =
+        colorbar->plot_gap_px + _axis_side_band_px(_scene_panel_axis_on_side(panel, side)) * scale;
+
+    if (vertical)
     {
         if (colorbar->anchor == DVZ_SCENE_ANCHOR_PANEL_LEFT)
         {
-            out[2] = plot_x - colorbar->plot_gap_px;
+            out[2] = plot_x - gap;
             out[0] = out[2] - colorbar->ramp_width_px;
         }
         else
         {
-            out[0] = plot_x + plot_width + colorbar->plot_gap_px;
+            out[0] = plot_x + plot_width + gap;
             out[2] = out[0] + colorbar->ramp_width_px;
         }
         out[1] = plot_y + colorbar->edge_offset_px;
@@ -1311,12 +1326,12 @@ static void _colorbar_ramp_rect(
         out[2] = plot_x + plot_width - colorbar->edge_offset_px;
         if (colorbar->anchor == DVZ_SCENE_ANCHOR_PANEL_TOP)
         {
-            out[3] = plot_y - colorbar->plot_gap_px;
+            out[3] = plot_y - gap;
             out[1] = out[3] - colorbar->ramp_width_px;
         }
         else
         {
-            out[1] = plot_y + plot_height + colorbar->plot_gap_px;
+            out[1] = plot_y + plot_height + gap;
             out[3] = out[1] + colorbar->ramp_width_px;
         }
     }

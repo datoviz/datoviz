@@ -608,6 +608,109 @@ static uint32_t _ax2_text_items(
 }
 
 
+/* Panel-pixel extent of an attached colorbar ramp on a 640x480 figure. */
+static bool _ax2_ramp_extent(const DvzColorbar* colorbar, float* x0, float* y0, float* x1, float* y1)
+{
+    if (colorbar == NULL || colorbar->ramp_visual == NULL || !colorbar->ramp_visual->visible)
+        return false;
+    DvzVisualDataView pos = {0};
+    if (dvz_visual_data(colorbar->ramp_visual, "position", &pos) != 0 || pos.item_count == 0)
+        return false;
+    const float* p = (const float*)pos.data;
+    *x0 = *y0 = INFINITY;
+    *x1 = *y1 = -INFINITY;
+    for (uint32_t i = 0; i < pos.item_count; i++)
+    {
+        // Clip space to figure pixels, y down.
+        const float x = 0.5f * (p[3 * i + 0] + 1.0f) * 640.0f;
+        const float y = 0.5f * (1.0f - p[3 * i + 1]) * 480.0f;
+        *x0 = fminf(*x0, x);
+        *x1 = fmaxf(*x1, x);
+        *y0 = fminf(*y0, y);
+        *y1 = fmaxf(*y1, y);
+    }
+    return true;
+}
+
+
+/* An attached colorbar sits outside the axis guide on its side: tick marks and labels of a twin,
+ * secondary or primary guide never lie under the ramp. */
+static int test_axes2_colorbar_side_band(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const DvzSceneAnchor anchors[4] = {
+        DVZ_SCENE_ANCHOR_PANEL_RIGHT, DVZ_SCENE_ANCHOR_PANEL_TOP, DVZ_SCENE_ANCHOR_PANEL_LEFT,
+        DVZ_SCENE_ANCHOR_PANEL_BOTTOM};
+    const DvzAxisSide sides[4] = {
+        DVZ_AXIS_SIDE_RIGHT, DVZ_AXIS_SIDE_TOP, DVZ_AXIS_SIDE_LEFT, DVZ_AXIS_SIDE_BOTTOM};
+    uint32_t cleared = 0;
+    for (uint32_t c = 0; c < 4; c++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+        DvzPanel* panel = _ax2_axes_panel(figure, NULL);
+        AT(panel != NULL);
+        // Right: a Y twin with wide labels; top: an X twin; left and bottom: the primaries.
+        if (c == 0)
+        {
+            AT(_ax2_twin(panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT) != NULL);
+            AT(dvz_panel_set_domain_at(panel, DVZ_DIM_Y, 1, 1000000.0, 1000010.0) == DVZ_OK);
+        }
+        else if (c == 1)
+        {
+            AT(_ax2_twin(panel, DVZ_DIM_X, DVZ_AXIS_SIDE_TOP) != NULL);
+            AT(dvz_panel_set_domain_at(panel, DVZ_DIM_X, 1, 0.0, 1000.0) == DVZ_OK);
+        }
+        DvzScale* scale = dvz_scale(scene, NULL);
+        AT(scale != NULL);
+        dvz_scale_set_domain(scale, 0.0, 1.0);
+        DvzColorbarDesc desc = dvz_colorbar_desc();
+        desc.orientation = (c % 2) == 1 ? DVZ_COLORBAR_ORIENTATION_HORIZONTAL :
+                                          DVZ_COLORBAR_ORIENTATION_VERTICAL;
+        desc.anchor = anchors[c];
+        DvzColorbar* colorbar = dvz_colorbar(panel, scale, &desc);
+        AT(colorbar != NULL && colorbar->placement_mode == DVZ_COLORBAR_PLACEMENT_ATTACHED);
+        for (uint32_t k = 0; k < 3; k++)
+        {
+            _ax2_layout(figure);
+            _scene_prepare_colorbar_visuals(figure, NULL);
+        }
+        const DvzAxis* axis = _scene_panel_axis_on_side(panel, sides[c]);
+        AT(axis != NULL);
+        const float band = _axis_side_band_px(axis);
+        DvzRect plot = {0};
+        AT(dvz_panel_plot_rect_px(panel, &plot));
+        float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        AT(_ax2_ramp_extent(colorbar, &x0, &y0, &x1, &y1));
+        float gap = 0.0f;
+        if (c == 0)
+            gap = x0 - (plot.x + plot.width + band);
+        else if (c == 1)
+            gap = (plot.y - band) - y1;
+        else if (c == 2)
+            gap = (plot.x - band) - x1;
+        else
+            gap = y0 - (plot.y + plot.height + band);
+        log_info(
+            "colorbar side %u: plot (%.1f %.1f %.1f %.1f) band %.1f ramp (%.1f %.1f %.1f %.1f) "
+            "clearance %.1f",
+            c, plot.x, plot.y, plot.width, plot.height, band, x0, y0, x1, y1, gap);
+        // The ramp clears the guide band and stays inside the figure.
+        cleared += gap >= -0.5f;
+        AT(x0 >= -0.5f && y0 >= -0.5f && x1 <= 640.5f && y1 <= 480.5f);
+        // Its tick labels and title anchors stay inside the (full-figure) panel too.
+        AT(colorbar->text_count >= 2);
+        for (uint32_t i = 0; i < colorbar->text_count; i++)
+            AT(colorbar->text_positions[i][0] >= 0.0f && colorbar->text_positions[i][0] <= 640.0f &&
+               colorbar->text_positions[i][1] >= 0.0f && colorbar->text_positions[i][1] <= 480.0f);
+        dvz_scene_destroy(scene);
+    }
+    AT(cleared == 4);
+    return 0;
+}
+
+
 /* dvz_axis_set_side(): sides per dimension, one axis per side, refusals leave the axis as is. */
 static int test_axes2_sides(TstContext* suite, const TstCase* item)
 {
@@ -1966,6 +2069,7 @@ int test_scene_axes_twin(TstSuite* suite)
     TST_CASE(test_axes2_sides);
     TST_CASE(test_axes2_side_layout);
     TST_CASE(test_axes2_twin_labels);
+    TST_CASE(test_axes2_colorbar_side_band);
     TST_CASE(test_axes2_aligned_grid);
     TST_CASE(test_axes2_convert);
     TST_CASE(test_axes2_secondary);
