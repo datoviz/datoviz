@@ -888,7 +888,7 @@ void _axis_update_visual(DvzAxis* axis)
         }
         // Resolved minor ticks are drawn below; otherwise linear axes subdivide.
         if (walk_minors && i + 1 < axis->tick_count &&
-            !axis->minor_ticks_resolved && _axis_domain_scale(axis) == NULL)
+            !axis->minor_ticks_resolved && _axis_tick_scale(axis) == NULL)
         {
             uint32_t minor_count = _axis_minor_count(axis);
             float len =

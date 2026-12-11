@@ -611,6 +611,40 @@ bool _axis_visible_sorted_interval(const DvzAxis* axis, double* out_min, double*
 
 
 /**
+ * Return the scale that picks an axis's tick locator and label format.
+ *
+ * Primary and twin axes use their domain scale. A secondary axis follows Matplotlib's
+ * secondary_axis: 'functionlog' (a base-10 log locator over the converted values) when its parent
+ * domain is LOG and the converted visible range is strictly positive, else 'function' (linear).
+ *
+ * @param axis the axis
+ * @return the tick scale, or NULL for a linear locator
+ */
+const DvzAxisScaleDesc* _axis_tick_scale(const DvzAxis* axis)
+{
+    if (axis == NULL || axis->panel == NULL)
+        return NULL;
+    if (axis->role != DVZ_AXIS_ROLE_SECONDARY)
+        return _axis_domain_scale(axis);
+    const DvzAxisScaleDesc* parent =
+        _panel_axis_scale_at(axis->panel, axis->dim, axis->parent_domain);
+    if (parent == NULL || parent->kind != DVZ_AXIS_SCALE_LOG || axis->secondary_invalid)
+        return NULL;
+    double min = 0.0, max = 0.0;
+    if (!_axis_visible_sorted_interval(axis, &min, &max) || !(min > 0.0))
+        return NULL;
+    static const DvzAxisScaleDesc function_log = {
+        .struct_size = sizeof(DvzAxisScaleDesc),
+        .kind = DVZ_AXIS_SCALE_LOG,
+        .nonpositive = DVZ_AXIS_SCALE_NONPOSITIVE_MASK,
+        .base = 10.0,
+    };
+    return &function_log;
+}
+
+
+
+/**
  * Return log_base(value) like Matplotlib's LogLocator._log_b (exact for bases 10 and 2).
  *
  * @param value positive value
@@ -957,8 +991,7 @@ static void _axis_compute_major_ticks(DvzAxis* axis)
         _axis_compute_datetime_ticks(axis, min, max, target);
         return;
     }
-    const DvzAxisScaleDesc* scale =
-        _axis_domain_scale(axis);
+    const DvzAxisScaleDesc* scale = _axis_tick_scale(axis);
     if (scale != NULL && scale->kind == DVZ_AXIS_SCALE_LOG)
     {
         _axis_compute_log_ticks(axis, min, max, scale->base);
@@ -1249,8 +1282,7 @@ static uint32_t _axis_auto_minor_linear(
 static void _axis_compute_minor_ticks(DvzAxis* axis)
 {
     ANN(axis);
-    const DvzAxisScaleDesc* scale =
-        _axis_domain_scale(axis);
+    const DvzAxisScaleDesc* scale = _axis_tick_scale(axis);
     const bool datetime = axis->datetime_format != NULL && axis->datetime_range_set;
     const bool fixed = axis->explicit_minor_enabled;
     const bool use_auto =

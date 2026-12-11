@@ -1112,6 +1112,121 @@ static uint32_t _ax2_secondary_label_check(DvzPanel* panel, const DvzAxis* sec, 
 }
 
 
+/* Whether a positive value is an integer power of ten. */
+static bool _ax2_is_decade(double v)
+{
+    if (!(v > 0.0))
+        return false;
+    const double e = log10(v);
+    return fabs(e - round(e)) < 1e-9;
+}
+
+
+/* A secondary over a LOG parent uses a log locator (Matplotlib 'functionlog'): 1/x over a log
+ * parent [0.02, 1] gives decade majors 1 and 10 with log minors at their parent positions. A
+ * linear parent keeps linear ticks, a symlog parent stays linear (Matplotlib 'function'), and a
+ * converted range that is not strictly positive falls back to linear. */
+static int test_axes2_secondary_log_parent(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    const DvzAxisConvertDesc recip = _ax2_conv1(DVZ_AXIS_CONVERT_RECIPROCAL, 1.0, 0.0);
+    const DvzAxisScaleDesc lg = _ax2_log();
+    const DvzAxisScaleDesc sym = _ax2_symlog();
+
+    // R1: log parent.
+    DvzFigure* f1 = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* p1 = _ax2_axes_panel(f1, NULL);
+    AT(p1 != NULL && dvz_panel_set_scale(p1, DVZ_DIM_X, &lg) == DVZ_OK);
+    AT(_ax2_view_x(p1, 0.02, 1.0) == 0);
+    DvzAxis* s1 = _ax2_secondary(p1, DVZ_DIM_X, &recip);
+    AT(s1 != NULL);
+    _ax2_layout(f1);
+    const DvzAxisScaleDesc* ts = _axis_tick_scale(s1);
+    AT(ts != NULL && ts->kind == DVZ_AXIS_SCALE_LOG && ts->base == 10.0);
+    uint32_t decades = 0;
+    bool saw_1 = false, saw_10 = false;
+    for (uint32_t i = 0; i < s1->tick_count; i++)
+    {
+        const double t = s1->ticks[i];
+        if (t < 1.0 - 1e-9 || t > 50.0 + 1e-9)
+            continue;
+        AT(_ax2_is_decade(t));
+        decades++;
+        saw_1 = saw_1 || fabs(t - 1.0) < 1e-12;
+        saw_10 = saw_10 || fabs(t - 10.0) < 1e-12;
+    }
+    log_info("axes2 log-parent secondary: %u majors in view, %u minors", decades,
+             s1->minor_tick_count);
+    AT(decades == 2 && saw_1 && saw_10);
+    bool label_1 = false, label_10 = false;
+    for (uint32_t i = 0; i < s1->text_count; i++)
+    {
+        log_info("axes2 log-parent secondary label %u: '%s'", i, s1->text_labels[i]);
+        label_1 = label_1 || strcmp(s1->text_labels[i], "10⁰") == 0;
+        label_10 = label_10 || strcmp(s1->text_labels[i], "10¹") == 0;
+    }
+    // Decade labels, as Matplotlib's LogFormatterSciNotation.
+    AT(label_1 && label_10);
+    // LogLocator minors: k * 10^n, not on a decade.
+    AT(s1->minor_tick_count >= 8);
+    for (uint32_t i = 0; i < s1->minor_tick_count; i++)
+    {
+        const double m = s1->minor_ticks[i];
+        const double d = pow(10.0, floor(log10(m) + 1e-12));
+        AT(fabs(m / d - round(m / d)) < 1e-9 && !_ax2_is_decade(m));
+    }
+    // Majors and minors sit at their parent values 1/t on the log parent.
+    for (uint32_t i = 0; i < s1->tick_count; i++)
+    {
+        double parent = 0.0;
+        AT(dvz_axis_convert_inverse(&recip, 1, &s1->ticks[i], &parent) == DVZ_OK);
+        AT(fabs(parent * s1->ticks[i] - 1.0) < 1e-12);
+    }
+
+    // R1c: linear parent, the same converter keeps linear nice numbers (10, 20, ..., 50).
+    DvzFigure* f2 = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* p2 = _ax2_axes_panel(f2, NULL);
+    AT(p2 != NULL && _ax2_view_x(p2, 0.02, 1.0) == 0);
+    DvzAxis* s2 = _ax2_secondary(p2, DVZ_DIM_X, &recip);
+    AT(s2 != NULL);
+    _ax2_layout(f2);
+    AT(_axis_tick_scale(s2) == NULL);
+    bool saw_20 = false;
+    for (uint32_t i = 0; i < s2->tick_count; i++)
+        saw_20 = saw_20 || fabs(s2->ticks[i] - 20.0) < 1e-9;
+    AT(saw_20);
+    AT(_ax2_secondary_label_check(p2, s2, &recip) >= 4);
+
+    // Symlog parent: linear locator.
+    DvzFigure* f3 = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* p3 = _ax2_axes_panel(f3, NULL);
+    AT(p3 != NULL && dvz_panel_set_scale(p3, DVZ_DIM_X, &sym) == DVZ_OK);
+    AT(_ax2_view_x(p3, 1.0, 10.0) == 0);
+    const DvzAxisConvertDesc twice = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 2.0, 0.0);
+    DvzAxis* s3 = _ax2_secondary(p3, DVZ_DIM_X, &twice);
+    AT(s3 != NULL);
+    _ax2_layout(f3);
+    AT(_axis_tick_scale(s3) == NULL && s3->tick_count >= 3);
+
+    // Log parent, negated values: the converted range is negative, so the locator is linear.
+    DvzFigure* f4 = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* p4 = _ax2_axes_panel(f4, NULL);
+    AT(p4 != NULL && dvz_panel_set_scale(p4, DVZ_DIM_X, &lg) == DVZ_OK);
+    AT(_ax2_view_x(p4, 1.0, 100.0) == 0);
+    const DvzAxisConvertDesc neg = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, -1.0, 0.0);
+    DvzAxis* s4 = _ax2_secondary(p4, DVZ_DIM_X, &neg);
+    AT(s4 != NULL);
+    _ax2_layout(f4);
+    AT(_axis_tick_scale(s4) == NULL && s4->tick_count >= 3);
+    AT(_ax2_secondary_label_check(p4, s4, &neg) >= 3);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
 /* Secondary axes: refusals with the panel unchanged, a guide on the free side, and ticks that are
  * nice numbers of the converted range, drawn where their parent values are. */
 static int test_axes2_secondary(TstContext* suite, const TstCase* item)
@@ -2074,6 +2189,7 @@ int test_scene_axes_twin(TstSuite* suite)
     TST_CASE(test_axes2_convert);
     TST_CASE(test_axes2_secondary);
     TST_CASE(test_axes2_reciprocal_zero);
+    TST_CASE(test_axes2_secondary_log_parent);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
     const char* gpu_names[] = {
         "test_axes2_gpu_two_scales", "test_axes2_gpu_envelope", "test_axes2_gpu_sides",

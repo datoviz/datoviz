@@ -101,6 +101,7 @@ bool _axis_secondary_to_parent(
     const DvzAxis* axis, double value, const DvzAxis** out_parent, double* out_value);
 
 bool _axis_visible_sorted_interval(const DvzAxis* axis, double* out_min, double* out_max);
+const DvzAxisScaleDesc* _axis_tick_scale(const DvzAxis* axis);
 
 void _axis_compute_ticks(DvzAxis* axis);
 void _axis_compute_log_ticks(DvzAxis* axis, double vmin, double vmax, double base);
