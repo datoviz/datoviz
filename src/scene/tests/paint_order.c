@@ -21,6 +21,7 @@
 /*************************************************************************************************/
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -371,6 +372,11 @@ typedef struct
     DvzGpuCtx* ctx;
     DvzDrp2Runtime* runtime;
     uint32_t serial;
+    /* WGSL export mode: emit WebGPU streams with a readback instead of rendering natively. */
+    bool wgsl;
+    const char* export_dir; /* optional output directory for streams and expectations */
+    FILE* manifest;         /* expectation lines, one JSON object per probe */
+    char name[64];          /* current stream name */
 } PoCapture;
 
 bool _dvz_drp2_runtime_vklite_download_buffer(
@@ -401,6 +407,112 @@ static DvzGpuCtx* _po_gpu(TstContext* suite)
 
 
 /**
+ * Emit a figure as a WebGPU (WGSL) DRP2 stream with a final color-target readback.
+ *
+ * The stream is written to the export directory when one is set, for browser replay.
+ *
+ * @param capture capture state in WGSL export mode
+ * @param figure figure to emit
+ * @param legacy whether to select the legacy encoded-value blend pipeline
+ * @return whether emission and serialization succeeded
+ */
+static bool _po_export_wgsl(PoCapture* capture, DvzFigure* figure, bool legacy)
+{
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.supports_color_blending = true;
+    caps.shader_format_wgsl = true;
+    DvzDiagnosticReport report = {0};
+    dvz_diagnostic_report_init(&report);
+    DvzFramePlanEmitConfig config = dvz_frame_plan_emit_config();
+    config.shader_format = DVZ_SCENE_SHADER_FORMAT_WGSL;
+    // Like the browser route: linear content lands in an rgba16float working texture that
+    // presentation encodes to sRGB; legacy output stores encoded values in a UNORM target.
+    config.color_target_format =
+        legacy ? DVZ_FORMAT_R8G8B8A8_UNORM : DVZ_FORMAT_R16G16B16A16_SFLOAT;
+    const uint32_t bpp = legacy ? 4 : 8;
+    config.color_pipeline =
+        legacy ? DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND : DVZ_COLOR_PIPELINE_LINEAR_SRGB;
+    config.target_width = PO_SIZE;
+    config.target_height = PO_SIZE;
+    config.clear_color[0] = config.clear_color[1] = config.clear_color[2] = 0.0f;
+    config.clear_color[3] = 1.0f;
+    DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &config);
+    if (stream == NULL || dvz_diagnostic_report_count(&report) != 0)
+    {
+        for (uint32_t i = 0; i < dvz_diagnostic_report_count(&report); i++)
+            log_warn("paint order WGSL emission: %s", dvz_diagnostic_report_get(&report, i));
+        if (stream != NULL)
+            _test_scene_stream_destroy(stream);
+        return false;
+    }
+    uint64_t target = 0;
+    for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+    {
+        const DvzDrp2Command* command = dvz_drp2_stream_get(stream, i);
+        if (command->type == DVZ_DRP2_COMMAND_BEGIN_RENDER_PASS)
+            target = command->u.begin_render_pass.texture_id;
+    }
+    // Ids far above the emitter's range; the browser runner maps the buffer after submission.
+    const uint64_t base = 900000;
+    bool ok = target != 0 &&
+              dvz_drp2_stream_create_buffer(
+                  stream, base, PO_SIZE * PO_SIZE * bpp,
+                  DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_MAP_READ) &&
+              dvz_drp2_stream_begin_command_encoder(stream, base + 1) &&
+              dvz_drp2_stream_copy_texture_to_buffer(
+                  stream, base + 1, target, base, 0, PO_SIZE, PO_SIZE, PO_SIZE * bpp, PO_SIZE) &&
+              dvz_drp2_stream_finish_command_encoder(stream, base + 1, base + 2) &&
+              dvz_drp2_stream_queue_submit_readback(
+                  stream, base + 2, base + 3, base, 0, PO_SIZE * PO_SIZE * bpp);
+    char* json = ok ? dvz_drp2_stream_json(stream, capture->name) : NULL;
+    ok = ok && json != NULL && strstr(json, "\"format\": \"wgsl\"") != NULL;
+    if (ok && capture->export_dir != NULL)
+    {
+        char path[512];
+        dvz_snprintf(path, sizeof(path), "%s/%s.json", capture->export_dir, capture->name);
+        FILE* file = fopen(path, "wb");
+        ok = file != NULL && fputs(json, file) >= 0;
+        if (file != NULL)
+            fclose(file);
+    }
+    dvz_drp2_stream_json_destroy(json);
+    _test_scene_stream_destroy(stream);
+    return ok;
+}
+
+
+
+/**
+ * Record one browser pixel expectation for the current exported stream.
+ *
+ * @param capture capture state in WGSL export mode
+ * @param legacy legacy pipeline selection
+ * @param y pixel row
+ * @param expected expected working value
+ * @param reject optional working value the pixel must not match
+ * @param label probe label
+ */
+static void _po_expect(
+    PoCapture* capture, bool legacy, uint32_t y, const PoWork* expected, const PoWork* reject,
+    const char* label)
+{
+    if (capture->manifest == NULL)
+        return;
+    fprintf(
+        capture->manifest,
+        "{\"stream\":\"%s\",\"legacy\":%s,\"format\":\"%s\",\"x\":32,\"y\":%u,\"expected\":[%d,%d,%d]",
+        capture->name, legacy ? "true" : "false", legacy ? "rgba8unorm" : "rgba16float", y, _po_byte(legacy, expected, 0),
+        _po_byte(legacy, expected, 1), _po_byte(legacy, expected, 2));
+    if (reject != NULL)
+        fprintf(
+            capture->manifest, ",\"reject\":[%d,%d,%d]", _po_byte(legacy, reject, 0),
+            _po_byte(legacy, reject, 1), _po_byte(legacy, reject, 2));
+    fprintf(capture->manifest, ",\"tolerance\":%d,\"label\":\"%s\"}\n", PO_TOL, label);
+}
+
+
+
+/**
  * Render a figure through the full scene stream and read back its final color target.
  *
  * The runtime is created per capture so legacy and linear pipelines never share pipelines.
@@ -413,6 +525,8 @@ static DvzGpuCtx* _po_gpu(TstContext* suite)
  */
 static bool _po_capture(PoCapture* capture, DvzFigure* figure, bool legacy, uint8_t* pixels)
 {
+    if (capture->wgsl)
+        return _po_export_wgsl(capture, figure, legacy);
     DvzCapabilitySnapshot caps = dvz_capability_snapshot();
     caps.supports_color_blending = true;
     DvzDiagnosticReport report = {0};
@@ -1302,6 +1416,103 @@ static int test_paint_order_queries_unchanged(TstContext* suite, const TstCase* 
 /*  Registration                                                                                 */
 /*************************************************************************************************/
 
+/* The WGSL export reuses the scene builders above, which share the vklite guard. */
+#if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
+/**
+ * Emit SOURCE scenes and a PHASED control as WebGPU streams with browser pixel expectations.
+ *
+ * The CPU case checks that WGSL emission accepts the SOURCE order. When the environment variable
+ * DVZ_PAINT_ORDER_WGSL_DIR names a directory, it also writes each stream and an
+ * expectations.jsonl file there for tools/webgpu_paint_order_check.mjs to replay in a browser.
+ *
+ * @param suite active test context
+ * @param item active test case
+ * @return zero on success
+ */
+static int test_paint_order_wgsl_streams(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    PoCapture capture = {.wgsl = true, .export_dir = getenv("DVZ_PAINT_ORDER_WGSL_DIR")};
+    if (capture.export_dir != NULL && capture.export_dir[0] == '\0')
+        capture.export_dir = NULL;
+    if (capture.export_dir != NULL)
+    {
+        char path[512];
+        dvz_snprintf(path, sizeof(path), "%s/expectations.jsonl", capture.export_dir);
+        capture.manifest = fopen(path, "wb");
+        AT(capture.manifest != NULL);
+    }
+    const char* modes[2] = {"linear", "legacy"};
+    const DvzColor red = {255, 0, 0, 153};
+    const DvzColor blue = {0, 64, 255, 102};
+    const DvzColor fill = {255, 0, 0, 128};
+    const DvzColor line = {0, 200, 0, 255};
+    for (uint32_t mode = 0; mode < 2; mode++)
+    {
+        const bool legacy = mode == 1;
+        PoWork rb = {0}, br = {0}, line_on_top = {0}, fill_on_top = {0};
+        _po_over(legacy, &rb, red);
+        _po_over(legacy, &rb, blue);
+        _po_over(legacy, &br, blue);
+        _po_over(legacy, &br, red);
+        _po_over(legacy, &line_on_top, fill);
+        _po_over(legacy, &line_on_top, line);
+        _po_over(legacy, &fill_on_top, line);
+        _po_over(legacy, &fill_on_top, fill);
+
+        dvz_snprintf(capture.name, sizeof(capture.name), "po_red_blue_%s", modes[mode]);
+        AT(_po_two_translucent(&capture, true, legacy, NULL));
+        _po_expect(&capture, legacy, 32, &rb, &br, "SOURCE red then blue");
+        dvz_snprintf(capture.name, sizeof(capture.name), "po_blue_red_%s", modes[mode]);
+        AT(_po_two_translucent(&capture, false, legacy, NULL));
+        _po_expect(&capture, legacy, 32, &br, &rb, "SOURCE blue then red");
+
+        dvz_snprintf(capture.name, sizeof(capture.name), "po_fill_line_%s", modes[mode]);
+        AT(_po_opaque_translucent(&capture, DVZ_PANEL_PAINT_ORDER_SOURCE, true, legacy, NULL));
+        _po_expect(&capture, legacy, 33, &line_on_top, &fill_on_top, "SOURCE fill then opaque line");
+        dvz_snprintf(capture.name, sizeof(capture.name), "po_line_fill_%s", modes[mode]);
+        AT(_po_opaque_translucent(&capture, DVZ_PANEL_PAINT_ORDER_SOURCE, false, legacy, NULL));
+        _po_expect(&capture, legacy, 33, &fill_on_top, &line_on_top, "SOURCE opaque line then fill");
+        dvz_snprintf(capture.name, sizeof(capture.name), "po_phased_fill_line_%s", modes[mode]);
+        AT(_po_opaque_translucent(&capture, DVZ_PANEL_PAINT_ORDER_PHASED, true, legacy, NULL));
+        _po_expect(
+            &capture, legacy, 33, &fill_on_top, &line_on_top, "PHASED control fill then line");
+    }
+
+    DvzColor colors[4] = {
+        [PO_TRIANGLES] = {255, 0, 0, 128},
+        [PO_IMAGE] = {0, 0, 255, 255},
+        [PO_MARKER] = {0, 255, 0, 128},
+        [PO_PATH] = {255, 255, 255, 0},
+    };
+    const PoKind orders[2][4] = {
+        {PO_IMAGE, PO_TRIANGLES, PO_MARKER, PO_PATH},
+        {PO_PATH, PO_MARKER, PO_TRIANGLES, PO_IMAGE},
+    };
+    for (uint32_t pass = 0; pass < 2; pass++)
+    {
+        if (pass == 1)
+            colors[PO_PATH] = (DvzColor){255, 255, 255, 255};
+        for (uint32_t o = 0; o < 2; o++)
+        {
+            PoWork expected = {0};
+            for (uint32_t i = 0; i < 4; i++)
+                _po_over(false, &expected, colors[orders[o][i]]);
+            dvz_snprintf(capture.name, sizeof(capture.name), "po_mixed_%u_alpha%u", o,
+                         colors[PO_PATH].a);
+            AT(_po_mixed(&capture, orders[o], colors, NULL));
+            _po_expect(&capture, false, 33, &expected, NULL, "SOURCE mixed kinds");
+        }
+    }
+    if (capture.manifest != NULL)
+        fclose(capture.manifest);
+    return 0;
+}
+#endif
+
+
+
 /**
  * Register panel paint-order tests.
  *
@@ -1317,6 +1528,7 @@ int test_scene_paint_order(TstSuite* suite)
     TST_CASE(test_paint_order_rejects_ineligible);
     TST_CASE(test_paint_order_queries_unchanged);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
+    TST_CASE(test_paint_order_wgsl_streams);
     TstFunction tests[] = {
         test_paint_order_translucent_reverses, test_paint_order_opaque_after_translucent,
         test_paint_order_mixed_kinds,          test_paint_order_z_layer,
