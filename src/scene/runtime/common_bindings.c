@@ -16,6 +16,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "_alloc.h"
 #include "_assertions.h"
@@ -391,12 +392,29 @@ bool _scene_common_bindings_resolve_visual_set(
     const char* visual_id = render->u.render.visuals[visual_index];
     if (visual_id == NULL || visual_id[0] == '\0')
         visual_id = "visual";
+    // A visual attached several times with one controller mode (for instance DATA and VIEW, or
+    // two DATA viewports) draws each attachment with its own MVP and viewport: later slots get
+    // their own uniforms, otherwise the last write of the emission would serve every draw. The
+    // first attachment keeps the historical key.
+    uint32_t repeat = 0;
+    for (uint32_t j = 0; j < visual_index; j++)
+    {
+        const char* other = render->u.render.visuals[j];
+        if (other != NULL && strcmp(other, visual_id) == 0 &&
+            render->u.render.controller_modes[j] == mode)
+            repeat++;
+    }
     char tag[256];
     // Every owned allocation of one panel shares its composition origin, so the panel id and the
     // local flag identify one attachment grid; values are rewritten every emission.
-    dvz_snprintf(
-        tag, sizeof(tag), "%s_provider_%u_%s_local_%u", mode_tag, (uint32_t)provider, visual_id,
-        (uint32_t)raster_target.panel_local);
+    if (repeat == 0)
+        dvz_snprintf(
+            tag, sizeof(tag), "%s_provider_%u_%s_local_%u", mode_tag, (uint32_t)provider,
+            visual_id, (uint32_t)raster_target.panel_local);
+    else
+        dvz_snprintf(
+            tag, sizeof(tag), "%s_provider_%u_%s_local_%u_repeat_%u", mode_tag,
+            (uint32_t)provider, visual_id, (uint32_t)raster_target.panel_local, repeat);
     uint32_t flags =
         mode == DVZ_CONTROLLER_APPLY_ISOTROPIC_LOCAL ? DVZ_MVP_FLAGS_ISOTROPIC_LOCAL : 0;
     bool fixed = mode == DVZ_CONTROLLER_FIXED;
