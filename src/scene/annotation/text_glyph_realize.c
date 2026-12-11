@@ -25,6 +25,7 @@
 #include "_overflow.h"
 #include "_scale_ticks.h"
 #include "_scene.h"
+#include "core/axis_scale_internal.h"
 #include "core/scene_notify_internal.h"
 #include "core/panel_layout_internal.h"
 #include "datoviz/scene.h"
@@ -138,24 +139,29 @@ static bool _text_data_panel_pixels(
 /**
  * Probe the current DATA -> figure pixel mapping.
  *
- * The mapping is affine per axis, so the figure pixels of DATA points (0, 0) and (1, 1) identify
- * it; any domain, panzoom or layout change alters the probe.
+ * The mapping is a per-axis scale f followed by an affine map. The scale signature identifies f,
+ * and the figure pixels of DATA points (1, 1) and (10, 10), which are valid on linear, log and
+ * symlog axes and distinct after f, identify the affine map; any domain, scale, panzoom or layout
+ * change alters the probe. (Probing DATA 0 is undefined on a log axis.)
  *
  * @param panel owning panel
- * @param out output figure pixels of (0, 0) then (1, 1)
+ * @param out output: figure pixels of (1, 1) then (10, 10), then the signature halves
  * @return whether the panel has a resolvable DATA mapping
  */
-static bool _text_data_probe(DvzPanel* panel, double out[4])
+static bool _text_data_probe(DvzPanel* panel, double out[DVZ_TEXT_DATA_PROBE_COUNT])
 {
     ANN(out);
     if (panel == NULL)
         return false;
-    const double origin[2] = {0.0, 0.0};
-    const double unit[2] = {1.0, 1.0};
+    const double one[2] = {1.0, 1.0};
+    const double ten[2] = {10.0, 10.0};
+    const uint64_t signature = _panel_axis_scale_signature(panel);
+    out[4] = (double)(uint32_t)(signature >> 32);
+    out[5] = (double)(uint32_t)(signature & UINT32_MAX);
     return dvz_panel_transform_point(
-               panel, DVZ_PANEL_COORD_DATA, DVZ_PANEL_COORD_FIGURE_PX, origin, &out[0]) &&
+               panel, DVZ_PANEL_COORD_DATA, DVZ_PANEL_COORD_FIGURE_PX, one, &out[0]) &&
            dvz_panel_transform_point(
-               panel, DVZ_PANEL_COORD_DATA, DVZ_PANEL_COORD_FIGURE_PX, unit, &out[2]);
+               panel, DVZ_PANEL_COORD_DATA, DVZ_PANEL_COORD_FIGURE_PX, ten, &out[2]);
 }
 
 
@@ -178,7 +184,7 @@ static bool _text_panel_rect_matches(const DvzText* text, const DvzRect* rect)
         return false;
     if (_text_data_no_plot_clip(text))
     {
-        double probe[4] = {0};
+        double probe[DVZ_TEXT_DATA_PROBE_COUNT] = {0};
         bool probe_set = _text_data_probe(text->panel, probe);
         if (probe_set != text->visual_data_probe_set)
             return false;
@@ -336,12 +342,18 @@ static bool _text_sync_glyph_visual_attach(
         bool changed =
             attach->z_layer != desc->z_layer || attach->controller_mode != desc->controller_mode ||
             attach->coord_space != desc->coord_space ||
-            attach->clip_rect != desc->clip_rect || attach->viewport_rect != desc->viewport_rect;
+            attach->clip_rect != desc->clip_rect || attach->viewport_rect != desc->viewport_rect ||
+            attach->domain_x != desc->domain_x || attach->domain_y != desc->domain_y ||
+            attach->interpolation != desc->interpolation;
         attach->z_layer = desc->z_layer;
         attach->controller_mode = desc->controller_mode;
         attach->coord_space = desc->coord_space;
         attach->clip_rect = desc->clip_rect;
         attach->viewport_rect = desc->viewport_rect;
+        // The generated glyphs bind the same coordinate domains as the text they realise.
+        attach->domain_x = desc->domain_x;
+        attach->domain_y = desc->domain_y;
+        attach->interpolation = desc->interpolation;
         // The glyphs inherit the text role; SOURCE participation follows the role.
         changed = _scene_panel_attach_set_role(panel, attach, source_has_role, source_role) ||
                   changed;
@@ -397,7 +409,7 @@ static bool _text_prepare_batched_visual(DvzFigure* figure, DvzText* text)
 
     // Unclipped DATA text projects its anchors to panel pixels on the CPU and renders like screen
     // text, so the glyphs use the panel viewport and scissor instead of the plot ones.
-    double data_probe[4] = {0};
+    double data_probe[DVZ_TEXT_DATA_PROBE_COUNT] = {0};
     const bool data_pixels = data_unclipped && _text_data_probe(text->panel, data_probe);
     DvzVisualAttachDesc attach = dvz_visual_attach_desc();
     attach.z_layer = INT32_MAX / 4;
@@ -667,7 +679,7 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
     const DvzRect panel_rect = _text_panel_rect(text->panel);
     // Unclipped DATA text renders like screen text from a CPU-projected anchor (see the batched
     // path above).
-    double data_probe[4] = {0};
+    double data_probe[DVZ_TEXT_DATA_PROBE_COUNT] = {0};
     const bool data_pixels = data_unclipped && _text_data_probe(text->panel, data_probe);
     DvzVisualAttachDesc attach = dvz_visual_attach_desc();
     attach.z_layer = INT32_MAX / 4;
@@ -1359,6 +1371,9 @@ bool _text_visual_prepare(
     glyph_attach.coord_space = attach->coord_space;
     glyph_attach.clip_rect = attach->clip_rect;
     glyph_attach.viewport_rect = attach->viewport_rect;
+    glyph_attach.domain_x = attach->domain_x;
+    glyph_attach.domain_y = attach->domain_y;
+    glyph_attach.interpolation = attach->interpolation;
     if (attach->controller_mode == DVZ_CONTROLLER_FIXED)
     {
         glyph_attach.clip_rect = DVZ_VISUAL_CLIP_PANEL;

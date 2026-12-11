@@ -182,16 +182,46 @@ bool _scene_scale_stage_attach_supported(const DvzVisual* visual)
 
 
 
+/**
+ * Return whether one attachment draws through its coordinate chain.
+ *
+ * Identity chains and non-DATA attachments always do. A non-identity chain needs a resolved
+ * binding and a family that builds the derived (scaled or anchor) form of the current lowering.
+ *
+ * @param panel the panel
+ * @param attach the attachment
+ * @param visual the visual
+ * @return whether the attachment is drawn and queryable
+ */
+bool _scene_scale_stage_coord_supported(
+    const DvzPanel* panel, const DvzPanelAttach* attach, const DvzVisual* visual)
+{
+    ANN(panel);
+    ANN(attach);
+    ANN(visual);
+    if (!_attach_scaled(panel, attach))
+        return true;
+    if (!_attach_binding_resolved(panel, attach))
+        return false;
+    // Text draws through its generated glyph visual, whose anchors take the derived form.
+    if (visual->type == DVZ_VISUAL_TYPE_TEXT)
+        return true;
+    return _scene_scale_stage_attach_supported(visual);
+}
+
+
+
 /*************************************************************************************************/
 /*  Geometry                                                                                     */
 /*************************************************************************************************/
 
 /**
- * Return the scale of one panel dimension, linear when unset.
+ * Return the scale of an attachment's bound domain on one dimension, linear when unset.
  */
-static DvzAxisScaleDesc _panel_scale_or_linear(const DvzPanel* panel, DvzDim dim)
+static DvzAxisScaleDesc
+_attach_scale_or_linear(const DvzPanel* panel, const DvzPanelAttach* attach, DvzDim dim)
 {
-    const DvzAxisScaleDesc* scale = _panel_axis_scale(panel, dim);
+    const DvzAxisScaleDesc* scale = _attach_axis_scale(panel, attach, dim);
     if (scale != NULL)
         return *scale;
     DvzAxisScaleDesc linear = dvz_axis_scale_desc();
@@ -242,11 +272,12 @@ void _scaled_build_apply(
 
 
 /**
- * Return newly allocated scaled positions of one visual for one panel, or NULL.
+ * Return newly allocated scaled positions of one attachment, or NULL.
  *
  * Used by queries and hit tests, which must read the same geometry as the draw.
  *
  * @param panel the panel
+ * @param attach the attachment whose bound domains give the scales
  * @param visual the visual
  * @param position the source rows
  * @param count row count
@@ -254,10 +285,11 @@ void _scaled_build_apply(
  * @return owned scaled rows (dvz_free), or NULL on allocation failure
  */
 float* _scene_scale_stage_positions(
-    const DvzPanel* panel, const DvzVisual* visual, const float* position, uint64_t count,
-    uint32_t components)
+    const DvzPanel* panel, const DvzPanelAttach* attach, const DvzVisual* visual,
+    const float* position, uint64_t count, uint32_t components)
 {
     ANN(panel);
+    ANN(attach);
     ANN(visual);
     if (position == NULL || count == 0 || (components != 2 && components != 3))
         return NULL;
@@ -265,7 +297,8 @@ float* _scene_scale_stage_positions(
     if (out == NULL)
         return NULL;
     DvzAxisScaleDesc scales[2] = {
-        _panel_scale_or_linear(panel, DVZ_DIM_X), _panel_scale_or_linear(panel, DVZ_DIM_Y)};
+        _attach_scale_or_linear(panel, attach, DVZ_DIM_X),
+        _attach_scale_or_linear(panel, attach, DVZ_DIM_Y)};
     _scaled_build_apply(visual, scales, position, out, count, components);
     return out;
 }
@@ -315,7 +348,8 @@ static DvzScaleVariant* _variant_find(const DvzVisual* visual, uint64_t signatur
 }
 
 
-static DvzScaleVariant* _variant_get(DvzVisual* visual, const DvzPanel* panel, uint64_t signature)
+static DvzScaleVariant* _variant_get(
+    DvzVisual* visual, const DvzPanel* panel, const DvzPanelAttach* attach, uint64_t signature)
 {
     DvzScaleVariant* found = _variant_find(visual, signature);
     if (found != NULL)
@@ -344,10 +378,51 @@ static DvzScaleVariant* _variant_get(DvzVisual* visual, const DvzPanel* panel, u
     DvzScaleVariant* v = &stage->items[stage->count++];
     dvz_memset(v, sizeof(*v), 0, sizeof(*v));
     v->signature = signature;
-    v->scales[0] = _panel_scale_or_linear(panel, DVZ_DIM_X);
-    v->scales[1] = _panel_scale_or_linear(panel, DVZ_DIM_Y);
+    v->scales[0] = _attach_scale_or_linear(panel, attach, DVZ_DIM_X);
+    v->scales[1] = _attach_scale_or_linear(panel, attach, DVZ_DIM_Y);
     return v;
 }
+
+
+/**
+ * Return how many derived variants a visual holds (introspection for tests and diagnostics).
+ *
+ * @param visual the visual
+ * @return the variant count
+ */
+uint32_t _scene_scale_stage_variant_count(const DvzVisual* visual)
+{
+    return visual != NULL && visual->scale_stage != NULL ? visual->scale_stage->count : 0;
+}
+
+
+
+/**
+ * Return the signature, content stamp and support state of one derived variant.
+ *
+ * @param visual the visual
+ * @param index the variant index
+ * @param out_signature optional output signature
+ * @param out_stamp optional output content stamp
+ * @param out_unsupported optional output: whether the attachment is not drawn
+ * @return whether the variant exists
+ */
+bool _scene_scale_stage_variant_info(
+    const DvzVisual* visual, uint32_t index, uint64_t* out_signature, uint64_t* out_stamp,
+    bool* out_unsupported)
+{
+    if (visual == NULL || visual->scale_stage == NULL || index >= visual->scale_stage->count)
+        return false;
+    const DvzScaleVariant* v = &visual->scale_stage->items[index];
+    if (out_signature != NULL)
+        *out_signature = v->signature;
+    if (out_stamp != NULL)
+        *out_stamp = v->stamp;
+    if (out_unsupported != NULL)
+        *out_unsupported = v->unsupported;
+    return true;
+}
+
 
 
 /**
@@ -671,10 +746,10 @@ bool _scene_scale_stage_emit(
     ANN(panel);
     ANN(attach);
     ANN(visual);
-    if (!_panel_attach_scaled(panel, attach))
+    if (!_attach_scaled(panel, attach))
         return true;
-    uint64_t signature = _panel_axis_scale_signature(panel);
-    DvzScaleVariant* v = _variant_get(visual, panel, signature);
+    uint64_t signature = _attach_coord_signature(panel, attach);
+    DvzScaleVariant* v = _variant_get(visual, panel, attach, signature);
     if (v == NULL)
         return false;
     uint64_t attempt = figure->scene != NULL ? figure->scene->emit_attempt_serial : 0;
@@ -683,16 +758,25 @@ bool _scene_scale_stage_emit(
 
     DvzVisualLowering lowering = {0};
     const DvzVisualFamilyOps* ops = NULL;
-    if (_scene_visual_lowering_resolve(visual, &lowering))
+    const bool bound = _attach_binding_resolved(panel, attach);
+    if (bound && _scene_visual_lowering_resolve(visual, &lowering))
         ops = _scaled_ops(visual, &lowering);
     if (ops == NULL)
     {
         DvzScaleStage* stage = visual->scale_stage;
         if (!stage->warned_unsupported)
-            log_warn(
-                "visual %" PRIu64 " (type %d) cannot draw on a log or symlog axis yet; it is "
-                "not drawn on that panel",
-                visual->id, (int)visual->type);
+        {
+            if (!bound)
+                log_warn(
+                    "visual %" PRIu64 " is bound to a domain the panel does not have; it is not "
+                    "drawn on that panel",
+                    visual->id);
+            else
+                log_warn(
+                    "visual %" PRIu64 " (type %d) cannot draw on a log or symlog axis yet; it is "
+                    "not drawn on that panel",
+                    visual->id, (int)visual->type);
+        }
         stage->warned_unsupported = true;
         _variant_clear_payloads(v);
         v->unsupported = true;
@@ -763,9 +847,9 @@ DvzScaleStageDraw _scene_scale_stage_apply_meta(
     ANN(meta);
     meta->scale_signature = 0;
     meta->scale_stamp = 0;
-    if (!_panel_attach_scaled(panel, attach))
+    if (!_attach_scaled(panel, attach))
         return DVZ_SCALE_STAGE_DRAW_LINEAR;
-    uint64_t signature = _panel_axis_scale_signature(panel);
+    uint64_t signature = _attach_coord_signature(panel, attach);
     DvzScaleVariant* v = _variant_find(visual, signature);
     uint64_t attempt = figure->scene != NULL ? figure->scene->emit_attempt_serial : 0;
     if (v == NULL || v->staged_attempt != attempt || v->staged_visual_index != visual_index)
@@ -851,8 +935,8 @@ static bool _signature_live(const DvzScene* scene, const DvzVisual* visual, uint
             for (uint32_t ai = 0; ai < panel->visual_count; ai++)
             {
                 const DvzPanelAttach* attach = &panel->visuals[ai];
-                if (attach->visual == visual && _panel_attach_scaled(panel, attach) &&
-                    _panel_axis_scale_signature(panel) == signature)
+                if (attach->visual == visual && _attach_scaled(panel, attach) &&
+                    _attach_coord_signature(panel, attach) == signature)
                     return true;
             }
         }

@@ -892,6 +892,9 @@ bool _scene_panel_attachment_mvp(
     const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach,
     const DvzMVP* apply_mvp, DvzMVP* out);
 bool _scene_panel_view2d_resolve(const DvzPanel* panel, DvzPanelView2DResolved* out);
+bool _scene_panel_attach_position_to_data(
+    DvzPanel* panel, const DvzPanelAttach* attach, DvzPanelCoordSpace from, const double in[2],
+    double out_data[2]);
 bool _scene_panel_panzoom_extent(const DvzPanel* panel, float out[4]);
 void _scene_panel_pixel_size(const DvzPanel* panel, float* out_width, float* out_height);
 bool _panel_padding_valid(const DvzPanel* panel, const DvzPanelReserve* padding);
@@ -1250,6 +1253,10 @@ struct DvzFont
 };
 
 
+/* Unclipped DATA text cache key: figure pixels of DATA (1, 1) and (10, 10), valid on every
+ * axis scale, plus the two 32-bit halves of the panel scale signature. */
+#define DVZ_TEXT_DATA_PROBE_COUNT 6
+
 struct DvzText
 {
     DvzScene* scene;
@@ -1279,7 +1286,7 @@ struct DvzText
     uint64_t visual_atlas_generation;
     DvzRect visual_panel_rect;
     DvzRect visual_plot_rect;
-    double visual_data_probe[4];
+    double visual_data_probe[DVZ_TEXT_DATA_PROBE_COUNT];
     bool visual_data_probe_set;
     bool visual_panel_rect_set;
     // Screen scale (device x user) the retained glyphs were realized at.
@@ -1377,7 +1384,7 @@ struct DvzAnnotation
     uint64_t visual_atlas_generation;
     DvzRect visual_panel_rect;
     DvzRect visual_plot_rect;
-    double visual_data_probe[4];
+    double visual_data_probe[DVZ_TEXT_DATA_PROBE_COUNT];
     bool visual_data_probe_set;
     bool visual_panel_rect_set;
     // Screen scale (device x user) the retained glyphs were realized at.
@@ -2431,6 +2438,9 @@ struct DvzPanelAttach
     DvzVisualCoordSpace coord_space;   /* default DATA */
     DvzVisualClipRect clip_rect;       /* default AUTO */
     DvzVisualViewportRect viewport_rect; /* default AUTO */
+    uint32_t domain_x; /* bound X domain, 0 = primary (the only one before twin domains) */
+    uint32_t domain_y; /* bound Y domain, 0 = primary */
+    DvzCoordInterpolation interpolation; /* default CHORD; no effect on Cartesian panels */
     bool              has_generated_role;
     DvzGeneratedVisualRole generated_role;
     uint32_t          insertion_index; /* used as stable tie-breaker when z_layer ties */

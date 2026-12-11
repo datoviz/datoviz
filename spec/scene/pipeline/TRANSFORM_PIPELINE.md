@@ -143,8 +143,8 @@ The log base selects ticks and labels only. `dvz_axis_scale_forward()` and `dvz_
 
 Rules:
 
-1. Stage A applies `f` on the CPU in F64 to the positions of `DVZ_VISUAL_COORD_DATA` attachments and uploads F32 results. Scaled geometry is stored per visual and scale signature, so one visual can draw on linear and log panels at the same time. The retained source data never changes.
-2. The scale signature hashes both axis scales and is zero when both are linear. Attachments with a zero signature use the linear path unchanged.
+1. Stage A applies `f` on the CPU in F64 to the positions of `DVZ_VISUAL_COORD_DATA` attachments and uploads F32 results. Each attachment resolves its own chain: local transform, then the scales of the X and Y domains it binds (`domain_x`, `domain_y`, see [Visual Attachment](#visual-attachment)). Scaled geometry is stored per visual and coordinate signature, so one visual can draw on linear and log panels at the same time. The retained source data never changes.
+2. The coordinate signature of an attachment hashes the scales of its bound X and Y domains and is zero when both are linear. Attachments with a zero signature use the linear path unchanged, byte for byte. Interpolation does not enter the signature on Cartesian panels. An attachment whose bound domain does not exist gets its own signature and is not drawn; it never reuses another binding's geometry.
 3. A local visual transform is applied before `f`, on the CPU, as `f(local * p)`.
 4. Stage B fits the affine DATA-to-VIEW map on `[f(min), f(max)]`. Stage C stays affine: pan and zoom never rerun Stage A.
 5. Domain endpoints stay in DATA units. On a log axis, `dvz_panel_set_domain()` rejects nonpositive endpoints; a domain stored before the switch to log resolves to `[1, 10]` until a positive domain is set.
@@ -152,14 +152,17 @@ Rules:
 7. A NaN from `MASK`, or from the source, breaks finite runs. Path drawing and dash arc length use the same scaled geometry and revision.
 8. `dvz_panel_data_to_position()`, `dvz_panel_position_to_data()`, visible domains, axis ticks, frame guides and screen-space bounds apply `f` or its inverse. On a log axis, screen-space bounds whose minimum is nonpositive start at the smallest positive coordinate, like Matplotlib's `minpos`; they fail when no coordinate is positive. Visual-space bounds stay in source values.
 9. Queries test the scaled geometry and return the original item ids. Path queries build runs, joins and endpoint gaps from the same scaled positions as the render. An image item that is not drawn is not hit. Image sample-value queries are declined on nonlinear axes.
+10. A query hit on a DATA attachment (not `DVZ_CONTROLLER_FIXED`) of a 2D panel sets `has_data_position` and `data_position[0..1]` to the exact F64 inverse of the query pixel (navigation, affine, then the inverse scales of the hit attachment's bound domains); `data_position[2]` is 0. It equals `dvz_panel_position_to_data()` at that pixel. Misses, other statuses, 3D panels, non-DATA or fixed attachments and non-finite inverses leave the flag false. It is the value under the pixel, not the item's value: read the retained source by item id for that.
 
 | Family | On a panel with a nonlinear axis |
 |---|---|
 | point, pixel, marker, mesh, primitive, glyph, splat | positions are scaled |
+| text (DATA placement, clipped or `NO_PLOT_CLIP`) | anchor points are mapped; glyph offsets, size and rotation stay in logical pixels |
+| vector | straight: tail and head are derived in DATA, then both are mapped; curved: the path points are mapped and the stroke rebuilt; stroke width and caps stay in logical pixels |
 | path (stroked or thin) | positions are scaled and the stroke bundle is rebuilt; envelope and automatic modes draw stroked |
 | segment | endpoints are scaled |
 | image with generated quads | the quad uses scaled corners, and the fragment shader inverts `f` so texels stay uniform in DATA; an item whose extent reaches a nonpositive value on a log axis is neither drawn nor hit; an image whose local transform is not axis-aligned is not drawn and not queryable |
-| image with explicit vertices or pixel-space placement, sphere, volume, labels, vector, text | not drawn and not queryable; one warning per visual |
+| image with explicit vertices or pixel-space placement, sphere, volume, categorical labels image | not drawn and not queryable; one warning per visual; `dvz_panel_visual_coord_supported()` returns false |
 
 Only vertices are transformed. Triangle edges stay straight in scaled space, so a producer that needs curved edges must tessellate in scaled space.
 
@@ -225,9 +228,8 @@ navigation, but they do not own viewport aspect or rewrite panel domains.
 
 ## Visual Attachment
 
-`DvzVisualAttachDesc` declares controller application, draw order, coordinate interpretation, and
-optional render rectangle routing. The future attachment contract may also declare optional domain
-overrides.
+`DvzVisualAttachDesc` declares controller application, draw order, coordinate interpretation,
+optional render rectangle routing, and the coordinate domains the attachment binds.
 
 | Field | Rule |
 |---|---|
@@ -236,8 +238,11 @@ overrides.
 | `viewport_rect` | `DVZ_VISUAL_VIEWPORT_AUTO`, `DVZ_VISUAL_VIEWPORT_PANEL`, `DVZ_VISUAL_VIEWPORT_PLOT`, or `DVZ_VISUAL_VIEWPORT_TARGET` |
 | `coord_transform` / `transform_params` | future field: optional pre-normalization transform |
 | `controller_mode` | `DVZ_CONTROLLER_APPLY`, `DVZ_CONTROLLER_FIXED`, or `DVZ_CONTROLLER_APPLY_VIEW_PROJ` |
-| `domain_x/y/z` | future field: `NULL` uses panel domain; non-`NULL` overrides that dimension |
+| `domain_x`, `domain_y` | bound X and Y domain: `0` is the panel's primary domain (default). `1` (twin) is refused until twin domains exist; other values are refused |
+| `interpolation` | `DVZ_COORD_INTERPOLATION_CHORD` (default) or `DVZ_COORD_INTERPOLATION_DATA`; on Cartesian panels both draw the same; other values are refused |
 | `z_layer` | signed draw order; lower draws first; same layer uses insertion order |
+
+The fields after `viewport_rect` were appended: a `struct_size` of `DVZ_VISUAL_ATTACH_DESC_SIZE_V0` (28 bytes) is accepted and reads no byte past it, leaving the appended fields at their defaults. A second attachment of the same visual on the same panel must bind the same `domain_x`, `domain_y` and `interpolation`; otherwise `dvz_panel_add_visual()` refuses it (`attach.domain_conflict`) and the panel is unchanged.
 
 Coordinate-space meanings:
 

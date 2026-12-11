@@ -156,48 +156,6 @@ static bool _panel_has_visual(const DvzPanel* panel, const DvzVisual* visual)
 }
 
 
-/**
- * Return whether a composite attachment descriptor is valid.
- *
- * @param desc optional attachment descriptor
- * @return whether the descriptor can be applied
- */
-static bool _composite_attach_desc_valid(const DvzVisualAttachDesc* desc)
-{
-    if (desc == NULL)
-        return true;
-    if (!DVZ_STRUCT_VALID(desc, DvzVisualAttachDesc, 0u))
-    {
-        log_error("invalid DvzVisualAttachDesc ABI prologue");
-        return false;
-    }
-    if (
-        desc->coord_space != DVZ_VISUAL_COORD_VIEW && desc->coord_space != DVZ_VISUAL_COORD_DATA &&
-        desc->coord_space != DVZ_VISUAL_COORD_PANEL &&
-        desc->coord_space != DVZ_VISUAL_COORD_PANEL_PIXEL)
-    {
-        log_error("invalid visual coordinate space");
-        return false;
-    }
-    if (
-        desc->clip_rect != DVZ_VISUAL_CLIP_AUTO &&
-        desc->clip_rect != DVZ_VISUAL_CLIP_PANEL &&
-        desc->clip_rect != DVZ_VISUAL_CLIP_PLOT)
-    {
-        log_error("invalid visual clip rectangle");
-        return false;
-    }
-    if (
-        desc->viewport_rect != DVZ_VISUAL_VIEWPORT_AUTO &&
-        desc->viewport_rect != DVZ_VISUAL_VIEWPORT_PANEL &&
-        desc->viewport_rect != DVZ_VISUAL_VIEWPORT_PLOT &&
-        desc->viewport_rect != DVZ_VISUAL_VIEWPORT_TARGET)
-    {
-        log_error("invalid visual viewport rectangle");
-        return false;
-    }
-    return true;
-}
 
 
 /**
@@ -1072,7 +1030,9 @@ DvzResult dvz_panel_add_composite(
     {
         return -1;
     }
-    if (!_composite_attach_desc_valid(desc))
+    // Same size-aware resolution as dvz_panel_add_visual: no byte past struct_size is read.
+    DvzVisualAttachDesc resolved = {0};
+    if (!_visual_attach_desc_resolve(desc, 0u, &resolved))
         return -1;
     if (_composite_prepare(composite) != 0)
         return -1;
@@ -1096,7 +1056,7 @@ DvzResult dvz_panel_add_composite(
         if (_panel_has_visual(panel, visual))
             continue;
 
-        DvzVisualAttachDesc child_desc = desc != NULL ? *desc : dvz_visual_attach_desc();
+        DvzVisualAttachDesc child_desc = resolved;
         // Preserve the composite's historical NULL-description coordinate space.
         if (desc == NULL)
             child_desc.coord_space = DVZ_VISUAL_COORD_VIEW;

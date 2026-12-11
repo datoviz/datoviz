@@ -1283,7 +1283,8 @@ typedef struct DvzLabelsState DvzLabelsState;
  * Passed to dvz_panel_add_visual() to control draw order, controller behavior, coordinate
  * interpretation, and optional scissor/viewport selection for a visual within a panel. Pass NULL
  * to use defaults (z_layer=0, controller_mode=APPLY, coord_space=DATA, clip_rect=AUTO,
- * viewport_rect=AUTO).
+ * viewport_rect=AUTO, domain_x=domain_y=0, interpolation=CHORD). A struct_size of
+ * DVZ_VISUAL_ATTACH_DESC_SIZE_V0 is accepted from callers built before the appended fields.
  *
  * Spec: spec/scene/pipeline/TRANSFORM_PIPELINE.md "Visual Attachment And Coordinate Space".
  */
@@ -1296,8 +1297,15 @@ struct DvzVisualAttachDesc
     DvzVisualCoordSpace coord_space;    /* DATA (default), VIEW, PANEL, or PANEL_PIXEL */
     DvzVisualClipRect clip_rect;        /* AUTO (default), PANEL, or PLOT scissor */
     DvzVisualViewportRect viewport_rect; /* AUTO (default), PANEL, PLOT, or TARGET viewport */
+    /* Appended fields; a struct_size of DVZ_VISUAL_ATTACH_DESC_SIZE_V0 leaves them at 0. */
+    uint32_t domain_x; /* bound X domain: 0 primary (default); 1 (twin) is not available yet */
+    uint32_t domain_y; /* bound Y domain: 0 primary (default); 1 (twin) is not available yet */
+    DvzCoordInterpolation interpolation; /* CHORD (default) or DATA (no effect on Cartesian) */
 };
 typedef struct DvzVisualAttachDesc DvzVisualAttachDesc;
+
+/* Size of DvzVisualAttachDesc before domain_x, domain_y and interpolation were appended. */
+#define DVZ_VISUAL_ATTACH_DESC_SIZE_V0 28u
 
 
 struct DvzVisualDataUpdate

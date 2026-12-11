@@ -1352,6 +1352,23 @@ DVZ_EXPORT DvzResult dvz_panel_add_visual(
 
 
 /**
+ * Return whether an attached visual draws through the panel's coordinate chain.
+ *
+ * GPU-free. Every attachment on a linear panel, and every non-DATA attachment, draws. On a log or
+ * symlog panel a DATA attachment draws only when its family maps its current source through the
+ * scales: points, markers, paths, segments, meshes, glyphs, splats, generated-quad images, text
+ * and vectors (anchor points mapped, pixel sizes, offsets and rotations kept). Spheres, volumes,
+ * categorical labels images, explicit-vertex or pixel-space images are neither drawn nor
+ * queryable there, and a warning is logged once per visual.
+ *
+ * @param panel the panel
+ * @param visual a visual attached to the panel
+ * @return whether the attachment is drawn; false when the visual is not attached to the panel
+ */
+DVZ_EXPORT bool dvz_panel_visual_coord_supported(const DvzPanel* panel, const DvzVisual* visual);
+
+
+/**
  * Add all generated visual roles of a composite to a panel.
  *
  * The composite is realized before attachment. Generated visuals are then attached to the panel

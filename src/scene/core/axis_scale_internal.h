@@ -141,9 +141,10 @@ bool _panel_has_axis_scale(const DvzPanel* panel);
 
 
 /**
- * Return the scale signature of one panel: 0 when both axes are linear.
+ * Return the scale signature of one panel's primary domains: 0 when both axes are linear.
  *
- * Equal signatures mean equal derived positions, whatever the domains.
+ * Draws, queries and caches use _attach_coord_signature(); this panel-only form describes the
+ * primary domains (guides, panel coordinate conversions) and is kept for the negative control.
  *
  * @param panel the panel
  * @return the signature
@@ -152,13 +153,83 @@ uint64_t _panel_axis_scale_signature(const DvzPanel* panel);
 
 
 /**
- * Return whether one attachment draws transformed (scaled) positions.
+ * Return whether an attachment's bound X and Y domains exist on its panel.
  *
  * @param panel the panel
  * @param attach the attachment
- * @return whether the attachment is a DATA attachment on a panel with a nonlinear scale
+ * @return whether both bound domains resolve (only primary domains exist before twin domains)
  */
-bool _panel_attach_scaled(const DvzPanel* panel, const DvzPanelAttach* attach);
+bool _attach_binding_resolved(const DvzPanel* panel, const DvzPanelAttach* attach);
+
+
+/**
+ * Return the scale of an attachment's bound domain on one dimension, or NULL for linear.
+ *
+ * @param panel the panel
+ * @param attach the attachment
+ * @param dim the dimension
+ * @return the nonlinear scale, or NULL
+ */
+const DvzAxisScaleDesc*
+_attach_axis_scale(const DvzPanel* panel, const DvzPanelAttach* attach, DvzDim dim);
+
+
+/**
+ * Return the coordinate signature of one attachment: 0 for an identity chain.
+ *
+ * Equal signatures mean equal derived positions, whatever the domains.
+ *
+ * @param panel the panel
+ * @param attach the attachment
+ * @return the signature
+ */
+uint64_t _attach_coord_signature(const DvzPanel* panel, const DvzPanelAttach* attach);
+
+
+/**
+ * Return whether an attachment draws derived (scaled) geometry instead of its source.
+ *
+ * @param panel the panel
+ * @param attach the attachment
+ * @return whether it is a DATA attachment with a non-identity or unresolved chain
+ */
+bool _attach_scaled(const DvzPanel* panel, const DvzPanelAttach* attach);
+
+
+/**
+ * Return the attachment of a visual on a panel, or NULL.
+ *
+ * @param panel the panel
+ * @param visual the visual
+ * @return the first attachment (A-3: all attachments of a visual share one binding)
+ */
+const DvzPanelAttach* _panel_visual_attach(const DvzPanel* panel, const DvzVisual* visual);
+
+
+/**
+ * Map one DATA value through an attachment's bound domain scale.
+ *
+ * @param panel the panel
+ * @param attach the attachment
+ * @param dim the dimension
+ * @param x DATA value
+ * @return scaled value
+ */
+double _attach_scale_forward(
+    const DvzPanel* panel, const DvzPanelAttach* attach, DvzDim dim, double x);
+
+
+/**
+ * Map one scaled value back through an attachment's bound domain scale.
+ *
+ * @param panel the panel
+ * @param attach the attachment
+ * @param dim the dimension
+ * @param y scaled value
+ * @return DATA value
+ */
+double _attach_scale_inverse(
+    const DvzPanel* panel, const DvzPanelAttach* attach, DvzDim dim, double y);
 
 
 /**

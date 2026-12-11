@@ -22,6 +22,7 @@
 #include "_log.h"
 #include "_time_utils.h"
 #include "internal.h"
+#include "_visual_internal.h"
 #include "scene_emit/panel_render_plan.h"
 #include "scene_emit/path_envelope_layout.h"
 #include "scene_emit/visual_lowering.h"
@@ -327,6 +328,67 @@ static bool _query_process_pending_scoped(
 
 
 /**
+ * Return whether a panel is planar (2D) for the Q1 inverse.
+ *
+ * @param panel the panel
+ * @return false for 3D views and camera-driven panels
+ */
+static bool _query_panel_planar(const DvzPanel* panel)
+{
+    return panel->active_view_kind != DVZ_PANEL_VIEW_KIND_3D && panel->camera == NULL &&
+           panel->arcball == NULL && panel->turntable == NULL && panel->fly == NULL;
+}
+
+
+
+/**
+ * Fill the Q1 DATA position of a hit: the exact float64 inverse of the query pixel in the domains
+ * bound by the hit attachment.
+ *
+ * Only a HIT on a DATA attachment (not FIXED) of a planar panel whose inverse is finite sets
+ * `has_data_position`; every other result leaves it false. Item ids are never changed.
+ *
+ * @param figure the figure
+ * @param pending the pending query
+ * @param result the result to complete
+ */
+static void _query_fill_data_position(
+    DvzFigure* figure, const DvzPendingQueryRequest* pending, DvzQueryResult* result)
+{
+    ANN(figure);
+    ANN(pending);
+    ANN(result);
+    result->has_data_position = false;
+    result->data_position[0] = 0.0;
+    result->data_position[1] = 0.0;
+    result->data_position[2] = 0.0;
+    DvzPanel* panel = pending->panel;
+    if (!result->hit || result->status != DVZ_QUERY_STATUS_HIT || panel == NULL ||
+        figure->scene == NULL || !_query_panel_planar(panel))
+        return;
+    const DvzPanelAttach* attach = NULL;
+    for (uint32_t i = 0; i < panel->visual_count && attach == NULL; i++)
+    {
+        const DvzPanelAttach* candidate = &panel->visuals[i];
+        if (candidate->visual != NULL &&
+            _scene_visual_public_id(figure->scene, candidate->visual) == result->visual_id)
+            attach = candidate;
+    }
+    if (attach == NULL || attach->coord_space != DVZ_VISUAL_COORD_DATA ||
+        attach->controller_mode == DVZ_CONTROLLER_FIXED)
+        return;
+    double data[2] = {0};
+    if (!_scene_panel_attach_position_to_data(
+            panel, attach, DVZ_PANEL_COORD_PANEL_PX, result->panel_position, data))
+        return;
+    result->data_position[0] = data[0];
+    result->data_position[1] = data[1];
+    result->has_data_position = true;
+}
+
+
+
+/**
  * Resolve one native query request through visual-family query operations.
  *
  * The request owns one layout scope: each panel is planned at most once across the identity
@@ -350,6 +412,8 @@ bool _dvz_scene_query_process_pending(
     bool done = _query_process_pending_scoped(
         figure, runtime, executor, caps, pending, &layouts, out_result);
     _scene_path_envelope_layout_scope_destroy(&layouts);
+    if (done)
+        _query_fill_data_position(figure, pending, out_result);
     return done;
 }
 

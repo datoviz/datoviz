@@ -467,7 +467,7 @@ bool _scene_panel_attachment_mvp(
 
     // A nonlinear-axis attachment draws scaled geometry in which the local transform is baked
     // before the axis scales: applying it again here would be wrong.
-    if (visual->has_local_transform && !_panel_attach_scaled(panel, attach))
+    if (visual->has_local_transform && !_attach_scaled(panel, attach))
     {
         mat4 local = GLM_MAT4_IDENTITY_INIT;
         mat4 composed = GLM_MAT4_IDENTITY_INIT;
@@ -1054,6 +1054,49 @@ static bool _panel_coord_from_figure(
         return false;
     }
 }
+
+
+/**
+ * Convert a panel position to DATA in the domains bound by one attachment (F2 exact inverse).
+ *
+ * Runs navigation^-1 and the affine^-1 like dvz_panel_position_to_data(), then the inverse scale
+ * of the attachment's bound X and Y domains, in float64.
+ *
+ * @param panel the panel
+ * @param attach the attachment whose bound domains give the scales
+ * @param from source pixel or VIEW coordinate space
+ * @param in input position
+ * @param out_data output DATA position
+ * @return whether the binding resolves and the inverse is finite
+ */
+bool _scene_panel_attach_position_to_data(
+    DvzPanel* panel, const DvzPanelAttach* attach, DvzPanelCoordSpace from, const double in[2],
+    double out_data[2])
+{
+    if (panel == NULL || attach == NULL || out_data == NULL ||
+        !_attach_binding_resolved(panel, attach))
+        return false;
+    double view[2] = {0};
+    if (from == DVZ_PANEL_COORD_DATA ||
+        !dvz_panel_transform_point(panel, from, DVZ_PANEL_COORD_VIEW, in, view))
+        return false;
+    DvzPanelView2DResolved resolved = {0};
+    if (!_scene_panel_view2d_resolve(panel, &resolved))
+        return false;
+    const double sx = (double)resolved.data_to_view[0][0];
+    const double sy = (double)resolved.data_to_view[1][1];
+    const double tx = (double)resolved.data_to_view[3][0];
+    const double ty = (double)resolved.data_to_view[3][1];
+    if (!isfinite(sx) || !isfinite(sy) || fabs(sx) <= PANEL_COORD_EPS ||
+        fabs(sy) <= PANEL_COORD_EPS)
+    {
+        return false;
+    }
+    out_data[0] = _attach_scale_inverse(panel, attach, DVZ_DIM_X, (view[0] - tx) / sx);
+    out_data[1] = _attach_scale_inverse(panel, attach, DVZ_DIM_Y, (view[1] - ty) / sy);
+    return _panel_coord_finite2(out_data);
+}
+
 
 
 /**

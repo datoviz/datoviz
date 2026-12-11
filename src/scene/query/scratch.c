@@ -100,18 +100,6 @@ void _scene_query_scratch_destroy(DvzSceneQueryScratch* plan)
 
 
 
-/**
- * Return the attachment of a visual in a panel, or NULL.
- */
-static const DvzPanelAttach* _scene_query_attach(const DvzPanel* panel, const DvzVisual* visual)
-{
-    if (panel == NULL || visual == NULL)
-        return NULL;
-    for (uint32_t i = 0; i < panel->visual_count; i++)
-        if (panel->visuals[i].visual == visual)
-            return &panel->visuals[i];
-    return NULL;
-}
 
 
 
@@ -124,8 +112,8 @@ static const DvzPanelAttach* _scene_query_attach(const DvzPanel* panel, const Dv
  */
 bool _scene_query_attach_scaled(const DvzPanel* panel, const DvzVisual* visual)
 {
-    const DvzPanelAttach* attach = _scene_query_attach(panel, visual);
-    return attach != NULL && _panel_attach_scaled(panel, attach);
+    const DvzPanelAttach* attach = _panel_visual_attach(panel, visual);
+    return attach != NULL && _attach_scaled(panel, attach);
 }
 
 
@@ -155,7 +143,8 @@ const void* _scene_query_scaled_positions(
         scratch->query_scaled_count >= 4)
         return NULL;
     float* scaled = _scene_scale_stage_positions(
-        panel, visual, (const float*)rows, count, item_size / (uint32_t)sizeof(float));
+        panel, _panel_visual_attach(panel, visual), visual, (const float*)rows, count,
+        item_size / (uint32_t)sizeof(float));
     if (scaled == NULL)
         return NULL;
     scratch->query_scaled[scratch->query_scaled_count++] = scaled;
@@ -180,7 +169,8 @@ bool _scene_query_scale_inplace(
 {
     if (rows == NULL || count == 0 || !_scene_query_attach_scaled(panel, visual))
         return true;
-    float* scaled = _scene_scale_stage_positions(panel, visual, rows, count, components);
+    float* scaled = _scene_scale_stage_positions(
+        panel, _panel_visual_attach(panel, visual), visual, rows, count, components);
     if (scaled == NULL)
         return false;
     dvz_memcpy(

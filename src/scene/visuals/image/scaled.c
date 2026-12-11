@@ -276,8 +276,9 @@ bool _scene_image_query_scale(
     if (rows == NULL || vertex_count == 0 || !_scene_query_attach_scaled(panel, visual))
         return true;
     const DvzAxisScaleDesc linear = dvz_axis_scale_desc();
-    const DvzAxisScaleDesc* sx = _panel_axis_scale(panel, DVZ_DIM_X);
-    const DvzAxisScaleDesc* sy = _panel_axis_scale(panel, DVZ_DIM_Y);
+    const DvzPanelAttach* attach = _panel_visual_attach(panel, visual);
+    const DvzAxisScaleDesc* sx = _attach_axis_scale(panel, attach, DVZ_DIM_X);
+    const DvzAxisScaleDesc* sy = _attach_axis_scale(panel, attach, DVZ_DIM_Y);
     const DvzAxisScaleDesc scales[2] = {sx != NULL ? *sx : linear, sy != NULL ? *sy : linear};
     const uint64_t item_count = vertex_count % 6 == 0 ? vertex_count / 6 : 0;
     bool* hidden = item_count > 0 ? (bool*)dvz_calloc(item_count, sizeof(bool)) : NULL;

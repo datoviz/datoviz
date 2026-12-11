@@ -14,8 +14,10 @@
 /*************************************************************************************************/
 
 #include <float.h>
+#include <inttypes.h>
 #include <math.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -27,6 +29,7 @@
 #include "_log.h"
 #include "_overflow.h"
 #include "_scene.h"
+#include "core/axis_scale_internal.h"
 #include "core/generated_visual_policy.h"
 #include "core/scene_notify_internal.h"
 #include "_scene_resource_key.h"
@@ -57,15 +60,25 @@
 
 
 
-static bool _visual_attach_desc_validate(const DvzVisualAttachDesc* desc)
+_Static_assert(
+    offsetof(DvzVisualAttachDesc, domain_x) == DVZ_VISUAL_ATTACH_DESC_SIZE_V0,
+    "DvzVisualAttachDesc appended fields must start at the V0 size");
+_Static_assert(
+    sizeof(DvzVisualAttachDesc) == DVZ_VISUAL_ATTACH_DESC_SIZE_V0 + 3 * sizeof(uint32_t),
+    "DvzVisualAttachDesc must stay a padding-free sequence of 4-byte members");
+_Static_assert(sizeof(DvzCoordInterpolation) == 4, "DvzCoordInterpolation must be 4 bytes");
+
+
+
+/**
+ * Validate the fields of a resolved, full-size attachment descriptor.
+ *
+ * @param desc the resolved descriptor
+ * @return whether every field is accepted
+ */
+static bool _visual_attach_desc_fields_valid(const DvzVisualAttachDesc* desc)
 {
-    if (desc == NULL)
-        return true;
-    if (!DVZ_STRUCT_VALID(desc, DvzVisualAttachDesc, DVZ_VISUAL_ATTACH_DESC_KNOWN_FLAGS))
-    {
-        log_error("invalid DvzVisualAttachDesc ABI prologue");
-        return false;
-    }
+    ANN(desc);
     if (
         desc->coord_space != DVZ_VISUAL_COORD_VIEW && desc->coord_space != DVZ_VISUAL_COORD_DATA &&
         desc->coord_space != DVZ_VISUAL_COORD_PANEL &&
@@ -100,7 +113,67 @@ static bool _visual_attach_desc_validate(const DvzVisualAttachDesc* desc)
         log_error("invalid visual viewport rectangle");
         return false;
     }
+    const uint32_t domains[2] = {desc->domain_x, desc->domain_y};
+    for (uint32_t d = 0; d < 2; d++)
+    {
+        if (domains[d] == 1)
+        {
+            log_error(
+                "attach.domain_unavailable: %s domain 1 (twin) is not available; only the "
+                "primary domain 0 can be bound",
+                d == 0 ? "X" : "Y");
+            return false;
+        }
+        if (domains[d] != 0)
+        {
+            log_error(
+                "attach.domain_invalid: %s domain %u does not exist", d == 0 ? "X" : "Y",
+                domains[d]);
+            return false;
+        }
+    }
+    if (
+        desc->interpolation != DVZ_COORD_INTERPOLATION_CHORD &&
+        desc->interpolation != DVZ_COORD_INTERPOLATION_DATA)
+    {
+        log_error("attach.interpolation_invalid: unknown interpolation %d", (int)desc->interpolation);
+        return false;
+    }
     return true;
+}
+
+
+
+/**
+ * Resolve a caller attachment descriptor into a full-size descriptor.
+ *
+ * NULL gives the defaults. A struct_size of DVZ_VISUAL_ATTACH_DESC_SIZE_V0 (callers built before
+ * the appended fields) reads exactly that many bytes and leaves the appended fields at their
+ * defaults; any other size than the current one is refused. No byte past struct_size is read.
+ *
+ * @param desc caller descriptor, or NULL
+ * @param known_flags flags the caller route accepts
+ * @param out resolved descriptor
+ * @return whether the descriptor is accepted
+ */
+bool _visual_attach_desc_resolve(
+    const DvzVisualAttachDesc* desc, uint32_t known_flags, DvzVisualAttachDesc* out)
+{
+    ANN(out);
+    *out = dvz_visual_attach_desc();
+    if (desc == NULL)
+        return true;
+    const uint32_t size = desc->struct_size;
+    if (
+        (size != DVZ_VISUAL_ATTACH_DESC_SIZE_V0 && size != DVZ_STRUCT_SIZE(DvzVisualAttachDesc)) ||
+        DVZ_STRUCT_UNKNOWN_FLAGS(desc, known_flags))
+    {
+        log_error("invalid DvzVisualAttachDesc ABI prologue");
+        return false;
+    }
+    dvz_memcpy(out, sizeof(*out), desc, size);
+    out->struct_size = DVZ_STRUCT_SIZE(DvzVisualAttachDesc);
+    return _visual_attach_desc_fields_valid(out);
 }
 
 
@@ -284,6 +357,9 @@ DvzVisualAttachDesc dvz_visual_attach_desc(void)
         .coord_space = DVZ_VISUAL_COORD_DATA,
         .clip_rect = DVZ_VISUAL_CLIP_AUTO,
         .viewport_rect = DVZ_VISUAL_VIEWPORT_AUTO,
+        .domain_x = 0,
+        .domain_y = 0,
+        .interpolation = DVZ_COORD_INTERPOLATION_CHORD,
     };
     return desc;
 }
@@ -945,7 +1021,8 @@ DvzResult dvz_panel_add_visual(DvzPanel* panel, DvzVisual* visual, const DvzVisu
 {
     ANN(panel);
     ANN(visual);
-    if (!_visual_attach_desc_validate(desc))
+    DvzVisualAttachDesc resolved = {0};
+    if (!_visual_attach_desc_resolve(desc, DVZ_VISUAL_ATTACH_DESC_KNOWN_FLAGS, &resolved))
         return -1;
     if (panel->figure == NULL || panel->figure->scene == NULL)
         return -1;
@@ -953,7 +1030,23 @@ DvzResult dvz_panel_add_visual(DvzPanel* panel, DvzVisual* visual, const DvzVisu
         return -1;
     if (panel->visual_count >= DVZ_SCENE_MAX_VISUALS)
         return -1;
-    DvzVisualAttachDesc resolved = desc != NULL ? *desc : dvz_visual_attach_desc();
+    // One coordinate binding per visual and panel: a second attachment must bind the same domains.
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+    {
+        const DvzPanelAttach* other = &panel->visuals[i];
+        if (other->visual != visual)
+            continue;
+        if (
+            other->domain_x != resolved.domain_x || other->domain_y != resolved.domain_y ||
+            other->interpolation != resolved.interpolation)
+        {
+            log_error(
+                "attach.domain_conflict: visual %" PRIu64 " is already attached to this panel "
+                "with another coordinate binding",
+                visual->id);
+            return -1;
+        }
+    }
     DvzPanelAttach* slot = &panel->visuals[panel->visual_count];
     slot->visual = visual;
     slot->z_layer = resolved.z_layer;
@@ -961,6 +1054,9 @@ DvzResult dvz_panel_add_visual(DvzPanel* panel, DvzVisual* visual, const DvzVisu
     slot->coord_space = resolved.coord_space;
     slot->clip_rect = resolved.clip_rect;
     slot->viewport_rect = resolved.viewport_rect;
+    slot->domain_x = resolved.domain_x;
+    slot->domain_y = resolved.domain_y;
+    slot->interpolation = resolved.interpolation;
     slot->insertion_index = panel->visual_count;
     // A fresh serial separates this attachment's line-mode status from an earlier one.
     slot->attach_serial = ++panel->figure->scene->next_attach_serial;
@@ -975,6 +1071,25 @@ DvzResult dvz_panel_add_visual(DvzPanel* panel, DvzVisual* visual, const DvzVisu
     else
         _scene_notify_request_frame(panel->figure);
     return 0;
+}
+
+
+
+/**
+ * Return whether an attached visual draws through the panel's coordinate chain.
+ *
+ * @param panel the panel
+ * @param visual a visual attached to the panel
+ * @return whether the attachment is drawn; false when the visual is not attached to the panel
+ */
+bool dvz_panel_visual_coord_supported(const DvzPanel* panel, const DvzVisual* visual)
+{
+    if (panel == NULL || visual == NULL)
+        return false;
+    const DvzPanelAttach* attach = _panel_visual_attach(panel, visual);
+    if (attach == NULL)
+        return false;
+    return _scene_scale_stage_coord_supported(panel, attach, visual);
 }
 
 

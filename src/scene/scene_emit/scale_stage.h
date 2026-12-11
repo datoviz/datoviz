@@ -64,7 +64,16 @@ bool _scene_scale_stage_sweep(DvzFigure* figure, DvzFramePlan* plan, bool* out_m
 void _scene_scale_stage_free(DvzVisual* visual);
 
 float* _scene_scale_stage_positions(
-    const DvzPanel* panel, const DvzVisual* visual, const float* position, uint64_t count,
-    uint32_t components);
+    const DvzPanel* panel, const DvzPanelAttach* attach, const DvzVisual* visual,
+    const float* position, uint64_t count, uint32_t components);
+
+uint32_t _scene_scale_stage_variant_count(const DvzVisual* visual);
+
+bool _scene_scale_stage_variant_info(
+    const DvzVisual* visual, uint32_t index, uint64_t* out_signature, uint64_t* out_stamp,
+    bool* out_unsupported);
+
+bool _scene_scale_stage_coord_supported(
+    const DvzPanel* panel, const DvzPanelAttach* attach, const DvzVisual* visual);
 
 bool _scene_scale_stage_attach_supported(const DvzVisual* visual);

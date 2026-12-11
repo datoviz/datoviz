@@ -238,15 +238,15 @@ static int test_axis_scale_panel(TstContext* suite, const TstCase* item)
     // DATA attachments are scaled; other coordinate spaces never are.
     DvzPanelAttach attach = {0};
     attach.coord_space = DVZ_VISUAL_COORD_DATA;
-    AT(_panel_attach_scaled(panel, &attach));
+    AT(_attach_scaled(panel, &attach));
     attach.coord_space = DVZ_VISUAL_COORD_PANEL_PIXEL;
-    AT(!_panel_attach_scaled(panel, &attach));
+    AT(!_attach_scaled(panel, &attach));
 
     // Back to linear: NULL resets the dimension.
     AT(dvz_panel_set_scale(panel, DVZ_DIM_X, NULL) == DVZ_OK);
     AT(_panel_axis_scale_signature(panel) == 0);
     attach.coord_space = DVZ_VISUAL_COORD_DATA;
-    AT(!_panel_attach_scaled(panel, &attach));
+    AT(!_attach_scaled(panel, &attach));
 
     dvz_scene_destroy(fx.scene);
     return 0;
@@ -574,14 +574,14 @@ static int test_axis_scale_linear_unchanged(TstContext* suite, const TstCase* it
     AT(_axs_fixture(&fx) == 0);
     DvzPanelAttach attach = {0};
     attach.coord_space = DVZ_VISUAL_COORD_DATA;
-    AT(!_panel_attach_scaled(fx.panel, &attach));
+    AT(!_attach_scaled(fx.panel, &attach));
     // Scaled positions of a visual equal f(local * p) and never alias the source.
     DvzVisual* points = dvz_point(fx.scene, 0);
     AT(points != NULL);
     DvzAxisScaleDesc log10d = _log_desc(10.0, DVZ_AXIS_SCALE_NONPOSITIVE_MASK);
     AT(dvz_panel_set_scale(fx.panel, DVZ_DIM_Y, &log10d) == DVZ_OK);
     const float src[6] = {1.0f, 10.0f, 0.0f, 2.0f, -1.0f, 0.0f};
-    float* scaled = _scene_scale_stage_positions(fx.panel, points, src, 2, 3);
+    float* scaled = _scene_scale_stage_positions(fx.panel, &attach, points, src, 2, 3);
     AT(scaled != NULL && scaled != src);
     AT(scaled[0] == 1.0f && fabsf(scaled[1] - 1.0f) < 1e-7f && scaled[2] == 0.0f);
     AT(scaled[3] == 2.0f && isnan(scaled[4]));

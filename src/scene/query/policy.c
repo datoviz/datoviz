@@ -20,6 +20,7 @@
 #include "_assertions.h"
 #include "_scene.h"
 #include "internal.h"
+#include "core/axis_scale_internal.h"
 #include "scene_emit/scale_stage.h"
 
 
@@ -173,7 +174,8 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_family_ops_for_visual(
     ANN(visual);
     ANN(request);
     // A visual that does not draw on this panel's nonlinear axes cannot be queried there.
-    if (_scene_query_attach_scaled(panel, visual) && !_scene_scale_stage_attach_supported(visual))
+    const DvzPanelAttach* attach = _panel_visual_attach(panel, visual);
+    if (attach != NULL && !_scene_scale_stage_coord_supported(panel, attach, visual))
         return NULL;
     for (uint32_t i = 0; i < _dvz_scene_query_registry_count(); i++)
     {

@@ -496,9 +496,9 @@ static void _bounds_include_screen_point(
  * @param dim the dimension
  * @return whether the dimension is LOG
  */
-static bool _bounds_dim_log(const DvzPanel* panel, DvzDim dim)
+static bool _bounds_dim_log(const DvzPanel* panel, const DvzPanelAttach* attach, DvzDim dim)
 {
-    const DvzAxisScaleDesc* scale = _panel_axis_scale(panel, dim);
+    const DvzAxisScaleDesc* scale = _attach_axis_scale(panel, attach, dim);
     return scale != NULL && scale->kind == DVZ_AXIS_SCALE_LOG;
 }
 
@@ -570,7 +570,7 @@ static bool _bounds_project_screen(
         return false;
     // Nonlinear axes: the attachment MVP has no local transform (the scaled geometry bakes it),
     // and the bounds corners go through the axis scales before the affine projection.
-    const bool scaled = _panel_attach_scaled(panel, attach);
+    const bool scaled = _attach_scaled(panel, attach);
     if (attach->visual->has_local_transform && !scaled)
     {
         mat4 local = GLM_MAT4_IDENTITY_INIT;
@@ -600,7 +600,7 @@ static bool _bounds_project_screen(
         const DvzDim dims[2] = {DVZ_DIM_X, DVZ_DIM_Y};
         for (uint32_t d = 0; d < 2; d++)
         {
-            if (!_bounds_dim_log(panel, dims[d]) || lo[d] > 0.0)
+            if (!_bounds_dim_log(panel, attach, dims[d]) || lo[d] > 0.0)
                 continue;
             double minpos = 0.0;
             if (!(hi[d] > 0.0) || !_bounds_log_minpos(attach->visual, d, &minpos))
@@ -620,8 +620,8 @@ static bool _bounds_project_screen(
                 double pz = z == 0 ? visual_bounds->min[2] : visual_bounds->max[2];
                 if (scaled)
                 {
-                    px = _panel_scale_forward(panel, DVZ_DIM_X, px);
-                    py = _panel_scale_forward(panel, DVZ_DIM_Y, py);
+                    px = _attach_scale_forward(panel, attach, DVZ_DIM_X, px);
+                    py = _attach_scale_forward(panel, attach, DVZ_DIM_Y, py);
                     if (!isfinite(px) || !isfinite(py))
                         continue;
                 }

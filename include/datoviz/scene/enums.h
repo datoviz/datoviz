@@ -206,6 +206,16 @@ typedef enum
 } DvzVisualViewportRect;
 
 
+/* How an attachment's segments follow a nonlinear coordinate chain. */
+typedef enum
+{
+    /* Transform vertices; join them with straight screen segments (Matplotlib default). */
+    DVZ_COORD_INTERPOLATION_CHORD = 0,
+    /* Segments follow the transform. Accepted with no effect on Cartesian panels. */
+    DVZ_COORD_INTERPOLATION_DATA = 1,
+} DvzCoordInterpolation;
+
+
 /* Coordinate spaces for explicit panel point conversions. */
 typedef enum
 {
