@@ -21,6 +21,7 @@
 
 #include <stdbool.h>
 
+#include "_alloc.h"
 #include "_assertions.h"
 #include "_log.h"
 #include "_scene.h"
@@ -59,6 +60,65 @@ bool _scene_panel_attach_joins_source_order(const DvzPanel* panel, const DvzPane
         return true;
     default:
         return false;
+    }
+}
+
+
+
+/**
+ * Assign the generated role of an attachment and resolve its SOURCE participation again.
+ *
+ * Every role assignment after attachment must go through this helper: participation depends on
+ * the role, so caching it from the role-less slot would leave overlay text in the paint pass.
+ *
+ * @param panel the panel owning the attachment
+ * @param attach the attachment
+ * @param has_role whether the attachment carries a generated role
+ * @param role the generated role, ignored when has_role is false
+ * @return whether the role or the participation changed
+ */
+bool _scene_panel_attach_set_role(
+    DvzPanel* panel, DvzPanelAttach* attach, bool has_role, DvzGeneratedVisualRole role)
+{
+    ANN(attach);
+    bool changed = attach->has_generated_role != has_role ||
+                   (has_role && attach->generated_role != role);
+    attach->has_generated_role = has_role;
+    attach->generated_role = has_role ? role : DVZ_GENERATED_VISUAL_DATA_DEFAULT;
+    const bool paint = _scene_panel_attach_joins_source_order(panel, attach);
+    changed = changed || attach->source_paint != paint;
+    attach->source_paint = paint;
+    return changed;
+}
+
+
+
+/**
+ * Remove one attachment slot and keep the remaining draw order total and stable.
+ *
+ * Later slots shift down and take dense insertion indexes. Composite children order by their
+ * parent's first insertion index, so parent indexes after the removed slot shift with them;
+ * otherwise a later attachment could tie with, or sort below, an earlier composite.
+ *
+ * @param panel the panel
+ * @param index the slot to remove
+ */
+void _scene_panel_remove_attach(DvzPanel* panel, uint32_t index)
+{
+    ANN(panel);
+    if (index >= panel->visual_count)
+        return;
+    for (uint32_t j = index + 1; j < panel->visual_count; j++)
+        panel->visuals[j - 1] = panel->visuals[j];
+    panel->visual_count--;
+    dvz_memset(
+        &panel->visuals[panel->visual_count], sizeof(DvzPanelAttach), 0, sizeof(DvzPanelAttach));
+    for (uint32_t j = 0; j < panel->visual_count; j++)
+    {
+        DvzPanelAttach* attach = &panel->visuals[j];
+        attach->insertion_index = j;
+        if (attach->has_parent_order && attach->parent_insertion_index > index)
+            attach->parent_insertion_index--;
     }
 }
 

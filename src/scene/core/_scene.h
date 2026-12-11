@@ -2853,6 +2853,9 @@ void _scene_panel_lights_detach(DvzPanel* panel);
 bool _scene_panel_attach_joins_source_order(const DvzPanel* panel, const DvzPanelAttach* attach);
 
 void _scene_panel_refresh_paint_order(DvzPanel* panel);
+bool _scene_panel_attach_set_role(
+    DvzPanel* panel, DvzPanelAttach* attach, bool has_role, DvzGeneratedVisualRole role);
+void _scene_panel_remove_attach(DvzPanel* panel, uint32_t index);
 
 
 

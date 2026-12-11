@@ -1288,14 +1288,7 @@ static void _scene_card_panel_detach_visual(DvzPanel* panel, DvzVisual* visual)
     {
         if (panel->visuals[i].visual != visual)
             continue;
-        for (uint32_t j = i + 1; j < panel->visual_count; j++)
-            panel->visuals[j - 1] = panel->visuals[j];
-        panel->visual_count--;
-        dvz_memset(
-            &panel->visuals[panel->visual_count], sizeof(DvzPanelAttach), 0,
-            sizeof(DvzPanelAttach));
-        for (uint32_t j = 0; j < panel->visual_count; j++)
-            panel->visuals[j].insertion_index = j;
+        _scene_panel_remove_attach(panel, i);
         return;
     }
 }

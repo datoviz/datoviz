@@ -39,6 +39,8 @@
 #include "helpers.h"
 #include "test_scene.h"
 #include "testing.h"
+#include "visuals/_visual_internal.h"
+#include "visuals/_visual_pipeline.h"
 #include "visuals/registry/registry.h"
 
 
@@ -372,6 +374,7 @@ typedef struct
     DvzGpuCtx* ctx;
     DvzDrp2Runtime* runtime;
     uint32_t serial;
+    bool keep_runtime; /* reuse the runtime: later captures continue the same figure's frames */
     /* WGSL export mode: emit WebGPU streams with a readback instead of rendering natively. */
     bool wgsl;
     const char* export_dir; /* optional output directory for streams and expectations */
@@ -556,11 +559,17 @@ static bool _po_capture(PoCapture* capture, DvzFigure* figure, bool legacy, uint
         if (command->type == DVZ_DRP2_COMMAND_BEGIN_RENDER_PASS)
             target = command->u.begin_render_pass.texture_id;
     }
-    if (capture->runtime != NULL)
+    if (capture->runtime != NULL && !capture->keep_runtime)
+    {
         dvz_drp2_runtime_destroy(capture->runtime);
-    DvzDrp2RuntimeConfig runtime_config = dvz_drp2_runtime_vklite_config(
-        dvz_gpu_ctx_device(capture->ctx), dvz_gpu_ctx_alloc(capture->ctx));
-    capture->runtime = dvz_drp2_runtime_vklite(&runtime_config);
+        capture->runtime = NULL;
+    }
+    if (capture->runtime == NULL)
+    {
+        DvzDrp2RuntimeConfig runtime_config = dvz_drp2_runtime_vklite_config(
+            dvz_gpu_ctx_device(capture->ctx), dvz_gpu_ctx_alloc(capture->ctx));
+        capture->runtime = dvz_drp2_runtime_vklite(&runtime_config);
+    }
     DvzDrp2Runtime* runtime = capture->runtime;
     const uint64_t buffer_id = 9601 + 10u * capture->serial;
     capture->serial++;
@@ -914,8 +923,9 @@ static int test_paint_order_z_layer(TstContext* suite, const TstCase* item)
         dvz_scene_destroy(scene);
     }
 
-    // Destroying an earlier visual compacts insertion indexes; relative order must survive, and a
-    // visual attached afterwards must land on top. Each variant captures a fresh scene once.
+    // Destroying an earlier visual empties it in place (its slot stays, no compaction): the rest
+    // keep their order, and a visual attached afterwards lands on top. Detach compaction is
+    // covered by test_paint_order_detach_renumbers. Each variant captures a fresh scene once.
     const DvzColor green = {0, 200, 0, 255};
     for (uint32_t reattach = 0; reattach < 2; reattach++)
     {
@@ -1258,6 +1268,355 @@ static int test_paint_order_envelope_path(TstContext* suite, const TstCase* item
     _po_capture_destroy(&capture);
     return 0;
 }
+
+
+
+/**
+ * Return the brightest pixel of a capture.
+ *
+ * @param pixels RGBA8 pixels
+ * @return pointer to the pixel with the largest RGB sum
+ */
+static const uint8_t* _po_brightest(const uint8_t* pixels)
+{
+    const uint8_t* best = pixels;
+    for (uint32_t i = 0; i < PO_SIZE * PO_SIZE; i++)
+    {
+        const uint8_t* p = &pixels[4 * i];
+        if (p[0] + p[1] + p[2] > best[0] + best[1] + best[2])
+            best = p;
+    }
+    return best;
+}
+
+
+
+/**
+ * Render a default overlay card with text over an empty panel.
+ *
+ * @param capture capture state
+ * @param before SOURCE order: 0 none (PHASED), 1 set before the first frame, 2 set after it
+ * @param pixels output pixels
+ * @return whether every capture succeeded
+ */
+static bool _po_card(PoCapture* capture, uint32_t before, uint8_t* pixels)
+{
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = NULL;
+    DvzPanel* panel = _po_panel(
+        scene, &figure, 0, 1, before == 1 ? DVZ_PANEL_PAINT_ORDER_SOURCE : DVZ_PANEL_PAINT_ORDER_PHASED);
+    DvzOverlay* overlay = panel != NULL ? dvz_overlay(panel, 0) : NULL;
+    DvzOverlayCardDesc desc = dvz_overlay_card_desc();
+    desc.text = "MW";
+    DvzOverlayCard* card = overlay != NULL ? dvz_overlay_card(overlay, &desc) : NULL;
+    DvzOverlayCardStyle style = dvz_overlay_card_style();
+    // Large glyphs so stroke cores reach full coverage, and a card wide enough to hold them: the
+    // brightest pixel must then lie over the card. Default card and text colors.
+    style.text_size_px = 20.0f;
+    style.height_px = 30.0f;
+    style.glyph_advance_px = 16.0f;
+    bool ok = card != NULL && dvz_overlay_card_set_style(card, &style) == DVZ_OK;
+    capture->keep_runtime = before == 2;
+    ok = ok && _po_capture(capture, figure, false, pixels);
+    if (ok && before == 2)
+    {
+        // The other call order: the glyphs exist before the panel switches to SOURCE.
+        ok = dvz_panel_set_paint_order(panel, DVZ_PANEL_PAINT_ORDER_SOURCE) == DVZ_OK &&
+             _po_capture(capture, figure, false, pixels);
+    }
+    capture->keep_runtime = false;
+    dvz_scene_destroy(scene);
+    if (capture->runtime != NULL)
+    {
+        dvz_drp2_runtime_destroy(capture->runtime);
+        capture->runtime = NULL;
+    }
+    return ok;
+}
+
+
+
+/**
+ * Verify overlay card text stays above its own card background in a SOURCE panel.
+ *
+ * Regression for audit F1: SOURCE set before the first text realization left the glyph
+ * attachment in the paint pass, under the overlay-phase card background.
+ *
+ * @param suite active test context
+ * @param item active test case
+ * @return zero on success
+ */
+static int test_paint_order_overlay_card_text(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    PoCapture capture = {.ctx = _po_gpu(suite)};
+    if (capture.ctx == NULL)
+    {
+        tst_skip(suite, "Vulkan rendering unavailable");
+        return 0;
+    }
+    static uint8_t pixels[PO_BYTES];
+    const DvzColor card_bg = {16, 22, 32, 225};
+    const DvzColor text = {245, 248, 255, 255};
+    PoWork text_on_top = {0}, card_on_top = {0};
+    _po_over(false, &text_on_top, card_bg);
+    _po_over(false, &text_on_top, text);
+    // Negative control: the misrouted order draws the text first, then the card over it.
+    _po_over(false, &card_on_top, text);
+    _po_over(false, &card_on_top, card_bg);
+    AT(_po_distinct(false, &text_on_top, false, &card_on_top));
+
+    const char* labels[3] = {"PHASED control", "SOURCE before first frame", "SOURCE after"};
+    uint8_t brightest[3][3] = {{0}};
+    for (uint32_t before = 0; before < 3; before++)
+    {
+        AT(_po_card(&capture, before, pixels));
+        const uint8_t* p = _po_brightest(pixels);
+        dvz_memcpy(brightest[before], 3, p, 3);
+        log_info(
+            "paint order card text %s: brightest RGB=%u,%u,%u", labels[before], p[0], p[1], p[2]);
+        AT(_po_match(p, false, &text_on_top, labels[before]));
+        AT(!_po_match(p, false, &card_on_top, "card background over its own text"));
+    }
+    for (uint32_t c = 0; c < 3; c++)
+        AT(abs((int)brightest[1][c] - (int)brightest[0][c]) <= PO_TOL &&
+           abs((int)brightest[2][c] - (int)brightest[0][c]) <= PO_TOL);
+    _po_capture_destroy(&capture);
+    return 0;
+}
+
+
+
+/**
+ * Build the F2 scene: detached chrome before a polygon composite, then a later rectangle.
+ *
+ * @param capture capture state
+ * @param with_card whether an overlay card is realized and destroyed too (more detaches)
+ * @param pixels output pixels
+ * @param out_last whether the rectangle sorts after both composite children
+ * @return whether every capture succeeded
+ */
+static bool _po_detach_scene(PoCapture* capture, bool with_card, uint8_t* pixels, bool* out_last)
+{
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = NULL;
+    DvzPanel* panel = _po_panel(scene, &figure, 0, 1, DVZ_PANEL_PAINT_ORDER_SOURCE);
+    bool ok = panel != NULL &&
+              dvz_panel_set_background_color(panel, (DvzColor){40, 40, 40, 255}) == DVZ_OK;
+    DvzPanelBorderDesc border = dvz_panel_border_desc();
+    ok = ok && dvz_panel_set_border(panel, &border) == DVZ_OK;
+    DvzOverlayCard* card = NULL;
+    capture->keep_runtime = with_card;
+    if (ok && with_card)
+    {
+        DvzOverlay* overlay = dvz_overlay(panel, 0);
+        DvzOverlayCardDesc desc = dvz_overlay_card_desc();
+        desc.text = "x";
+        card = overlay != NULL ? dvz_overlay_card(overlay, &desc) : NULL;
+        // One frame realizes the card's background and text attachments before the composite.
+        ok = card != NULL && _po_capture(capture, figure, false, pixels);
+    }
+    const dvec2 xy[4] = {{-.5, -.5}, {.5, -.5}, {.5, .5}, {-.5, .5}};
+    DvzPolygon* polygon = ok ? dvz_polygon(scene, 0) : NULL;
+    ok = polygon != NULL &&
+         dvz_polygon_set_geometry(
+             polygon, &(DvzPolygonDesc){DVZ_STRUCT_INIT_FIELDS(DvzPolygonDesc),
+                                        .outer = {.xy = xy, .count = 4}}) == DVZ_OK &&
+         dvz_polygon_set_fill_color(polygon, (DvzColor){0, 0, 255, 255}) == DVZ_OK &&
+         dvz_polygon_set_stroke_color(polygon, (DvzColor){0, 255, 0, 255}) == DVZ_OK &&
+         dvz_polygon_set_stroke_width_px(polygon, 8.0f) == DVZ_OK;
+    DvzComposite* composite = ok ? dvz_polygon_composite(polygon, 0) : NULL;
+    DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+    attach.coord_space = DVZ_VISUAL_COORD_VIEW;
+    attach.controller_mode = DVZ_CONTROLLER_FIXED;
+    ok = composite != NULL && dvz_panel_add_composite(panel, composite, &attach) == DVZ_OK;
+    // Each clear removes one slot in front of the composite and compacts the panel.
+    ok = ok && dvz_panel_clear_background(panel) == DVZ_OK &&
+         dvz_panel_clear_border(panel) == DVZ_OK;
+    if (ok && card != NULL)
+        dvz_overlay_card_destroy(card);
+    DvzVisual* rect = ok ? _po_rect_visual(
+                               scene, PO_TRIANGLES, -.8f, -.8f, .8f, .8f, (DvzColor){255, 0, 0, 255},
+                               DVZ_ALPHA_OPAQUE)
+                         : NULL;
+    ok = ok && _po_attach(panel, rect, 0);
+    if (ok)
+    {
+        // The rectangle must sort after every composite child (overlay chrome may follow it).
+        uint32_t order[DVZ_SCENE_MAX_VISUALS] = {0};
+        _scene_panel_visual_order(panel, order);
+        uint32_t rect_pos = 0, child_pos = 0, children = 0;
+        for (uint32_t oi = 0; oi < panel->visual_count; oi++)
+        {
+            const DvzPanelAttach* slot = &panel->visuals[order[oi]];
+            if (slot->visual == rect)
+                rect_pos = oi;
+            if (slot->has_parent_order)
+            {
+                child_pos = oi;
+                children++;
+            }
+        }
+        *out_last = children == 2 && rect_pos > child_pos;
+    }
+    ok = ok && _po_capture(capture, figure, false, pixels);
+    capture->keep_runtime = false;
+    dvz_scene_destroy(scene);
+    if (capture->runtime != NULL)
+    {
+        dvz_drp2_runtime_destroy(capture->runtime);
+        capture->runtime = NULL;
+    }
+    return ok;
+}
+
+
+
+/**
+ * Verify a visual attached after a polygon composite stays on top after chrome detaches.
+ *
+ * Regression for audit F2: detaches renumbered insertion indexes but not the composite's parent
+ * index, so a later rectangle tied with the composite (two detaches: the stroke drew over it) or
+ * sorted below it (more detaches: the fill drew over it).
+ *
+ * @param suite active test context
+ * @param item active test case
+ * @return zero on success
+ */
+static int test_paint_order_detach_renumbers(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    PoCapture capture = {.ctx = _po_gpu(suite)};
+    if (capture.ctx == NULL)
+    {
+        tst_skip(suite, "Vulkan rendering unavailable");
+        return 0;
+    }
+    static uint8_t pixels[PO_BYTES];
+    PoWork red = {0}, green = {0}, blue = {0};
+    _po_over(false, &red, (DvzColor){255, 0, 0, 255});
+    _po_over(false, &green, (DvzColor){0, 255, 0, 255});
+    _po_over(false, &blue, (DvzColor){0, 0, 255, 255});
+    for (uint32_t with_card = 0; with_card < 2; with_card++)
+    {
+        bool last = false;
+        AT(_po_detach_scene(&capture, with_card == 1, pixels, &last));
+        AT(last);
+        const uint8_t* center = _pixel_at(pixels, PO_SIZE, PO_SIZE, 32, 32);
+        // The polygon edge sits at x=16 with an 8 px stroke.
+        const uint8_t* stroke = _pixel_at(pixels, PO_SIZE, PO_SIZE, 16, 32);
+        AT(_po_match(center, false, &red, "rectangle over the polygon fill"));
+        AT(!_po_match(center, false, &blue, "polygon fill over a later rectangle"));
+        AT(_po_match(stroke, false, &red, "rectangle over the polygon stroke"));
+        AT(!_po_match(stroke, false, &green, "polygon stroke over a later rectangle"));
+    }
+    _po_capture_destroy(&capture);
+    return 0;
+}
+
+
+
+/**
+ * Run one runtime ITEM query at the panel centre.
+ *
+ * @param runtime GPU runtime
+ * @param figure figure
+ * @param panel panel
+ * @param id request id
+ * @param out result
+ * @return whether the query was processed and polled
+ */
+static bool
+_po_query(DvzDrp2Runtime* runtime, DvzFigure* figure, DvzPanel* panel, uint64_t id, DvzQueryResult* out)
+{
+    DvzQueryRequest request = dvz_query_request();
+    request.request_id = id;
+    request.target = DVZ_SCENE_TARGET_ITEM;
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.shader_format_glsl = true;
+    return dvz_panel_query_px(panel, PO_SIZE / 2, PO_SIZE / 2, &request) == DVZ_OK &&
+           dvz_figure_process_queries(figure, runtime, &caps) == 1 &&
+           dvz_scene_poll_query(dvz_figure_scene(figure), out);
+}
+
+
+
+/**
+ * Run real GPU item queries in SOURCE panels with PHASED controls.
+ *
+ * A single participant answers as a hit naming it. Two overlapping opaque markers at equal depth
+ * answer with the last painted one, for both attachment orders and when z_layer reverses the
+ * attachment order. This covers flat opaque markers only: the identity pass arbitrates on GPU
+ * depth, so content whose depth disagrees with paint order is not covered.
+ *
+ * @param suite active test context
+ * @param item active test case
+ * @return zero on success
+ */
+static int test_paint_order_query_runtime(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    DvzGpuCtx* ctx = _po_gpu(suite);
+    if (ctx == NULL)
+    {
+        tst_skip(suite, "Vulkan rendering unavailable");
+        return 0;
+    }
+    DvzDrp2RuntimeConfig config =
+        dvz_drp2_runtime_vklite_config(dvz_gpu_ctx_device(ctx), dvz_gpu_ctx_alloc(ctx));
+    for (uint32_t c = 0; c < 4; c++)
+    {
+        // 0: one marker; 1: red then blue; 2: blue then red; 3: red then blue, but blue has a
+        // lower z_layer so red paints last. Each case also runs in a PHASED control panel.
+        for (uint32_t order = 0; order < 2; order++)
+        {
+            DvzDrp2Runtime* runtime = dvz_drp2_runtime_vklite(&config);
+            ANN(runtime);
+            DvzScene* scene = dvz_scene();
+            DvzFigure* figure = NULL;
+            DvzPanel* panel = _po_panel(
+                scene, &figure, 0, 1,
+                order == 0 ? DVZ_PANEL_PAINT_ORDER_SOURCE : DVZ_PANEL_PAINT_ORDER_PHASED);
+            DvzVisual* red = _po_rect_visual(
+                scene, PO_MARKER, -.5f, -.5f, .5f, .5f, (DvzColor){255, 0, 0, 255},
+                DVZ_ALPHA_OPAQUE);
+            DvzVisual* blue = _po_rect_visual(
+                scene, PO_MARKER, -.5f, -.5f, .5f, .5f, (DvzColor){0, 0, 255, 255},
+                DVZ_ALPHA_OPAQUE);
+            dvz_visual_set_query_capabilities(red, DVZ_QUERY_CAPABILITY_ITEM);
+            dvz_visual_set_query_capabilities(blue, DVZ_QUERY_CAPABILITY_ITEM);
+            DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+            attach.coord_space = DVZ_VISUAL_COORD_VIEW;
+            DvzVisual* first = c == 2 ? blue : red;
+            DvzVisual* second = c == 2 ? red : blue;
+            AT(dvz_panel_add_visual(panel, first, &attach) == DVZ_OK);
+            DvzVisualAttachDesc second_attach = attach;
+            second_attach.z_layer = c == 3 ? -1 : 0;
+            if (c > 0)
+                AT(dvz_panel_add_visual(panel, second, &second_attach) == DVZ_OK);
+            DvzQueryResult result = {0};
+            AT(_po_query(runtime, figure, panel, 950 + 2 * c + order, &result));
+            DvzVisual* painted_last = c == 0 || c == 3 ? first : second;
+            const DvzId top = _scene_visual_public_id(scene, painted_last);
+            const DvzId bottom =
+                _scene_visual_public_id(scene, painted_last == first ? second : first);
+            log_info(
+                "paint order runtime query %s case %u: status=%d hit=%d visual=%s",
+                order == 0 ? "SOURCE" : "PHASED", c, (int)result.status, (int)result.hit,
+                result.visual_id == top      ? "top (last painted)"
+                : result.visual_id == bottom ? "bottom"
+                                             : "other");
+            AT(result.status == DVZ_QUERY_STATUS_HIT && result.hit);
+            // Opaque flat markers at equal depth: the hit names the last painted visual.
+            AT(result.visual_id == top);
+            AT(result.visual_id != bottom || c == 0);
+            dvz_scene_destroy(scene);
+            dvz_drp2_runtime_destroy(runtime);
+        }
+    }
+    dvz_gpu_ctx_destroy(ctx);
+    return 0;
+}
 #endif
 
 
@@ -1265,6 +1624,120 @@ static int test_paint_order_envelope_path(TstContext* suite, const TstCase* item
 /*************************************************************************************************/
 /*  CPU tests                                                                                    */
 /*************************************************************************************************/
+
+/**
+ * Return whether a generated role keeps its documented phase outside SOURCE ordering.
+ *
+ * @param role generated role
+ * @return whether the role draws in the overlay phase
+ */
+static bool _po_overlay_role(DvzGeneratedVisualRole role)
+{
+    switch (role)
+    {
+    case DVZ_GENERATED_VISUAL_PANEL_BACKGROUND:
+    case DVZ_GENERATED_VISUAL_AXIS_GRID:
+    case DVZ_GENERATED_VISUAL_DATA_DEFAULT:
+    case DVZ_GENERATED_VISUAL_GUIDE_LINE:
+    case DVZ_GENERATED_VISUAL_GUIDE_FILL:
+    case DVZ_GENERATED_VISUAL_GUIDE_OUTLINE:
+        return false;
+    default:
+        return true;
+    }
+}
+
+
+
+/**
+ * Verify generated text, legends and cards keep their overlay phase in either call order.
+ *
+ * Regression for audit F1: participation must follow the generated role assigned when text
+ * glyphs are realized, including when SOURCE was set before the first frame.
+ *
+ * @param suite active test context
+ * @param item active test case
+ * @return zero on success
+ */
+static int test_paint_order_generated_roles(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t after = 0; after < 2; after++)
+    {
+        DvzScene* scene = dvz_scene();
+        // Large enough for a deterministic legend layout.
+        DvzFigure* figure = dvz_figure(scene, 400, 300, 0);
+        DvzPanel* panel = _po_panel(
+            scene, &figure, 0, 1,
+            after ? DVZ_PANEL_PAINT_ORDER_PHASED : DVZ_PANEL_PAINT_ORDER_SOURCE);
+        AT(panel != NULL);
+        AT(dvz_panel_set_axes_2d(panel, NULL) == DVZ_OK);
+        DvzScale* scale = dvz_scale(
+            scene, &(DvzScaleDesc){DVZ_STRUCT_INIT_FIELDS(DvzScaleDesc),
+                                   .kind = DVZ_SCALE_CATEGORICAL});
+        DvzScaleCategory categories[1] = {
+            {.category_id = 1, .order = 0, .label = "One", .color = {255, 0, 0, 255}}};
+        AT(dvz_scale_set_categories(scale, categories, 1) == DVZ_OK);
+        AT(dvz_legend(panel, scale, NULL) != NULL);
+        DvzOverlayCardDesc desc = dvz_overlay_card_desc();
+        desc.text = "card";
+        AT(dvz_overlay_card(dvz_overlay(panel, 0), &desc) != NULL);
+        DvzVisual* data = _po_rect_visual(
+            scene, PO_TRIANGLES, -.5f, -.5f, .5f, .5f, (DvzColor){0, 0, 255, 128},
+            DVZ_ALPHA_BLENDED);
+        AT(_po_attach(panel, data, 0));
+
+        DvzDiagnosticReport report = {0};
+        dvz_diagnostic_report_init(&report);
+        AT(_po_emits(figure, &report));
+        if (after)
+        {
+            AT(dvz_panel_set_paint_order(panel, DVZ_PANEL_PAINT_ORDER_SOURCE) == DVZ_OK);
+            dvz_diagnostic_report_init(&report);
+            AT(_po_emits(figure, &report));
+        }
+
+        uint32_t text_roles = 0, overlay_checked = 0;
+        for (uint32_t i = 0; i < panel->visual_count; i++)
+        {
+            const DvzPanelAttach* attach = &panel->visuals[i];
+            if (attach->visual == NULL)
+                continue;
+            // The cached participation must equal a fresh resolution for every attachment.
+            AT(attach->source_paint == _scene_panel_attach_joins_source_order(panel, attach));
+            if (!attach->has_generated_role)
+            {
+                AT(attach->source_paint);
+                continue;
+            }
+            const DvzGeneratedVisualRole role = attach->generated_role;
+            if (role == DVZ_GENERATED_VISUAL_AXIS_TEXT || role == DVZ_GENERATED_VISUAL_LEGEND_TEXT ||
+                role == DVZ_GENERATED_VISUAL_OVERLAY_TEXT)
+                text_roles++;
+            if (!_po_overlay_role(role))
+                continue;
+            AT(!attach->source_paint);
+            DvzSceneVisualPassCaps caps = {0};
+            if (_scene_visual_pass_caps_from_visual(attach->visual, attach, &caps))
+            {
+                AT(caps.layer == DVZ_SCENE_VISUAL_LAYER_OVERLAY);
+                overlay_checked++;
+            }
+        }
+        log_info(
+            "paint order generated roles (%s first frame): %u text attachments, %u overlay "
+            "pass caps checked",
+            after ? "SOURCE after" : "SOURCE before", text_roles, overlay_checked);
+        // Axis, legend and card text each realize a text visual and a glyph visual.
+        AT(text_roles >= 6);
+        AT(overlay_checked >= text_roles);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
 
 /**
  * Verify the public policy API, attachment resolution and generated-role boundaries.
@@ -1407,10 +1880,11 @@ static int test_paint_order_rejects_ineligible(TstContext* suite, const TstCase*
 
 
 /**
- * Verify SOURCE participants keep the ordinary query routes of a PHASED panel.
+ * Verify SOURCE participants take the same query route as in a PHASED panel.
  *
- * Visual-level paint makes the whole panel report unsupported composition; the panel policy
- * must not, so picking on imported 2D panels keeps working.
+ * Routing only: without a runtime both requests end with the same GPU execution status. Visual-
+ * level paint makes the whole panel report unsupported composition; the panel policy must not.
+ * Real hits are covered by test_paint_order_query_runtime.
  *
  * @param suite active test context
  * @param item active test case
@@ -1571,6 +2045,7 @@ int test_scene_paint_order(TstSuite* suite)
     TST_CASE(test_paint_order_policy);
     TST_CASE(test_paint_order_rejects_ineligible);
     TST_CASE(test_paint_order_queries_unchanged);
+    TST_CASE(test_paint_order_generated_roles);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
     TST_CASE(test_paint_order_wgsl_streams);
     TstFunction tests[] = {
@@ -1578,12 +2053,16 @@ int test_scene_paint_order(TstSuite* suite)
         test_paint_order_mixed_kinds,          test_paint_order_z_layer,
         test_paint_order_alpha_once,           test_paint_order_panels_clip,
         test_paint_order_depth_unchanged,      test_paint_order_envelope_path,
+        test_paint_order_overlay_card_text,    test_paint_order_detach_renumbers,
+        test_paint_order_query_runtime,
     };
     const char* names[] = {
         "test_paint_order_translucent_reverses", "test_paint_order_opaque_after_translucent",
         "test_paint_order_mixed_kinds",          "test_paint_order_z_layer",
         "test_paint_order_alpha_once",           "test_paint_order_panels_clip",
         "test_paint_order_depth_unchanged",      "test_paint_order_envelope_path",
+        "test_paint_order_overlay_card_text",    "test_paint_order_detach_renumbers",
+        "test_paint_order_query_runtime",
     };
     for (uint32_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++)
     {

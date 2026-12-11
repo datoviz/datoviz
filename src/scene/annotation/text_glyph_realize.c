@@ -336,25 +336,23 @@ static bool _text_sync_glyph_visual_attach(
         bool changed =
             attach->z_layer != desc->z_layer || attach->controller_mode != desc->controller_mode ||
             attach->coord_space != desc->coord_space ||
-            attach->clip_rect != desc->clip_rect || attach->viewport_rect != desc->viewport_rect ||
-            attach->has_generated_role != source_has_role ||
-            (source_has_role && attach->generated_role != source_role);
+            attach->clip_rect != desc->clip_rect || attach->viewport_rect != desc->viewport_rect;
         attach->z_layer = desc->z_layer;
         attach->controller_mode = desc->controller_mode;
         attach->coord_space = desc->coord_space;
         attach->clip_rect = desc->clip_rect;
         attach->viewport_rect = desc->viewport_rect;
-        attach->has_generated_role = source_has_role;
-        attach->generated_role = source_role;
+        // The glyphs inherit the text role; SOURCE participation follows the role.
+        changed = _scene_panel_attach_set_role(panel, attach, source_has_role, source_role) ||
+                  changed;
         if (changed)
             _scene_notify_request_frame(panel->figure);
         return true;
     }
     if (dvz_panel_add_visual(panel, glyph_visual, desc) != 0)
         return false;
-    DvzPanelAttach* attach = &panel->visuals[panel->visual_count - 1];
-    attach->has_generated_role = source_has_role;
-    attach->generated_role = source_role;
+    _scene_panel_attach_set_role(
+        panel, &panel->visuals[panel->visual_count - 1], source_has_role, source_role);
     return true;
 }
 

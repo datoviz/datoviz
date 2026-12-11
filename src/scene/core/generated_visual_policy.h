@@ -314,26 +314,20 @@ static inline int _scene_panel_add_generated_visual(
         bool changed =
             slot->z_layer != attach.z_layer || slot->controller_mode != attach.controller_mode ||
             slot->coord_space != attach.coord_space || slot->clip_rect != attach.clip_rect ||
-            slot->viewport_rect != attach.viewport_rect || !slot->has_generated_role ||
-            slot->generated_role != role;
+            slot->viewport_rect != attach.viewport_rect;
         slot->z_layer = attach.z_layer;
         slot->controller_mode = attach.controller_mode;
         slot->coord_space = attach.coord_space;
         slot->clip_rect = attach.clip_rect;
         slot->viewport_rect = attach.viewport_rect;
-        slot->has_generated_role = true;
-        slot->generated_role = role;
-        slot->source_paint = _scene_panel_attach_joins_source_order(panel, slot);
+        changed = _scene_panel_attach_set_role(panel, slot, true, role) || changed;
         if (changed)
             _scene_notify_request_frame(panel->figure);
         return 0;
     }
     if (dvz_panel_add_visual(panel, visual, &attach) != 0)
         return -1;
-    DvzPanelAttach* slot = &panel->visuals[panel->visual_count - 1];
-    slot->has_generated_role = true;
-    slot->generated_role = role;
-    slot->source_paint = _scene_panel_attach_joins_source_order(panel, slot);
+    _scene_panel_attach_set_role(panel, &panel->visuals[panel->visual_count - 1], true, role);
     return 0;
 }
 

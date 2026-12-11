@@ -715,11 +715,7 @@ static void _panel_background_detach(DvzPanel* panel)
     {
         if (panel->visuals[i].visual != panel->background_visual)
             continue;
-        for (uint32_t j = i + 1; j < panel->visual_count; j++)
-            panel->visuals[j - 1] = panel->visuals[j];
-        panel->visual_count--;
-        for (uint32_t j = 0; j < panel->visual_count; j++)
-            panel->visuals[j].insertion_index = j;
+        _scene_panel_remove_attach(panel, i);
         break;
     }
 
@@ -750,11 +746,7 @@ static void _panel_border_detach(DvzPanel* panel)
     {
         if (panel->visuals[i].visual != panel->border_visual)
             continue;
-        for (uint32_t j = i + 1; j < panel->visual_count; j++)
-            panel->visuals[j - 1] = panel->visuals[j];
-        panel->visual_count--;
-        for (uint32_t j = 0; j < panel->visual_count; j++)
-            panel->visuals[j].insertion_index = j;
+        _scene_panel_remove_attach(panel, i);
         break;
     }
 
@@ -972,7 +964,7 @@ DvzResult dvz_panel_add_visual(DvzPanel* panel, DvzVisual* visual, const DvzVisu
     slot->insertion_index = panel->visual_count;
     // A fresh serial separates this attachment's line-mode status from an earlier one.
     slot->attach_serial = ++panel->figure->scene->next_attach_serial;
-    // Detach compaction can leave a stale copy of the previous last slot here.
+    // A fresh attachment is role-less; generated roles go through _scene_panel_attach_set_role.
     slot->has_generated_role = false;
     slot->has_parent_order = false;
     slot->role_order = 0;
