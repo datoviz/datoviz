@@ -391,8 +391,13 @@ def _check_panel_view_state_layout_and_readback(dvz) -> None:
     from datoviz import _ctypes as generated
 
     supported = generated._ctypes_alignment_is_effective(16)
-    records = [dvz.DvzPanelView2DState, dvz.DvzPanelView3DState]
-    functions = ['dvz_panel_view2d_state', 'dvz_panel_view3d_state']
+    # The 3D state needs no 16-byte alignment: it is bound on every Python version.
+    assert ctypes.sizeof(dvz.DvzPanelView3DState) == 304
+    assert ctypes.alignment(dvz.DvzPanelView3DState) == 8
+    assert dvz.DvzPanelView3DState.model_matrix.offset == 112
+    assert hasattr(dvz, 'dvz_panel_view3d_state')
+    records = [dvz.DvzPanelView2DState]
+    functions = ['dvz_panel_view2d_state']
     if not supported:
         for record in records:
             assert not hasattr(record, '_fields_')
@@ -435,7 +440,7 @@ def _check_panel_view_state_layout_and_readback(dvz) -> None:
     }
     for record, (size, fields) in expected.items():
         assert ctypes.sizeof(record) == size
-        assert ctypes.alignment(record) == 16
+        assert ctypes.alignment(record) == (16 if record is dvz.DvzPanelView2DState else 8)
         for field in fields:
             assert hasattr(record, field)
 

@@ -1737,11 +1737,51 @@ DVZ_EXPORT DvzResult dvz_panel_set_view3d_desc(DvzPanel* panel, const DvzPanelVi
 /**
  * Copy the current canonical 3D panel view state.
  *
+ * The matrices are the ones the panel draws with: the model matrix includes the arcball
+ * rotation when the panel has an arcball controller.
+ *
  * @param panel the panel
  * @param out output 3D view state
  * @return whether the state was copied
  */
 DVZ_EXPORT bool dvz_panel_view3d_state(DvzPanel* panel, DvzPanelView3DState* out);
+
+
+/**
+ * Return the default 3D panel DATA box descriptor.
+ *
+ * Limits are [0, 1] on every axis and the box aspect is (1, 1, 1).
+ *
+ * @return default 3D DATA box descriptor
+ */
+DVZ_EXPORT DvzPanelDataBox3D dvz_panel_data_box3d_desc(void);
+
+
+/**
+ * Set or clear the DATA box of a 3D panel.
+ *
+ * DATA attachments of the panel then map into the box, `world_i = (x_i - lo_i) / (hi_i - lo_i) *
+ * box_aspect_i`, before the camera; the retained data is not modified. Only panels with a 3D
+ * camera accept a box. Non-finite or reversed limits (`lo >= hi`), a non-positive or non-finite
+ * box aspect, an unknown flag or a wrong `struct_size` are refused and leave the panel unchanged.
+ * Passing NULL clears the box: DATA is world again, as without a box, and the panel's 3D axes
+ * stop drawing.
+ *
+ * @param panel the 3D panel
+ * @param box the DATA box, or NULL to clear it
+ * @return DVZ_OK on success, DVZ_ERROR otherwise
+ */
+DVZ_EXPORT DvzResult dvz_panel_set_data_box3d(DvzPanel* panel, const DvzPanelDataBox3D* box);
+
+
+/**
+ * Copy the DATA box of a 3D panel.
+ *
+ * @param panel the panel
+ * @param out output DATA box
+ * @return whether the panel has a DATA box (out is written only then)
+ */
+DVZ_EXPORT bool dvz_panel_data_box3d(const DvzPanel* panel, DvzPanelDataBox3D* out);
 
 
 /**

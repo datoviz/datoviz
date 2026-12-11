@@ -176,6 +176,7 @@ layout_records:
     - DvzPanelView2DState
     - DvzPanelView3DDesc
     - DvzPanelView3DState
+    - DvzPanelDataBox3D
     - DvzMVP
     - DvzPanelFrameInfo
     - DvzPathLineStatus
@@ -193,7 +194,6 @@ layout_records:
     DvzMVP: 16
     DvzPanelFrameInfo: 16
     DvzPanelView2DState: 16
-    DvzPanelView3DState: 16
     DvzPanzoomResolved: 16
     DvzVisualTransformDesc: 16
 

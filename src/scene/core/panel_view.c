@@ -17,6 +17,7 @@
 #include <float.h>
 #include <math.h>
 #include <stdbool.h>
+#include <string.h>
 
 #include "_assertions.h"
 #include "_log.h"
@@ -34,6 +35,7 @@
 
 #define DVZ_PANEL_VIEW2D_DESC_KNOWN_FLAGS 0u
 #define DVZ_PANEL_VIEW3D_DESC_KNOWN_FLAGS 0u
+#define DVZ_PANEL_DATA_BOX3D_KNOWN_FLAGS  0u
 
 
 static uint64_t _panel_view_next_revision(uint64_t revision)
@@ -381,36 +383,203 @@ bool dvz_panel_view3d_state(DvzPanel* panel, DvzPanelView3DState* out)
 {
     if (panel == NULL || out == NULL)
         return false;
-    *out = (DvzPanelView3DState){
+    // Build the record in a local and copy it out: callers (ctypes, wasm) may pass storage with
+    // only the record's natural alignment.
+    DvzPanelView3DState state = {
         DVZ_STRUCT_INIT_FIELDS(DvzPanelView3DState),
         .view_id = panel->view3d_id,
         .revision = panel->view3d_revision,
         .enabled = panel->camera != NULL,
     };
-    glm_mat4_identity(out->model_matrix);
-    glm_mat4_identity(out->view_matrix);
-    glm_mat4_identity(out->projection_matrix);
-    if (panel->camera == NULL)
-        return true;
-
-    dvz_camera_get_view(panel->camera, &out->view);
-    dvz_camera_get_projection(panel->camera, &out->projection);
-    if (dvz_camera_get_orthographic_bounds(
-            panel->camera, &out->orthographic_bounds[0], &out->orthographic_bounds[1],
-            &out->orthographic_bounds[2], &out->orthographic_bounds[3],
-            &out->orthographic_bounds[4], &out->orthographic_bounds[5]) == 0)
+    mat4 identity = GLM_MAT4_IDENTITY_INIT;
+    memcpy(state.model_matrix, identity, sizeof(state.model_matrix));
+    memcpy(state.view_matrix, identity, sizeof(state.view_matrix));
+    memcpy(state.projection_matrix, identity, sizeof(state.projection_matrix));
+    if (panel->camera != NULL)
     {
-        out->has_explicit_orthographic_bounds = true;
+        dvz_camera_get_view(panel->camera, &state.view);
+        dvz_camera_get_projection(panel->camera, &state.projection);
+        if (dvz_camera_get_orthographic_bounds(
+                panel->camera, &state.orthographic_bounds[0], &state.orthographic_bounds[1],
+                &state.orthographic_bounds[2], &state.orthographic_bounds[3],
+                &state.orthographic_bounds[4], &state.orthographic_bounds[5]) == 0)
+        {
+            state.has_explicit_orthographic_bounds = true;
+        }
+        // The matrices the panel draws with, including the arcball rotation (ARCH-3D-1, 3D-1).
+        DvzMVP mvp = {0};
+        _scene_panel_apply_mvp(panel, &mvp);
+        memcpy(state.model_matrix, mvp.model, sizeof(state.model_matrix));
+        memcpy(state.view_matrix, mvp.view, sizeof(state.view_matrix));
+        memcpy(state.projection_matrix, mvp.proj, sizeof(state.projection_matrix));
     }
-    DvzMVP mvp = {0};
-    glm_mat4_identity(mvp.model);
-    glm_mat4_identity(mvp.view);
-    glm_mat4_identity(mvp.proj);
-    dvz_camera_mvp(panel->camera, &mvp);
-    glm_mat4_copy(mvp.model, out->model_matrix);
-    glm_mat4_copy(mvp.view, out->view_matrix);
-    glm_mat4_copy(mvp.proj, out->projection_matrix);
+    memcpy(out, &state, sizeof(state));
     return true;
+}
+
+
+
+/*************************************************************************************************/
+/*  3D DATA box                                                                                  */
+/*************************************************************************************************/
+
+/**
+ * Return whether a 3D DATA box descriptor is valid.
+ *
+ * @param box the descriptor
+ * @return whether the descriptor has the current ABI, finite increasing limits and a positive
+ *         finite box aspect
+ */
+static bool _panel_data_box3d_validate(const DvzPanelDataBox3D* box)
+{
+    ANN(box);
+    if (!DVZ_STRUCT_VALID(box, DvzPanelDataBox3D, DVZ_PANEL_DATA_BOX3D_KNOWN_FLAGS))
+    {
+        log_error("invalid 3D data box descriptor ABI");
+        return false;
+    }
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        double lo = box->limits[i][0];
+        double hi = box->limits[i][1];
+        if (!isfinite(lo) || !isfinite(hi))
+        {
+            log_error("3D data box limits must be finite (axis %u)", i);
+            return false;
+        }
+        if (!(lo < hi))
+        {
+            log_error("3D data box limits must satisfy lo < hi in v1 (axis %u)", i);
+            return false;
+        }
+        if (!isfinite(hi - lo))
+        {
+            log_error("3D data box range overflows (axis %u)", i);
+            return false;
+        }
+        double aspect = box->box_aspect[i];
+        if (!isfinite(aspect) || !(aspect > 0.0))
+        {
+            log_error("3D data box aspect must be finite and positive (axis %u)", i);
+            return false;
+        }
+        double scale = aspect / (hi - lo);
+        if (!isfinite(scale) || !(scale > 0.0))
+        {
+            log_error("3D data box scale is degenerate (axis %u)", i);
+            return false;
+        }
+    }
+    return true;
+}
+
+
+DvzPanelDataBox3D dvz_panel_data_box3d_desc(void)
+{
+    return (DvzPanelDataBox3D){
+        DVZ_STRUCT_INIT_FIELDS(DvzPanelDataBox3D),
+        .limits = {{0.0, 1.0}, {0.0, 1.0}, {0.0, 1.0}},
+        .box_aspect = {1.0, 1.0, 1.0},
+    };
+}
+
+
+DvzResult dvz_panel_set_data_box3d(DvzPanel* panel, const DvzPanelDataBox3D* box)
+{
+    if (panel == NULL)
+        return DVZ_ERROR;
+    if (box == NULL)
+    {
+        if (!panel->has_data_box3d)
+            return DVZ_OK;
+        panel->has_data_box3d = false;
+        memset(&panel->data_box3d, 0, sizeof(panel->data_box3d));
+    }
+    else
+    {
+        if (panel->camera == NULL)
+        {
+            log_error("dvz_panel_set_data_box3d() needs a panel with a 3D camera");
+            return DVZ_ERROR;
+        }
+        if (!_panel_data_box3d_validate(box))
+            return DVZ_ERROR;
+        if (panel->has_data_box3d && memcmp(&panel->data_box3d, box, sizeof(*box)) == 0)
+            return DVZ_OK;
+        panel->data_box3d = *box;
+        panel->has_data_box3d = true;
+    }
+    panel->data_box3d_revision++;
+    // Every DATA attachment of the panel draws through the box: refresh the attachment MVPs and
+    // the query fingerprint.
+    _scene_panel_view3d_dirty(panel);
+    _scene_notify_request_frame(panel->figure);
+    return DVZ_OK;
+}
+
+
+bool dvz_panel_data_box3d(const DvzPanel* panel, DvzPanelDataBox3D* out)
+{
+    if (panel == NULL || out == NULL || !panel->has_data_box3d)
+        return false;
+    *out = panel->data_box3d;
+    return true;
+}
+
+
+/**
+ * Return whether a panel maps its DATA attachments through a 3D DATA box.
+ *
+ * @param panel the panel
+ * @return whether the panel has a camera and a DATA box
+ */
+bool _scene_panel_has_active_data_box3d(const DvzPanel* panel)
+{
+    return panel != NULL && panel->camera != NULL && panel->has_data_box3d;
+}
+
+
+/**
+ * Map one DATA point into the world space of a 3D DATA box, in float64.
+ *
+ * @param box a valid DATA box
+ * @param in DATA point
+ * @param out world point
+ */
+void _scene_data_box3d_to_world(const DvzPanelDataBox3D* box, const double in[3], double out[3])
+{
+    ANN(box);
+    ANN(in);
+    ANN(out);
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        double lo = box->limits[i][0];
+        double hi = box->limits[i][1];
+        out[i] = (in[i] - lo) / (hi - lo) * box->box_aspect[i];
+    }
+}
+
+
+/**
+ * Build the float64 DATA-to-world matrix of a 3D DATA box (column-major, cglm layout).
+ *
+ * @param box a valid DATA box
+ * @param out destination matrix
+ */
+void _scene_data_box3d_matrix(const DvzPanelDataBox3D* box, double out[4][4])
+{
+    ANN(box);
+    ANN(out);
+    memset(out, 0, sizeof(double[4][4]));
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        double lo = box->limits[i][0];
+        double hi = box->limits[i][1];
+        double scale = box->box_aspect[i] / (hi - lo);
+        out[i][i] = scale;
+        out[3][i] = -lo * scale;
+    }
+    out[3][3] = 1.0;
 }
 
 
@@ -550,6 +719,16 @@ bool _scene_panel_data_model(const DvzPanel* panel, mat4 out)
     ANN(panel);
     ANN(out);
     glm_mat4_identity(out);
+    if (_scene_panel_has_active_data_box3d(panel))
+    {
+        // 3D panels with a DATA box: DATA -> box world space, before the camera (ARCH-3D-1).
+        double box[4][4] = {{0}};
+        _scene_data_box3d_matrix(&panel->data_box3d, box);
+        for (uint32_t c = 0; c < 4; c++)
+            for (uint32_t r = 0; r < 4; r++)
+                out[c][r] = (float)box[c][r];
+        return true;
+    }
     DvzPanelView2DResolved view = {0};
     if (!_scene_panel_view2d_resolve(panel, &view))
         return false;

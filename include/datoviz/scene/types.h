@@ -103,6 +103,7 @@ typedef struct DvzGuideSpan         DvzGuideSpan;
 typedef struct DvzBars              DvzBars;
 typedef struct DvzBand              DvzBand;
 typedef struct DvzAxis              DvzAxis;
+typedef struct DvzAxes3D            DvzAxes3D;
 typedef struct DvzUnitLadder        DvzUnitLadder;
 typedef struct DvzUnits             DvzUnits;
 typedef struct DvzDateTimeFormat    DvzDateTimeFormat;
@@ -786,11 +787,32 @@ struct DvzPanelView3DState
     DvzCameraProjection projection;
     bool has_explicit_orthographic_bounds;
     float orthographic_bounds[6]; /* left, right, bottom, top, near, far */
-    mat4 model_matrix;
-    mat4 view_matrix;
-    mat4 projection_matrix;
+    /* Column-major like cglm. Plain float arrays (not mat4) so the record needs no 16-byte
+     * alignment: same 64-bit offsets and size as before, reachable from every ctypes version.
+     * model_matrix includes the arcball rotation the panel draws with. */
+    float model_matrix[4][4];
+    float view_matrix[4][4];
+    float projection_matrix[4][4];
 };
 typedef struct DvzPanelView3DState DvzPanelView3DState;
+
+
+/**
+ * DATA box of a 3D panel.
+ *
+ * DATA attachments of a 3D panel map into the box: `world_i = (x_i - lo_i) / (hi_i - lo_i) *
+ * box_aspect_i`, with `lo_i = limits[i][0]` and `hi_i = limits[i][1]`. The retained data is never
+ * modified. Limits are finite with `lo < hi`; reversed limits are refused in v1. `box_aspect` is
+ * the world size of the box, every component finite and positive (default 1, 1, 1).
+ */
+struct DvzPanelDataBox3D
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    double limits[3][2];  /* DATA units, lo < hi */
+    double box_aspect[3]; /* world size of the box, all > 0 */
+};
+typedef struct DvzPanelDataBox3D DvzPanelDataBox3D;
 
 
 struct DvzAxisTickPolicy

@@ -15,6 +15,7 @@
 /*************************************************************************************************/
 
 #include <math.h>
+#include <string.h>
 
 #include "_assertions.h"
 #include "_controllers.h"
@@ -356,7 +357,7 @@ static bool _turntable_view_maps(const DvzPanelView3DState* state, vec3 world, v
     vec4 p = {world[0], world[1], world[2], 1.0f};
     vec4 out = {0};
     mat4 view = GLM_MAT4_IDENTITY_INIT;
-    glm_mat4_copy((vec4*)state->view_matrix, view);
+    memcpy(view, state->view_matrix, sizeof(mat4));
     glm_mat4_mulv(view, p, out);
     return _turntable_vec3_eq(out, expected[0], expected[1], expected[2], 1e-4f) &&
            fabsf(out[3] - 1.0f) <= 1e-5f;

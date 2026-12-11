@@ -69,6 +69,20 @@ int test_scene_fly(TstSuite* suite);
 
 int test_scene_turntable(TstSuite* suite);
 
+int test_scene_axes3d(TstSuite* suite);
+
+int test_axes3d_data_box_desc_and_layout(TstContext* suite, const TstCase* item);
+
+int test_axes3d_data_box_set_get_clear(TstContext* suite, const TstCase* item);
+
+int test_axes3d_data_box_refusals_keep_panel(TstContext* suite, const TstCase* item);
+
+int test_axes3d_data_box_matches_w3_transform(TstContext* suite, const TstCase* item);
+
+int test_axes3d_data_box_drives_attachment_mvp(TstContext* suite, const TstCase* item);
+
+int test_axes3d_view3d_state_includes_arcball(TstContext* suite, const TstCase* item);
+
 int test_fly_create_default(TstContext* suite, const TstCase* item);
 
 int test_fly_lookat_initialization(TstContext* suite, const TstCase* item);

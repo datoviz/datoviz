@@ -888,6 +888,9 @@ struct DvzAnimation
 /*************************************************************************************************/
 void _scene_panel_apply_mvp(const DvzPanel* panel, DvzMVP* out);
 bool _scene_panel_data_model(const DvzPanel* panel, mat4 out);
+bool _scene_panel_has_active_data_box3d(const DvzPanel* panel);
+void _scene_data_box3d_to_world(const DvzPanelDataBox3D* box, const double in[3], double out[3]);
+void _scene_data_box3d_matrix(const DvzPanelDataBox3D* box, double out[4][4]);
 bool _scene_panel_attachment_mvp(
     const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach,
     const DvzMVP* apply_mvp, DvzMVP* out);
@@ -2499,6 +2502,11 @@ struct DvzPanel
     DvzId view3d_id;
     uint64_t view3d_revision;
     DvzPanelViewKind active_view_kind;
+    /* Optional DATA box of a 3D panel (dvz_panel_set_data_box3d). */
+    bool has_data_box3d;
+    DvzPanelDataBox3D data_box3d;
+    uint64_t data_box3d_revision;
+    DvzAxes3D* axes3d; /* optional panel-owned 3D axes (owned) */
 
     DvzPanzoom* panzoom; /* optional pan/zoom controller (owned) */
     DvzArcball* arcball; /* optional arcball controller (owned) */

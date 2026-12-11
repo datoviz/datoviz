@@ -648,7 +648,9 @@ class ConcreteRecordPolicyTests(unittest.TestCase):
 class RepositoryConcreteRecordTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.api = json.loads((ROOT / "build/bindings/datoviz_api.json").read_text())
+        # DVZ_BINDINGS_API points at the API JSON of a non-default build directory.
+        api_path = Path(os.environ.get("DVZ_BINDINGS_API", ROOT / "build/bindings/datoviz_api.json"))
+        cls.api = json.loads(api_path.read_text())
         cls.policy_path = ROOT / "spec/bindings/ctypes.yml"
         cls.record_policy = ctypes_gen._concrete_record_policy_from_policy(cls.policy_path)
         cls.forced = ctypes_gen._layout_records_from_policy(cls.policy_path)
@@ -681,6 +683,8 @@ class RepositoryConcreteRecordTests(unittest.TestCase):
             "DvzGuideHit",
             "DvzGuideLayout",
             "DvzPanzoomEval",
+            "DvzPanelView3DState",
+            "DvzPanelDataBox3D",
         }
         conditional = {
             "DvzMVP",
@@ -688,7 +692,6 @@ class RepositoryConcreteRecordTests(unittest.TestCase):
             "DvzPanzoomResolved",
             "DvzVisualTransformDesc",
             "DvzPanelView2DState",
-            "DvzPanelView3DState",
         }
         pointer_opaque = {
             "DvzGeometry",
@@ -726,6 +729,8 @@ class RepositoryConcreteRecordTests(unittest.TestCase):
             "DvzGuideHit": 208,
             "DvzGuideLayout": 208,
             "DvzPanzoomEval": 24,
+            "DvzPanelView3DState": 304,
+            "DvzPanelDataBox3D": 80,
         }
         for name, size in portable.items():
             self.assertEqual(ctypes.sizeof(namespace[name]), size)
@@ -738,6 +743,9 @@ class RepositoryConcreteRecordTests(unittest.TestCase):
             "dvz_field_geometry",
             "dvz_panel_frame_guide_hit",
             "dvz_panel_frame_guide_layout",
+            "dvz_panel_view3d_state",
+            "dvz_panel_set_data_box3d",
+            "dvz_panel_data_box3d",
         ]:
             self.assertIn(name, namespace)
 
