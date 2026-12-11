@@ -73,6 +73,7 @@
 /* Scene-call player: view packets use the existing packet accessors with this kind. */
 #define DVZ_WASM_SCENE_CALLS_VIEW_PACKET_KIND 0x5343
 #define DVZ_WASM_SCENE_CALLS_MAX_FIGURES      8
+#define DVZ_WASM_SCENE_CALLS_INFO_SIZE        56
 #define DVZ_WASM_SCENE_CALLS_PICK_REQUEST_ID  0x5343u
 
 #define DVZ_WASM_BROWSER_SUPPORTED_REQUIREMENTS                                                   \

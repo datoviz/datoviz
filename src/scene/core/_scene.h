@@ -1252,6 +1252,7 @@ struct DvzTextAtlasCacheEntry
     DvzTextAtlasSpec request_spec;
     DvzTextAtlas* atlas;
     bool active;
+    uint64_t reported_generation; /* last realization a player reported as a backend adaptation */
 };
 
 

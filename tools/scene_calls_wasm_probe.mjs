@@ -3,12 +3,14 @@
 //
 // Usage:
 //   node tools/scene_calls_wasm_probe.mjs --packet P --arena A --out DIR
-//        [--view P A]... [--drag X0 Y0 X1 Y1] [--wheel X Y DY] [--click X Y]
+//        [--view P A]... [--drag X0 Y0 X1 Y1] [--wheel X Y DY] [--click X Y] [--select ID]
 //        [--module build-wasm-scene/wasm/datoviz_wasm_scene.mjs]
 //
 // Writes DIR/drp2_{setup,update,frame}.{packet,arena} for the initial emission, DIR/step<N>/...
 // after each view, drag or wheel step, DIR/view<N>.{packet,arena} for polled view packets, and
-// prints a JSON summary. Capabilities match tools/scene_calls_native.py PAGE_CAPS.
+// prints a JSON summary. `--select ID` makes another figure of the packet the displayed input
+// figure; later steps emit and route input through it. Each emission records its diagnostics with
+// their severity. Capabilities match tools/scene_calls_native.py PAGE_CAPS.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -16,11 +18,17 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
+  DVZ_SCENE_CALLS_HEADER_SIZE,
+  DVZ_SCENE_CALLS_RECORD_SIZE,
   applySceneCallBytes,
+  checkSceneCallsPacketDigest,
+  checkSceneCallsRuntime,
   pollSceneCallBytes,
   sceneCallsFigureId,
+  sceneCallsFraming,
   sceneCallsLogicalSize,
 } from "../web/wasm/scene_calls.js";
+import { DVZ_SCENE_CALL_NAMES, DVZ_SCENE_CALLS_SESSION_INFO_SLOTS } from "../web/wasm/scene_call_ids.js";
 
 const PAGE_CAPS = [8192, 4, 8, 256 * 1024 * 1024, 256, 4, 1, 8, 1];
 const KINDS = { 1: "setup", 2: "update", 3: "frame" };
@@ -39,6 +47,7 @@ function parseArgs(argv) {
     else if (a === "--drag") args.steps.push({ kind: "drag", p: argv.slice(i + 1, i + 5).map(Number) }), i += 4;
     else if (a === "--wheel") args.steps.push({ kind: "wheel", p: argv.slice(i + 1, i + 4).map(Number) }), i += 3;
     else if (a === "--click") args.steps.push({ kind: "click", p: argv.slice(i + 1, i + 3).map(Number) }), i += 2;
+    else if (a === "--select") args.steps.push({ kind: "select", id: Number(argv[++i]) });
     else throw new Error(`unknown argument ${a}`);
   }
   return args;
@@ -75,7 +84,7 @@ function writePackets(dir, scene, figure) {
   requireOk(Module._dvz_wasm_api_emit_packets(scene, figure) === 0,
     `emit failed: ${diagnostics(scene).join("; ")}`);
   mkdirSync(dir, { recursive: true });
-  const summary = {};
+  const summary = { diagnostics: severityDiagnostics(scene), text_atlases: textAtlases(scene) };
   for (const [kind, name] of Object.entries(KINDS)) {
     const k = Number(kind);
     const p = Module._dvz_wasm_api_packet_ptr(scene, k);
@@ -93,6 +102,44 @@ function writePackets(dir, scene, figure) {
   }
   requireOk(Module._dvz_wasm_api_release_packets(scene) === 0, "release failed");
   return summary;
+}
+
+const SEVERITY = { 0: "fatal", 1: "recoverable", 2: "warning", 3: "info" };
+
+function severityDiagnostics(scene) {
+  const out = [];
+  for (let i = 0; i < Module._dvz_wasm_api_diagnostic_count(scene); i++) {
+    const ptr = Module._dvz_wasm_api_diagnostic(scene, i);
+    out.push({
+      severity: SEVERITY[Module._dvz_wasm_api_diagnostic_severity(scene, i)] ?? "unknown",
+      message: ptr ? Module.UTF8ToString(ptr) : "",
+    });
+  }
+  return out;
+}
+
+// Realized text atlases: font source, requested and realized backend, em (px), glyph count.
+function textAtlases(scene) {
+  const count = Module._dvz_wasm_api_text_atlases(scene, 0, 0);
+  if (count <= 0) return [];
+  const ptr = Module._malloc(count * 20);
+  try {
+    Module._dvz_wasm_api_text_atlases(scene, ptr, count);
+    const w = Module.HEAPU32.slice(ptr / 4, ptr / 4 + count * 5);
+    const out = [];
+    for (let i = 0; i < w.length; i += 5) {
+      out.push({ font_source: w[i], requested: w[i + 1], realized: w[i + 2], em_px: w[i + 3] / 1000, glyphs: w[i + 4] });
+    }
+    return out;
+  } finally {
+    Module._free(ptr);
+  }
+}
+
+// Panel ids named by the records of a view packet (each view call starts with its panel id).
+function viewPanels(packet) {
+  const { records, view } = sceneCallsFraming(packet);
+  return [...new Set(records.map((r) => Number(view.getBigUint64(r.body, true))))].sort((a, b) => a - b);
 }
 
 function pointer(scene, type, x, y, t) {
@@ -115,26 +162,48 @@ function negatives(packet, arena, size) {
   const bad = (mutate) => { const b = packet.slice(); mutate(b); return b; };
   check("bad_magic", bad((b) => { b[0] ^= 0xff; }), -1);
   check("truncated", packet.slice(0, packet.byteLength - 8), -1);
-  check("unknown_call", bad((b) => { new DataView(b.buffer).setUint32(56 + 32 + 72, 0x7777, true); }), -1);
+  const info = DVZ_SCENE_CALLS_HEADER_SIZE + DVZ_SCENE_CALLS_RECORD_SIZE;
+  const second = info + 8 * DVZ_SCENE_CALLS_SESSION_INFO_SLOTS;
+  check("unknown_call", bad((b) => { new DataView(b.buffer).setUint32(second, 0x7777, true); }), -1);
   check("update_kind", bad((b) => { new DataView(b.buffer).setUint16(14, 2, true); }), -1);
-  check("digest_mismatch", bad((b) => { b[56 + 32] ^= 1; }), -1);
+  check("digest_mismatch", bad((b) => { b[info] ^= 1; }), -1);
+  // The previous reviewed schema (before flag masks and the SessionInfo version) is refused.
+  const old = "9c89b3081e349e3ca625f2ca27ccb6f01bcb9e9b5c4435f607a60317f24be3dc";
+  check("old_schema_digest", bad((b) => {
+    for (let i = 0; i < 32; i++) b[info + i] = parseInt(old.slice(2 * i, 2 * i + 2), 16);
+  }), -1);
+  const versionAt = info + 8 * (DVZ_SCENE_CALLS_SESSION_INFO_SLOTS - 1);
+  check("datoviz_version_newer", bad((b) => {
+    const v = new DataView(b.buffer);
+    v.setBigUint64(versionAt, v.getBigUint64(versionAt, true) + (1n << 16n), true);
+  }), -1);
+  check("datoviz_version_missing", bad((b) => { new DataView(b.buffer).setBigUint64(versionAt, 0n, true); }), -1);
+  // dvz_figure flags (last body slot) are reserved: any bit is refused before objects exist.
+  const figure = sceneCallsFraming(packet).records.find((r) => DVZ_SCENE_CALL_NAMES[r.callId] === "dvz_figure");
+  check("figure_reserved_flag", bad((b) => {
+    new DataView(b.buffer).setBigUint64(figure.body + figure.bodySize - 8, 1n, true);
+  }), -1);
   return results;
 }
 
 const packet = new Uint8Array(readFileSync(args.packet));
 const arena = new Uint8Array(readFileSync(args.arena));
 const size = sceneCallsLogicalSize(packet);
+// The module and the page constants must come from the same schema, and so must the packet.
+const runtime = checkSceneCallsRuntime(Module);
+checkSceneCallsPacketDigest(runtime, packet);
 const scene = newScene(size.width, size.height);
 const status = applySceneCallBytes(Module, scene, packet, arena);
 requireOk(status === 0, `apply failed (${status}): ${diagnostics(scene).join("; ")}`);
 const figureId = sceneCallsFigureId(packet);
-const figure = Module._dvz_wasm_api_scene_calls_figure(scene, figureId);
+let figure = Module._dvz_wasm_api_scene_calls_figure(scene, figureId);
 requireOk(figure !== 0, `figure ${figureId}: ${diagnostics(scene).join("; ")}`);
 requireOk(Module._dvz_wasm_api_scene_calls_figure(scene, figureId) === figure, "figure handle not stable");
 requireOk(applySceneCallBytes(Module, scene, packet, arena) === -1, "second build accepted");
 
 const summary = {
   module_sha256: sha(readFileSync(modulePath.replace(/\.mjs$/, ".wasm"))),
+  runtime,
   logical_size: size, figure_id: figureId, initial: writePackets(args.out, scene, figure), steps: [],
 };
 let t = 1000;
@@ -155,6 +224,12 @@ args.steps.forEach((step, index) => {
   } else if (step.kind === "wheel") {
     const [x, y, dy] = step.p;
     requireOk(Module._dvz_wasm_api_wheel(scene, x, y, 0, dy, 0, 1, t += 16) === 0, "wheel failed");
+  } else if (step.kind === "select") {
+    const handle = Module._dvz_wasm_api_scene_calls_figure(scene, step.id);
+    requireOk(handle !== 0, `select figure ${step.id}: ${diagnostics(scene).join("; ")}`);
+    entry.figure_id = step.id;
+    entry.handle = handle;
+    figure = handle;
   } else if (step.kind === "click") {
     const [x, y] = step.p;
     pointer(scene, POINTER.CLICK, x, y, t += 16);
@@ -171,7 +246,9 @@ args.steps.forEach((step, index) => {
     if (view !== null) {
       writeFileSync(join(args.out, `view${index}.packet`), view.packet);
       writeFileSync(join(args.out, `view${index}.arena`), view.arena);
-      entry.view_packet = { packet_bytes: view.packet.byteLength, packet_sha256: sha(view.packet) };
+      entry.view_packet = {
+        packet_bytes: view.packet.byteLength, packet_sha256: sha(view.packet), panels: viewPanels(view.packet),
+      };
     }
     entry.packets = writePackets(join(args.out, `step${index}`), scene, figure);
   }

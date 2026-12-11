@@ -6,10 +6,14 @@ import {
 } from "../drp2/webgpu.js";
 import { mountDataBundles, prepareDataBundles } from "./data_loader.js";
 import {
+  DVZ_SCENE_CALLS_PACKET_BUILD,
   applySceneCallBytes,
+  checkSceneCallsPacketDigest,
+  checkSceneCallsRuntime,
   hasSceneCallsApi,
   pollSceneCallBytes,
   sceneCallsFigureId,
+  sceneCallsFraming,
   sceneCallsLogicalSize,
 } from "./scene_calls.js";
 import { NetworkProgress, validateWasmAssetManifest, withTrackedFetch } from "./network.js";
@@ -646,12 +650,24 @@ export class DatovizWasmScene {
   applySceneCalls(packet, arena = new Uint8Array()) {
     this._requireAlive();
     requireOk(hasSceneCallsApi(this.Module), "WASM module lacks scene-call exports; rebuild the runtime");
+    // The module and this page must come from the same schema; check once per wrapper.
+    this._sceneCallsInfo ??= checkSceneCallsRuntime(this.Module);
+    if (sceneCallsFraming(packet).header.kind === DVZ_SCENE_CALLS_PACKET_BUILD) {
+      checkSceneCallsPacketDigest(this._sceneCallsInfo, packet);
+    }
     const status = applySceneCallBytes(this.Module, this.scene, packet, arena);
     if (status !== 0) {
       const kind = status === -2 ? "diverged" : "rejected";
       throw new Error(this._diagnosticMessage(`scene-call packet ${kind}`));
     }
     return this.figure;
+  }
+
+  // Schema the WASM module was built with (digest, groups, Datoviz version), checked against the page.
+  sceneCallsInfo() {
+    this._requireAlive();
+    this._sceneCallsInfo ??= checkSceneCallsRuntime(this.Module);
+    return this._sceneCallsInfo;
   }
 
   sceneCallsFigure(objectId) {

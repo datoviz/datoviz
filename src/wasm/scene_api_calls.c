@@ -9,7 +9,7 @@
 /*************************************************************************************************/
 
 /*
- * Three player-internal exports (spec: browser scene-call transport, stage 1). Packets are decoded
+ * Four player-internal exports (spec: browser scene-call transport, stage 1). Packets are decoded
  * and checked in C by the scene-call session; JavaScript passes bytes only and never sees a struct
  * layout. The figure handle is the existing wrapper handle used by _dvz_wasm_api_emit_packets.
  */
@@ -18,9 +18,10 @@
 /*  Includes                                                                                     */
 /*************************************************************************************************/
 
+#include "../drp2/packet_framing.h"
 #include "calls/calls.h"
 #include "calls/calls_internal.h"
-#include "datoviz/controller/panzoom.h"
+#include "calls/scene_calls_generated.h"
 #include "scene_api_internal.h"
 
 
@@ -38,39 +39,29 @@ static DvzSceneCallSession* _calls_session(DvzWasmApiScene* scene)
 
 
 
-/* Bind one panzoom controller per scene-call panel, as the native GSP session does per panel. */
-static bool _calls_bind_panzoom(DvzWasmApiScene* scene)
-{
-    uint32_t size[2] = {0};
-    if (!dvz_scene_call_session_logical_size(scene->calls, size))
-        return false;
-    const uint32_t count = dvz_scene_call_session_object_count(scene->calls);
-    for (uint32_t id = 1; id <= count; id++)
-    {
-        uint32_t type = 0;
-        DvzPanel* panel = (DvzPanel*)dvz_scene_call_session_object(scene->calls, id, &type);
-        if (panel == NULL || type != DVZ_SC_OBJ_PANEL)
-            continue;
-        DvzPanzoomDesc desc = dvz_panzoom_desc();
-        desc.width = (float)size[0];
-        desc.height = (float)size[1];
-        DvzController* controller = dvz_panzoom(scene->scene, &desc);
-        if (controller == NULL)
-            return false;
-        if (dvz_panel_bind_controller(panel, controller, DVZ_DIM_MASK_XY) != 0 ||
-            dvz_panel_connect_input(panel, scene->router) != 0)
-            return false;
-    }
-    if (scene->gestures == NULL)
-        scene->gestures = dvz_pointer_gesture_handler(scene->router);
-    return scene->gestures != NULL;
-}
-
-
-
 /*************************************************************************************************/
 /*  Exports                                                                                      */
 /*************************************************************************************************/
+
+/* Write the schema this module was built with, so the page can check it against the
+   scene_call_ids.js it loaded: digest (32 bytes), capability groups (u64), Datoviz version (u64,
+   major << 32 | minor << 16 | patch), generator version (u32), SessionInfo slots (u32), all
+   little-endian. Returns the byte count (56), or -1 when the buffer is missing or too small. */
+EMSCRIPTEN_KEEPALIVE
+int dvz_wasm_api_scene_calls_info(uint32_t out_ptr, uint32_t capacity)
+{
+    if (out_ptr == 0 || capacity < DVZ_WASM_SCENE_CALLS_INFO_SIZE)
+        return -1;
+    uint8_t* out = (uint8_t*)(uintptr_t)out_ptr;
+    memcpy(out, dvz_scene_call_schema_digest(), 32);
+    dvz_packet_framing_put_u64(out + 32, dvz_scene_call_groups());
+    dvz_packet_framing_put_u64(out + 40, dvz_scene_call_engine_version());
+    dvz_packet_framing_put_u32(out + 48, DVZ_SC_GENERATOR_VERSION);
+    dvz_packet_framing_put_u32(out + 52, DVZ_SC_SESSION_SLOTS);
+    return DVZ_WASM_SCENE_CALLS_INFO_SIZE;
+}
+
+
 
 EMSCRIPTEN_KEEPALIVE
 int dvz_wasm_api_scene_calls_apply(
@@ -109,29 +100,48 @@ uint32_t dvz_wasm_api_scene_calls_figure(uint32_t scene_handle, uint32_t object_
     DvzFigure* figure = dvz_scene_call_session_figure(scene->calls, object_id);
     if (figure == NULL)
         return _fail_handle(scene, "scene calls: no live figure with this object id");
+    DvzWasmApiFigure* wrapper = NULL;
     for (uint32_t i = 0; i < scene->calls_figure_count; i++)
         if (scene->calls_figures[i]->figure == figure)
-            return _handle(scene->calls_figures[i]);
-    if (scene->calls_figure_count >= DVZ_WASM_SCENE_CALLS_MAX_FIGURES)
+            wrapper = scene->calls_figures[i];
+    // Check every precondition before changing anything, so a failure leaves the previous
+    // selection, its input route and the wrapper table as they were.
+    if (wrapper == NULL && scene->calls_figure_count >= DVZ_WASM_SCENE_CALLS_MAX_FIGURES)
         return _fail_handle(scene, "scene calls: too many figures");
-    DvzWasmApiFigure* wrapper = (DvzWasmApiFigure*)calloc(1, sizeof(DvzWasmApiFigure));
-    if (wrapper == NULL)
-        return _fail_handle(scene, "scene calls: figure wrapper allocation failed");
-    wrapper->owner = scene;
-    wrapper->figure = figure;
-    if (!_remember(scene, wrapper))
-    {
-        free(wrapper);
+    if (wrapper == NULL && scene->wrapper_count >= DVZ_WASM_API_MAX_WRAPPERS)
         return _fail_handle(scene, "scene calls: figure wrapper registration failed");
-    }
-    if (scene->calls_figure_count == 0 && !_calls_bind_panzoom(scene))
-        return _fail_handle(scene, "scene calls: panzoom binding failed");
-    scene->calls_figures[scene->calls_figure_count++] = wrapper;
-    uint32_t size[2] = {0};
-    if (dvz_scene_call_session_logical_size(scene->calls, size) && size[0] > 0 && size[1] > 0)
+    if (scene->gestures == NULL)
+        scene->gestures = dvz_pointer_gesture_handler(scene->router);
+    if (scene->gestures == NULL)
+        return _fail_handle(scene, "scene calls: pointer gesture handler creation failed");
+    DvzWasmApiFigure* created = NULL;
+    if (wrapper == NULL)
     {
-        scene->logical_width = size[0];
-        scene->logical_height = size[1];
+        created = (DvzWasmApiFigure*)calloc(1, sizeof(DvzWasmApiFigure));
+        if (created == NULL)
+            return _fail_handle(scene, "scene calls: figure wrapper allocation failed");
+        created->owner = scene;
+        created->figure = figure;
+    }
+    // Panzoom for the selected figure only; panels of other figures stop receiving input.
+    if (!dvz_scene_call_session_select_figure(scene->calls, object_id, scene->router))
+    {
+        free(created);
+        return _fail_handle(scene, "scene calls: input binding for this figure failed");
+    }
+    if (created != NULL)
+    {
+        // Capacity was checked above, so registration cannot fail here.
+        (void)_remember(scene, created);
+        scene->calls_figures[scene->calls_figure_count++] = created;
+        wrapper = created;
+    }
+    uint32_t width = 0, height = 0;
+    dvz_figure_size(figure, &width, &height);
+    if (width > 0 && height > 0)
+    {
+        scene->logical_width = width;
+        scene->logical_height = height;
     }
     return _handle(wrapper);
 }
@@ -170,33 +180,20 @@ int dvz_wasm_api_scene_calls_poll_view(uint32_t scene_handle)
 /*  Player input                                                                                 */
 /*************************************************************************************************/
 
-/* A click on a scene-call figure queues an item pick on the panel under the pointer. The result
-   arrives through the existing query exports and observation record. */
+/* A click on the selected scene-call figure queues an item pick on its panel under the pointer.
+   Panels of other figures never answer. The result arrives through the existing query exports and
+   observation record. */
 bool _scene_calls_click(DvzWasmApiScene* scene, float x, float y)
 {
     if (scene == NULL || scene->calls == NULL)
         return false;
-    const uint32_t count = dvz_scene_call_session_object_count(scene->calls);
-    for (uint32_t id = 1; id <= count; id++)
-    {
-        uint32_t type = 0;
-        DvzPanel* panel = (DvzPanel*)dvz_scene_call_session_object(scene->calls, id, &type);
-        if (panel == NULL || type != DVZ_SC_OBJ_PANEL)
-            continue;
-        DvzRect rect = {0};
-        if (!dvz_panel_inner_rect_px(panel, &rect) || x < rect.x || y < rect.y ||
-            x >= rect.x + rect.width || y >= rect.y + rect.height)
-            continue;
-        double pos[2] = {0};
-        if (!dvz_panel_transform_point(
-                panel, DVZ_PANEL_COORD_FIGURE_PX, DVZ_PANEL_COORD_PANEL_PX,
-                (const double[2]){x, y}, pos))
-            continue;
-        DvzQueryRequest request = dvz_query_request();
-        request.target = DVZ_SCENE_TARGET_ITEM;
-        request.hit_policy = DVZ_QUERY_HIT_FRONTMOST;
-        request.request_id = DVZ_WASM_SCENE_CALLS_PICK_REQUEST_ID;
-        return dvz_panel_query_px(panel, pos[0], pos[1], &request) == DVZ_OK;
-    }
-    return false;
+    double pos[2] = {0};
+    DvzPanel* panel = dvz_scene_call_session_panel_at(scene->calls, x, y, pos);
+    if (panel == NULL)
+        return false;
+    DvzQueryRequest request = dvz_query_request();
+    request.target = DVZ_SCENE_TARGET_ITEM;
+    request.hit_policy = DVZ_QUERY_HIT_FRONTMOST;
+    request.request_id = DVZ_WASM_SCENE_CALLS_PICK_REQUEST_ID;
+    return dvz_panel_query_px(panel, pos[0], pos[1], &request) == DVZ_OK;
 }

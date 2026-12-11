@@ -15,6 +15,7 @@ const TEXT_FEATURE_EMBEDDED_MSDF_ASCII = 1 << 1;
 const TEXT_FEATURE_RUNTIME_MSDF = 1 << 2;
 const ATLAS_BACKEND_MSDF = 3;
 const ATLAS_WORDS = 5;
+const DIAGNOSTIC_SEVERITY_INFO = 3;
 
 const modulePath = resolve(process.argv[2] ?? "build-wasm-scene/wasm/datoviz_wasm_scene.mjs");
 const { default: createModule } = await import(pathToFileURL(modulePath).href);
@@ -166,17 +167,29 @@ for (const c of colorCases) {
   Module._dvz_wasm_api_scene_destroy(scene);
 }
 // A non-ASCII MSDF request (glyph gallery, "café") realizes STB SDF: an expected adaptation that
-// the atlas report states and that writes nothing to stderr.
+// the atlas report states, that the emission reports as exactly one INFO diagnostic per adapted
+// atlas (never an error), and that writes nothing to stderr.
 {
   const before = stderrLines.length;
   const { scene, figure } = scenarioScene("visuals_glyph", 320, 240, DVZ_FORMAT_R16G16B16A16_SFLOAT);
   emit(scene, figure, "visuals glyph");
+  const notices = diagnostics(scene).map((message, i) => ({
+    message, severity: Module._dvz_wasm_api_diagnostic_severity(scene, i) }));
   const realized = atlases(scene);
   const fallback = realized.filter((a) => a.requested === ATLAS_BACKEND_MSDF && a.realized !== a.requested);
   requireOk(fallback.length > 0, `glyph scenario realized no SDF adaptation: ${JSON.stringify(realized)}`);
+  requireOk(notices.length === fallback.length &&
+    notices.every((n) => n.severity === DIAGNOSTIC_SEVERITY_INFO &&
+      n.message.startsWith("text atlas adaptation: requested MSDF realized as STB SDF")),
+    `expected ${fallback.length} INFO adaptation notices: ${JSON.stringify(notices)}`);
   const written = stderrLines.slice(before);
   requireOk(written.length === 0, `expected SDF adaptation wrote to stderr: ${written.join("; ")}`);
+  // The adaptation is reported once: the next emission of the same atlases is silent.
+  emit(scene, figure, "visuals glyph again");
+  requireOk(diagnostics(scene).length === 0,
+    `adaptation reported twice: ${diagnostics(scene).join("; ")}`);
   report.text.glyphAdaptation = realized;
+  report.text.glyphAdaptationNotices = notices;
   Module._dvz_wasm_api_scene_destroy(scene);
 }
 // An invalid color pipeline option is refused before any scene is allocated.

@@ -223,6 +223,68 @@ _wasm_emit_config(const DvzWasmApiScene* scene, const DvzFigure* figure)
 
 
 
+/**
+ * Report each newly realized text atlas whose backend differs from the requested one.
+ *
+ * Builds without a runtime MSDF generator realize MSDF requests outside the embedded
+ * printable-ASCII products as STB SDF atlases. That adaptation is expected, so it is reported as
+ * one INFO diagnostic per realization (never an error and never on stderr), next to the
+ * five-word dvz_wasm_api_text_atlases() report.
+ *
+ * @param scene scene wrapper
+ */
+static const char* _text_backend_name(DvzTextAtlasBackend backend)
+{
+    switch (backend)
+    {
+    case DVZ_TEXT_ATLAS_BACKEND_BUILTIN_BITMAP:
+        return "builtin bitmap";
+    case DVZ_TEXT_ATLAS_BACKEND_FREETYPE_BITMAP:
+        return "FreeType bitmap";
+    case DVZ_TEXT_ATLAS_BACKEND_STB_SDF:
+        return "STB SDF";
+    case DVZ_TEXT_ATLAS_BACKEND_MSDF:
+        return "MSDF";
+    default:
+        return "unknown";
+    }
+}
+
+
+
+static void _report_text_adaptations(DvzWasmApiScene* scene)
+{
+    DvzScene* owner = scene->scene;
+    for (uint32_t i = 0; i < owner->font_count; i++)
+    {
+        DvzFont* font = &owner->fonts[i];
+        if (font->scene == NULL)
+            continue;
+        for (uint32_t j = 0; j < DVZ_SCENE_MAX_TEXT_ATLASES_PER_FONT; j++)
+        {
+            DvzTextAtlasCacheEntry* entry = &font->atlas_entries[j];
+            if (!entry->active || entry->atlas == NULL)
+                continue;
+            const DvzTextAtlasInfo info = dvz_text_atlas_info(entry->atlas);
+            if (info.backend == entry->request_spec.backend ||
+                entry->reported_generation == info.generation)
+                continue;
+            entry->reported_generation = info.generation;
+            char message[192] = {0};
+            snprintf(
+                message, sizeof(message),
+                "text atlas adaptation: requested %s realized as %s (font source %d, em %.3f px, "
+                "%u glyphs)",
+                _text_backend_name(entry->request_spec.backend), _text_backend_name(info.backend),
+                (int)font->source_id, (double)entry->request_spec.em_px, info.glyph_count);
+            (void)dvz_diagnostic_report_add_with_severity(
+                &scene->report, DVZ_DIAGNOSTIC_SEVERITY_INFO, message);
+        }
+    }
+}
+
+
+
 static int
 _emit_frame_artifact(uint32_t scene_handle, uint32_t figure_handle, const char* failure_message)
 {
@@ -270,6 +332,7 @@ _emit_frame_artifact(uint32_t scene_handle, uint32_t figure_handle, const char* 
         return -1;
     }
     scene->packet_status = 0;
+    _report_text_adaptations(scene);
     return 0;
 }
 

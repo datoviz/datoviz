@@ -5,7 +5,13 @@
 // packet framing (56-byte header, 32-byte record prefixes) to find the figure id and the
 // SessionInfo logical size, and move bytes in and out of the WASM heap.
 
-import { DVZ_SCENE_CALL_NAMES } from "./scene_call_ids.js";
+import {
+  DVZ_SCENE_CALL_NAMES,
+  DVZ_SCENE_CALLS_GENERATOR_VERSION,
+  DVZ_SCENE_CALLS_GROUPS,
+  DVZ_SCENE_CALLS_SCHEMA_DIGEST,
+  DVZ_SCENE_CALLS_SESSION_INFO_SLOTS,
+} from "./scene_call_ids.js";
 
 export const DVZ_SCENE_CALLS_MAGIC = "DVSCALL\0";
 export const DVZ_SCENE_CALLS_HEADER_SIZE = 56;
@@ -15,6 +21,8 @@ export const DVZ_SCENE_CALLS_PACKET_VIEW = 3;
 export const DVZ_SCENE_CALLS_SESSION_INFO_ID = 0xFFFF0001;
 // Kind value of the existing packet accessors that returns the last polled view packet.
 export const DVZ_SCENE_CALLS_VIEW_PACKET_KIND = 0x5343;
+// Byte size of the record written by _dvz_wasm_api_scene_calls_info.
+export const DVZ_SCENE_CALLS_INFO_SIZE = 56;
 
 const FIGURE_CALL_ID = Number(
   Object.entries(DVZ_SCENE_CALL_NAMES).find(([, name]) => name === "dvz_figure")[0]);
@@ -71,14 +79,84 @@ export function sceneCallsFigureId(packet) {
   return u64(view, record.body);
 }
 
-// Return the logical size declared by SessionInfo.
-export function sceneCallsLogicalSize(packet) {
-  const { records, view } = sceneCallsFraming(packet);
-  const info = records[0];
+function hex(bytes) {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function sessionInfoRecord(packet) {
+  const framing = sceneCallsFraming(packet);
+  const info = framing.records[0];
   if (info === undefined || info.callId !== DVZ_SCENE_CALLS_SESSION_INFO_ID || info.bodySize < 48) {
     throw new Error("build packet has no SessionInfo");
   }
+  return { ...framing, info };
+}
+
+// Return the logical size declared by SessionInfo.
+export function sceneCallsLogicalSize(packet) {
+  const { info, view } = sessionInfoRecord(packet);
   return { width: u64(view, info.body + 32), height: u64(view, info.body + 40) };
+}
+
+// Return the schema digest (hex) a build packet declares in SessionInfo.
+export function sceneCallsPacketDigest(packet) {
+  const { info, view } = sessionInfoRecord(packet);
+  return hex(new Uint8Array(view.buffer, view.byteOffset + info.body, 32));
+}
+
+// Read the schema the WASM module was built with (digest, groups, version, layout).
+export function sceneCallsRuntimeInfo(Module) {
+  if (typeof Module._dvz_wasm_api_scene_calls_info !== "function") {
+    throw new Error("WASM module lacks _dvz_wasm_api_scene_calls_info; rebuild the runtime");
+  }
+  const ptr = Module._malloc(DVZ_SCENE_CALLS_INFO_SIZE);
+  if (ptr === 0) throw new Error("WASM allocation failed for scene-call info");
+  try {
+    const written = Module._dvz_wasm_api_scene_calls_info(ptr, DVZ_SCENE_CALLS_INFO_SIZE);
+    if (written !== DVZ_SCENE_CALLS_INFO_SIZE) throw new Error("dvz_wasm_api_scene_calls_info failed");
+    const bytes = Module.HEAPU8.slice(ptr, ptr + DVZ_SCENE_CALLS_INFO_SIZE);
+    const view = new DataView(bytes.buffer);
+    const version = view.getBigUint64(40, true);
+    return {
+      digest: hex(bytes.subarray(0, 32)),
+      groups: Number(view.getBigUint64(32, true)),
+      datovizVersion: [Number(version >> 32n), Number((version >> 16n) & 0xFFFFn), Number(version & 0xFFFFn)],
+      generatorVersion: view.getUint32(48, true),
+      sessionInfoSlots: view.getUint32(52, true),
+    };
+  } finally {
+    Module._free(ptr);
+  }
+}
+
+// Throw unless the WASM module and this page were generated from the same scene-call schema.
+export function checkSceneCallsRuntime(Module) {
+  const info = sceneCallsRuntimeInfo(Module);
+  const groups = Object.values(DVZ_SCENE_CALLS_GROUPS).reduce((mask, bit) => mask | (1 << bit), 0);
+  const mismatch = [];
+  if (info.digest !== DVZ_SCENE_CALLS_SCHEMA_DIGEST) {
+    mismatch.push(`schema digest ${info.digest} (page ${DVZ_SCENE_CALLS_SCHEMA_DIGEST})`);
+  }
+  if (info.groups !== groups) mismatch.push(`capability groups 0x${info.groups.toString(16)} (page 0x${groups.toString(16)})`);
+  if (info.generatorVersion !== DVZ_SCENE_CALLS_GENERATOR_VERSION) {
+    mismatch.push(`generator ${info.generatorVersion} (page ${DVZ_SCENE_CALLS_GENERATOR_VERSION})`);
+  }
+  if (info.sessionInfoSlots !== DVZ_SCENE_CALLS_SESSION_INFO_SLOTS) {
+    mismatch.push(`SessionInfo slots ${info.sessionInfoSlots} (page ${DVZ_SCENE_CALLS_SESSION_INFO_SLOTS})`);
+  }
+  if (mismatch.length > 0) {
+    throw new Error(`WASM scene-call runtime differs from this page: ${mismatch.join(", ")}; rebuild and redeploy both`);
+  }
+  return info;
+}
+
+// Throw unless a build packet declares the runtime's exact schema digest (stage 1 accepts no
+// other schema; the C session refuses it too, this gives the page a direct message).
+export function checkSceneCallsPacketDigest(info, packet) {
+  const digest = sceneCallsPacketDigest(packet);
+  if (digest !== info.digest) {
+    throw new Error(`scene-call packet was written for schema ${digest}; this runtime accepts only ${info.digest}`);
+  }
 }
 
 function withHeapCopy(Module, data, callback) {
@@ -97,7 +175,8 @@ function withHeapCopy(Module, data, callback) {
 export function hasSceneCallsApi(Module) {
   return typeof Module._dvz_wasm_api_scene_calls_apply === "function" &&
     typeof Module._dvz_wasm_api_scene_calls_figure === "function" &&
-    typeof Module._dvz_wasm_api_scene_calls_poll_view === "function";
+    typeof Module._dvz_wasm_api_scene_calls_poll_view === "function" &&
+    typeof Module._dvz_wasm_api_scene_calls_info === "function";
 }
 
 // Apply one packet to a WASM scene. Returns 0, -1 (rejected before mutation) or -2 (diverged).
