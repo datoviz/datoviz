@@ -71,6 +71,16 @@ int test_scene_turntable(TstSuite* suite);
 
 int test_scene_axes3d(TstSuite* suite);
 
+int test_scene_axes3d_rule(TstSuite* suite);
+
+int test_axes3d_rule_reference_conformance(TstContext* suite, const TstCase* item);
+
+int test_axes3d_rule_label_fold_continuity(TstContext* suite, const TstCase* item);
+
+int test_axes3d_rule_helpers_match_reference(TstContext* suite, const TstCase* item);
+
+int test_axes3d_rule_failure_status(TstContext* suite, const TstCase* item);
+
 int test_axes3d_data_box_desc_and_layout(TstContext* suite, const TstCase* item);
 
 int test_axes3d_data_box_set_get_clear(TstContext* suite, const TstCase* item);

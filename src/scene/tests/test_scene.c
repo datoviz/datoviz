@@ -39,6 +39,7 @@ int test_scene(TstSuite* suite)
     test_scene_fly(suite);
     test_scene_turntable(suite);
     test_scene_axes3d(suite);
+    test_scene_axes3d_rule(suite);
     test_scene_frame_plan(suite);
     test_scene_frame_plan_emit(suite);
     test_scene_dpi(suite);
