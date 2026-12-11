@@ -12287,6 +12287,100 @@ int test_app_offscreen_legacy_srgb_blend_readback(TstContext* suite, const TstCa
 }
 
 
+
+/**
+ * Ensure legacy output into an external sRGB target is decoded once by the final pass.
+ *
+ * Offscreen and GLFW views force a UNORM canvas for legacy figures, but external surfaces keep
+ * the host format, which is often sRGB. This reproduces that case natively: the view canvas is
+ * created as R8G8B8A8_SRGB for a linear figure, then the figure switches to legacy blending.
+ * Display bytes must read back unchanged and 50% red over white must blend in display space.
+ *
+ * @param suite test suite
+ * @param item test item
+ * @return 0 on success
+ */
+int test_app_offscreen_legacy_external_srgb_target(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    DvzScene* scene = dvz_scene();
+    AT(scene != NULL);
+    DvzFigure* figure = dvz_figure(scene, 64, 64, 0);
+    AT(figure != NULL);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+    AT(panel != NULL);
+    dvz_panel_set_background_color(panel, dvz_color_from_unit(0.0f, 0.0f, 0.0f, 1.0f));
+
+    DvzColor white = {255, 255, 255, 255};
+    DvzColor grey = {128, 128, 128, 255};
+    DvzColor red = {255, 0, 0, 128};
+    AT(_app_primitive_add_quad(
+           scene, panel, -1.0f, 1.0f, -1.0f, 1.0f, 0.0f, white, DVZ_ALPHA_OPAQUE, false) != NULL);
+    AT(_app_primitive_add_quad(
+           scene, panel, -0.9f, -0.1f, -0.5f, 0.5f, 0.0f, grey, DVZ_ALPHA_OPAQUE, false) != NULL);
+    AT(_app_primitive_add_quad(
+           scene, panel, 0.1f, 0.9f, -0.5f, 0.5f, 0.0f, red, DVZ_ALPHA_BLENDED, false) != NULL);
+
+    DvzApp* app = _app_test_create(suite, scene);
+    if (app == NULL)
+    {
+        log_warn("test_app_offscreen_legacy_external_srgb_target skipped: GPU context creation "
+                 "failed");
+        tst_skip(suite, "GPU context creation failed");
+        dvz_scene_destroy(scene);
+        return 0;
+    }
+    // A linear figure keeps the default sRGB canvas format, like an external sRGB surface.
+    DvzView* win = dvz_view_offscreen(app, figure, 64, 64);
+    AT(win != NULL);
+    DvzCanvas* canvas = dvz_view_canvas(win);
+    ANN(canvas);
+    AT(dvz_figure_set_color_pipeline(figure, DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND) == DVZ_OK);
+
+    uint32_t width = 0, height = 0;
+    uint8_t* rgba = NULL;
+    for (uint32_t frame = 0; frame < 3; frame++)
+    {
+        dvz_app_run(app, 1);
+        if (rgba != NULL)
+            dvz_free(rgba);
+        rgba = NULL;
+        AT(dvz_canvas_capture_rgba(canvas, &width, &height, &rgba) == 0);
+        ANN(rgba);
+    }
+    AT(dvz_canvas_frame_format(canvas) == VK_FORMAT_R8G8B8A8_SRGB);
+    AT(width == 64);
+    AT(height == 64);
+
+    const uint8_t* g = _pixel_at(rgba, width, height, 16, 32);
+    const uint8_t* r = _pixel_at(rgba, width, height, 48, 32);
+    const uint8_t* w = _pixel_at(rgba, width, height, 32, 4);
+    log_info(
+        "legacy external sRGB: grey (%u,%u,%u) red (%u,%u,%u) white (%u,%u,%u)", g[0], g[1], g[2],
+        r[0], r[1], r[2], w[0], w[1], w[2]);
+    // Display bytes are written once: no second sRGB encode (grey would read about 188).
+    for (uint32_t c = 0; c < 3; c++)
+    {
+        AT(g[c] >= 126 && g[c] <= 130);
+        AT(w[c] >= 253);
+    }
+    // Legacy blending happens on display values: (255, 127, 127), not linear (255, 188, 188).
+    AT(r[0] >= 253);
+    AT(r[1] >= 124 && r[1] <= 130);
+    AT(r[2] >= 124 && r[2] <= 130);
+    AT(g[3] >= 250 && r[3] >= 250 && w[3] >= 250);
+
+    dvz_free(rgba);
+    dvz_app_destroy(app);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
 /**
  * Ensure explicit linear-color RGBA8 fields are not decoded as sRGB textures.
  *
@@ -16318,6 +16412,7 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_clear_color);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_midgray_srgb_readback);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_legacy_srgb_blend_readback);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_legacy_external_srgb_target);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_linear_color_field_not_decoded);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_alpha_over_nonblack_linear);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_colormap_srgb_lut_linear_blend);

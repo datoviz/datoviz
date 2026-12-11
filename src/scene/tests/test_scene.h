@@ -1900,6 +1900,8 @@ int test_app_offscreen_midgray_srgb_readback(TstContext* suite, const TstCase* i
 
 int test_app_offscreen_legacy_srgb_blend_readback(TstContext* suite, const TstCase* item);
 
+int test_app_offscreen_legacy_external_srgb_target(TstContext* suite, const TstCase* item);
+
 int test_app_offscreen_linear_color_field_not_decoded(TstContext* suite, const TstCase* item);
 
 int test_app_offscreen_alpha_over_nonblack_linear(TstContext* suite, const TstCase* item);
