@@ -79,6 +79,11 @@ void dvz_wasm_api_scene_destroy(uint32_t scene_handle)
         dvz_input_router_destroy(scene->router);
         scene->router = NULL;
     }
+    if (scene->calls != NULL)
+    {
+        dvz_scene_call_session_destroy(scene->calls);
+        scene->calls = NULL;
+    }
     if (scene->scene != NULL)
     {
         dvz_scene_destroy(scene->scene);

@@ -31,6 +31,7 @@
 
 #include "_assertions.h"
 #include "_compat.h"
+#include "calls/calls.h"
 #include "core/_scene.h"
 #include "core/frame_artifact_internal.h"
 #include "datoviz/drp2.h"
@@ -68,6 +69,11 @@
 #define DVZ_WASM_QUERY_RESOURCE_ID_BASE  20000
 #define DVZ_WASM_QUERY_OBJECT_ID_BASE    40000
 #define DVZ_WASM_QUERY_TRANSIENT_ID_BASE 60000
+
+/* Scene-call player: view packets use the existing packet accessors with this kind. */
+#define DVZ_WASM_SCENE_CALLS_VIEW_PACKET_KIND 0x5343
+#define DVZ_WASM_SCENE_CALLS_MAX_FIGURES      8
+#define DVZ_WASM_SCENE_CALLS_PICK_REQUEST_ID  0x5343u
 
 #define DVZ_WASM_BROWSER_SUPPORTED_REQUIREMENTS                                                   \
     (DVZ_SCENARIO_REQ_POINT_VISUAL | DVZ_SCENARIO_REQ_PIXEL_VISUAL |                              \
@@ -178,6 +184,13 @@ struct DvzWasmApiScene
     uint32_t color_format;
     bool transparent_output;
     bool scenario_active;
+    DvzSceneCallSession* calls; /* scene-call session, created by the first apply */
+    DvzWasmApiFigure* calls_figures[DVZ_WASM_SCENE_CALLS_MAX_FIGURES];
+    uint32_t calls_figure_count;
+    const void* calls_view_packet;
+    uint64_t calls_view_packet_size;
+    const void* calls_view_arena;
+    uint64_t calls_view_arena_size;
 };
 
 
@@ -235,6 +248,7 @@ static inline uint32_t _handle(void* ptr) { return (uint32_t)(uintptr_t)ptr; }
 
 
 DvzVisual* _scene_text_visual(DvzScene* scene, uint32_t flags);
+bool _scene_calls_click(DvzWasmApiScene* scene, float x, float y);
 
 DvzCapabilitySnapshot _wasm_capability_snapshot(void);
 void _clear_query(DvzWasmApiScene* scene);

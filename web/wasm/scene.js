@@ -5,6 +5,13 @@ import {
   resizeWebGpuCanvas,
 } from "../drp2/webgpu.js";
 import { mountDataBundles, prepareDataBundles } from "./data_loader.js";
+import {
+  applySceneCallBytes,
+  hasSceneCallsApi,
+  pollSceneCallBytes,
+  sceneCallsFigureId,
+  sceneCallsLogicalSize,
+} from "./scene_calls.js";
 import { NetworkProgress, validateWasmAssetManifest, withTrackedFetch } from "./network.js";
 
 const DVZ_FORMAT_R16G16B16A16_SFLOAT = 97;
@@ -459,13 +466,35 @@ export class DatovizWasmScene {
     if (capsStatus !== 0) {
       throw new Error(diagnosticMessage(Module, scene, "scene rejected browser capabilities"));
     }
-    const figure = Module._dvz_wasm_api_figure(scene, logical.width, logical.height);
-    if (figure === 0) {
+    // A scene-call player gets its figure from the applied build packet.
+    const figure = options.sceneCalls === true
+      ? 0 : Module._dvz_wasm_api_figure(scene, logical.width, logical.height);
+    if (figure === 0 && options.sceneCalls !== true) {
       throw new Error(diagnosticMessage(Module, scene, "dvz_wasm_api_figure failed"));
     }
     const wrapper = new DatovizWasmScene(Module, gpu, canvas, scene, figure, logical, options);
     if (options.colorPipeline !== undefined) {
       wrapper.setColorPipeline(options.colorPipeline);
+    }
+    return wrapper;
+  }
+
+  // Create a player for a scene-call build packet (stage 1). The logical size follows the packet
+  // SessionInfo unless options.logicalWidth/logicalHeight are given.
+  static async createFromSceneCalls(canvas, packet, arena, options = {}) {
+    const size = sceneCallsLogicalSize(packet);
+    const wrapper = await DatovizWasmScene.create(canvas, {
+      logicalWidth: size.width,
+      logicalHeight: size.height,
+      ...options,
+      sceneCalls: true,
+    });
+    try {
+      wrapper.applySceneCalls(packet, arena);
+      wrapper.sceneCallsFigure(options.figureId ?? sceneCallsFigureId(packet));
+    } catch (error) {
+      wrapper.destroy();
+      throw error;
     }
     return wrapper;
   }
@@ -566,6 +595,7 @@ export class DatovizWasmScene {
     this.logicalSize = logicalSize;
     this.runtime = null;
     this.scenario = null;
+    this.sceneCalls = options.sceneCalls === true;
     this._cleanup = [];
     this._runtimeExecution = Promise.resolve();
     this._lastResize = null;
@@ -595,6 +625,34 @@ export class DatovizWasmScene {
         this.scene, this.figure, colorPipelineCode(pipeline)),
       "dvz_wasm_api_figure_set_color_pipeline failed",
     );
+  }
+
+  // Apply one scene-call packet; returns the figure handle once a figure is selected.
+  applySceneCalls(packet, arena = new Uint8Array()) {
+    this._requireAlive();
+    requireOk(hasSceneCallsApi(this.Module), "WASM module lacks scene-call exports; rebuild the runtime");
+    const status = applySceneCallBytes(this.Module, this.scene, packet, arena);
+    if (status !== 0) {
+      const kind = status === -2 ? "diverged" : "rejected";
+      throw new Error(this._diagnosticMessage(`scene-call packet ${kind}`));
+    }
+    return this.figure;
+  }
+
+  sceneCallsFigure(objectId) {
+    this._requireAlive();
+    const figure = this.Module._dvz_wasm_api_scene_calls_figure(this.scene, objectId);
+    if (figure === 0) {
+      throw new Error(this._diagnosticMessage(`no scene-call figure with id ${objectId}`));
+    }
+    this.figure = figure;
+    return figure;
+  }
+
+  // Return the view packet (visible domains changed by gestures) since the last poll, or null.
+  pollSceneCallsView() {
+    this._requireAlive();
+    return pollSceneCallBytes(this.Module, this.scene);
   }
 
   textFeatures() {
@@ -1009,7 +1067,7 @@ export class DatovizWasmScene {
       }
     };
     const onClick = (event) => {
-      if (this.scenario === null) {
+      if (this.scenario === null && !this.sceneCalls) {
         return;
       }
       event.preventDefault();
@@ -1027,7 +1085,12 @@ export class DatovizWasmScene {
           return;
         }
       }
-      this.scenarioPointer(DVZ_POINTER_EVENT_CLICK, event);
+      if (this.scenario !== null) {
+        this.scenarioPointer(DVZ_POINTER_EVENT_CLICK, event);
+      } else {
+        // A scene-call figure picks the item under a click (queued by the WASM player).
+        this.pointer(DVZ_POINTER_EVENT_CLICK, event);
+      }
       onChange();
     };
     const onWheel = (event) => {
@@ -1344,7 +1407,7 @@ export class DatovizWasmScene {
 
   async flushScenarioQueries() {
     this._requireAlive();
-    if (this.scenario === null || this.runtime === null) {
+    if ((this.scenario === null && !this.sceneCalls) || this.runtime === null) {
       return 0;
     }
     const Module = this.Module;

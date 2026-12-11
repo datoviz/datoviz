@@ -1,0 +1,69 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Datoviz scene-call player test</title>
+<style>
+  body { margin: 0; }
+  #viewport { display: block; width: 640px; height: 480px; }
+</style>
+<body>
+<canvas id="viewport" width="640" height="480"></canvas>
+<script type="module">
+  import { DatovizWasmScene } from "../../web/wasm/scene.js";
+  import { sceneCallsLogicalSize } from "../../web/wasm/scene_calls.js";
+
+  const decode = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const encode = (bytes) => {
+    let text = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(text);
+  };
+
+  // Test driver: the probe calls these through CDP Runtime.evaluate.
+  window.sceneCallsTest = {
+    player: null,
+    pending: Promise.resolve(),
+    async start(packetB64, arenaB64) {
+      const canvas = document.querySelector("#viewport");
+      const packet = decode(packetB64);
+      // The host sizes the canvas element; match the recorded logical size.
+      const size = sceneCallsLogicalSize(packet);
+      canvas.style.width = `${size.width}px`;
+      canvas.style.height = `${size.height}px`;
+      const player = await DatovizWasmScene.createFromSceneCalls(canvas, packet, decode(arenaB64));
+      this.player = player;
+      await player.renderInitial();
+      player.attachControllerInput(() => {
+        this.pending = this.pending.then(() => player.renderIncremental());
+      });
+      return { figure: player.figure, logical: player.logicalSize };
+    },
+    async settle() {
+      await this.pending;
+      await this.player.renderIncremental();
+      return true;
+    },
+    async capture() {
+      await this.settle();
+      const image = await this.player.captureRgba();
+      return { width: image.width, height: image.height, data: encode(image.data) };
+    },
+    pick() {
+      return this.player.observedQueryResult();
+    },
+    pollView() {
+      const view = this.player.pollSceneCallsView();
+      return view === null ? null : { packet: encode(view.packet), arena: encode(view.arena) };
+    },
+    applyView(packetB64, arenaB64) {
+      this.player.applySceneCalls(decode(packetB64), decode(arenaB64));
+      return true;
+    },
+    adapter() {
+      return this.player.gpu.adapterInfo ?? this.player.gpu.capabilities?.adapter ?? null;
+    },
+  };
+  window.sceneCallsReady = true;
+</script>
+</body>

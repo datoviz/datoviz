@@ -382,6 +382,8 @@ EMSCRIPTEN_KEEPALIVE
 uint32_t dvz_wasm_api_packet_ptr(uint32_t scene_handle, uint32_t kind)
 {
     DvzWasmApiScene* scene = _scene(scene_handle);
+    if (scene != NULL && kind == DVZ_WASM_SCENE_CALLS_VIEW_PACKET_KIND)
+        return (uint32_t)(uintptr_t)scene->calls_view_packet;
     if (scene == NULL || !_valid_packet_kind(kind))
         return 0;
     const void* ptr = NULL;
@@ -396,6 +398,10 @@ EMSCRIPTEN_KEEPALIVE
 uint32_t dvz_wasm_api_packet_size(uint32_t scene_handle, uint32_t kind)
 {
     DvzWasmApiScene* scene = _scene(scene_handle);
+    if (scene != NULL && kind == DVZ_WASM_SCENE_CALLS_VIEW_PACKET_KIND)
+        return scene->calls_view_packet_size <= UINT32_MAX
+                   ? (uint32_t)scene->calls_view_packet_size
+                   : 0;
     uint64_t size = 0;
     if (scene != NULL && _valid_packet_kind(kind))
     {
@@ -411,6 +417,8 @@ EMSCRIPTEN_KEEPALIVE
 uint32_t dvz_wasm_api_packet_arena_ptr(uint32_t scene_handle, uint32_t kind)
 {
     DvzWasmApiScene* scene = _scene(scene_handle);
+    if (scene != NULL && kind == DVZ_WASM_SCENE_CALLS_VIEW_PACKET_KIND)
+        return (uint32_t)(uintptr_t)scene->calls_view_arena;
     if (scene == NULL || !_valid_packet_kind(kind))
         return 0;
     const void* ptr = NULL;
@@ -425,6 +433,9 @@ EMSCRIPTEN_KEEPALIVE
 uint32_t dvz_wasm_api_packet_arena_size(uint32_t scene_handle, uint32_t kind)
 {
     DvzWasmApiScene* scene = _scene(scene_handle);
+    if (scene != NULL && kind == DVZ_WASM_SCENE_CALLS_VIEW_PACKET_KIND)
+        return scene->calls_view_arena_size <= UINT32_MAX ? (uint32_t)scene->calls_view_arena_size
+                                                          : 0;
     uint64_t size = 0;
     if (scene != NULL && _valid_packet_kind(kind))
     {

@@ -119,6 +119,8 @@ int dvz_wasm_api_pointer(
     dvz_pointer_emit_position(
         scene->router, (DvzPointerEventType)type, x, y, window_width, window_height,
         (DvzPointerButton)button, mods, content_scale, timestamp_ns, NULL);
+    if ((DvzPointerEventType)type == DVZ_POINTER_EVENT_CLICK && scene->calls != NULL)
+        (void)_scene_calls_click(scene, x, y);
     return 0;
 }
 
