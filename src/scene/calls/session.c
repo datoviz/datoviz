@@ -33,6 +33,7 @@
 #include "_overflow.h"
 #include "calls.h"
 #include "calls_internal.h"
+#include "datoviz/common/version.h"
 #include "scene_calls_generated.h"
 
 
@@ -44,7 +45,6 @@
 #define DVZ_SC_MAGIC            "DVSCALL"
 #define DVZ_SC_VERSION_MAJOR    1
 #define DVZ_SC_VERSION_MINOR    0
-#define DVZ_SC_SESSION_SLOTS    9
 #define DVZ_SC_GROUPS_SUPPORTED UINT64_C(0x3)
 
 
@@ -74,7 +74,8 @@ struct DvzSceneCallSession
     uint32_t logical_width;
     uint32_t logical_height;
     float device_scale;
-    DvzScPanelView* views; // one per object id, used for panels
+    uint32_t selected_figure; // object id of the input figure, 0 before the first selection
+    DvzScPanelView* views;    // one per object id, used for panels
     uint32_t view_capacity;
     void* view_packet;
     void* view_arena;
@@ -130,10 +131,26 @@ static bool _session_info(DvzScReader* r, DvzSceneCallSession* s, bool store)
         !_sc_rd_f32(r, &dpi, "SessionInfo.reference_dpi") ||
         !_sc_rd_u64(r, &groups, "SessionInfo.groups"))
         return false;
+    uint64_t version = 0;
+    if (!_sc_rd_u64(r, &version, "SessionInfo.datoviz_version"))
+        return false;
     if (!_sc_rd_end(r, "SessionInfo"))
         return false;
+    if (width == 0 || height == 0)
+        return _sc_fail(r, "SessionInfo: logical size must be positive");
     if (scale <= 0 || dpi < 0)
         return _sc_fail(r, "SessionInfo: device scale must be positive");
+    // Packed major << 32 | minor << 16 | patch. The exact schema digest decides compatibility;
+    // the version names the producer and refuses packets from a newer Datoviz major.minor.
+    const uint64_t engine = dvz_scene_call_engine_version();
+    if (version == 0 || (version >> 48) != 0)
+        return _sc_fail(r, "SessionInfo: Datoviz version missing or malformed");
+    if ((version >> 16) > (engine >> 16))
+        return _sc_failf(
+            r, "SessionInfo: packet written by Datoviz %u.%u.%u, newer than this engine %u.%u.%u",
+            (unsigned)(version >> 32), (unsigned)((version >> 16) & 0xFFFF),
+            (unsigned)(version & 0xFFFF), (unsigned)(engine >> 32),
+            (unsigned)((engine >> 16) & 0xFFFF), (unsigned)(engine & 0xFFFF));
     if ((groups & ~DVZ_SC_GROUPS_SUPPORTED) != 0)
         return _sc_failf(
             r, "SessionInfo: capability groups 0x%llx are not supported by this engine",
@@ -422,6 +439,28 @@ void* dvz_scene_call_session_object(
 
 
 
+uint32_t dvz_scene_call_session_selected_figure(const DvzSceneCallSession* s)
+{
+    return s != NULL ? s->selected_figure : 0;
+}
+
+
+
+bool _sc_session_input_ready(const DvzSceneCallSession* s)
+{
+    return s != NULL && s->built && !s->diverged;
+}
+
+
+
+void _sc_session_set_selected_figure(DvzSceneCallSession* s, uint32_t object_id)
+{
+    if (s != NULL)
+        s->selected_figure = object_id;
+}
+
+
+
 bool dvz_scene_call_session_logical_size(const DvzSceneCallSession* s, uint32_t* out_size)
 {
     if (s == NULL || out_size == NULL || !s->built)
@@ -515,6 +554,14 @@ bool dvz_scene_call_session_diverged(const DvzSceneCallSession* s)
 
 
 uint64_t dvz_scene_call_groups(void) { return DVZ_SC_GROUPS_SUPPORTED; }
+
+
+
+uint64_t dvz_scene_call_engine_version(void)
+{
+    return ((uint64_t)DVZ_VERSION_MAJOR << 32) | ((uint64_t)DVZ_VERSION_MINOR << 16) |
+           (uint64_t)DVZ_VERSION_PATCH;
+}
 
 
 

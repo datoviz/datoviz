@@ -24,6 +24,7 @@
 #include "calls/calls.h"
 #include "calls/calls_internal.h"
 #include "calls/scene_calls_generated.h"
+#include "datoviz/controller/panzoom.h"
 #include "datoviz/scene.h"
 #include "test_scene.h"
 #include "testing.h"
@@ -50,10 +51,13 @@
 typedef struct
 {
     uint64_t digest;
+    uint64_t width;
     uint64_t groups;
+    uint64_t version;
     uint64_t figure_record;
     uint64_t figure_id;
     uint64_t figure_scene;
+    uint64_t figure_flags;
     uint64_t panel_struct_count;
     uint64_t panel_width;
     uint64_t domain_dim;
@@ -102,12 +106,15 @@ static bool _build(ScPacket* out, bool with_destroy)
     s->digest = _here(&w);
     for (uint32_t i = 0; i < 4; i++)
         _sc_wr_u64(&w, dvz_packet_framing_get_u64(_dvz_sc_schema_digest + 8 * i));
+    s->width = _here(&w);
     _sc_wr_u64(&w, 640);
     _sc_wr_u64(&w, 480);
     _f32(&w, 1.0f);
     _f32(&w, 96.0f);
     s->groups = _here(&w);
     _sc_wr_u64(&w, 3);
+    s->version = _here(&w);
+    _sc_wr_u64(&w, dvz_scene_call_engine_version());
     _sc_wr_record_end(&w);
 
     _sc_wr_record_begin(&w, SC_SCENE);
@@ -122,6 +129,7 @@ static bool _build(ScPacket* out, bool with_destroy)
     _sc_wr_u64(&w, 1);
     _sc_wr_u64(&w, 640);
     _sc_wr_u64(&w, 480);
+    s->figure_flags = _here(&w);
     _sc_wr_u64(&w, 0);
     _sc_wr_record_end(&w);
 
@@ -205,6 +213,62 @@ static bool _build(ScPacket* out, bool with_destroy)
 
 
 
+/* Build: SessionInfo, scene, then `count` full-size figures with `panels[i]` full-size panels
+   each. Object ids: scene 1, then each figure followed by its panels. */
+static bool _build_figures(ScPacket* out, uint32_t count, const uint32_t* panels)
+{
+    DvzScWriter w;
+    _sc_wr_init(&w);
+    _sc_wr_record_begin(&w, DVZ_SC_SESSION_INFO_ID);
+    for (uint32_t i = 0; i < 4; i++)
+        _sc_wr_u64(&w, dvz_packet_framing_get_u64(_dvz_sc_schema_digest + 8 * i));
+    _sc_wr_u64(&w, 640);
+    _sc_wr_u64(&w, 480);
+    _f32(&w, 1.0f);
+    _f32(&w, 96.0f);
+    _sc_wr_u64(&w, 1);
+    _sc_wr_u64(&w, dvz_scene_call_engine_version());
+    _sc_wr_record_end(&w);
+    _sc_wr_record_begin(&w, SC_SCENE);
+    _sc_wr_u64(&w, 1);
+    _sc_wr_record_end(&w);
+    uint64_t id = 2;
+    for (uint32_t f = 0; f < count; f++)
+    {
+        const uint64_t figure_id = id++;
+        _sc_wr_record_begin(&w, SC_FIGURE);
+        _sc_wr_u64(&w, figure_id);
+        _sc_wr_u64(&w, 1);
+        _sc_wr_u64(&w, 640);
+        _sc_wr_u64(&w, 480);
+        _sc_wr_u64(&w, 0);
+        _sc_wr_record_end(&w);
+        for (uint32_t k = 0; k < panels[f]; k++)
+        {
+            _sc_wr_record_begin(&w, SC_PANEL);
+            _sc_wr_u64(&w, id++);
+            _sc_wr_u64(&w, figure_id);
+            _sc_wr_u64(&w, 1);
+            _sc_wr_u64(&w, 4);
+            _f32(&w, 0.0f);
+            _f32(&w, 0.0f);
+            _f32(&w, 1.0f);
+            _f32(&w, 1.0f);
+            _sc_wr_record_end(&w);
+        }
+    }
+    void* packet = NULL;
+    void* arena = NULL;
+    bool ok = _sc_wr_finish(
+        &w, DVZ_SCENE_CALL_PACKET_BUILD, 1, 0, &packet, &out->packet_size, &arena,
+        &out->arena_size);
+    _sc_wr_free(&w);
+    out->packet = (uint8_t*)packet;
+    out->arena = (uint8_t*)arena;
+    return ok;
+}
+
+
 static void _free_packet(ScPacket* p)
 {
     dvz_free(p->packet);
@@ -214,7 +278,8 @@ static void _free_packet(ScPacket* p)
 
 
 
-/* Apply a packet to a fresh scene; return the apply result and whether the scene stayed empty. */
+/* Apply a packet to a fresh scene; return the apply result and whether the scene and the session
+   stayed untouched (no object, no epoch or sequence, not diverged). */
 static DvzResult _apply_fresh(
     const uint8_t* packet, uint64_t size, const uint8_t* arena, uint64_t arena_size,
     bool* untouched)
@@ -223,7 +288,11 @@ static DvzResult _apply_fresh(
     DvzSceneCallSession* session = dvz_scene_call_session(scene, NULL);
     DvzResult res = dvz_scene_call_session_apply(session, packet, size, arena, arena_size, NULL);
     if (untouched != NULL)
-        *untouched = scene->figure_count == 0 && scene->visual_count == 0;
+        *untouched = scene->figure_count == 0 && scene->visual_count == 0 &&
+                     dvz_scene_call_session_object_count(session) == 0 &&
+                     dvz_scene_call_session_epoch(session) == 0 &&
+                     dvz_scene_call_session_sequence(session) == 0 &&
+                     !dvz_scene_call_session_diverged(session);
     dvz_scene_call_session_destroy(session);
     dvz_scene_destroy(scene);
     return res;
@@ -306,11 +375,13 @@ typedef struct
 
 static int _expect_rejected(const ScPacket* p, const ScMut* m)
 {
-    uint8_t* packet = (uint8_t*)dvz_malloc(p->packet_size);
+    // Truncated packets are copied into an allocation of exactly the truncated size, so a read
+    // past the declared size hits the allocation boundary under ASan.
+    const uint64_t size = m->kind == MUT_TRUNCATE ? m->value : p->packet_size;
+    uint8_t* packet = (uint8_t*)dvz_malloc(size > 0 ? size : 1);
     uint8_t* arena = (uint8_t*)dvz_malloc(p->arena_size > 0 ? p->arena_size : 1);
-    memcpy(packet, p->packet, p->packet_size);
+    memcpy(packet, p->packet, size < p->packet_size ? size : p->packet_size);
     memcpy(arena, p->arena, p->arena_size);
-    uint64_t size = p->packet_size;
     switch (m->kind)
     {
     case MUT_U8:
@@ -333,7 +404,6 @@ static int _expect_rejected(const ScPacket* p, const ScMut* m)
         break;
     }
     case MUT_TRUNCATE:
-        size = m->value;
         break;
     case MUT_ARENA_U8:
         arena[m->offset] = (uint8_t)m->value;
@@ -364,7 +434,9 @@ static int test_scene_calls_negatives(TstContext* suite, const TstCase* item)
     ScPacket p = {0};
     AT(_build(&p, false));
     const ScSlots* s = &p.slots;
-    const uint64_t rec1 = DVZ_PACKET_FRAMING_HEADER_SIZE + DVZ_PACKET_FRAMING_RECORD_SIZE + 72;
+    const uint64_t rec1 =
+        DVZ_PACKET_FRAMING_HEADER_SIZE + DVZ_PACKET_FRAMING_RECORD_SIZE + 8 * DVZ_SC_SESSION_SLOTS;
+    const uint64_t engine = dvz_scene_call_engine_version();
     const uint64_t label_offset = dvz_packet_framing_get_u64(p.packet + s->label_offset);
     const uint64_t data_offset = dvz_packet_framing_get_u64(p.packet + s->data_offset);
     const double nan_value = NAN;
@@ -392,6 +464,16 @@ static int test_scene_calls_negatives(TstContext* suite, const TstCase* item)
         {"schema digest", MUT_U8, s->digest, 0xAA, 0.0},
         {"unsupported group", MUT_U64, s->groups, 0x7, 0.0},
         {"undeclared group", MUT_U64, s->groups, 0x1, 0.0},
+        {"logical width zero", MUT_U64, s->width, 0, 0.0},
+        {"Datoviz version missing", MUT_U64, s->version, 0, 0.0},
+        {"Datoviz version malformed", MUT_U64, s->version, UINT64_C(1) << 48, 0.0},
+        {"Datoviz version newer minor", MUT_U64, s->version, engine + (UINT64_C(1) << 16), 0.0},
+        {"Datoviz version newer major", MUT_U64, s->version, engine + (UINT64_C(1) << 32), 0.0},
+        {"reserved flag bit (dvz_figure flags)", MUT_U64, s->figure_flags, 1, 0.0},
+        {"high flag bit (dvz_figure flags)", MUT_U64, s->figure_flags, 0x80000000u, 0.0},
+        {"truncated to the header", MUT_TRUNCATE, 0, DVZ_PACKET_FRAMING_HEADER_SIZE, 0.0},
+        {"truncated inside SessionInfo", MUT_TRUNCATE, 0, rec1 - 8, 0.0},
+        {"truncated by one byte", MUT_TRUNCATE, 0, p.packet_size - 1, 0.0},
         {"create id not sequential", MUT_U64, s->figure_id, 7, 0.0},
         {"unknown object id", MUT_U64, s->figure_scene, 99, 0.0},
         {"wrong object type", MUT_U64, s->add_visual_visual, 4, 0.0},
@@ -424,6 +506,31 @@ static int test_scene_calls_negatives(TstContext* suite, const TstCase* item)
     for (uint32_t i = 0; i < DVZ_SC_COUNT(cases); i++)
         failed += _expect_rejected(&p, &cases[i]);
     AT(failed == 0);
+
+    // Stage 1 accepts only the exact schema digest: a packet from the previous reviewed schema
+    // (before flag masks and the SessionInfo version) is refused, never reinterpreted.
+    {
+        static const uint8_t old_digest[32] = {0x9c, 0x89, 0xb3, 0x08, 0x1e, 0x34, 0x9e, 0x3c,
+                                               0xa6, 0x25, 0xf2, 0xca, 0x27, 0xcc, 0xb6, 0xf0,
+                                               0x1b, 0xcb, 0x9e, 0x9b, 0x5c, 0x44, 0x35, 0xf6,
+                                               0x07, 0xa6, 0x03, 0x17, 0xf2, 0x4b, 0xe3, 0xdc};
+        uint8_t saved[32];
+        memcpy(saved, p.packet + s->digest, 32);
+        memcpy(p.packet + s->digest, old_digest, 32);
+        bool untouched = false;
+        AT(_apply_fresh(p.packet, p.packet_size, p.arena, p.arena_size, &untouched) != DVZ_OK);
+        AT(untouched);
+        memcpy(p.packet + s->digest, saved, 32);
+    }
+
+    // The current engine version and an older patch or minor are accepted.
+    if ((engine & 0xFFFF) > 0 || ((engine >> 16) & 0xFFFF) > 0)
+    {
+        const uint64_t older = (engine & 0xFFFF) > 0 ? engine - 1 : engine - (UINT64_C(1) << 16);
+        dvz_packet_framing_put_u64(p.packet + s->version, older);
+        AT(_apply_fresh(p.packet, p.packet_size, p.arena, p.arena_size, NULL) == DVZ_OK);
+        dvz_packet_framing_put_u64(p.packet + s->version, engine);
+    }
 
     // Surrogate check needs the next bytes too: make the label "\xED\xA0\x80" (U+D800).
     {
@@ -542,8 +649,195 @@ static uint64_t _rng(uint64_t* state)
 
 
 
-/* Mutated packets must be rejected or applied without memory errors (run under ASan). The count
-   comes from DVZ_SCENE_CALLS_FUZZ_ITERATIONS (default 4000). */
+/* Left-button drag at the figure center through the router (press, drag start, drag, stop). */
+static void _sc_drag(DvzInputRouter* router)
+{
+    DvzInputEvent event = {.type = DVZ_INPUT_EVENT_POINTER};
+    DvzPointerEvent* pointer = &event.content.pointer;
+    pointer->button = DVZ_POINTER_BUTTON_LEFT;
+    pointer->window_size[0] = 640;
+    pointer->window_size[1] = 480;
+    pointer->content_scale = 1.0f;
+    const DvzPointerEventType types[5] = {
+        DVZ_POINTER_EVENT_PRESS, DVZ_POINTER_EVENT_DRAG_START, DVZ_POINTER_EVENT_DRAG,
+        DVZ_POINTER_EVENT_DRAG_STOP, DVZ_POINTER_EVENT_RELEASE};
+    for (uint32_t i = 0; i < 5; i++)
+    {
+        pointer->type = types[i];
+        pointer->content.d.press_pos[0] = 320;
+        pointer->content.d.press_pos[1] = 240;
+        pointer->content.d.is_press_valid = true;
+        pointer->content.d.last_pos[0] = 320;
+        pointer->content.d.last_pos[1] = 240;
+        pointer->content.d.shift[0] = i >= 2 ? 80.0f : 0.0f;
+        pointer->content.d.shift[1] = i >= 2 ? 40.0f : 0.0f;
+        pointer->pos[0] = 320 + pointer->content.d.shift[0];
+        pointer->pos[1] = 240 + pointer->content.d.shift[1];
+        dvz_input_emit_event(router, &event);
+    }
+}
+
+
+
+/* Panzoom extent of the controller bound to a panel; false when none is bound. */
+static bool _sc_extent(DvzPanel* panel, float* out)
+{
+    DvzController* controller = dvz_panel_controller(panel, DVZ_DIM_X);
+    DvzPanzoom* pz = controller != NULL ? dvz_controller_panzoom(controller) : NULL;
+    return pz != NULL && dvz_panzoom_extent(pz, out);
+}
+
+
+
+static uint32_t _sc_active_controllers(const DvzScene* scene)
+{
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < scene->controller_count; i++)
+        n += scene->controllers[i].active ? 1u : 0u;
+    return n;
+}
+
+
+
+/* Two overlapping figures: only the selected one receives drags and picks. */
+static int test_scene_calls_selected_figure(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    ANN(item);
+    const uint32_t panels[2] = {1, 1}; // figure A = 2, panel 3; figure B = 4, panel 5
+    ScPacket p = {0};
+    AT(_build_figures(&p, 2, panels));
+    DvzScene* scene = dvz_scene();
+    DvzSceneCallSession* session = dvz_scene_call_session(scene, NULL);
+    AT(dvz_scene_call_session_apply(
+           session, p.packet, p.packet_size, p.arena, p.arena_size, NULL) == DVZ_OK);
+    DvzInputRouter* router = dvz_input_router();
+    DvzPointerGestureHandler* gestures = dvz_pointer_gesture_handler(router);
+    ANN(gestures);
+    DvzInputResizeEvent resize = {
+        .framebuffer_width = 640,
+        .framebuffer_height = 480,
+        .window_width = 640,
+        .window_height = 480,
+        .content_scale_x = 1.0f,
+        .content_scale_y = 1.0f};
+    dvz_input_emit_resize(router, &resize);
+    DvzPanel* panel_a = (DvzPanel*)dvz_scene_call_session_object(session, 3, NULL);
+    DvzPanel* panel_b = (DvzPanel*)dvz_scene_call_session_object(session, 5, NULL);
+    ANN(panel_a);
+    ANN(panel_b);
+
+    // Nothing is selected yet: no pick target, and a panel or unknown id is not a figure.
+    AT(dvz_scene_call_session_panel_at(session, 320, 240, NULL) == NULL);
+    AT(!dvz_scene_call_session_select_figure(session, 3, router));
+    AT(!dvz_scene_call_session_select_figure(session, 99, router));
+    AT(dvz_scene_call_session_selected_figure(session) == 0);
+
+    // Select B (the later figure, which the old all-panel loop never reached for picks).
+    AT(dvz_scene_call_session_select_figure(session, 4, router));
+    AT(dvz_scene_call_session_selected_figure(session) == 4);
+    AT(dvz_panel_controller(panel_b, DVZ_DIM_X) != NULL);
+    AT(dvz_panel_controller(panel_a, DVZ_DIM_X) == NULL);
+    AT(panel_b->input_router == router && panel_a->input_router == NULL);
+    double pos[2] = {0};
+    AT(dvz_scene_call_session_panel_at(session, 320, 240, pos) == panel_b);
+
+    float a0[4], a1[4], b0[4], b1[4], b2[4];
+    AT(_sc_extent(panel_b, b0));
+    _sc_drag(router);
+    AT(_sc_extent(panel_b, b1));
+    AT(b1[0] != b0[0]);                                   // B pans
+    AT(dvz_panel_controller(panel_a, DVZ_DIM_X) == NULL); // A has nothing that could move
+
+    // Switch to A: B keeps its controller and view, but stops receiving input.
+    AT(dvz_scene_call_session_select_figure(session, 2, router));
+    AT(panel_a->input_router == router && panel_b->input_router == NULL);
+    AT(dvz_panel_controller(panel_b, DVZ_DIM_X) != NULL);
+    AT(dvz_scene_call_session_panel_at(session, 320, 240, NULL) == panel_a);
+    AT(_sc_extent(panel_a, a0));
+    _sc_drag(router);
+    AT(_sc_extent(panel_a, a1));
+    AT(_sc_extent(panel_b, b2));
+    AT(a1[0] != a0[0]);                  // A pans
+    AT(memcmp(b1, b2, sizeof(b1)) == 0); // B does not move
+    // Back to B: no second controller, its view is where the first drag left it.
+    DvzController* controller_b = dvz_panel_controller(panel_b, DVZ_DIM_X);
+    AT(dvz_scene_call_session_select_figure(session, 4, router));
+    AT(dvz_panel_controller(panel_b, DVZ_DIM_X) == controller_b);
+    // Both figures now have controllers: a drag moves B only.
+    float a2[4], a3[4], b3[4];
+    AT(_sc_extent(panel_a, a2));
+    _sc_drag(router);
+    AT(_sc_extent(panel_a, a3));
+    AT(_sc_extent(panel_b, b3));
+    AT(memcmp(a2, a3, sizeof(a2)) == 0);
+    AT(b3[0] != b2[0]);
+    // Outside every panel there is no pick target.
+    AT(dvz_scene_call_session_panel_at(session, 700, 240, NULL) == NULL);
+
+    dvz_pointer_gesture_handler_destroy(gestures);
+    dvz_scene_call_session_destroy(session);
+    dvz_scene_destroy(scene);
+    dvz_input_router_destroy(router);
+    _free_packet(&p);
+    return 0;
+}
+
+
+
+/* Controller exhaustion while selecting a figure leaves no partial controller or route. */
+static int test_scene_calls_select_failure(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    ANN(item);
+    // 64 + 63 panzoom controllers fill the scene's 128 slots but one; the third figure needs 2.
+    const uint32_t panels[3] = {64, 63, 2};
+    ScPacket p = {0};
+    AT(_build_figures(&p, 3, panels));
+    const uint32_t fig_a = 2, fig_b = 2 + 65, fig_c = 2 + 65 + 64;
+    DvzScene* scene = dvz_scene();
+    DvzSceneCallSession* session = dvz_scene_call_session(scene, NULL);
+    AT(dvz_scene_call_session_apply(
+           session, p.packet, p.packet_size, p.arena, p.arena_size, NULL) == DVZ_OK);
+    DvzInputRouter* router = dvz_input_router();
+    AT(dvz_scene_call_session_select_figure(session, fig_a, router));
+    AT(dvz_scene_call_session_select_figure(session, fig_b, router));
+    AT(_sc_active_controllers(scene) == 127);
+
+    DvzPanel* c1 = (DvzPanel*)dvz_scene_call_session_object(session, fig_c + 1, NULL);
+    DvzPanel* c2 = (DvzPanel*)dvz_scene_call_session_object(session, fig_c + 2, NULL);
+    DvzPanel* b1 = (DvzPanel*)dvz_scene_call_session_object(session, fig_b + 1, NULL);
+    ANN(c1);
+    ANN(c2);
+    ANN(b1);
+    tst_expect_error_begin(suite);
+    AT(!dvz_scene_call_session_select_figure(session, fig_c, router));
+    (void)tst_expect_error_end(suite);
+    // The controller made for C's first panel was destroyed and detached; B keeps its route.
+    AT(_sc_active_controllers(scene) == 127);
+    AT(dvz_panel_controller(c1, DVZ_DIM_X) == NULL);
+    AT(dvz_panel_controller(c2, DVZ_DIM_X) == NULL);
+    AT(c1->input_router == NULL && c2->input_router == NULL);
+    AT(dvz_scene_call_session_selected_figure(session) == fig_b);
+    AT(b1->input_router == router);
+    AT(dvz_scene_call_session_panel_at(session, 320, 240, NULL) == b1);
+    // Selecting B or A again still works (their controllers exist).
+    AT(dvz_scene_call_session_select_figure(session, fig_b, router));
+    AT(dvz_scene_call_session_select_figure(session, fig_a, router));
+    AT(_sc_active_controllers(scene) == 127);
+
+    dvz_scene_call_session_destroy(session);
+    dvz_scene_destroy(scene);
+    dvz_input_router_destroy(router);
+    _free_packet(&p);
+    return 0;
+}
+
+
+/* Mutated packets must be rejected or applied without memory errors (run under ASan). Each packet
+   and arena is copied into an allocation of exactly its passed size, so truncation ends at an
+   allocation boundary. A packet rejected during validation must leave the scene and the session
+   unchanged. The count comes from DVZ_SCENE_CALLS_FUZZ_ITERATIONS (default 4000). */
 static int test_scene_calls_fuzz(TstContext* suite, const TstCase* item)
 {
     ANN(suite);
@@ -579,7 +873,7 @@ static int test_scene_calls_fuzz(TstContext* suite, const TstCase* item)
     uint8_t* packet = (uint8_t*)dvz_malloc(p.packet_size);
     uint8_t* arena = (uint8_t*)dvz_malloc(p.arena_size);
     DvzScene* scene = dvz_scene();
-    uint64_t accepted = 0;
+    uint64_t accepted = 0, rejected = 0, diverged = 0;
     // Mutated calls that reach the scene API may log errors; they are expected here.
     tst_expect_error_begin(suite);
     for (uint64_t it = 0; it < iterations; it++)
@@ -587,11 +881,12 @@ static int test_scene_calls_fuzz(TstContext* suite, const TstCase* item)
         memcpy(packet, p.packet, p.packet_size);
         memcpy(arena, p.arena, p.arena_size);
         uint64_t size = p.packet_size;
+        uint64_t arena_size = p.arena_size;
         const uint32_t edits = 1 + (uint32_t)(_rng(&state) % 4);
         for (uint32_t e = 0; e < edits; e++)
         {
             const uint64_t r = _rng(&state);
-            switch (r % 6)
+            switch (r % 7)
             {
             case 0: // bit flip in the packet
             {
@@ -619,25 +914,48 @@ static int test_scene_calls_fuzz(TstContext* suite, const TstCase* item)
             case 4: // truncation
                 size = (r >> 8) % (size + 1);
                 break;
+            case 5: // arena truncation
+                arena_size = (r >> 8) % (arena_size + 1);
+                break;
             default: // random byte
                 packet[(r >> 8) % p.packet_size] = (uint8_t)(r >> 40);
                 break;
             }
         }
+        uint8_t* exact_packet = (uint8_t*)malloc(size > 0 ? size : 1);
+        uint8_t* exact_arena = (uint8_t*)malloc(arena_size > 0 ? arena_size : 1);
+        AT(exact_packet != NULL && exact_arena != NULL);
+        memcpy(exact_packet, packet, size);
+        memcpy(exact_arena, arena, arena_size);
+        const uint32_t figures_before = scene->figure_count;
+        const uint32_t visuals_before = scene->visual_count;
         DvzSceneCallSession* session = dvz_scene_call_session(scene, NULL);
-        if (dvz_scene_call_session_apply(session, packet, size, arena, p.arena_size, NULL) ==
-            DVZ_OK)
+        if (dvz_scene_call_session_apply(
+                session, exact_packet, size, exact_arena, arena_size, NULL) == DVZ_OK)
             accepted++;
+        else if (dvz_scene_call_session_diverged(session))
+            diverged++; // validation passed, a scene call refused the value during apply
+        else
+        {
+            rejected++;
+            AT(scene->figure_count == figures_before);
+            AT(scene->visual_count == visuals_before);
+            AT(dvz_scene_call_session_object_count(session) == 0);
+            AT(dvz_scene_call_session_epoch(session) == 0);
+            AT(dvz_scene_call_session_sequence(session) == 0);
+        }
         dvz_scene_call_session_destroy(session);
         void* rp = NULL;
         void* ra = NULL;
         uint64_t rs = 0, ras = 0;
         if (dvz_scene_call_reencode(
-                packet, size, arena, p.arena_size, &rp, &rs, &ra, &ras, NULL, 0))
+                exact_packet, size, exact_arena, arena_size, &rp, &rs, &ra, &ras, NULL, 0))
         {
             dvz_scene_call_buffer_free(rp);
             dvz_scene_call_buffer_free(ra);
         }
+        free(exact_packet);
+        free(exact_arena);
         // Accepted packets add objects; start from a fresh scene regularly.
         if ((it & 63) == 63)
         {
@@ -647,8 +965,11 @@ static int test_scene_calls_fuzz(TstContext* suite, const TstCase* item)
     }
     (void)tst_expect_error_end(suite);
     log_info(
-        "scene-call fuzz: %llu mutated packets, %llu accepted", (unsigned long long)iterations,
-        (unsigned long long)accepted);
+        "scene-call fuzz: %llu mutated packets, %llu accepted, %llu rejected unchanged, "
+        "%llu diverged during apply",
+        (unsigned long long)iterations, (unsigned long long)accepted, (unsigned long long)rejected,
+        (unsigned long long)diverged);
+    AT(rejected > 0);
     dvz_scene_destroy(scene);
     dvz_free(packet);
     dvz_free(arena);
@@ -670,6 +991,8 @@ int test_scene_scene_calls(TstSuite* suite)
     TST_CASE(test_scene_calls_negatives);
     TST_CASE(test_scene_calls_divergence);
     TST_CASE(test_scene_calls_view);
+    TST_CASE(test_scene_calls_selected_figure);
+    TST_CASE(test_scene_calls_select_failure);
     TST_CASE(test_scene_calls_fuzz);
     return 0;
 }

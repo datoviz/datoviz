@@ -3,6 +3,11 @@
 # Read together with build/bindings/datoviz_api.json by tools/bindings/generate_scene_calls.py.
 # Call ids are stable, append-only and never reused. Changing a listed signature or a listed
 # struct without rerunning the generator fails `generate_scene_calls.py --check`.
+#
+# Compatibility (stage 1): a player accepts only packets whose SessionInfo digest equals its own
+# schema digest. The digest covers this file, every wire signature and struct layout, the flag
+# masks and the SessionInfo layout, so any change here refuses packets written for the previous
+# schema; they are never reinterpreted. Accepting older append-only schemas is stage-2 work.
 
 schema: datoviz.scene_calls.v1
 
@@ -95,6 +100,40 @@ structs:
     # No filesystem in the player: file-path fonts are refused by name (embedded families only).
     must_be_null: [path]
 
+# Known bits of every `*flags` argument and struct field that travels on the wire. The decoder
+# refuses any other bit before the packet changes anything, and the masks are part of the schema
+# digest. `enum: Name` accepts the values of that flag enum; `reserved` accepts 0 only. A flags
+# field or argument missing here fails generation.
+#   DvzPanelTitleDesc.title_flags: panel_title.c `_title_slot_from_flags` (DvzPanelTitleFlags).
+#   DvzTextPlacement.flags: text_glyph_realize.c NO_PLOT_CLIP (DvzTextPlacementFlags).
+#   Reserved: the constructors store these values (scene.c, families.c, text.c) or compare them
+#   with zero (text.c, text_atlas.cpp, format checks); no bit has a meaning in this engine.
+flags:
+  dvz_figure.flags: reserved
+  dvz_text.flags: reserved
+  dvz_point.flags: reserved
+  dvz_marker.flags: reserved
+  dvz_segment.flags: reserved
+  dvz_path.flags: reserved
+  dvz_primitive.flags: reserved
+  DvzAxisScaleDesc.flags: reserved
+  DvzAxisStyle.flags: reserved
+  DvzAxisTickPolicy.flags: reserved
+  DvzFontDesc.flags: reserved
+  DvzFontDesc.font_flags: reserved
+  DvzMarkerStyle.flags: reserved
+  DvzMaterialDesc.flags: reserved
+  DvzPanelTitleDesc.flags: reserved
+  DvzPanelTitleDesc.title_flags: {enum: DvzPanelTitleFlags}
+  DvzPanelView2DDesc.flags: reserved
+  DvzPointStyleDesc.flags: reserved
+  DvzTextAtlasSpec.flags: reserved
+  DvzTextItem.flags: reserved
+  DvzTextPlacement.flags: {enum: DvzTextPlacementFlags}
+  DvzTextStyle.flags: reserved
+  DvzTextStyle.style_flags: reserved
+  DvzVisualAttachDesc.flags: reserved
+
 # Run natively by the recorder and never sent: their values travel inside consuming calls.
 pure:
   - dvz_axis_scale_desc
@@ -136,6 +175,17 @@ lifecycle:
 # Refused while recording (host objects do not exist in the page; size and scale travel in
 # SessionInfo).
 host_prefixes: [dvz_app, dvz_view, dvz_canvas, dvz_window]
+
+# SessionInfo body (record id 0xFFFF0001), one 8-byte slot per field in this order. It is part of
+# the schema digest, so a layout change refuses older packets (exact-digest stage 1).
+session_info:
+  - [digest, "4 x u64"]
+  - [width, u32]
+  - [height, u32]
+  - [device_scale, f32]
+  - [reference_dpi, f32]
+  - [groups, u64]
+  - [datoviz_version, u64]   # major << 32 | minor << 16 | patch; newer major.minor is refused
 
 limits:
   max_objects: 65536

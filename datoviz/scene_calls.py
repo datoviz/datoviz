@@ -170,6 +170,14 @@ def _scalar(w, desc, value, label):
         if v not in desc[1]:
             raise SceneCallError(f'{label}: value {v} is not a known enum value')
         w.u64(v)
+    elif kind == 'flags':
+        v = int(value)
+        if v < 0 or v >= (1 << desc[1]):
+            raise SceneCallError(f'{label}: {v} out of range for u{desc[1]}')
+        if v & ~desc[2]:
+            raise SceneCallError(
+                f'{label}: unknown flag bits {v & ~desc[2]:#x} (known {desc[2]:#x})')
+        w.u64(v)
     elif kind == 'u':
         v = int(value)
         if v < 0 or v >= (1 << desc[1]):
@@ -193,23 +201,37 @@ def _address(value):
     if isinstance(value, ctypes.c_void_p):
         return value.value or 0
     if type(value).__name__ == 'CArgObject':
-        return ctypes.addressof(value._obj)
+        # byref() results: memmove(p, p, 0) copies nothing and returns p converted through the
+        # documented c_void_p argument conversion, including any byref offset.
+        return ctypes.memmove(value, value, 0) or 0
     if isinstance(value, ctypes.Array):
         return ctypes.addressof(value)
     return ctypes.cast(value, ctypes.c_void_p).value or 0
 
 
-def _struct_obj(value):
-    """Return the ctypes structure behind a struct argument (instance, byref, pointer)."""
+def _struct_at(ctype, value, label):
+    """Return a `ctype` view of a struct argument (instance, pointer or byref()), None for NULL.
+
+    The recorder encodes after the native call succeeded, and that call's ctypes argtypes
+    (POINTER(ctype)) already refused any other struct type. A byref() result is read at its
+    address with the documented `ctype.from_address`, without ctypes internals.
+    """
     if value is None:
         return None
     if isinstance(value, ctypes.Structure):
+        if not isinstance(value, ctype):
+            raise SceneCallError(f'{label}: expected {ctype.__name__}, got {type(value).__name__}')
         return value
-    if type(value).__name__ == 'CArgObject':
-        return value._obj
     if isinstance(value, ctypes._Pointer):
-        return value.contents if value else None
-    raise SceneCallError(f'cannot read a struct from {type(value).__name__}')
+        if not value:
+            return None
+        if not isinstance(value.contents, ctype):
+            raise SceneCallError(f'{label}: expected a pointer to {ctype.__name__}')
+        return value.contents
+    if type(value).__name__ == 'CArgObject':
+        addr = _address(value)
+        return ctype.from_address(addr) if addr else None
+    raise SceneCallError(f'{label}: cannot read a struct from {type(value).__name__}')
 
 
 class _Encoder:
@@ -509,14 +531,17 @@ class Recorder:
             for i in range(count):
                 enc.struct_fields(w, p[2], items[i], f'{label}[{i}]')
         elif kind == 'struct_ptr':
-            obj = _struct_obj(value)
+            obj = _struct_at(getattr(self._raw, p[2]), value, label)
             if obj is None and not p[3]:
                 raise SceneCallError(f'{label}: argument is required')
             w.u64(0 if obj is None else 1)
             if obj is not None:
                 enc.struct_fields(w, p[2], obj, label)
         elif kind == 'struct_value':
-            enc.struct_fields(w, p[2], _struct_obj(value), label)
+            obj = _struct_at(getattr(self._raw, p[2]), value, label)
+            if obj is None:
+                raise SceneCallError(f'{label}: argument is required')
+            enc.struct_fields(w, p[2], obj, label)
         else:
             _scalar(w, p[2], value, label)
 
@@ -535,6 +560,7 @@ class Recorder:
         w.f32(self.device_scale, 'SessionInfo.device_scale')
         w.f32(self.reference_dpi, 'SessionInfo.reference_dpi')
         w.u64(self._groups)
+        w.u64(engine_version())
         w.end()
         return bytes(w.body)
 
@@ -652,6 +678,7 @@ def _lib():
         'dvz_scene_call_session_object_count': ([vp], u32),
         'dvz_scene_call_session_object': ([vp, u32, ctypes.POINTER(u32)], vp),
         'dvz_scene_call_groups': ([], u64),
+        'dvz_scene_call_engine_version': ([], u64),
         'dvz_scene_call_schema_digest': ([], ctypes.POINTER(ctypes.c_uint8)),
         'dvz_scene_call_reencode': (
             [vp, u64, vp, u64, ctypes.POINTER(vp), ctypes.POINTER(u64), ctypes.POINTER(vp),
@@ -678,6 +705,12 @@ def native_schema_digest():
 
 def native_groups():
     return int(_lib().dvz_scene_call_groups())
+
+
+def engine_version():
+    """Return the native Datoviz version as SessionInfo packs it (major << 32 | minor << 16 |
+    patch)."""
+    return int(_lib().dvz_scene_call_engine_version())
 
 
 def reencode(packet, arena):

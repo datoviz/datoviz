@@ -30,7 +30,7 @@ OUT_PY = ROOT / "datoviz/_scene_calls.py"
 OUT_JS = ROOT / "web/wasm/scene_call_ids.js"
 SCENE_H = ROOT / "src/scene/core/_scene.h"
 
-GENERATOR_VERSION = 1
+GENERATOR_VERSION = 2
 SESSION_INFO_ID = 0xFFFF0001
 
 INT_TYPES = {
@@ -69,10 +69,20 @@ class Model:
         self.objects = spec["objects"]
         self.object_by_ctype = {c: name for name, o in self.objects.items() for c in o["c_types"]}
         self.struct_policy = spec.get("structs", {}) or {}
+        self.flag_policy = spec.get("flags", {}) or {}
+        info = spec.get("session_info") or []
+        self.session_fields = [str(f[0]) for f in info]
+        self.session_slots = sum(4 if f[0] == "digest" else 1 for f in info)
+        if self.session_fields[:1] != ["digest"] or self.session_slots < 9:
+            raise ValueError("session_info must start with the digest and declare every slot")
+        self.flag_masks: dict[str, int] = {}
         self.structs: dict[str, list] = {}
         self.calls = []
         for entry in spec["calls"]:
             self.calls.append(self._call(entry))
+        unused = sorted(set(self.flag_policy) - set(self.flag_masks))
+        if unused:
+            raise GenError(f"flags entries match no sent field or argument: {unused}")
         ids = [c["id"] for c in self.calls]
         if len(ids) != len(set(ids)):
             raise GenError("duplicate call ids")
@@ -166,8 +176,33 @@ class Model:
             s = self.scalar(qual, canon)
             if s is None:
                 raise GenError(f"{name}.{fname}: unsupported field type {qual}")
+            if fname.endswith("flags"):
+                s = self._flags(f"{name}.{fname}", s)
             fields.append({"name": fname, **s})
         return fields
+
+    def _flags(self, key: str, s: dict) -> dict:
+        """Attach the known-bit mask of one `*flags` field or argument (spec `flags:`)."""
+        if s.get("kind") != "u":
+            raise GenError(f"{key}: flags must be an unsigned integer")
+        policy = self.flag_policy.get(key)
+        if policy is None:
+            raise GenError(f"{key}: unclassified flags; add it to the `flags:` section")
+        mask = 0
+        if policy == "reserved":
+            mask = 0
+        elif isinstance(policy, dict) and "enum" in policy:
+            name = policy["enum"]
+            if name not in self.enums:
+                raise GenError(f"{key}: unknown flag enum {name}")
+            for v in self.enums[name]["values"]:
+                mask |= int(v["value"])
+        else:
+            raise GenError(f"{key}: flags policy must be `reserved` or {{enum: Name}}")
+        if mask >= (1 << s["bits"]):
+            raise GenError(f"{key}: mask does not fit u{s['bits']}")
+        self.flag_masks[key] = mask
+        return {**s, "mask": mask}
 
     def ctor(self, struct: str) -> str | None:
         for f in self.functions.values():
@@ -235,6 +270,8 @@ class Model:
             s = self.scalar(qual, canon)
             if s is None:
                 raise GenError(f"{name}.{pname}: unsupported parameter type {qual}")
+            if pname.endswith("flags"):
+                s = self._flags(f"{name}.{pname}", s)
             params.append({"name": pname, **s})
         res = _strip(fn["result"]["qualtype"])
         result = {"kind": "void"}
@@ -300,6 +337,10 @@ def _rd_scalar(s: dict, dst: str, label: str) -> list[str]:
             f"    {dst} = ({s['c']})v;",
             "}",
         ]
+    if k == "u" and "mask" in s:
+        return ["{", "    uint64_t v = 0;",
+                f"    if (!_sc_rd_flags(r, {s['bits']}, 0x{s['mask']:x}u, &v, \"{label}\")) return false;",
+                f"    {dst} = ({s['c']})v;", "}"]
     if k == "u":
         return ["{", "    uint64_t v = 0;",
                 f"    if (!_sc_rd_uint(r, {s['bits']}, &v, \"{label}\")) return false;",
@@ -571,6 +612,8 @@ def schema_digest(spec_bytes: bytes, m: Model) -> bytes:
     h.update(json.dumps([[c["signature"], c["wire"]] for c in m.calls], sort_keys=True).encode())
     h.update(json.dumps({k: m.structs[k] for k in sorted(m.structs)}, sort_keys=True,
                         default=str).encode())
+    # Known-bit masks of every flags field and argument (struct fields also carry them above).
+    h.update(json.dumps(m.flag_masks, sort_keys=True).encode())
     return h.digest()
 
 
@@ -589,6 +632,7 @@ def gen_c(m: Model, digest: bytes) -> tuple[str, str]:
         "",
         f"#define DVZ_SC_GENERATOR_VERSION {GENERATOR_VERSION}",
         f"#define DVZ_SC_SESSION_INFO_ID 0x{SESSION_INFO_ID:08X}u",
+        f"#define DVZ_SC_SESSION_SLOTS {m.session_slots}",
         f"#define DVZ_SC_CALL_COUNT {len(m.calls)}",
         "",
         "extern const uint8_t _dvz_sc_schema_digest[32];",
@@ -705,6 +749,8 @@ def _py_scalar(s: dict) -> tuple:
     k = s["kind"]
     if k == "enum":
         return ("enum", tuple(s["values"]))
+    if k == "u" and "mask" in s:
+        return ("flags", s["bits"], s["mask"])
     if k in ("u", "i"):
         return (k, s["bits"])
     return (k,)
@@ -772,10 +818,13 @@ def gen_py(m: Model, digest: bytes) -> str:
         f"GENERATOR_VERSION = {GENERATOR_VERSION}",
         f"SCHEMA_DIGEST = bytes.fromhex({digest.hex()!r})",
         f"SESSION_INFO_ID = 0x{SESSION_INFO_ID:08X}",
+        f"SESSION_INFO_FIELDS = {tuple(m.session_fields)!r}",
+        f"SESSION_INFO_SLOTS = {m.session_slots}",
         f"OBJECTS = {json.dumps({k: v['code'] for k, v in m.objects.items()})}",
         f"GROUPS = {json.dumps({k: v['bit'] for k, v in m.spec['groups'].items()})}",
         f"CAPABILITIES = {json.dumps({k: v['capability'] for k, v in m.spec['groups'].items()})}",
         f"LIMITS = {json.dumps(m.spec['limits'])}",
+        f"FLAG_MASKS = {json.dumps(m.flag_masks, sort_keys=True)}",
         f"PURE = frozenset({sorted(m.spec['pure'])!r})",
         f"LOCAL_QUERY = frozenset({sorted(m.spec['local_query'])!r})",
         f"LIFECYCLE = frozenset({sorted(m.spec['lifecycle'])!r})",
@@ -795,6 +844,8 @@ def gen_js(m: Model, digest: bytes) -> str:
         "// Scene-call id table, used for diagnostics only: the page never decodes call bodies.\n\n"
         f"export const DVZ_SCENE_CALLS_SCHEMA = {json.dumps(m.spec['schema'])};\n"
         f"export const DVZ_SCENE_CALLS_SCHEMA_DIGEST = {json.dumps(digest.hex())};\n"
+        f"export const DVZ_SCENE_CALLS_GENERATOR_VERSION = {GENERATOR_VERSION};\n"
+        f"export const DVZ_SCENE_CALLS_SESSION_INFO_SLOTS = {m.session_slots};\n"
         f"export const DVZ_SCENE_CALLS_GROUPS = Object.freeze({json.dumps({v['capability']: v['bit'] for v in m.spec['groups'].values()})});\n"
         f"export const DVZ_SCENE_CALL_NAMES = Object.freeze({{\n{rows},\n  {SESSION_INFO_ID}: \"SessionInfo\",\n}});\n"
     )

@@ -19,7 +19,7 @@ _Static_assert(DVZ_SC_OBJ_FONT == 6, "scene-call object code font");
 _Static_assert(DVZ_SC_OBJ_TEXT == 7, "scene-call object code text");
 _Static_assert(DVZ_SC_OBJ_VISUAL == 8, "scene-call object code visual");
 
-const uint8_t _dvz_sc_schema_digest[32] = {0xae, 0x7a, 0x5a, 0x7a, 0x4a, 0xd2, 0x55, 0x9f, 0x4d, 0x54, 0xa1, 0xff, 0xfb, 0xf3, 0x6a, 0x71, 0x67, 0x9c, 0x58, 0x26, 0x0a, 0x5e, 0x88, 0xa3, 0x39, 0xb7, 0x73, 0x9b, 0xe1, 0xca, 0x79, 0xf5};
+const uint8_t _dvz_sc_schema_digest[32] = {0xf9, 0xef, 0x8c, 0xe1, 0x51, 0x54, 0xc3, 0xfa, 0x45, 0xe1, 0x24, 0x82, 0x6b, 0xab, 0x4a, 0xc7, 0x6e, 0x0a, 0x66, 0xd7, 0x4c, 0xbb, 0x48, 0xac, 0x8b, 0xb0, 0xd9, 0x44, 0x89, 0xe8, 0xcc, 0xc5};
 
 static const int64_t _sc_enum_DvzAlphaMode[] = {0, 1, 2, 3, 4};
 static const int64_t _sc_enum_DvzAxisMinorLocator[] = {0, 1};
@@ -122,7 +122,7 @@ static bool _sc_dec_fields_DvzAxisScaleDesc(DvzScReader* r, DvzAxisScaleDesc* ou
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzAxisScaleDesc.flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x0u, &v, "DvzAxisScaleDesc.flags")) return false;
             out->flags = (uint32_t)v;
         }
     }
@@ -183,7 +183,7 @@ static bool _sc_dec_fields_DvzAxisStyle(DvzScReader* r, DvzAxisStyle* out)
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzAxisStyle.flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x0u, &v, "DvzAxisStyle.flags")) return false;
             out->flags = (uint32_t)v;
         }
     }
@@ -488,7 +488,7 @@ static bool _sc_dec_fields_DvzAxisTickPolicy(DvzScReader* r, DvzAxisTickPolicy* 
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzAxisTickPolicy.flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x0u, &v, "DvzAxisTickPolicy.flags")) return false;
             out->flags = (uint32_t)v;
         }
     }
@@ -637,7 +637,7 @@ static bool _sc_dec_fields_DvzFontDesc(DvzScReader* r, DvzFontDesc* out)
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzFontDesc.flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x0u, &v, "DvzFontDesc.flags")) return false;
             out->flags = (uint32_t)v;
         }
     }
@@ -665,7 +665,7 @@ static bool _sc_dec_fields_DvzFontDesc(DvzScReader* r, DvzFontDesc* out)
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzFontDesc.font_flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x0u, &v, "DvzFontDesc.font_flags")) return false;
             out->font_flags = (uint32_t)v;
         }
     }
@@ -735,7 +735,7 @@ static bool _sc_dec_fields_DvzMarkerStyle(DvzScReader* r, DvzMarkerStyle* out)
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzMarkerStyle.flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x0u, &v, "DvzMarkerStyle.flags")) return false;
             out->flags = (uint32_t)v;
         }
     }
@@ -782,7 +782,7 @@ static bool _sc_dec_fields_DvzMaterialDesc(DvzScReader* r, DvzMaterialDesc* out)
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzMaterialDesc.flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x0u, &v, "DvzMaterialDesc.flags")) return false;
             out->flags = (uint32_t)v;
         }
     }
@@ -894,7 +894,7 @@ static bool _sc_dec_fields_DvzPanelTitleDesc(DvzScReader* r, DvzPanelTitleDesc* 
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzPanelTitleDesc.flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x0u, &v, "DvzPanelTitleDesc.flags")) return false;
             out->flags = (uint32_t)v;
         }
     }
@@ -914,7 +914,7 @@ static bool _sc_dec_fields_DvzPanelTitleDesc(DvzScReader* r, DvzPanelTitleDesc* 
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzPanelTitleDesc.title_flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x7u, &v, "DvzPanelTitleDesc.title_flags")) return false;
             out->title_flags = (uint32_t)v;
         }
     }
@@ -946,7 +946,7 @@ static bool _sc_dec_fields_DvzPanelView2DDesc(DvzScReader* r, DvzPanelView2DDesc
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzPanelView2DDesc.flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x0u, &v, "DvzPanelView2DDesc.flags")) return false;
             out->flags = (uint32_t)v;
         }
     }
@@ -1062,7 +1062,7 @@ static bool _sc_dec_fields_DvzPointStyleDesc(DvzScReader* r, DvzPointStyleDesc* 
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzPointStyleDesc.flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x0u, &v, "DvzPointStyleDesc.flags")) return false;
             out->flags = (uint32_t)v;
         }
     }
@@ -1219,7 +1219,7 @@ static bool _sc_dec_fields_DvzTextAtlasSpec(DvzScReader* r, DvzTextAtlasSpec* ou
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzTextAtlasSpec.flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x0u, &v, "DvzTextAtlasSpec.flags")) return false;
             out->flags = (uint32_t)v;
         }
     }
@@ -1249,7 +1249,7 @@ static bool _sc_dec_fields_DvzTextItem(DvzScReader* r, DvzTextItem* out)
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzTextItem.flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x0u, &v, "DvzTextItem.flags")) return false;
             out->flags = (uint32_t)v;
         }
     }
@@ -1324,7 +1324,7 @@ static bool _sc_dec_fields_DvzTextPlacement(DvzScReader* r, DvzTextPlacement* ou
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzTextPlacement.flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x1u, &v, "DvzTextPlacement.flags")) return false;
             out->flags = (uint32_t)v;
         }
     }
@@ -1412,7 +1412,7 @@ static bool _sc_dec_fields_DvzTextStyle(DvzScReader* r, DvzTextStyle* out)
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzTextStyle.flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x0u, &v, "DvzTextStyle.flags")) return false;
             out->flags = (uint32_t)v;
         }
     }
@@ -1452,7 +1452,7 @@ static bool _sc_dec_fields_DvzTextStyle(DvzScReader* r, DvzTextStyle* out)
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzTextStyle.style_flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x0u, &v, "DvzTextStyle.style_flags")) return false;
             out->style_flags = (uint32_t)v;
         }
     }
@@ -1501,7 +1501,7 @@ static bool _sc_dec_fields_DvzVisualAttachDesc(DvzScReader* r, DvzVisualAttachDe
     {
         {
             uint64_t v = 0;
-            if (!_sc_rd_uint(r, 32, &v, "DvzVisualAttachDesc.flags")) return false;
+            if (!_sc_rd_flags(r, 32, 0x0u, &v, "DvzVisualAttachDesc.flags")) return false;
             out->flags = (uint32_t)v;
         }
     }
@@ -1631,7 +1631,7 @@ static bool _sc_call_dvz_figure(DvzScReader* r)
     }
     {
         uint64_t v = 0;
-        if (!_sc_rd_uint(r, 32, &v, "dvz_figure.flags")) return false;
+        if (!_sc_rd_flags(r, 32, 0x0u, &v, "dvz_figure.flags")) return false;
         a_flags = (uint32_t)v;
     }
     if (!_sc_rd_end(r, "dvz_figure")) return false;
@@ -1803,7 +1803,7 @@ static bool _sc_call_dvz_text(DvzScReader* r)
     }
     {
         uint64_t v = 0;
-        if (!_sc_rd_uint(r, 32, &v, "dvz_text.flags")) return false;
+        if (!_sc_rd_flags(r, 32, 0x0u, &v, "dvz_text.flags")) return false;
         a_flags = (uint32_t)v;
     }
     if (!_sc_rd_end(r, "dvz_text")) return false;
@@ -2588,7 +2588,7 @@ static bool _sc_call_dvz_point(DvzScReader* r)
     }
     {
         uint64_t v = 0;
-        if (!_sc_rd_uint(r, 32, &v, "dvz_point.flags")) return false;
+        if (!_sc_rd_flags(r, 32, 0x0u, &v, "dvz_point.flags")) return false;
         a_flags = (uint32_t)v;
     }
     if (!_sc_rd_end(r, "dvz_point")) return false;
@@ -2622,7 +2622,7 @@ static bool _sc_call_dvz_marker(DvzScReader* r)
     }
     {
         uint64_t v = 0;
-        if (!_sc_rd_uint(r, 32, &v, "dvz_marker.flags")) return false;
+        if (!_sc_rd_flags(r, 32, 0x0u, &v, "dvz_marker.flags")) return false;
         a_flags = (uint32_t)v;
     }
     if (!_sc_rd_end(r, "dvz_marker")) return false;
@@ -2656,7 +2656,7 @@ static bool _sc_call_dvz_segment(DvzScReader* r)
     }
     {
         uint64_t v = 0;
-        if (!_sc_rd_uint(r, 32, &v, "dvz_segment.flags")) return false;
+        if (!_sc_rd_flags(r, 32, 0x0u, &v, "dvz_segment.flags")) return false;
         a_flags = (uint32_t)v;
     }
     if (!_sc_rd_end(r, "dvz_segment")) return false;
@@ -2690,7 +2690,7 @@ static bool _sc_call_dvz_path(DvzScReader* r)
     }
     {
         uint64_t v = 0;
-        if (!_sc_rd_uint(r, 32, &v, "dvz_path.flags")) return false;
+        if (!_sc_rd_flags(r, 32, 0x0u, &v, "dvz_path.flags")) return false;
         a_flags = (uint32_t)v;
     }
     if (!_sc_rd_end(r, "dvz_path")) return false;
@@ -2730,7 +2730,7 @@ static bool _sc_call_dvz_primitive(DvzScReader* r)
     }
     {
         uint64_t v = 0;
-        if (!_sc_rd_uint(r, 32, &v, "dvz_primitive.flags")) return false;
+        if (!_sc_rd_flags(r, 32, 0x0u, &v, "dvz_primitive.flags")) return false;
         a_flags = (uint32_t)v;
     }
     if (!_sc_rd_end(r, "dvz_primitive")) return false;

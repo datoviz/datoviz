@@ -150,6 +150,7 @@ bool _sc_fail(DvzScReader* r, const char* message);
 bool _sc_failf(DvzScReader* r, const char* fmt, ...);
 bool _sc_rd_u64(DvzScReader* r, uint64_t* out, const char* label);
 bool _sc_rd_uint(DvzScReader* r, uint32_t bits, uint64_t* out, const char* label);
+bool _sc_rd_flags(DvzScReader* r, uint32_t bits, uint64_t mask, uint64_t* out, const char* label);
 bool _sc_rd_int(DvzScReader* r, uint32_t bits, int64_t* out, const char* label);
 bool _sc_rd_bool(DvzScReader* r, bool* out, const char* label);
 bool _sc_rd_f32(DvzScReader* r, float* out, const char* label);
@@ -204,6 +205,11 @@ void _sc_wr_object(DvzScWriter* w, const void* fake_ptr);
 bool _sc_wr_finish(
     DvzScWriter* w, uint16_t kind, uint64_t epoch, uint64_t sequence, void** out_packet,
     uint64_t* out_packet_size, void** out_arena, uint64_t* out_arena_size);
+
+/* Session state used by the input helpers (input.c). */
+struct DvzSceneCallSession;
+bool _sc_session_input_ready(const struct DvzSceneCallSession* s);
+void _sc_session_set_selected_figure(struct DvzSceneCallSession* s, uint32_t object_id);
 
 /* Table. */
 bool _sc_table_push(DvzScTable* t, DvzScObjectType type, uint32_t subtype, void* ptr);

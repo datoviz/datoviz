@@ -241,3 +241,130 @@ def test_same_packet_emits_identical_drp2_bytes_across_scenes():
     assert outputs[0]['setup'][0]
     assert outputs[1] == outputs[0]
     assert outputs[2] == outputs[0]
+
+
+def _packet_with(rec, name, patch):
+    """Rebuild the recorder's build packet after `patch(bytearray)` edits the body of `name`."""
+    records = [(rec.session_info(), b'', [])]
+    for r in rec.records:
+        body = bytearray(r.body)
+        if r.name == name:
+            patch(body)
+        records.append((bytes(body), r.arena, r.offset_slots))
+    return sc.encode_packet(sc.PACKET_BUILD, records, 1, 0)
+
+
+def _apply_refused(packet, arena, match):
+    """Apply to a fresh scene; the packet must be refused before any object exists."""
+    scene = raw.dvz_scene()
+    try:
+        with sc.NativeSession(scene) as session:
+            with pytest.raises(sc.SceneCallError, match=match):
+                session.apply(packet, arena)
+            assert session.epoch == 0
+            assert session._lib.dvz_scene_call_session_object_count(session._ptr) == 0
+    finally:
+        raw.dvz_scene_destroy(scene)
+
+
+def test_flag_masks_are_source_backed_and_enforced():
+    masks = sc._meta.FLAG_MASKS
+    # Only the two enum-backed flag fields have defined bits; every other flags slot is reserved.
+    assert masks['DvzPanelTitleDesc.title_flags'] == (
+        raw.DVZ_PANEL_TITLE_HIDDEN | raw.DVZ_PANEL_TITLE_ALIGN_LEFT
+        | raw.DVZ_PANEL_TITLE_ALIGN_RIGHT)
+    assert masks['DvzTextPlacement.flags'] == raw.DVZ_TEXT_PLACEMENT_FLAGS_NO_PLOT_CLIP
+    assert {k for k, v in masks.items() if v} == {
+        'DvzPanelTitleDesc.title_flags', 'DvzTextPlacement.flags'}
+    assert masks['dvz_figure.flags'] == 0
+
+    # Known bits record; an undefined bit is refused by the recorder.
+    rec = sc.Recorder()
+    scene = rec.dvz_scene()
+    figure = rec.dvz_figure(scene, 100, 100, 0)
+    desc = rec.dvz_panel_desc()
+    panel = rec.dvz_panel(figure, ctypes.byref(desc))
+    title = rec.dvz_panel_title_desc()
+    title.text = b'ok'
+    title.title_flags = raw.DVZ_PANEL_TITLE_ALIGN_LEFT
+    rec.dvz_panel_title(panel, ctypes.byref(title))
+    rec.build_packet()
+    rec2 = sc.Recorder()
+    scene2 = rec2.dvz_scene()
+    figure2 = rec2.dvz_figure(scene2, 100, 100, 0)
+    panel2 = rec2.dvz_panel(figure2, ctypes.byref(rec2.dvz_panel_desc()))
+    title2 = rec2.dvz_panel_title_desc()
+    title2.text = b'bad'
+    title2.title_flags = 0x8
+    # dvz_panel_title() itself refuses undefined title bits, so nothing is recorded.
+    count = len(rec2.records)
+    assert not rec2.dvz_panel_title(panel2, ctypes.byref(title2))
+    assert len(rec2.records) == count
+    # dvz_figure() stores its reserved flags without checking them; the recorder refuses them.
+    with pytest.raises(sc.SceneCallError, match='unknown flag bits'):
+        rec2.dvz_figure(scene2, 10, 10, 1)
+
+
+def test_invalid_flag_packets_are_refused_before_objects():
+    rec = sc.Recorder()
+    scene = rec.dvz_scene()
+    rec.dvz_figure(scene, 100, 100, 0)
+    # dvz_figure body: id, scene, width, height, flags (last slot).
+    packet, arena = _packet_with(
+        rec, 'dvz_figure', lambda b: struct.pack_into('<Q', b, len(b) - 8, 0x2))
+    with pytest.raises(sc.SceneCallError, match=r'dvz_figure\.flags: unknown flag bits 0x2'):
+        sc.reencode(packet, arena)
+    _apply_refused(packet, arena, 'unknown flag bits')
+
+
+def test_session_info_carries_the_datoviz_version():
+    rec = sc.Recorder()
+    rec.dvz_figure(rec.dvz_scene(), 100, 80, 0)
+    body = rec.session_info()
+    # session_info() returns the record (32-byte prefix + body).
+    assert len(body) == 32 + 8 * sc._meta.SESSION_INFO_SLOTS == 32 + 80
+    assert sc._meta.SESSION_INFO_FIELDS[-1] == 'datoviz_version'
+    version = struct.unpack_from('<Q', body, 32 + 72)[0]
+    assert version == sc.engine_version() and version >> 48 == 0
+    assert (version >> 32, (version >> 16) & 0xFFFF) == (0, 4)
+
+    def with_session(edit):
+        packet, arena = rec.build_packet()
+        bad = bytearray(packet)
+        # SessionInfo body starts after the header and the first record prefix.
+        edit(bad, 56 + 32)
+        return bytes(bad), arena
+
+    newer, arena = with_session(
+        lambda b, o: struct.pack_into('<Q', b, o + 72, version + (1 << 16)))
+    with pytest.raises(sc.SceneCallError, match='newer than this engine'):
+        sc.reencode(newer, arena)
+    _apply_refused(newer, arena, 'newer than this engine')
+    missing, arena = with_session(lambda b, o: struct.pack_into('<Q', b, o + 72, 0))
+    _apply_refused(missing, arena, 'version missing')
+    zero, arena = with_session(lambda b, o: struct.pack_into('<Q', b, o + 32, 0))
+    _apply_refused(zero, arena, 'logical size')
+    # Stage 1 accepts the exact schema digest only: the previous reviewed digest is refused.
+    old = bytes.fromhex('9c89b3081e349e3ca625f2ca27ccb6f01bcb9e9b5c4435f607a60317f24be3dc')
+    stale, arena = with_session(lambda b, o: b.__setitem__(slice(o, o + 32), old))
+    _apply_refused(stale, arena, 'schema digest')
+
+
+def test_struct_arguments_use_typed_ctypes_views():
+    arr = (ctypes.c_uint8 * 32)()
+    assert sc._address(ctypes.byref(arr)) == ctypes.addressof(arr)
+    assert sc._address(ctypes.byref(arr, 8)) == ctypes.addressof(arr) + 8
+    desc = raw.DvzPanelDesc()
+    view = sc._struct_at(raw.DvzPanelDesc, ctypes.byref(desc), 'x')
+    assert ctypes.addressof(view) == ctypes.addressof(desc)
+    assert sc._struct_at(raw.DvzPanelDesc, ctypes.pointer(desc), 'x') is not None
+    assert sc._struct_at(raw.DvzPanelDesc, None, 'x') is None
+    with pytest.raises(sc.SceneCallError, match='expected DvzPanelDesc'):
+        sc._struct_at(raw.DvzPanelDesc, raw.DvzPanelTitleDesc(), 'x')
+    # The native call's argtypes refuse a byref() of another struct before anything is recorded.
+    rec = sc.Recorder()
+    figure = rec.dvz_figure(rec.dvz_scene(), 100, 100, 0)
+    count = len(rec.records)
+    with pytest.raises(ctypes.ArgumentError):
+        rec.dvz_panel(figure, ctypes.byref(raw.DvzPanelTitleDesc()))
+    assert len(rec.records) == count

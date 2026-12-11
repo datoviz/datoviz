@@ -225,6 +225,62 @@ DVZ_EXPORT uint64_t dvz_scene_call_groups(void);
 
 
 /**
+ * Make one session figure the input figure of a player.
+ *
+ * The first selection of a figure binds one panzoom controller (XY) to each of its panels. Every
+ * selection connects the figure's panels to `router` and disconnects every other session panel,
+ * so gestures and picks never reach a figure that is not displayed. Controllers of a previously
+ * selected figure stay bound, so its view survives a switch back.
+ *
+ * On failure nothing changes: controllers created by this call are destroyed and the previous
+ * selection keeps its input route.
+ *
+ * @param session the session (built, not diverged)
+ * @param object_id figure object id
+ * @param router input router of the player
+ * @return true on success
+ */
+DVZ_EXPORT bool dvz_scene_call_session_select_figure(
+    DvzSceneCallSession* session, uint32_t object_id, DvzInputRouter* router);
+
+
+
+/**
+ * Return the object id of the selected input figure.
+ *
+ * @param session the session
+ * @return the figure object id, or 0 before the first selection
+ */
+DVZ_EXPORT uint32_t dvz_scene_call_session_selected_figure(const DvzSceneCallSession* session);
+
+
+
+/**
+ * Return the selected figure's panel under a figure-pixel position.
+ *
+ * Only panels of the selected figure are searched, in creation order.
+ *
+ * @param session the session
+ * @param x figure-pixel x
+ * @param y figure-pixel y
+ * @param out_panel_px the position in that panel's pixels (nullable)
+ * @return the panel, or NULL when no selected-figure panel contains the position
+ */
+DVZ_EXPORT DvzPanel* dvz_scene_call_session_panel_at(
+    const DvzSceneCallSession* session, float x, float y, double* out_panel_px);
+
+
+
+/**
+ * Return this engine's Datoviz version as written in SessionInfo.
+ *
+ * @return packed `major << 32 | minor << 16 | patch`
+ */
+DVZ_EXPORT uint64_t dvz_scene_call_engine_version(void);
+
+
+
+/**
  * Return the 32-byte schema digest of the compiled allow-list and codec.
  *
  * @return pointer to 32 bytes

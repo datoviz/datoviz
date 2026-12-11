@@ -90,6 +90,19 @@ bool _sc_rd_uint(DvzScReader* r, uint32_t bits, uint64_t* out, const char* label
 
 
 
+bool _sc_rd_flags(DvzScReader* r, uint32_t bits, uint64_t mask, uint64_t* out, const char* label)
+{
+    if (!_sc_rd_uint(r, bits, out, label))
+        return false;
+    if ((*out & ~mask) != 0)
+        return _sc_failf(
+            r, "%s: unknown flag bits 0x%llx (known 0x%llx)", label,
+            (unsigned long long)(*out & ~mask), (unsigned long long)mask);
+    return true;
+}
+
+
+
 bool _sc_rd_int(DvzScReader* r, uint32_t bits, int64_t* out, const char* label)
 {
     uint64_t raw = 0;
