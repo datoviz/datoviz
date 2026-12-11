@@ -1,6 +1,6 @@
 # Composition-Layer Rendering Plan
 
-Status: deferred until after v0.4.0.
+Status: deferred until after v0.4.0. Panels with `DVZ_PANEL_PAINT_ORDER_SOURCE` avoid the problem below for data, because opaque and blended data share one ordered pass after the grid (see [panel paint order](../../semantics/TRANSPARENCY.md#panel-paint-order)). `PHASED` panels still have it.
 
 This note records the architectural fix for visual layering across opaque and transparent render
 passes. It is motivated by the v0.4 `features/user_scale` example, where an alpha-blended axis grid

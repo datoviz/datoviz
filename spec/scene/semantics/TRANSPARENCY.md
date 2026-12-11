@@ -5,7 +5,7 @@ Status: normative transparency semantics. A declared alpha mode does not establi
 This document defines how the scene layer handles transparent visuals, depth ordering, and order-independent transparency.
 
 
-The accepted [polygon paint contract](POLYGON_PAINT.md) specifies a separate ordered, depth-free source-over policy for semantic 2D polygons. RC3 ships the existing rendering correction with diagnosed unsupported paint queries; the linked contract separates RC3 evidence from RC4 composed picking. It does not change the ordinary visual defaults below.
+The accepted [polygon paint contract](POLYGON_PAINT.md) specifies a separate ordered, depth-free source-over policy for semantic 2D polygons. RC3 ships the existing rendering correction with diagnosed unsupported paint queries; the linked contract separates RC3 evidence from RC4 composed picking. It does not change the ordinary visual defaults below. A panel can apply the same ordered pass to all of its data with the [panel paint order](#panel-paint-order).
 
 ## Alpha Modes
 
@@ -52,7 +52,7 @@ visual state, so callers may configure blend mode before switching alpha mode.
 
 ## Render Pass Structure
 
-The scene splits rendering into ordered passes per panel:
+In the default `DVZ_PANEL_PAINT_ORDER_PHASED` panel order, the scene splits rendering into ordered passes per panel:
 
 1. **Opaque pass** — all `DVZ_ALPHA_OPAQUE` and `DVZ_ALPHA_MASK` visuals,
    depth test and depth write enabled.
@@ -66,6 +66,30 @@ Opaque visuals are never rendered after transparent visuals in the same panel.
 
 This split is inserted automatically by the scene during frame planning.
 The user does not need to specify pass ordering explicitly.
+
+## Panel Paint Order
+
+Status: normative for `dvz_panel_set_paint_order()`. This is the approved 2D painter order for imported Matplotlib-style panels (C-ALPHA, IR-15).
+
+| Order | Behavior |
+| --- | --- |
+| `DVZ_PANEL_PAINT_ORDER_PHASED` (default) | The alpha mode chooses the pass, as in [Render Pass Structure](#render-pass-structure). An opaque visual is never drawn after a blended one, whatever their `z_layer`. |
+| `DVZ_PANEL_PAINT_ORDER_SOURCE` | Every participant draws in the existing ordered paint pass, opaque and blended together, by attachment `z_layer`, then attachment order. Participants neither test nor write depth. |
+
+Rules for `SOURCE` panels:
+
+- **Participants.** Plain attachments, generated data defaults and annotation guides (`GUIDE_LINE`, `GUIDE_FILL`, `GUIDE_OUTLINE`) participate. Visuals flagged with `dvz_visual_set_paint()` keep participating.
+- **Guides that keep their phase.** Panel background and axis grid draw before the ordered pass. Panel border, axis marks and text, colorbars, legends, scalebars, overlay cards and bounds draw after it. Matplotlib `axisbelow` and arbitrary grid z-order relative to data are not supported.
+- **Order.** The order is total and stable: `z_layer` ascending, then attachment order. Detaching renumbers attachment order without changing the relative order of the rest. Semantic composites keep their item and role order inside their attachment.
+- **Blending.** Every participant composites source-over with its authored alpha; the alpha mode never reorders it. Alpha 255 replaces the destination and alpha 0 leaves it unchanged. Path joins and GPU dashes keep alpha-once coverage.
+- **Scope.** The policy belongs to the panel and is resolved per attachment. Visuals are not mutated, so one visual attached to a `SOURCE` panel and a `PHASED` panel follows each panel's policy there. Clipping and viewports stay per attachment.
+- **Eligibility.** Participants follow the paint rules of `dvz_visual_set_paint()`: `OPAQUE` or `BLENDED` alpha with source-over blending, no indexed item-state bank, no depth cue, no volume proxy, and `DVZ_MATERIAL_MODEL_UNLIT` for material-capable families. Emission fails with a diagnostic naming the panel order otherwise; nothing moves silently to another pass.
+- **Color pipeline.** Blending follows the figure pipeline: linear light by default, encoded values with `DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND`. The two give different pixels and neither stands in for the other.
+- **Queries.** Participants keep the ordinary query routes; the panel-wide refusal used for `dvz_visual_set_paint()` visuals does not apply. The per-visual route scans from the top of the `(z_layer, attachment order)` order. The multi-visual identity pass still arbitrates on GPU depth, which does not encode paint order.
+- **MSAA.** Panel MSAA currently multisamples only the opaque and G-buffer passes. The ordered pass is single-sample, so `SOURCE` content does not receive panel MSAA.
+
+3D panels keep `PHASED` unless a caller opts in; depth testing, WBOIT and depth peeling are unchanged.
+
 
 ## Linear Color Contract
 
