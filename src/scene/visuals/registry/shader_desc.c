@@ -585,9 +585,6 @@ bool _scene_visual_shader_desc_apply_pass_policy(
         (alpha_mode != DVZ_ALPHA_DEPTH_PEEL || visual->has_item_state ||
          _scene_visual_alpha_eligibility_error(visual->kind, DVZ_ALPHA_DEPTH_PEEL) != NULL))
         return false;
-    bool point_like = visual->kind == DVZ_SCENE_VISUAL_DESC_POINT ||
-                      visual->kind == DVZ_SCENE_VISUAL_DESC_PIXEL ||
-                      visual->kind == DVZ_SCENE_VISUAL_DESC_MARKER;
     bool analytic_coverage =
         _scene_visual_desc_is_stroke(visual->kind) ||
         visual->kind == DVZ_SCENE_VISUAL_DESC_POINT ||
@@ -659,7 +656,7 @@ bool _scene_visual_shader_desc_apply_pass_policy(
         dvz_snprintf(msaa_suffix, sizeof(msaa_suffix), "_msaa%u", pass_sample_count);
         if (!_shader_key_append(shader->pipeline_key, sizeof(shader->pipeline_key), msaa_suffix))
             return false;
-        if ((visual->kind == DVZ_SCENE_VISUAL_DESC_SPHERE || point_like) && pass_alpha_to_coverage)
+        if (_scene_visual_desc_uses_alpha_to_coverage(visual->kind) && pass_alpha_to_coverage)
         {
             if (!_shader_key_append(shader->pipeline_key, sizeof(shader->pipeline_key), "_a2c"))
                 return false;

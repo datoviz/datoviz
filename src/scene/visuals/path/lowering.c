@@ -22,6 +22,7 @@
 #include <stddef.h>
 #include "_visual_pipeline_internal.h"
 #include "registry/registry.h"
+#include "stroke/internal.h"
 
 
 
@@ -89,6 +90,28 @@ bool _scene_path_visual_lowering(const DvzVisual* visual, DvzVisualLowering* out
                 .runtime_unit = DVZ_SCENE_PAYLOAD_UNIT_PHYSICAL_PX,
             };
     }
+    return true;
+}
+
+
+
+/**
+ * Return whether the retained source of a path visual can be lowered to its drawn lane.
+ *
+ * Only the stroked lane may skip an unusable source. A thin path has no skip route: its rebuild
+ * failure leaves an empty index that fails the emission's draw metadata, whatever the cause.
+ *
+ * @param visual the path visual
+ * @param lowering the resolved lowering facts
+ * @return whether the current source is usable
+ */
+bool _scene_path_visual_source_usable(const DvzVisual* visual, const DvzVisualLowering* lowering)
+{
+    ANN(visual);
+    ANN(lowering);
+    if (lowering->renderable_kind == DVZ_RENDERABLE_PATH_STROKE &&
+        lowering->path_stroke_cache != NULL)
+        return _path_stroke_source_usable(visual);
     return true;
 }
 

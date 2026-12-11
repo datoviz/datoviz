@@ -27,6 +27,8 @@
 
 bool _scene_path_visual_lowering(const DvzVisual* visual, DvzVisualLowering* out);
 
+bool _scene_path_visual_source_usable(const DvzVisual* visual, const DvzVisualLowering* lowering);
+
 bool _scene_path_stroke_visual_desc_from_metadata(
     DvzFramePlanEmitter* emitter, const DvzFramePlanVisualMeta* meta, DvzSceneVisualDesc* out,
     const char** error);

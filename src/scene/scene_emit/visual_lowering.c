@@ -15,9 +15,7 @@
 
 #include "_assertions.h"
 #include "scene_emit/visual_lowering.h"
-#include "image/internal.h"
 #include "registry/registry.h"
-#include "stroke/internal.h"
 
 
 
@@ -47,11 +45,12 @@ bool _scene_visual_lowering_resolve(const DvzVisual* visual, DvzVisualLowering* 
 /**
  * Return whether the retained source of one visual can be lowered to its drawn representation now.
  *
- * Only derived representations that may skip an unusable source are checked: pulled stroke
- * quads, stroked paths and generated image quads. Other visuals report true. This reads the
- * current retained source only and never logs, uploads or changes caches and resource ownership,
- * so draw planning, queries and frame-demand checks can call it before the next emission. Cached
- * `invalid_skip` flags only describe the last upload decision and go stale after a retained edit.
+ * Only derived representations that may skip an unusable source are checked, through the
+ * family's `source_usable` op: pulled stroke quads, stroked paths and generated image quads.
+ * Families without the op report true. This reads the current retained source only and never
+ * logs, uploads or changes caches and resource ownership, so draw planning, queries and
+ * frame-demand checks can call it before the next emission. Cached `invalid_skip` flags only
+ * describe the last upload decision and go stale after a retained edit.
  *
  * @param visual the retained visual
  * @return whether the current source of the drawn representation is usable
@@ -62,19 +61,10 @@ bool _scene_visual_source_usable(const DvzVisual* visual)
     DvzVisualLowering lowering = {0};
     if (!_scene_visual_lowering_resolve(visual, &lowering))
         return true;
-    if (lowering.renderable_kind == DVZ_RENDERABLE_STROKE_QUAD &&
-        lowering.stroke_quad_cache != NULL)
-        return _stroke_quad_source_usable(visual, visual->type == DVZ_VISUAL_TYPE_VECTOR);
-    if (lowering.renderable_kind == DVZ_RENDERABLE_PATH_STROKE &&
-        lowering.path_stroke_cache != NULL)
-        return _path_stroke_source_usable(visual);
-    // A thin path has no skip route: its rebuild failure leaves an empty index that fails
-    // the emission's draw metadata, whatever the cause.
-    if (lowering.path_thin_cache != NULL)
+    const DvzVisualFamilyOps* ops = _scene_visual_family_ops(visual->type);
+    if (ops == NULL || ops->source_usable == NULL)
         return true;
-    if (_image_uses_generated_quads(visual))
-        return _image_generated_quad_source_usable(visual);
-    return true;
+    return ops->source_usable(visual, &lowering);
 }
 
 

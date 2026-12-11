@@ -245,9 +245,8 @@ void _scene_visual_pipeline_desc_apply_pass_policy(
         pipeline->depth_compare_op = DVZ_COMPARE_OP_LESS_OR_EQUAL;
     }
 
-    if (
-        pass_sample_count > 1 &&
-        (visual->kind == DVZ_SCENE_VISUAL_DESC_SPHERE || point_like) && pass_alpha_to_coverage)
+    if (pass_sample_count > 1 && _scene_visual_desc_uses_alpha_to_coverage(visual->kind) &&
+        pass_alpha_to_coverage)
     {
         pipeline->alpha_to_coverage = true;
     }

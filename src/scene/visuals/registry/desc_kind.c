@@ -331,6 +331,43 @@ bool _scene_visual_desc_uses_coverage_blend(DvzSceneVisualDescKind kind)
 
 
 /**
+ * Return whether a visual descriptor draws with MSAA alpha-to-coverage when its pass enables it.
+ *
+ * Sphere impostors and point-like sprites (point, pixel, marker) turn their fragment alpha into
+ * sample coverage. Pipeline and shader selection and transparent-output validation share this
+ * list.
+ *
+ * @param kind the visual descriptor kind
+ * @return whether the descriptor uses alpha-to-coverage in an MSAA pass that enables it
+ */
+bool _scene_visual_desc_uses_alpha_to_coverage(DvzSceneVisualDescKind kind)
+{
+    return kind == DVZ_SCENE_VISUAL_DESC_SPHERE || kind == DVZ_SCENE_VISUAL_DESC_POINT ||
+           kind == DVZ_SCENE_VISUAL_DESC_PIXEL || kind == DVZ_SCENE_VISUAL_DESC_MARKER;
+}
+
+
+
+/**
+ * Return whether a visual descriptor's color fragment writes associated (premultiplied) color.
+ *
+ * Only ray-marched scalar volume compositing does: it accumulates `rgb * alpha` front to back.
+ * Label volumes and the slice and MIP modes write straight color.
+ *
+ * @param kind the visual descriptor kind
+ * @param volume_render_mode the volume render mode, ignored for other kinds
+ * @return whether the color fragment output is associated
+ */
+bool _scene_visual_desc_writes_associated_color(
+    DvzSceneVisualDescKind kind, DvzVolumeRenderMode volume_render_mode)
+{
+    return kind == DVZ_SCENE_VISUAL_DESC_VOLUME &&
+           volume_render_mode == DVZ_VOLUME_RENDER_COMPOSITE;
+}
+
+
+
+/**
  * Resolve the backend-specific point-like visual lowering policy.
  *
  * @param kind the point-like visual family

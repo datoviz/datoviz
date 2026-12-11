@@ -12,7 +12,7 @@
 /*
  * The visual keeps the series index, the content stamps of the data the GPU passes read, and
  * the bookkeeping of the shared position upload. Per-attachment GPU state lives in the emitter
- * (see scene_emit/path_envelope.c); nothing here touches GPU resources.
+ * (see path/envelope_plan.c); nothing here touches GPU resources.
  */
 
 #pragma once

@@ -184,6 +184,27 @@ bool _image_generated_quad_source_usable(const DvzVisual* visual)
 
 
 /**
+ * Return whether the retained source of an image-like visual can be lowered now.
+ *
+ * Only generated rectangle quads may skip an unusable source; other image-like sources report
+ * true. Image and labels visuals share this check.
+ *
+ * @param visual the image or labels visual
+ * @param lowering the resolved lowering facts
+ * @return whether the current source is usable
+ */
+bool _scene_image_visual_source_usable(const DvzVisual* visual, const DvzVisualLowering* lowering)
+{
+    ANN(visual);
+    ANN(lowering);
+    if (_image_uses_generated_quads(visual))
+        return _image_generated_quad_source_usable(visual);
+    return true;
+}
+
+
+
+/**
  * Rebuild one image visual's derived six-vertex rectangle upload cache.
  *
  * The cache stays dirty until an emission that appended its payloads succeeds. A failed

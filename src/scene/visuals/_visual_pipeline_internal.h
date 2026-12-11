@@ -79,6 +79,11 @@ bool _scene_visual_desc_is_stroke(DvzSceneVisualDescKind kind);
 
 bool _scene_visual_desc_uses_coverage_blend(DvzSceneVisualDescKind kind);
 
+bool _scene_visual_desc_uses_alpha_to_coverage(DvzSceneVisualDescKind kind);
+
+bool _scene_visual_desc_writes_associated_color(
+    DvzSceneVisualDescKind kind, DvzVolumeRenderMode volume_render_mode);
+
 const char* _scene_visual_desc_kind_name(DvzSceneVisualDescKind kind);
 
 DvzVisualType _scene_visual_desc_default_type(DvzSceneVisualDescKind kind);

@@ -314,6 +314,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
      .expected_attrs = "position_start, position_end, color, stroke_width_px",
      .attr_alias_public = "stroke_width_px", .attr_alias_storage = "line_width",
      .init_state = _scene_segment_visual_init_state, .sync_material_params = _segment_sync_params,
+     .source_usable = _scene_segment_visual_source_usable,
      .after_attr_set = _scene_stroke_visual_after_attr_set},
     {VISUAL_OPS(
          DVZ_VISUAL_TYPE_PATH, "path", _scene_path_visual_lowering,
@@ -336,6 +337,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
      .stage_attach = _scene_path_visual_stage_attach,
      .plan_attach = _scene_path_visual_plan_attach,
      .derived_upload_pending = _scene_path_visual_derived_upload_pending,
+     .source_usable = _scene_path_visual_source_usable,
      .after_attr_set = _scene_path_visual_after_attr_set,
      .before_attr_range_set = _scene_path_visual_before_attr_range_set,
      .upload_position_topology = true},
@@ -351,6 +353,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
      .desc_kind = DVZ_SCENE_VISUAL_DESC_IMAGE,
      .attrs = IMAGE_ATTRS, .attr_count = DVZ_ARRAY_COUNT(IMAGE_ATTRS),
      .expected_attrs = "position, extent, position_px, extent_px, anchor, tex_rect, texcoords",
+     .source_usable = _scene_image_visual_source_usable,
      .fill_metadata = _scene_image_visual_fill_metadata, .supports_scale = true},
     {VISUAL_OPS(
          DVZ_VISUAL_TYPE_MESH, "mesh", _scene_mesh_visual_lowering, _scene_mesh_visual_bounds,
@@ -450,6 +453,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
      .attrs = IMAGE_ATTRS, .attr_count = DVZ_ARRAY_COUNT(IMAGE_ATTRS),
      .expected_attrs = "position, extent, position_px, extent_px, anchor, tex_rect, texcoords",
      .init_state = _scene_labels_visual_init_state,
+     .source_usable = _scene_image_visual_source_usable,
      .fill_metadata = _scene_labels_visual_fill_metadata, .sampled_field_texture_upload = true,
      .supports_scale = true, .categorical_scale = true},
     {VISUAL_OPS(
@@ -479,6 +483,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
      .attr_alias_public = "stroke_width_px", .attr_alias_storage = "line_width",
      .init_state = _scene_vector_visual_init_state, .sync_material_params = _vector_sync_params,
      .derived_upload_pending = _scene_vector_visual_derived_upload_pending,
+     .source_usable = _scene_vector_visual_source_usable,
      .after_attr_set = _scene_stroke_visual_after_attr_set},
 };
 

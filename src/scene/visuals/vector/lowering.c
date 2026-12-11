@@ -21,6 +21,7 @@
 #include "registry/registry.h"
 #include "scene_emit/visual_lowering.h"
 #include "stroke/derived_upload.h"
+#include "stroke/internal.h"
 
 
 
@@ -107,6 +108,30 @@ bool _scene_vector_visual_lowering(const DvzVisual* visual, DvzVisualLowering* o
     out->needs_vector_params_sync = true;
     out->stroke_quad_cache = &_visual_family_state(visual)->vector.stroke_gpu;
     out->path_stroke_cache = &_visual_family_state(visual)->vector.path_gpu;
+    return true;
+}
+
+
+
+/**
+ * Return whether the retained source of a vector visual can be lowered to its active stroke.
+ *
+ * Straight vectors check the pulled stroke quads, curved vectors the stroked path.
+ *
+ * @param visual the vector visual
+ * @param lowering the resolved lowering facts
+ * @return whether the current source is usable
+ */
+bool _scene_vector_visual_source_usable(const DvzVisual* visual, const DvzVisualLowering* lowering)
+{
+    ANN(visual);
+    ANN(lowering);
+    if (lowering->renderable_kind == DVZ_RENDERABLE_STROKE_QUAD &&
+        lowering->stroke_quad_cache != NULL)
+        return _stroke_quad_source_usable(visual, true);
+    if (lowering->renderable_kind == DVZ_RENDERABLE_PATH_STROKE &&
+        lowering->path_stroke_cache != NULL)
+        return _path_stroke_source_usable(visual);
     return true;
 }
 

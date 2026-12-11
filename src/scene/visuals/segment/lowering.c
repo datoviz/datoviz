@@ -17,6 +17,7 @@
 
 #include "_alloc.h"
 #include "_assertions.h"
+#include "stroke/internal.h"
 
 
 
@@ -42,6 +43,26 @@ bool _scene_segment_visual_lowering(const DvzVisual* visual, DvzVisualLowering* 
     out->desc_kind = DVZ_SCENE_VISUAL_DESC_SEGMENT;
     out->needs_material_params = true;
     out->stroke_quad_cache = &_visual_family_state(visual)->segment.gpu;
+    return true;
+}
+
+
+
+/**
+ * Return whether the retained source of a segment visual can be lowered to pulled stroke quads.
+ *
+ * @param visual the segment visual
+ * @param lowering the resolved lowering facts
+ * @return whether the current source is usable
+ */
+bool _scene_segment_visual_source_usable(
+    const DvzVisual* visual, const DvzVisualLowering* lowering)
+{
+    ANN(visual);
+    ANN(lowering);
+    if (lowering->renderable_kind == DVZ_RENDERABLE_STROKE_QUAD &&
+        lowering->stroke_quad_cache != NULL)
+        return _stroke_quad_source_usable(visual, false);
     return true;
 }
 

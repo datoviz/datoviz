@@ -32,6 +32,7 @@
 #include "core/frame_artifact_internal.h"
 #include "render_contract/render_contract.h"
 #include "_visual_pipeline.h"
+#include "_visual_pipeline_internal.h"
 
 
 
@@ -232,10 +233,8 @@ static bool _runtime_emit_draw_association_validate(
                     report, "transparent output requires associated opaque draw contracts");
                 return false;
             }
-            const bool coverage_kind = meta->desc_kind == DVZ_SCENE_VISUAL_DESC_SPHERE ||
-                                       meta->desc_kind == DVZ_SCENE_VISUAL_DESC_POINT ||
-                                       meta->desc_kind == DVZ_SCENE_VISUAL_DESC_PIXEL ||
-                                       meta->desc_kind == DVZ_SCENE_VISUAL_DESC_MARKER;
+            const bool coverage_kind =
+                _scene_visual_desc_uses_alpha_to_coverage((DvzSceneVisualDescKind)meta->desc_kind);
             if (associated && alpha_to_coverage && coverage_kind)
             {
                 _diagnostic(

@@ -488,6 +488,6 @@ bool _scene_draw_contract_from_visual(
 bool _draw_visual_writes_associated_color(const DvzFramePlanVisualMeta* meta)
 {
     ANN(meta);
-    return meta->desc_kind == DVZ_SCENE_VISUAL_DESC_VOLUME &&
-           meta->volume_state.render_mode == DVZ_VOLUME_RENDER_COMPOSITE;
+    return _scene_visual_desc_writes_associated_color(
+        (DvzSceneVisualDescKind)meta->desc_kind, meta->volume_state.render_mode);
 }

@@ -53,6 +53,8 @@ bool _image_generated_quad_upload_payloads(
 
 bool _scene_image_visual_lowering(const DvzVisual* visual, DvzVisualLowering* out);
 
+bool _scene_image_visual_source_usable(const DvzVisual* visual, const DvzVisualLowering* lowering);
+
 bool _scene_image_visual_bounds(const DvzVisual* visual, DvzBounds* out, bool* out_force_3d);
 
 bool _scene_image_visual_fill_metadata(

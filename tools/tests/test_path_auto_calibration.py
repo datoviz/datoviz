@@ -96,7 +96,7 @@ class CalibrationTests(unittest.TestCase):
             paths = [
                 'src/scene/visuals/path/auto_core.h',
                 'src/scene/visuals/path/auto_core.c',
-                'src/scene/scene_emit/path_envelope.c',
+                'src/scene/visuals/path/envelope_plan.c',
                 'src/scene/visuals/stroke/internal.h',
                 'src/scene/visuals/path/line_mode.c',
                 'src/vklite/runtime.c',

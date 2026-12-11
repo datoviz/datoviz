@@ -105,6 +105,10 @@ typedef void (*DvzVisualFamilyBeforeRangeFn)(
 typedef const char* (*DvzVisualFamilyAttrStorageNameFn)(const char* attr_name);
 typedef bool (*DvzVisualFamilyQueryTargetCountFn)(
     const DvzVisual* visual, DvzSceneTargetKind target, uint32_t* out_count);
+/* Whether the retained source of the representation `lowering` describes can be lowered now;
+ * see _scene_visual_source_usable(). Read-only: no logging, upload or cache change. */
+typedef bool (*DvzVisualFamilySourceUsableFn)(
+    const DvzVisual* visual, const DvzVisualLowering* lowering);
 
 // Scaled geometry of nonlinear 2D axes; see scene_emit/scale_build.h.
 typedef struct DvzScaledBuild DvzScaledBuild;
@@ -162,6 +166,9 @@ struct DvzVisualFamilyOps
     DvzVisualFamilyBeforeRangeFn before_attr_range_set;
     DvzVisualFamilyAttrStorageNameFn attr_storage_name;
     DvzVisualFamilyQueryTargetCountFn query_target_count;
+    // A derived representation that may skip an unusable source checks it here. NULL means the
+    // source is always usable.
+    DvzVisualFamilySourceUsableFn source_usable;
     // Scaled geometry on panels with a log or symlog axis. A NULL builder means the family is
     // not drawn there; `scaled_supported` refines the current lowering, `scaled_stamp` folds
     // family inputs of the build into the variant stamp, `scaled_free` releases the family slot.
