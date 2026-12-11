@@ -639,7 +639,7 @@ void _axis_update_text(
         float plot_max = axis->dim == DVZ_DIM_X ? x1 : y1;
         float p = _axis_text_tick_visual_position(
             axis, axis->ticks[i], extent, plot_min, plot_max, visible_min, visible_max);
-        if (p < plot_min - 0.0001f || p > plot_max + 0.0001f)
+        if (!isfinite(p) || p < plot_min - 0.0001f || p > plot_max + 0.0001f)
             continue;
 
         tick_values[visible_tick_count] = axis->ticks[i];

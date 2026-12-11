@@ -787,6 +787,366 @@ static int test_axes2_twin_labels(TstContext* suite, const TstCase* item)
 }
 
 
+/*************************************************************************************************/
+/*  Stage 4: converters and secondary axes                                                       */
+/*************************************************************************************************/
+
+static DvzAxisConvertDesc _ax2_conv1(DvzAxisConvertKind kind, double p0, double p1)
+{
+    DvzAxisConvertDesc c = dvz_axis_convert_desc();
+    c.step_count = 1;
+    c.steps[0] = (DvzAxisConvertStep){kind, 0, {p0, p1}};
+    return c;
+}
+
+
+static DvzAxis* _ax2_secondary(DvzPanel* panel, DvzDim dim, const DvzAxisConvertDesc* convert)
+{
+    DvzAxisDesc desc = dvz_axis_desc();
+    desc.dim = dim;
+    desc.role = DVZ_AXIS_ROLE_SECONDARY;
+    desc.parent_domain = 0;
+    desc.convert = *convert;
+    return dvz_panel_add_axis(panel, &desc);
+}
+
+
+static int _ax2_view_x(DvzPanel* panel, double x0, double x1)
+{
+    DvzPanelView2DDesc view = dvz_panel_view2d_desc();
+    view.mode = DVZ_PANEL_VIEW2D_CONTAIN;
+    view.domain_x[0] = x0;
+    view.domain_x[1] = x1;
+    view.domain_y[0] = 0.0;
+    view.domain_y[1] = 10.0;
+    view.has_domain_x = true;
+    view.has_domain_y = true;
+    AT(dvz_panel_set_view2d(panel, &view) == DVZ_OK);
+    return 0;
+}
+
+
+static bool _ax2_layout_ok(DvzFigure* figure)
+{
+    _ax2_layout(figure);
+    return true;
+}
+
+
+/* Forward then inverse, and inverse then forward where defined, within 1e-12 relative. */
+static int _ax2_round_trip(const DvzAxisConvertDesc* c, const double* xs, uint32_t n)
+{
+    double y[8] = {0}, back[8] = {0};
+    AT(n <= 8);
+    AT(dvz_axis_convert_forward(c, n, xs, y) == DVZ_OK);
+    AT(dvz_axis_convert_inverse(c, n, y, back) == DVZ_OK);
+    for (uint32_t i = 0; i < n; i++)
+    {
+        AT(isfinite(y[i]));
+        AT(fabs(back[i] - xs[i]) <= 1e-12 * fmax(1.0, fabs(xs[i])));
+    }
+    // The other way round, where the inverse is defined.
+    AT(dvz_axis_convert_inverse(c, n, xs, y) == DVZ_OK);
+    AT(dvz_axis_convert_forward(c, n, y, back) == DVZ_OK);
+    for (uint32_t i = 0; i < n; i++)
+        if (isfinite(y[i]))
+            AT(fabs(back[i] - xs[i]) <= 1e-12 * fmax(1.0, fabs(xs[i])));
+    return 0;
+}
+
+
+/* The converter registry: refusals, known conversions, chains, exact inverses, NaN outside the
+ * domain of a step. */
+static int test_axes2_convert(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    double in[4] = {180.0, 90.0, -45.0, 0.0}, out[4] = {0};
+
+    // Refusals.
+    DvzAxisConvertDesc c = dvz_axis_convert_desc();
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_convert_forward(NULL, 1, in, out) == DVZ_ERROR);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_convert_forward(&c, 1, in, out) == DVZ_ERROR);
+    c = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 1.0, 0.0);
+    c.step_count = 5;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_convert_forward(&c, 1, in, out) == DVZ_ERROR);
+    c = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 0.0, 1.0);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_convert_inverse(&c, 1, in, out) == DVZ_ERROR);
+    c = _ax2_conv1(DVZ_AXIS_CONVERT_RECIPROCAL, 0.0, 0.0);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_convert_forward(&c, 1, in, out) == DVZ_ERROR);
+    c = _ax2_conv1((DvzAxisConvertKind)7, 1.0, 0.0);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_convert_forward(&c, 1, in, out) == DVZ_ERROR);
+    c = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, NAN, 0.0);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_convert_forward(&c, 1, in, out) == DVZ_ERROR);
+    c = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 1.0, 0.0);
+    c.flags = 1;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_convert_forward(&c, 1, in, out) == DVZ_ERROR);
+    c = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 1.0, 0.0);
+    c.struct_size = 8;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_convert_forward(&c, 1, in, out) == DVZ_ERROR);
+    c = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 1.0, 0.0);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_convert_forward(&c, 1, NULL, out) == DVZ_ERROR);
+    AT(dvz_axis_convert_forward(&c, 0, NULL, NULL) == DVZ_OK);
+
+    // Degrees to radians.
+    c = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, M_PI / 180.0, 0.0);
+    AT(dvz_axis_convert_forward(&c, 4, in, out) == DVZ_OK);
+    AT(fabs(out[0] - M_PI) < 1e-15 && fabs(out[1] - M_PI / 2) < 1e-15 && out[3] == 0.0);
+    AT(_ax2_round_trip(&c, in, 4) == 0);
+
+    // Celsius to Fahrenheit, in place.
+    c = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 1.8, 32.0);
+    double cf[3] = {100.0, -40.0, 0.0};
+    AT(dvz_axis_convert_forward(&c, 3, cf, cf) == DVZ_OK);
+    AT(fabs(cf[0] - 212.0) < 1e-12 && fabs(cf[1] + 40.0) < 1e-12 && fabs(cf[2] - 32.0) < 1e-12);
+
+    // Reciprocal (period to frequency) and NaN at 0.
+    c = _ax2_conv1(DVZ_AXIS_CONVERT_RECIPROCAL, 1.0, 0.0);
+    double rx[3] = {4.0, -0.5, 0.0};
+    AT(dvz_axis_convert_forward(&c, 3, rx, out) == DVZ_OK);
+    AT(out[0] == 0.25 && out[1] == -2.0 && isnan(out[2]));
+    AT(_ax2_round_trip(&c, rx, 2) == 0);
+
+    // Day of year: days since 2020-01-01 to day of 2021 (an offset).
+    c = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 1.0, -366.0);
+    double days[3] = {366.0, 400.0, 730.0};
+    AT(dvz_axis_convert_forward(&c, 3, days, out) == DVZ_OK);
+    AT(out[0] == 0.0 && out[1] == 34.0 && out[2] == 364.0);
+    AT(_ax2_round_trip(&c, days, 3) == 0);
+
+    // Chains: decibels 10 log10(x); 10^(0.5 x + 1); wavelength nm <-> wavenumber cm^-1.
+    DvzAxisConvertDesc db = dvz_axis_convert_desc();
+    db.step_count = 2;
+    db.steps[0] = (DvzAxisConvertStep){DVZ_AXIS_CONVERT_LOG10, 0, {0, 0}};
+    db.steps[1] = (DvzAxisConvertStep){DVZ_AXIS_CONVERT_AFFINE, 0, {10.0, 0.0}};
+    double pw[3] = {100.0, 1.0, 0.001};
+    AT(dvz_axis_convert_forward(&db, 3, pw, out) == DVZ_OK);
+    AT(fabs(out[0] - 20.0) < 1e-12 && fabs(out[1]) < 1e-12 && fabs(out[2] + 30.0) < 1e-12);
+    AT(_ax2_round_trip(&db, pw, 3) == 0);
+    double bad[2] = {-1.0, 0.0};
+    AT(dvz_axis_convert_forward(&db, 2, bad, out) == DVZ_OK);
+    AT(isnan(out[0]) && isnan(out[1]));
+
+    DvzAxisConvertDesc ex = dvz_axis_convert_desc();
+    ex.step_count = 2;
+    ex.steps[0] = (DvzAxisConvertStep){DVZ_AXIS_CONVERT_AFFINE, 0, {0.5, 1.0}};
+    ex.steps[1] = (DvzAxisConvertStep){DVZ_AXIS_CONVERT_EXP10, 0, {0, 0}};
+    double ev[3] = {2.0, -2.0, 0.0};
+    AT(dvz_axis_convert_forward(&ex, 3, ev, out) == DVZ_OK);
+    AT(fabs(out[0] - 100.0) < 1e-12 && fabs(out[1] - 1.0) < 1e-15 && fabs(out[2] - 10.0) < 1e-13);
+    AT(_ax2_round_trip(&ex, ev, 3) == 0);
+    // The inverse of 10^x is undefined at nonpositive values.
+    AT(dvz_axis_convert_inverse(&ex, 2, bad, out) == DVZ_OK);
+    AT(isnan(out[0]) && isnan(out[1]));
+
+    DvzAxisConvertDesc wn = dvz_axis_convert_desc();
+    wn.step_count = 3;
+    wn.steps[0] = (DvzAxisConvertStep){DVZ_AXIS_CONVERT_AFFINE, 0, {1.0, 0.0}};
+    wn.steps[1] = (DvzAxisConvertStep){DVZ_AXIS_CONVERT_RECIPROCAL, 0, {1e7, 0}};
+    wn.steps[2] = (DvzAxisConvertStep){DVZ_AXIS_CONVERT_AFFINE, 0, {1.0, 0.0}};
+    double nm[3] = {500.0, 1000.0, 250.0};
+    AT(dvz_axis_convert_forward(&wn, 3, nm, out) == DVZ_OK);
+    AT(fabs(out[0] - 20000.0) < 1e-9 && fabs(out[1] - 10000.0) < 1e-9);
+    AT(_ax2_round_trip(&wn, nm, 3) == 0);
+
+    // Four steps are the maximum.
+    DvzAxisConvertDesc four = dvz_axis_convert_desc();
+    four.step_count = 4;
+    for (uint32_t i = 0; i < 4; i++)
+        four.steps[i] = (DvzAxisConvertStep){DVZ_AXIS_CONVERT_AFFINE, 0, {2.0, 1.0}};
+    double fx[2] = {1.0, -3.5};
+    AT(dvz_axis_convert_forward(&four, 2, fx, out) == DVZ_OK);
+    AT(fabs(out[0] - 31.0) < 1e-12);
+    AT(_ax2_round_trip(&four, fx, 2) == 0);
+    return 0;
+}
+
+
+/* Panel stays unchanged by a refused secondary axis. */
+static int _ax2_refuse_secondary(
+    TstContext* suite, DvzPanel* panel, DvzDim dim, uint32_t parent,
+    const DvzAxisConvertDesc* convert)
+{
+    DvzAxis* before = panel->extra_axes[(uint32_t)dim];
+    const uint32_t visual_count = panel->visual_count;
+    DvzAxisDesc desc = dvz_axis_desc();
+    desc.dim = dim;
+    desc.role = DVZ_AXIS_ROLE_SECONDARY;
+    desc.parent_domain = parent;
+    desc.convert = *convert;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_add_axis(panel, &desc) == NULL);
+    AT(panel->extra_axes[(uint32_t)dim] == before && panel->visual_count == visual_count);
+    return 0;
+}
+
+
+/* Each visible secondary tick label sits where the parent value inverse(t) is drawn, and reads t. */
+static uint32_t _ax2_secondary_label_check(DvzPanel* panel, const DvzAxis* sec, const DvzAxisConvertDesc* c)
+{
+    uint32_t matched = 0;
+    for (uint32_t i = 0; i < sec->text_count; i++)
+    {
+        char* end = NULL;
+        const double t = strtod(sec->text_labels[i], &end);
+        if (end == sec->text_labels[i] || *end != '\0')
+            continue;
+        double parent = 0.0;
+        if (dvz_axis_convert_inverse(c, 1, &t, &parent) != DVZ_OK || !isfinite(parent))
+            return 0;
+        double data[2] = {parent, parent}, px[2] = {0};
+        if (!dvz_panel_data_to_position(panel, DVZ_PANEL_COORD_FIGURE_PX, data, px))
+            return 0;
+        const uint32_t k = sec->dim == DVZ_DIM_X ? 0 : 1;
+        if (fabs((double)sec->text_positions[i][k] - px[k]) > 0.6)
+        {
+            log_error(
+                "secondary label '%s' at %g, oracle %g", sec->text_labels[i],
+                (double)sec->text_positions[i][k], px[k]);
+            return 0;
+        }
+        matched++;
+    }
+    return matched;
+}
+
+
+/* Secondary axes: refusals with the panel unchanged, a guide on the free side, and ticks that are
+ * nice numbers of the converted range, drawn where their parent values are. */
+static int test_axes2_secondary(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* panel = _ax2_axes_panel(figure, NULL);
+    AT(panel != NULL && _ax2_view_x(panel, 0.0, 360.0) == 0);
+
+    // Refusals.
+    DvzAxisConvertDesc ok = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, M_PI / 180.0, 0.0);
+    DvzAxisConvertDesc none = dvz_axis_convert_desc();
+    DvzAxisConvertDesc five = ok;
+    five.step_count = 5;
+    DvzAxisConvertDesc zero = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 0.0, 1.0);
+    DvzAxisConvertDesc rzero = _ax2_conv1(DVZ_AXIS_CONVERT_RECIPROCAL, 0.0, 0.0);
+    DvzAxisConvertDesc kind = _ax2_conv1((DvzAxisConvertKind)9, 1.0, 0.0);
+    AT(_ax2_refuse_secondary(suite, panel, DVZ_DIM_X, 1, &ok) == 0); // no twin domain
+    AT(_ax2_refuse_secondary(suite, panel, DVZ_DIM_X, 2, &ok) == 0);
+    AT(_ax2_refuse_secondary(suite, panel, DVZ_DIM_X, 0, &none) == 0);
+    AT(_ax2_refuse_secondary(suite, panel, DVZ_DIM_X, 0, &five) == 0);
+    AT(_ax2_refuse_secondary(suite, panel, DVZ_DIM_X, 0, &zero) == 0);
+    AT(_ax2_refuse_secondary(suite, panel, DVZ_DIM_X, 0, &rzero) == 0);
+    AT(_ax2_refuse_secondary(suite, panel, DVZ_DIM_X, 0, &kind) == 0);
+
+    // Degrees on the bottom, radians on the top.
+    DvzAxis* sec = _ax2_secondary(panel, DVZ_DIM_X, &ok);
+    AT(sec != NULL && sec->role == DVZ_AXIS_ROLE_SECONDARY);
+    AT(dvz_axis_domain_index(sec) == UINT32_MAX);
+    AT(_axis_resolved_side(sec) == DVZ_AXIS_SIDE_TOP && !sec->style.show_grid);
+    // One extra axis per dimension in v1.
+    AT(_ax2_refuse_secondary(suite, panel, DVZ_DIM_X, 0, &ok) == 0);
+    AT_EXPECTED_ERROR_STRICT(suite, _ax2_twin(panel, DVZ_DIM_X, DVZ_AXIS_SIDE_DEFAULT) == NULL);
+
+    // Celsius on the left, Fahrenheit on the right.
+    DvzAxisConvertDesc c2f = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, 1.8, 32.0);
+    DvzAxis* fahr = _ax2_secondary(panel, DVZ_DIM_Y, &c2f);
+    AT(fahr != NULL && _axis_resolved_side(fahr) == DVZ_AXIS_SIDE_RIGHT);
+    _ax2_layout(figure);
+
+    // Radian ticks: nice numbers of [0, 2 pi], at their degree positions.
+    log_info(
+        "axes2 secondary: %u radian ticks, %u texts; %u fahrenheit ticks", sec->tick_count,
+        sec->text_count, fahr->tick_count);
+    AT(sec->tick_count >= 4 && sec->measure_visible_valid);
+    AT(fabs(sec->measure_visible[0]) < 1e-12 && fabs(sec->measure_visible[1] - 2 * M_PI) < 1e-9);
+    bool saw_integer = false;
+    for (uint32_t i = 0; i < sec->tick_count; i++)
+        saw_integer = saw_integer || (sec->ticks[i] > 0.5 && fabs(sec->ticks[i] - round(sec->ticks[i])) < 1e-12);
+    AT(saw_integer);
+    AT(_ax2_secondary_label_check(panel, sec, &ok) >= 4);
+    // Fahrenheit ticks over [32, 50].
+    AT(fabs(fahr->measure_visible[0] - 32.0) < 1e-9 && fabs(fahr->measure_visible[1] - 50.0) < 1e-9);
+    AT(_ax2_secondary_label_check(panel, fahr, &c2f) >= 4);
+
+    // Pan: the secondary range follows the parent.
+    AT(_ax2_view_x(panel, 90.0, 180.0) == 0);
+    _ax2_layout(figure);
+    AT(fabs(sec->measure_visible[0] - M_PI / 2) < 1e-9 && fabs(sec->measure_visible[1] - M_PI) < 1e-9);
+    AT(_ax2_secondary_label_check(panel, sec, &ok) >= 3);
+
+    // A panel without a 2D view maps the secondary through its parent's domain too.
+    DvzFigure* f4 = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* p4 = dvz_panel_full(f4);
+    AT(p4 != NULL && !p4->view2d_enabled);
+    AT(dvz_panel_set_domain(p4, DVZ_DIM_X, 0.0, 360.0) == 0);
+    AT(dvz_panel_axis(p4, DVZ_DIM_X) != NULL);
+    DvzAxis* s4 = _ax2_secondary(p4, DVZ_DIM_X, &ok);
+    AT(s4 != NULL);
+    _ax2_layout(f4);
+    AT(fabs(s4->measure_visible[1] - 2 * M_PI) < 1e-9);
+    AT(_ax2_secondary_label_check(p4, s4, &ok) >= 4);
+
+    // 3D panels have no secondary axes.
+    DvzFigure* f3 = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* p3 = _ax2_axes_panel(f3, NULL);
+    AT(p3 != NULL);
+    DvzPanelView3DDesc v3 = dvz_panel_view3d_desc();
+    AT(dvz_panel_set_view3d_desc(p3, &v3) == DVZ_OK);
+    AT(_ax2_refuse_secondary(suite, p3, DVZ_DIM_X, 0, &ok) == 0);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+/* 1/x over a range containing 0: no ticks, one diagnostic per transition, no crash; the ticks
+ * come back once the range leaves 0. The same for log10 over nonpositive values. */
+static int test_axes2_reciprocal_zero(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* panel = _ax2_axes_panel(figure, NULL);
+    AT(panel != NULL && _ax2_view_x(panel, -2.0, 8.0) == 0);
+    DvzAxisConvertDesc inv = _ax2_conv1(DVZ_AXIS_CONVERT_RECIPROCAL, 1.0, 0.0);
+    DvzAxis* sec = _ax2_secondary(panel, DVZ_DIM_X, &inv);
+    AT(sec != NULL);
+
+    AT_EXPECTED_LOG_STRICT(suite, LOG_WARN, _ax2_layout_ok(figure));
+    AT(sec->secondary_invalid);
+    AT(sec->visual == NULL || !sec->visual->visible);
+    AT(sec->text_visual == NULL || !sec->text_visual->visible);
+    // The primary guide is unaffected.
+    DvzAxis* ax = dvz_panel_axis(panel, DVZ_DIM_X);
+    AT(ax->visual->visible && ax->tick_count >= 3);
+
+    // Away from 0: ticks again, at their parent positions.
+    AT(_ax2_view_x(panel, 1.0, 5.0) == 0);
+    _ax2_layout(figure);
+    AT(!sec->secondary_invalid && sec->visual->visible);
+    AT(fabs(sec->measure_visible[0] - 1.0) < 1e-12 && fabs(sec->measure_visible[1] - 0.2) < 1e-12);
+    AT(_ax2_secondary_label_check(panel, sec, &inv) >= 3);
+
+    // Back across 0: a new diagnostic.
+    AT(_ax2_view_x(panel, -1.0, 1.0) == 0);
+    AT_EXPECTED_LOG_STRICT(suite, LOG_WARN, _ax2_layout_ok(figure));
+    AT(sec->secondary_invalid && !sec->visual->visible);
+
+    // log10 over nonpositive values.
+    DvzFigure* f2 = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* p2 = _ax2_axes_panel(f2, NULL);
+    AT(p2 != NULL && _ax2_view_x(p2, 0.0, 100.0) == 0);
+    DvzAxisConvertDesc lg = _ax2_conv1(DVZ_AXIS_CONVERT_LOG10, 0.0, 0.0);
+    DvzAxis* s2 = _ax2_secondary(p2, DVZ_DIM_X, &lg);
+    AT(s2 != NULL);
+    AT_EXPECTED_LOG_STRICT(suite, LOG_WARN, _ax2_layout_ok(f2));
+    AT(s2->secondary_invalid && !s2->visual->visible);
+    AT(_ax2_view_x(p2, 1.0, 100.0) == 0);
+    _ax2_layout(f2);
+    AT(!s2->secondary_invalid);
+    AT(fabs(s2->measure_visible[0]) < 1e-12 && fabs(s2->measure_visible[1] - 2.0) < 1e-12);
+    AT(_ax2_secondary_label_check(p2, s2, &lg) >= 3);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
 /* Aligned 2x2 grid where only the top-right plot has a twin: both plots of the right column get
  * the same right band, wider than the left column's. */
 static int test_axes2_aligned_grid(TstContext* suite, const TstCase* item)
@@ -1377,6 +1737,99 @@ static int test_axes2_gpu_widths(TstContext* suite, const TstCase* item)
 }
 
 
+/* Secondary radians on top of a degree X axis: green tick marks above the plot at the pixel of
+ * inverse(t), regenerated after a 4x X zoom; nothing green below the plot. */
+static int _ax2_secondary_run(TstContext* suite, float device, const char* name)
+{
+    Ax2Gpu g = {0};
+    g.scene = dvz_scene();
+    g.figure = dvz_figure(g.scene, AX2_W, AX2_H, 0);
+    g.panel = dvz_panel_full(g.figure);
+    AT(dvz_panel_set_background_color(g.panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+    AT(_ax2_view_x(g.panel, 0.0, 360.0) == 0);
+    DvzAxis* ax = dvz_panel_axis(g.panel, DVZ_DIM_X);
+    DvzAxis* ay = dvz_panel_axis(g.panel, DVZ_DIM_Y);
+    DvzAxisConvertDesc rad = _ax2_conv1(DVZ_AXIS_CONVERT_AFFINE, M_PI / 180.0, 0.0);
+    DvzAxis* sec = _ax2_secondary(g.panel, DVZ_DIM_X, &rad);
+    AT(ax != NULL && ay != NULL && sec != NULL);
+    DvzAxisStyle sx = _ax2_colored_style(0, 0, 255), sy = _ax2_colored_style(255, 0, 0);
+    DvzAxisStyle ss = _ax2_colored_style(0, 255, 0);
+    AT(dvz_axis_set_style(ax, &sx) == DVZ_OK && dvz_axis_set_style(ay, &sy) == DVZ_OK);
+    AT(dvz_axis_set_style(sec, &ss) == DVZ_OK);
+    int ready = _ax2_gpu_open(suite, &g, device);
+    if (ready <= 0)
+    {
+        _ax2_gpu_free(&g);
+        return ready < 0 ? -1 : 0;
+    }
+    const double d = (double)device;
+    double first_ticks[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+    uint32_t first_count = 0;
+    for (uint32_t nav = 0; nav < 2; nav++)
+    {
+        if (nav == 1)
+        {
+            DvzController* controller = dvz_panzoom(g.scene, NULL);
+            AT(controller != NULL);
+            AT(dvz_panel_bind_controller(g.panel, controller, DVZ_DIM_MASK_XY) == 0);
+            DvzPanzoom* pz = dvz_controller_panzoom(controller);
+            AT(pz != NULL);
+            dvz_panzoom_zoom(pz, (vec2){4.0f, 1.0f});
+        }
+        AT(_ax2_gpu_frame(&g, nav == 1 ? name : NULL) == 0);
+        DvzRect plot = {0};
+        AT(dvz_panel_plot_rect_px(g.panel, &plot));
+        double a = 0, b = 0;
+        AT(dvz_panel_visible_domain(g.panel, DVZ_DIM_X, &a, &b));
+        const double tick = ss.major_tick_length > 0 ? ss.major_tick_length : 3.5;
+        uint32_t checked = 0;
+        for (uint32_t i = 0; i < sec->tick_count; i++)
+        {
+            // Oracle: the degree position of the radian tick on the plot rectangle.
+            const double deg = sec->ticks[i] * 180.0 / M_PI;
+            const double x = plot.x + plot.width * (deg - a) / (b - a);
+            if (x < plot.x + 1.0 || x > plot.x + plot.width - 1.0)
+                continue;
+            AT(_ax2_ink(&g, 1, (x - 1.0) * d, (plot.y - tick - 1.0) * d, (x + 1.0) * d,
+                        (plot.y - 0.5) * d) > 0);
+            checked++;
+        }
+        log_info(
+            "axes2 secondary dpr%.0f nav%u: %u top ticks on [%g, %g] deg", d, nav, checked, a, b);
+        AT(checked >= 3);
+        // Labels above the ticks; nothing green inside or below the plot.
+        AT(_ax2_ink(&g, 1, plot.x * d, 0, (plot.x + plot.width) * d, (plot.y - tick - 1.5) * d) > 20);
+        AT(_ax2_ink(&g, 1, 0, (plot.y + 0.5) * d, g.fw, g.fh) == 0);
+        // The degree axis stays at the bottom in blue.
+        AT(_ax2_ink(&g, 2, plot.x * d, (plot.y + plot.height + 0.5) * d, (plot.x + plot.width) * d, g.fh) > 20);
+        if (nav == 0)
+        {
+            first_count = sec->tick_count;
+            memcpy(first_ticks, sec->ticks, first_count * sizeof(double));
+        }
+        else
+        {
+            bool changed = sec->tick_count != first_count;
+            for (uint32_t i = 0; !changed && i < first_count; i++)
+                changed = sec->ticks[i] != first_ticks[i];
+            AT(changed);
+            AT(fabs((b - a) - 90.0) < 1e-6);
+        }
+    }
+    _ax2_gpu_free(&g);
+    return 0;
+}
+
+
+static int test_axes2_gpu_secondary(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    AT(_ax2_secondary_run(suite, 1.0f, "axes2_secondary.png") == 0);
+    AT(_ax2_secondary_run(suite, 2.0f, "axes2_secondary_dpr2.png") == 0);
+    return 0;
+}
+
+
 static int test_axes2_gpu_sides(TstContext* suite, const TstCase* item)
 {
     (void)item;
@@ -1406,13 +1859,16 @@ int test_scene_axes_twin(TstSuite* suite)
     TST_CASE(test_axes2_side_layout);
     TST_CASE(test_axes2_twin_labels);
     TST_CASE(test_axes2_aligned_grid);
+    TST_CASE(test_axes2_convert);
+    TST_CASE(test_axes2_secondary);
+    TST_CASE(test_axes2_reciprocal_zero);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
     const char* gpu_names[] = {
         "test_axes2_gpu_two_scales", "test_axes2_gpu_envelope", "test_axes2_gpu_sides",
-        "test_axes2_gpu_widths"};
+        "test_axes2_gpu_widths", "test_axes2_gpu_secondary"};
     TstFunction gpu_fns[] = {
         test_axes2_gpu_two_scales, test_axes2_gpu_envelope, test_axes2_gpu_sides,
-        test_axes2_gpu_widths};
+        test_axes2_gpu_widths, test_axes2_gpu_secondary};
     for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(gpu_fns); i++)
     {
         TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);

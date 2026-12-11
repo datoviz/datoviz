@@ -225,8 +225,216 @@ static bool _axis_secondary_desc_valid(const DvzPanel* panel, const DvzAxisDesc*
 {
     ANN(panel);
     ANN(desc);
-    log_error("axis.secondary_unavailable: secondary axes are not available yet");
-    return false;
+    if (desc->parent_domain > 1 ||
+        !_scene_panel_domain_exists(panel, desc->dim, desc->parent_domain))
+    {
+        log_error(
+            "axis.parent_invalid: parent domain %u does not exist on this dimension",
+            desc->parent_domain);
+        return false;
+    }
+    if (!_axis_convert_valid(&desc->convert))
+    {
+        log_error(
+            "axis.convert_invalid: a converter has 1 to 4 known steps, nonzero finite factors "
+            "and zero reserved fields");
+        return false;
+    }
+    return true;
+}
+
+
+
+/*************************************************************************************************/
+/*  Converters                                                                                   */
+/*************************************************************************************************/
+
+/**
+ * Return whether a converter descriptor is valid: 1 to 4 known steps, nonzero finite factors.
+ *
+ * @param desc the converter
+ * @return whether it can be applied
+ */
+bool _axis_convert_valid(const DvzAxisConvertDesc* desc)
+{
+    if (desc == NULL || desc->struct_size != DVZ_STRUCT_SIZE(DvzAxisConvertDesc) ||
+        desc->flags != 0 || desc->_reserved != 0 || desc->step_count < 1 ||
+        desc->step_count > 4)
+        return false;
+    for (uint32_t i = 0; i < desc->step_count; i++)
+    {
+        const DvzAxisConvertStep* step = &desc->steps[i];
+        if (step->_reserved != 0 || !isfinite(step->p[0]) || !isfinite(step->p[1]))
+            return false;
+        switch (step->kind)
+        {
+        case DVZ_AXIS_CONVERT_AFFINE:
+        case DVZ_AXIS_CONVERT_RECIPROCAL:
+            if (step->p[0] == 0.0)
+                return false;
+            break;
+        case DVZ_AXIS_CONVERT_LOG10:
+        case DVZ_AXIS_CONVERT_EXP10:
+            break;
+        default:
+            return false;
+        }
+    }
+    return true;
+}
+
+
+
+/**
+ * Apply one converter step, or its inverse; NaN outside the step's domain.
+ *
+ * @param step the step
+ * @param x input value
+ * @param inverse whether to apply the inverse
+ * @return the output value
+ */
+static double _axis_convert_step(const DvzAxisConvertStep* step, double x, bool inverse)
+{
+    ANN(step);
+    const double a = step->p[0];
+    const double b = step->p[1];
+    switch (step->kind)
+    {
+    case DVZ_AXIS_CONVERT_AFFINE:
+        return inverse ? (x - b) / a : a * x + b;
+    case DVZ_AXIS_CONVERT_RECIPROCAL:
+        // y = a / x is its own inverse: x = a / y.
+        return x != 0.0 ? a / x : NAN;
+    case DVZ_AXIS_CONVERT_LOG10:
+        return inverse ? pow(10.0, x) : (x > 0.0 ? log10(x) : NAN);
+    case DVZ_AXIS_CONVERT_EXP10:
+        return inverse ? (x > 0.0 ? log10(x) : NAN) : pow(10.0, x);
+    default:
+        return NAN;
+    }
+}
+
+
+
+/**
+ * Apply a valid converter chain forward, or its inverse (the reversed chain of inverses).
+ *
+ * @param desc a valid converter
+ * @param x input value
+ * @param inverse whether to apply the inverse
+ * @return the output, NaN or infinite outside the chain's domain
+ */
+double _axis_convert_apply(const DvzAxisConvertDesc* desc, double x, bool inverse)
+{
+    ANN(desc);
+    const uint32_t n = desc->step_count;
+    for (uint32_t i = 0; i < n; i++)
+        x = _axis_convert_step(&desc->steps[inverse ? n - 1 - i : i], x, inverse);
+    return x;
+}
+
+
+
+/**
+ * Map an interval through a converter when the chain is defined and finite on all of it.
+ *
+ * A reciprocal step whose input interval contains 0, or a log step whose input interval reaches
+ * 0 or below, makes the interval invalid: the converted range is unbounded there.
+ *
+ * @param desc a valid converter
+ * @param a first endpoint
+ * @param b second endpoint
+ * @param out_a output converted first endpoint
+ * @param out_b output converted second endpoint
+ * @return whether the interval maps to a finite, nonempty interval
+ */
+static bool _axis_convert_interval(
+    const DvzAxisConvertDesc* desc, double a, double b, double* out_a, double* out_b)
+{
+    ANN(desc);
+    double lo = fmin(a, b), hi = fmax(a, b);
+    for (uint32_t i = 0; i < desc->step_count; i++)
+    {
+        const DvzAxisConvertStep* step = &desc->steps[i];
+        if (step->kind == DVZ_AXIS_CONVERT_RECIPROCAL && lo <= 0.0 && hi >= 0.0)
+            return false;
+        if (step->kind == DVZ_AXIS_CONVERT_LOG10 && lo <= 0.0)
+            return false;
+        // Every step is monotonic on an interval where it is defined.
+        double u = _axis_convert_step(step, lo, false);
+        double v = _axis_convert_step(step, hi, false);
+        lo = fmin(u, v);
+        hi = fmax(u, v);
+        if (!isfinite(lo) || !isfinite(hi))
+            return false;
+    }
+    *out_a = _axis_convert_apply(desc, a, false);
+    *out_b = _axis_convert_apply(desc, b, false);
+    return isfinite(*out_a) && isfinite(*out_b) && *out_a != *out_b;
+}
+
+
+
+/**
+ * Return the parent axis of a secondary axis, when it is laid out.
+ *
+ * @param axis the secondary axis
+ * @return the parent primary (or twin) axis, or NULL
+ */
+static const DvzAxis* _axis_secondary_parent(const DvzAxis* axis)
+{
+    ANN(axis);
+    if (axis->role != DVZ_AXIS_ROLE_SECONDARY || axis->panel == NULL)
+        return NULL;
+    const DvzAxis* parent = axis->parent_domain == 0
+                                ? &axis->panel->axes[(uint32_t)axis->dim]
+                                : _scene_panel_twin_axis(axis->panel, axis->dim);
+    return parent != NULL && parent->panel == axis->panel ? parent : NULL;
+}
+
+
+
+/**
+ * Return the visible range of a secondary axis: the parent's visible range, converted.
+ *
+ * @param axis the secondary axis
+ * @param out_min output converted image of the parent minimum
+ * @param out_max output converted image of the parent maximum
+ * @return false when the parent has no range or the converter is undefined on part of it
+ */
+bool _axis_secondary_visible(const DvzAxis* axis, double* out_min, double* out_max)
+{
+    ANN(out_min);
+    ANN(out_max);
+    const DvzAxis* parent = _axis_secondary_parent(axis);
+    double a = 0.0, b = 0.0;
+    if (parent == NULL || !_axis_visible_domain(parent, &a, &b))
+        return false;
+    return _axis_convert_interval(&axis->convert, a, b, out_min, out_max);
+}
+
+
+
+/**
+ * Map a secondary value to its parent axis value through the inverse converter.
+ *
+ * @param axis the secondary axis
+ * @param value secondary value
+ * @param out_parent output parent axis
+ * @param out_value output parent value
+ * @return whether the value maps to a finite parent value
+ */
+bool _axis_secondary_to_parent(
+    const DvzAxis* axis, double value, const DvzAxis** out_parent, double* out_value)
+{
+    ANN(out_parent);
+    ANN(out_value);
+    const DvzAxis* parent = _axis_secondary_parent(axis);
+    if (parent == NULL)
+        return false;
+    *out_parent = parent;
+    *out_value = _axis_convert_apply(&axis->convert, value, true);
+    return isfinite(*out_value);
 }
 
 
@@ -241,8 +449,8 @@ static bool _axis_extra_create_guides(DvzAxis* axis)
 {
     ANN(axis);
     ANN(axis->panel);
-    // Same guide visuals as a primary axis (dvz_panel_axis()). Twin grids are off by default,
-    // as in Matplotlib; the caller can turn them on with dvz_axis_set_grid().
+    // Same guide visuals as a primary axis (dvz_panel_axis()). Twin and secondary grids are off
+    // by default, as in Matplotlib; the caller can turn them on with dvz_axis_set_grid().
     axis->style.show_grid = false;
     axis->visual = _axis_guide_path(axis->panel, DVZ_GENERATED_VISUAL_AXIS_MARKS);
     if (axis->visual != NULL)
@@ -317,6 +525,37 @@ DvzAxisDesc dvz_axis_desc(void)
         .parent_domain = 0,
         .convert = dvz_axis_convert_desc(),
     };
+}
+
+
+
+static DvzResult _axis_convert_many(
+    const DvzAxisConvertDesc* desc, uint64_t count, const double* in, double* out, bool inverse)
+{
+    if (!_axis_convert_valid(desc) || (count > 0 && (in == NULL || out == NULL)))
+    {
+        log_error("axis.convert_invalid: invalid converter or buffers");
+        return DVZ_ERROR;
+    }
+    for (uint64_t i = 0; i < count; i++)
+        out[i] = _axis_convert_apply(desc, in[i], inverse);
+    return DVZ_OK;
+}
+
+
+
+DvzResult dvz_axis_convert_forward(
+    const DvzAxisConvertDesc* desc, uint64_t count, const double* in, double* out)
+{
+    return _axis_convert_many(desc, count, in, out, false);
+}
+
+
+
+DvzResult dvz_axis_convert_inverse(
+    const DvzAxisConvertDesc* desc, uint64_t count, const double* in, double* out)
+{
+    return _axis_convert_many(desc, count, in, out, true);
 }
 
 

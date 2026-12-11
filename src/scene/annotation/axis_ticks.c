@@ -454,6 +454,15 @@ float _axis_forward_panzoom_coord(
 float _axis_data_to_source_visual(const DvzAxis* axis, double value)
 {
     ANN(axis);
+    // A secondary value sits where its parent value sits.
+    if (axis->role == DVZ_AXIS_ROLE_SECONDARY)
+    {
+        const DvzAxis* parent = NULL;
+        double x = 0.0;
+        if (!_axis_secondary_to_parent(axis, value, &parent, &x))
+            return NAN;
+        return _axis_data_to_source_visual(parent, x);
+    }
     if (axis->panel != NULL && axis->panel->view2d_enabled)
     {
         mat4 data_to_view = GLM_MAT4_IDENTITY_INIT;
@@ -534,6 +543,8 @@ bool _axis_visible_domain(const DvzAxis* axis, double* out_min, double* out_max)
     ANN(axis);
     ANN(out_min);
     ANN(out_max);
+    if (axis->role == DVZ_AXIS_ROLE_SECONDARY)
+        return _axis_secondary_visible(axis, out_min, out_max);
     float extent[4] = {-1.0f, +1.0f, -1.0f, +1.0f};
     if (axis->panel != NULL)
         (void)_scene_panel_panzoom_extent(axis->panel, extent);

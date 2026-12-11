@@ -94,6 +94,11 @@ bool _axis_side_valid(DvzDim dim, DvzAxisSide side);
 bool _axis_far_side(const DvzAxis* axis);
 const DvzAxis* _scene_panel_axis_on_side(const DvzPanel* panel, DvzAxisSide side);
 float _axis_side_band_px(const DvzAxis* axis);
+bool _axis_convert_valid(const DvzAxisConvertDesc* desc);
+double _axis_convert_apply(const DvzAxisConvertDesc* desc, double x, bool inverse);
+bool _axis_secondary_visible(const DvzAxis* axis, double* out_min, double* out_max);
+bool _axis_secondary_to_parent(
+    const DvzAxis* axis, double value, const DvzAxis** out_parent, double* out_value);
 
 bool _axis_visible_sorted_interval(const DvzAxis* axis, double* out_min, double* out_max);
 

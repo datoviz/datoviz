@@ -2103,6 +2103,37 @@ DVZ_EXPORT DvzResult dvz_axis_set_side(DvzAxis* axis, DvzAxisSide side);
 
 
 /**
+ * Apply an axis converter chain to values.
+ *
+ * Steps run in order: AFFINE `y = p0 * x + p1`, RECIPROCAL `y = p0 / x`, LOG10 `y = log10(x)`,
+ * EXP10 `y = 10^x`. A value outside a step's domain (x = 0 for RECIPROCAL, x <= 0 for LOG10)
+ * gives NaN. The descriptor must have 1 to 4 known steps, nonzero finite factors for AFFINE and
+ * RECIPROCAL, and zero flags and reserved fields.
+ *
+ * @param desc the converter
+ * @param count number of values
+ * @param in input values
+ * @param out output values (may alias `in`)
+ * @return DVZ_OK, or DVZ_ERROR for an invalid converter or missing buffers
+ */
+DVZ_EXPORT DvzResult dvz_axis_convert_forward(
+    const DvzAxisConvertDesc* desc, uint64_t count, const double* in, double* out);
+
+
+/**
+ * Apply the inverse of an axis converter chain: the inverse steps in reverse order.
+ *
+ * @param desc the converter
+ * @param count number of values
+ * @param in input values
+ * @param out output values (may alias `in`)
+ * @return DVZ_OK, or DVZ_ERROR for an invalid converter or missing buffers
+ */
+DVZ_EXPORT DvzResult dvz_axis_convert_inverse(
+    const DvzAxisConvertDesc* desc, uint64_t count, const double* in, double* out);
+
+
+/**
  * Set the DATA endpoints of one domain of a panel dimension.
  *
  * Index 0 forwards to dvz_panel_set_domain(); index 1 addresses the dimension's twin domain.

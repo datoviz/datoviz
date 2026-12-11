@@ -512,6 +512,16 @@ float _axis_scaled_data_to_visual(
     float visual_max)
 {
     ANN(axis);
+    // A secondary value sits where its parent value sits in the parent's visible range.
+    if (axis->role == DVZ_AXIS_ROLE_SECONDARY)
+    {
+        const DvzAxis* parent = NULL;
+        double x = 0.0, pmin = 0.0, pmax = 0.0;
+        if (!_axis_secondary_to_parent(axis, value, &parent, &x) ||
+            !_axis_visible_domain(parent, &pmin, &pmax))
+            return -INFINITY;
+        return _axis_scaled_data_to_visual(parent, x, pmin, pmax, visual_min, visual_max);
+    }
     if (_axis_domain_scale(axis) == NULL)
         return _axis_data_to_visual(value, min, max, visual_min, visual_max);
     return _axis_data_to_visual(

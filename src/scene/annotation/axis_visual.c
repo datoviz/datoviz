@@ -825,6 +825,16 @@ void _axis_update_visual(DvzAxis* axis)
     }
     else
         has_visible_domain = _axis_visible_domain(axis, &visible_min, &visible_max);
+    if (axis->role == DVZ_AXIS_ROLE_SECONDARY)
+    {
+        // The converter is undefined on part of the parent's visible range (1/x across 0, log
+        // of a nonpositive value): draw no ticks there, and say so once per transition.
+        if (!has_visible_domain && !axis->secondary_invalid)
+            log_warn(
+                "axis.secondary_invalid_range: the secondary axis converter is undefined on "
+                "part of the visible range; its guide is hidden");
+        axis->secondary_invalid = !has_visible_domain;
+    }
     if (!has_visible_domain)
     {
         _axis_hide_guides(axis);
@@ -850,7 +860,7 @@ void _axis_update_visual(DvzAxis* axis)
     {
         float p = _axis_tick_visual_position(
             axis, axis->ticks[i], extent, plot_min, plot_max, visible_min, visible_max);
-        if (p < plot_min - 0.0001f || p > plot_max + 0.0001f)
+        if (!isfinite(p) || p < plot_min - 0.0001f || p > plot_max + 0.0001f)
             continue;
         bool boundary_grid = fabsf(p - plot_min) <= 0.0001f || fabsf(p - plot_max) <= 0.0001f;
         if (axis->style.show_grid && !(axis->style.show_spine && boundary_grid))
@@ -866,7 +876,7 @@ void _axis_update_visual(DvzAxis* axis)
     {
         float p = _axis_tick_visual_position(
             axis, axis->ticks[i], extent, plot_min, plot_max, visible_min, visible_max);
-        if (p < plot_min - 0.0001f || p > plot_max + 0.0001f)
+        if (!isfinite(p) || p < plot_min - 0.0001f || p > plot_max + 0.0001f)
             continue;
         if (axis->style.show_major_ticks)
         {
@@ -889,7 +899,7 @@ void _axis_update_visual(DvzAxis* axis)
                 double value = axis->ticks[i] + (double)j * delta;
                 float mp = _axis_tick_visual_position(
                     axis, value, extent, plot_min, plot_max, visible_min, visible_max);
-                if (mp < plot_min - 0.0001f || mp > plot_max + 0.0001f)
+                if (!isfinite(mp) || mp < plot_min - 0.0001f || mp > plot_max + 0.0001f)
                     continue;
                 if (axis->style.show_minor_ticks)
                     _axis_append_tick(
@@ -912,7 +922,7 @@ void _axis_update_visual(DvzAxis* axis)
             float mp = _axis_tick_visual_position(
                 axis, axis->minor_ticks[i], extent, plot_min, plot_max, visible_min,
                 visible_max);
-            if (mp < plot_min - 0.0001f || mp > plot_max + 0.0001f)
+            if (!isfinite(mp) || mp < plot_min - 0.0001f || mp > plot_max + 0.0001f)
                 continue;
             if (axis->style.show_minor_ticks)
                 _axis_append_tick(

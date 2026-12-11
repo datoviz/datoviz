@@ -2331,6 +2331,7 @@ struct DvzAxis
     DvzAxisSide side; /* resolved side, never DEFAULT once set by the axis owner */
     uint32_t parent_domain;
     DvzAxisConvertDesc convert;
+    bool secondary_invalid; /* the converter was undefined on the last visible parent range */
     bool enabled;
     bool dirty;
     bool domain_set;
