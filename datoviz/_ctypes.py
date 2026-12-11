@@ -34755,6 +34755,9 @@ else:
     dvz_visual_attach_desc.__doc__ = """/**
  * Return the default visual attachment descriptor.
  *
+ * The descriptor is returned by value at its current size, so callers must be built against
+ * matching headers and bindings.
+ *
  * @return default visual attachment descriptor
  */"""
     dvz_visual_attach_desc.argtypes = []

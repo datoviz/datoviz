@@ -1283,8 +1283,10 @@ typedef struct DvzLabelsState DvzLabelsState;
  * Passed to dvz_panel_add_visual() to control draw order, controller behavior, coordinate
  * interpretation, and optional scissor/viewport selection for a visual within a panel. Pass NULL
  * to use defaults (z_layer=0, controller_mode=APPLY, coord_space=DATA, clip_rect=AUTO,
- * viewport_rect=AUTO, domain_x=domain_y=0, interpolation=CHORD). A struct_size of
- * DVZ_VISUAL_ATTACH_DESC_SIZE_V0 is accepted from callers built before the appended fields.
+ * viewport_rect=AUTO, domain_x=domain_y=0, interpolation=CHORD). A caller-built descriptor with
+ * struct_size DVZ_VISUAL_ATTACH_DESC_SIZE_V0 is accepted and its appended fields take defaults.
+ * dvz_visual_attach_desc() returns the current size by value, so binaries calling it must match
+ * the library headers; old binaries calling it against a newer library are not supported.
  *
  * Spec: spec/scene/pipeline/TRANSFORM_PIPELINE.md "Visual Attachment And Coordinate Space".
  */

@@ -1309,6 +1309,9 @@ DVZ_EXPORT DvzId dvz_controller_id(const DvzController* controller);
 /**
  * Return the default visual attachment descriptor.
  *
+ * The descriptor is returned by value at its current size, so callers must be built against
+ * matching headers and bindings.
+ *
  * @return default visual attachment descriptor
  */
 DVZ_EXPORT DvzVisualAttachDesc dvz_visual_attach_desc(void);

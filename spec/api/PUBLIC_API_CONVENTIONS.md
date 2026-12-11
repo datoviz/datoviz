@@ -244,6 +244,8 @@ Growable public descriptor and config structs should put `uint32_t struct_size` 
 flags. Future releases may relax the size check for older smaller struct sizes after defining
 field-presence rules, but v0.4 should require explicit current-size initialization.
 
+One record has such a rule in the RC4 development source. `DvzVisualAttachDesc` grew from 28 to 40 bytes and also accepts `struct_size == DVZ_VISUAL_ATTACH_DESC_SIZE_V0` (28): the fields past `struct_size` take their defaults and are never read. This covers descriptors that callers build themselves. The canonical initializer `dvz_visual_attach_desc()` returns the struct by value at its current size, so code that calls it must use matching headers, bindings and library; an old binary calling it against a newer library is not supported. This is not a general ABI versioning scheme.
+
 Public structs must not expose Vulkan handles, DRP2 runtime object ids, command buffers, atlas
 pages, C++ standard-library types, or third-party-library structs.
 
