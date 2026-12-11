@@ -1030,6 +1030,8 @@ DvzResult dvz_panel_visual_bounds(
 /**
  * Return the union of all visible visual bounds attached to one panel.
  *
+ * VISUAL space skips attachments bound to a twin domain: their bounds are in twin units.
+ *
  * @param panel the panel
  * @param space target bounds space
  * @param out output bounding box
@@ -1047,6 +1049,9 @@ DvzResult dvz_panel_bounds(const DvzPanel* panel, DvzBoundsSpace space, DvzBound
         const DvzVisual* visual = panel->visuals[i].visual;
         if (visual == NULL || visual == panel->bounds_visual ||
             visual == panel->bounds_occluded_visual || !visual->visible)
+            continue;
+        if (space == DVZ_BOUNDS_SPACE_VISUAL &&
+            (panel->visuals[i].domain_x != 0 || panel->visuals[i].domain_y != 0))
             continue;
 
         DvzBounds bounds = {0};

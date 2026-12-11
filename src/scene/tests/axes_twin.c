@@ -449,6 +449,14 @@ static int test_axes2_twin_attach(TstContext* suite, const TstCase* item)
     AT(dvz_panel_visual_bounds(panel, host, DVZ_BOUNDS_SPACE_SCREEN, &bh) == DVZ_OK);
     for (uint32_t k = 0; k < 2; k++)
         AT(fabs(bt.min[k] - bh.min[k]) < 1e-3 && fabs(bt.max[k] - bh.max[k]) < 1e-3);
+    // Panel VISUAL bounds stay in primary units: the twin point at y = 1000 is left out (AX2-07).
+    DvzBounds pb = {0};
+    AT(dvz_panel_bounds(panel, DVZ_BOUNDS_SPACE_VISUAL, &pb) == DVZ_OK);
+    AT(fabs(pb.min[1] - 7.5) < 1e-6 && fabs(pb.max[1] - 7.5) < 1e-6);
+    AT(fabs(pb.min[0] - 4.0) < 1e-6 && fabs(pb.max[0] - 4.0) < 1e-6);
+    // Screen space keeps every attachment (both points are at the same pixel here).
+    AT(dvz_panel_bounds(panel, DVZ_BOUNDS_SPACE_SCREEN, &pb) == DVZ_OK);
+    AT(fabs(pb.max[1] - bh.max[1]) < 1e-3);
 
     // A frame emits with a twin attachment.
     DvzDiagnosticReport report = {0};

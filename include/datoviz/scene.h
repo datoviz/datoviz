@@ -2983,6 +2983,11 @@ DVZ_EXPORT DvzResult dvz_panel_visual_bounds(
 /**
  * Return the union of all visible visual bounds attached to one panel.
  *
+ * In DVZ_BOUNDS_SPACE_VISUAL the union covers only attachments bound to the primary domains
+ * (domain_x = domain_y = 0), so it stays in primary data units on a panel with a twin domain;
+ * use dvz_panel_visual_bounds() with dvz_panel_visual_domains() for twin-bound visuals. Screen
+ * space covers every attachment.
+ *
  * @param panel the panel
  * @param space target bounds space
  * @param out output bounding box
