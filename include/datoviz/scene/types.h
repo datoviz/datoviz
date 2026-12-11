@@ -742,8 +742,15 @@ typedef struct DvzAxisConvertDesc DvzAxisConvertDesc;
  *
  * A TWIN axis is a second data domain of `dim` (domain index 1): attachments bind to it with
  * DvzVisualAttachDesc.domain_x/domain_y. A SECONDARY axis is a guide whose ticks come from the
- * parent domain `parent_domain` through `convert`. `side` must differ from the side of every other
- * axis of the panel on that dimension; DEFAULT picks the free side (top or right).
+ * parent domain `parent_domain` through `convert`. Over a LOG parent with a positive converted
+ * range its ticks are base-10 log ticks, as Matplotlib's secondary_axis; otherwise linear. Where
+ * the converter is undefined in view (1/x across 0, log10 at or below 0), ticks cover only the
+ * widest valid piece, at least 12 px from the singular point, and a warning is logged.
+ *
+ * `side` must differ from the side of every other axis of the panel on that dimension; DEFAULT
+ * picks the free side (top or right). With one axis per side, the primary and a twin occupy both
+ * sides of a dimension, so `parent_domain = 1` (a twin-parented secondary) is refused with
+ * axis.side_duplicate in this version.
  */
 struct DvzAxisDesc
 {

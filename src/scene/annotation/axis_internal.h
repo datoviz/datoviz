@@ -97,6 +97,8 @@ float _axis_side_band_px(const DvzAxis* axis);
 bool _axis_convert_valid(const DvzAxisConvertDesc* desc);
 double _axis_convert_apply(const DvzAxisConvertDesc* desc, double x, bool inverse);
 bool _axis_secondary_visible(const DvzAxis* axis, double* out_min, double* out_max);
+bool _axis_secondary_visible_ex(
+    const DvzAxis* axis, double* out_min, double* out_max, bool* out_partial);
 bool _axis_secondary_to_parent(
     const DvzAxis* axis, double value, const DvzAxis** out_parent, double* out_value);
 

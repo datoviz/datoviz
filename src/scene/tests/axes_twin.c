@@ -1348,8 +1348,36 @@ static int test_axes2_secondary(TstContext* suite, const TstCase* item)
 }
 
 
-/* 1/x over a range containing 0: no ticks, one diagnostic per transition, no crash; the ticks
- * come back once the range leaves 0. The same for log10 over nonpositive values. */
+/* Converter undefined in view (1/x across 0, log10 at or below 0): the spine and axis label stay,
+ * ticks cover only the widest valid piece at least 12 px from the singular point, at their parent
+ * positions, and one warning marks each transition. With no valid piece, only the spine. */
+static int _ax2_partial_check(DvzPanel* panel, DvzAxis* sec, const DvzAxisConvertDesc* c,
+                              double singular, double lo, double hi)
+{
+    AT(sec->secondary_invalid);
+    AT(sec->visual != NULL && sec->visual->visible);
+    AT(sec->text_visual != NULL && sec->text_visual->visible);
+    AT(sec->tick_count >= 3);
+    DvzRect plot = {0};
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    const double px_per_unit = plot.width / (hi - lo);
+    for (uint32_t i = 0; i < sec->tick_count; i++)
+    {
+        double parent = 0.0;
+        AT(dvz_axis_convert_inverse(c, 1, &sec->ticks[i], &parent) == DVZ_OK);
+        AT(isfinite(parent) && parent >= lo && parent <= hi);
+        AT(fabs(parent - singular) * px_per_unit >= 12.0 - 1e-6);
+    }
+    AT(_ax2_secondary_label_check(panel, sec, c) >= 3);
+    // The axis label is among the texts.
+    bool label = false;
+    for (uint32_t i = 0; i < sec->text_count; i++)
+        label = label || strcmp(sec->text_labels[i], "secondary") == 0;
+    AT(label);
+    return 0;
+}
+
+
 static int test_axes2_reciprocal_zero(TstContext* suite, const TstCase* item)
 {
     (void)item;
@@ -1359,42 +1387,57 @@ static int test_axes2_reciprocal_zero(TstContext* suite, const TstCase* item)
     AT(panel != NULL && _ax2_view_x(panel, -2.0, 8.0) == 0);
     DvzAxisConvertDesc inv = _ax2_conv1(DVZ_AXIS_CONVERT_RECIPROCAL, 1.0, 0.0);
     DvzAxis* sec = _ax2_secondary(panel, DVZ_DIM_X, &inv);
-    AT(sec != NULL);
+    AT(sec != NULL && dvz_axis_set_label(sec, "secondary") == DVZ_OK);
 
+    // 1/x over [-2, 8]: ticks on (0, 8] only, the widest valid piece.
     AT_EXPECTED_LOG_STRICT(suite, LOG_WARN, _ax2_layout_ok(figure));
-    AT(sec->secondary_invalid);
-    AT(sec->visual == NULL || !sec->visual->visible);
-    AT(sec->text_visual == NULL || !sec->text_visual->visible);
+    AT(_ax2_partial_check(panel, sec, &inv, 0.0, -2.0, 8.0) == 0);
+    for (uint32_t i = 0; i < sec->tick_count; i++)
+        AT(sec->ticks[i] > 0.0);
+    // Still partial on the next layout: no new warning.
+    AT(_ax2_view_x(panel, -2.0, 7.5) == 0);
+    _ax2_layout(figure);
+    AT(sec->secondary_invalid && sec->tick_count >= 3);
     // The primary guide is unaffected.
     DvzAxis* ax = dvz_panel_axis(panel, DVZ_DIM_X);
     AT(ax->visual->visible && ax->tick_count >= 3);
 
-    // Away from 0: ticks again, at their parent positions.
+    // Away from 0: the full range again, without a warning.
     AT(_ax2_view_x(panel, 1.0, 5.0) == 0);
     _ax2_layout(figure);
     AT(!sec->secondary_invalid && sec->visual->visible);
     AT(fabs(sec->measure_visible[0] - 1.0) < 1e-12 && fabs(sec->measure_visible[1] - 0.2) < 1e-12);
     AT(_ax2_secondary_label_check(panel, sec, &inv) >= 3);
 
-    // Back across 0: a new diagnostic.
-    AT(_ax2_view_x(panel, -1.0, 1.0) == 0);
+    // Back across 0 on the negative side: a new diagnostic, ticks on [-8, 0).
+    AT(_ax2_view_x(panel, -8.0, 1.0) == 0);
     AT_EXPECTED_LOG_STRICT(suite, LOG_WARN, _ax2_layout_ok(figure));
-    AT(sec->secondary_invalid && !sec->visual->visible);
+    AT(_ax2_partial_check(panel, sec, &inv, 0.0, -8.0, 1.0) == 0);
+    for (uint32_t i = 0; i < sec->tick_count; i++)
+        AT(sec->ticks[i] < 0.0);
 
-    // log10 over nonpositive values.
+    // log10 from 0: ticks on (0, 100].
     DvzFigure* f2 = dvz_figure(scene, AX2_W, AX2_H, 0);
     DvzPanel* p2 = _ax2_axes_panel(f2, NULL);
     AT(p2 != NULL && _ax2_view_x(p2, 0.0, 100.0) == 0);
     DvzAxisConvertDesc lg = _ax2_conv1(DVZ_AXIS_CONVERT_LOG10, 0.0, 0.0);
     DvzAxis* s2 = _ax2_secondary(p2, DVZ_DIM_X, &lg);
-    AT(s2 != NULL);
+    AT(s2 != NULL && dvz_axis_set_label(s2, "secondary") == DVZ_OK);
     AT_EXPECTED_LOG_STRICT(suite, LOG_WARN, _ax2_layout_ok(f2));
-    AT(s2->secondary_invalid && !s2->visual->visible);
+    AT(_ax2_partial_check(p2, s2, &lg, 0.0, 0.0, 100.0) == 0);
     AT(_ax2_view_x(p2, 1.0, 100.0) == 0);
     _ax2_layout(f2);
     AT(!s2->secondary_invalid);
     AT(fabs(s2->measure_visible[0]) < 1e-12 && fabs(s2->measure_visible[1] - 2.0) < 1e-12);
     AT(_ax2_secondary_label_check(p2, s2, &lg) >= 3);
+
+    // log10 over negative values only: no valid piece, a spine without ticks. Like every guide
+    // without ticks, it draws no text, so the axis label is not shown in this case.
+    AT(_ax2_view_x(p2, -5.0, -1.0) == 0);
+    AT_EXPECTED_LOG_STRICT(suite, LOG_WARN, _ax2_layout_ok(f2));
+    AT(s2->secondary_invalid && s2->tick_count == 0 && s2->minor_tick_count == 0);
+    AT(s2->visual != NULL && s2->visual->visible);
+    AT(s2->text_count == 0);
     dvz_scene_destroy(scene);
     return 0;
 }

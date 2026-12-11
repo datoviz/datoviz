@@ -628,7 +628,7 @@ const DvzAxisScaleDesc* _axis_tick_scale(const DvzAxis* axis)
         return _axis_domain_scale(axis);
     const DvzAxisScaleDesc* parent =
         _panel_axis_scale_at(axis->panel, axis->dim, axis->parent_domain);
-    if (parent == NULL || parent->kind != DVZ_AXIS_SCALE_LOG || axis->secondary_invalid)
+    if (parent == NULL || parent->kind != DVZ_AXIS_SCALE_LOG)
         return NULL;
     double min = 0.0, max = 0.0;
     if (!_axis_visible_sorted_interval(axis, &min, &max) || !(min > 0.0))

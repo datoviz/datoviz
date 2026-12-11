@@ -743,6 +743,36 @@ static void _axis_append_minor_grid(
 
 
 /**
+ * Drop major and minor ticks outside one value interval, such as the valid piece of a secondary
+ * axis whose converter is undefined elsewhere in view: margin ticks past the piece would land
+ * next to the singular point.
+ *
+ * @param axis the axis
+ * @param a first interval endpoint
+ * @param b second interval endpoint
+ */
+static void _axis_keep_ticks_within(DvzAxis* axis, double a, double b)
+{
+    ANN(axis);
+    const double lo = fmin(a, b), hi = fmax(a, b);
+    const double tol = 1e-9 * fmax(fabs(hi - lo), 1e-300);
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < axis->tick_count; i++)
+        if (axis->ticks[i] >= lo - tol && axis->ticks[i] <= hi + tol)
+            axis->ticks[n++] = axis->ticks[i];
+    axis->tick_count = n;
+    n = 0;
+    for (uint32_t i = 0; i < axis->minor_tick_count; i++)
+        if (axis->minor_ticks[i] >= lo - tol && axis->minor_ticks[i] <= hi + tol)
+            axis->minor_ticks[n++] = axis->minor_ticks[i];
+    axis->minor_tick_count = n;
+    // The cached tick window no longer matches the arrays.
+    axis->tick_cache_valid = false;
+}
+
+
+
+/**
  * Rebuild the guide path visuals backing one axis.
  *
  * Grid lines, ticks and the spine are two-point subpaths of stroked path visuals, so guides
@@ -814,6 +844,7 @@ void _axis_update_visual(DvzAxis* axis)
     double visible_min = 0.0;
     double visible_max = 0.0;
     bool has_visible_domain = false;
+    bool secondary_no_ticks = false;
     if (axis->role == 0)
     {
         const double* visible_domain =
@@ -823,18 +854,30 @@ void _axis_update_visual(DvzAxis* axis)
         visible_min = visible_domain[0];
         visible_max = visible_domain[1];
     }
-    else
-        has_visible_domain = _axis_visible_domain(axis, &visible_min, &visible_max);
-    if (axis->role == DVZ_AXIS_ROLE_SECONDARY)
+    else if (axis->role == DVZ_AXIS_ROLE_SECONDARY)
     {
         // The converter is undefined on part of the parent's visible range (1/x across 0, log
-        // of a nonpositive value): draw no ticks there, and say so once per transition.
-        if (!has_visible_domain && !axis->secondary_invalid)
+        // of a nonpositive value): ticks cover only the widest valid piece, away from the
+        // singular points, and the spine and axis label stay. Say so once per transition.
+        bool partial = false;
+        const bool any = _axis_secondary_visible_ex(axis, &visible_min, &visible_max, &partial);
+        const bool invalid = partial || !any;
+        if (invalid && !axis->secondary_invalid)
             log_warn(
                 "axis.secondary_invalid_range: the secondary axis converter is undefined on "
-                "part of the visible range; its guide is hidden");
-        axis->secondary_invalid = !has_visible_domain;
+                "part of the visible range; ticks cover only its valid part");
+        axis->secondary_invalid = invalid;
+        // The parent has a range but no valid piece: a spine and axis label without ticks.
+        secondary_no_ticks = !any && partial;
+        has_visible_domain = any || secondary_no_ticks;
+        if (!any)
+        {
+            visible_min = 0.0;
+            visible_max = 1.0;
+        }
     }
+    else
+        has_visible_domain = _axis_visible_domain(axis, &visible_min, &visible_max);
     if (!has_visible_domain)
     {
         _axis_hide_guides(axis);
@@ -845,6 +888,13 @@ void _axis_update_visual(DvzAxis* axis)
     axis->measure_visible[0] = visible_min;
     axis->measure_visible[1] = visible_max;
     _axis_compute_ticks(axis);
+    if (secondary_no_ticks)
+    {
+        axis->tick_count = 0;
+        axis->minor_tick_count = 0;
+    }
+    else if (axis->role == DVZ_AXIS_ROLE_SECONDARY && axis->secondary_invalid)
+        _axis_keep_ticks_within(axis, visible_min, visible_max);
     float plot_min = axis->dim == DVZ_DIM_X ? x0 : y0;
     float plot_max = axis->dim == DVZ_DIM_X ? x1 : y1;
     const float plot[4] = {x0, x1, y0, y1};

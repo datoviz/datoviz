@@ -394,23 +394,174 @@ static const DvzAxis* _axis_secondary_parent(const DvzAxis* axis)
 
 
 
+/* Pixels kept free of secondary ticks on each side of a converter singularity. */
+#define AXIS_SECONDARY_SINGULAR_GAP_PX 12.0
+
+
+
 /**
- * Return the visible range of a secondary axis: the parent's visible range, converted.
+ * Return the parent values where a converter step is singular (1/x at 0) or starts to be
+ * undefined (log10 at 0), mapped back through the steps before it.
+ *
+ * @param desc a valid converter
+ * @param out output parent values
+ * @return the number of finite parent values written (at most the step count)
+ */
+static uint32_t _axis_convert_breakpoints(const DvzAxisConvertDesc* desc, double* out)
+{
+    ANN(desc);
+    ANN(out);
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < desc->step_count; i++)
+    {
+        const DvzAxisConvertKind kind = desc->steps[i].kind;
+        if (kind != DVZ_AXIS_CONVERT_RECIPROCAL && kind != DVZ_AXIS_CONVERT_LOG10)
+            continue;
+        // The step input is 0 there; undo the steps before it.
+        double x = 0.0;
+        for (uint32_t j = i; j > 0; j--)
+            x = _axis_convert_step(&desc->steps[j - 1], x, true);
+        if (isfinite(x))
+            out[n++] = x;
+    }
+    return n;
+}
+
+
+
+/**
+ * Return the parent range a secondary axis ticks: the parent's visible range, or, when the
+ * converter is undefined somewhere in it, the widest piece on which it is defined, kept
+ * AXIS_SECONDARY_SINGULAR_GAP_PX away from each singular point.
+ *
+ * Pieces are measured in the parent's scaled coordinate, where the plot mapping is linear.
  *
  * @param axis the secondary axis
- * @param out_min output converted image of the parent minimum
- * @param out_max output converted image of the parent maximum
- * @return false when the parent has no range or the converter is undefined on part of it
+ * @param out_a output first parent endpoint, ordered like the parent's visible range
+ * @param out_b output second parent endpoint
+ * @param out_partial output whether the range is a strict piece of the visible range
+ * @return whether a valid piece exists
  */
-bool _axis_secondary_visible(const DvzAxis* axis, double* out_min, double* out_max)
+static bool _axis_secondary_parent_range(
+    const DvzAxis* axis, double* out_a, double* out_b, bool* out_partial)
+{
+    ANN(out_a);
+    ANN(out_b);
+    ANN(out_partial);
+    *out_partial = false;
+    const DvzAxis* parent = _axis_secondary_parent(axis);
+    double a = 0.0, b = 0.0, ca = 0.0, cb = 0.0;
+    if (parent == NULL || !_axis_visible_domain(parent, &a, &b))
+        return false;
+    if (_axis_convert_interval(&axis->convert, a, b, &ca, &cb))
+    {
+        *out_a = a;
+        *out_b = b;
+        return true;
+    }
+    *out_partial = true;
+
+    // Scaled endpoints and the pixel size of one scaled unit along the parent dimension.
+    const double fa = _axis_domain_forward(parent, a), fb = _axis_domain_forward(parent, b);
+    float px = 0.0f, py = 0.0f, pw = 0.0f, ph = 0.0f;
+    _scene_panel_plot_pixel_rect(axis->panel, &px, &py, &pw, &ph);
+    const double extent_px = axis->dim == DVZ_DIM_X ? (double)pw : (double)ph;
+    if (!isfinite(fa) || !isfinite(fb) || fa == fb || !(extent_px > 0.0))
+        return false;
+    const double gap = AXIS_SECONDARY_SINGULAR_GAP_PX * fabs(fb - fa) / extent_px;
+    const double lo = fmin(fa, fb), hi = fmax(fa, fb);
+
+    // Cut [lo, hi] at the singular points, in scaled units.
+    double cuts[2 + 4] = {lo};
+    uint32_t cut_count = 1;
+    double breaks[4] = {0};
+    const uint32_t break_count = _axis_convert_breakpoints(&axis->convert, breaks);
+    for (uint32_t i = 0; i < break_count; i++)
+    {
+        const double f = _axis_domain_forward(parent, breaks[i]);
+        if (isfinite(f) && f > lo && f < hi)
+            cuts[cut_count++] = f;
+    }
+    cuts[cut_count++] = hi;
+    // Insertion sort; at most six values.
+    for (uint32_t i = 1; i < cut_count; i++)
+        for (uint32_t j = i; j > 0 && cuts[j - 1] > cuts[j]; j--)
+        {
+            const double t = cuts[j];
+            cuts[j] = cuts[j - 1];
+            cuts[j - 1] = t;
+        }
+
+    // Keep the widest piece on which the converter is defined; ends at a singular point (or at
+    // a visible end where the converter starts to be undefined) move inward by the gap.
+    double best_lo = 0.0, best_hi = 0.0;
+    for (uint32_t i = 0; i + 1 < cut_count; i++)
+    {
+        for (uint32_t trim = 0; trim < 4; trim++)
+        {
+            const double u = cuts[i] + ((trim & 1) || i > 0 ? gap : 0.0);
+            const double v = cuts[i + 1] - ((trim & 2) || i + 2 < cut_count ? gap : 0.0);
+            if (!(v > u) || v - u <= best_hi - best_lo)
+                continue;
+            const double pa = _axis_domain_inverse(parent, u);
+            const double pb = _axis_domain_inverse(parent, v);
+            if (_axis_convert_interval(&axis->convert, pa, pb, &ca, &cb))
+            {
+                best_lo = u;
+                best_hi = v;
+                break;
+            }
+        }
+    }
+    if (!(best_hi > best_lo))
+        return false;
+    // Keep the parent's orientation.
+    const bool flipped = fa > fb;
+    *out_a = _axis_domain_inverse(parent, flipped ? best_hi : best_lo);
+    *out_b = _axis_domain_inverse(parent, flipped ? best_lo : best_hi);
+    return true;
+}
+
+
+
+/**
+ * Return the visible range of a secondary axis: its parent range (see
+ * _axis_secondary_parent_range()), converted.
+ *
+ * @param axis the secondary axis
+ * @param out_min output converted image of the first parent endpoint
+ * @param out_max output converted image of the second parent endpoint
+ * @param out_partial optional output whether the converter is undefined on part of the visible
+ * parent range, so the ticks cover only a piece of it
+ * @return false when the parent has no range or the converter is defined on no piece of it
+ */
+bool _axis_secondary_visible_ex(
+    const DvzAxis* axis, double* out_min, double* out_max, bool* out_partial)
 {
     ANN(out_min);
     ANN(out_max);
-    const DvzAxis* parent = _axis_secondary_parent(axis);
+    bool partial = false;
     double a = 0.0, b = 0.0;
-    if (parent == NULL || !_axis_visible_domain(parent, &a, &b))
-        return false;
-    return _axis_convert_interval(&axis->convert, a, b, out_min, out_max);
+    const bool ok = _axis_secondary_parent_range(axis, &a, &b, &partial) &&
+                    _axis_convert_interval(&axis->convert, a, b, out_min, out_max);
+    if (out_partial != NULL)
+        *out_partial = partial;
+    return ok;
+}
+
+
+
+/**
+ * Return the visible range of a secondary axis: the converted parent range it ticks.
+ *
+ * @param axis the secondary axis
+ * @param out_min output converted image of the first parent endpoint
+ * @param out_max output converted image of the second parent endpoint
+ * @return false when the parent has no range or the converter is defined on no piece of it
+ */
+bool _axis_secondary_visible(const DvzAxis* axis, double* out_min, double* out_max)
+{
+    return _axis_secondary_visible_ex(axis, out_min, out_max, NULL);
 }
 
 
