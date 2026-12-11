@@ -45,6 +45,11 @@ DvzAxisTickPolicy _axis_default_tick_policy(void);
 
 DvzAxisStyle _axis_default_style(void);
 
+void _axis_tick_span(
+    DvzAxisTickDirection direction, float length, float* out_outward, float* out_inward);
+
+float _axis_tick_outward_px(const DvzAxis* axis);
+
 // Axis mark roles grouped by dash onto shared guide path visuals (see _axis_mark_groups()).
 typedef enum
 {

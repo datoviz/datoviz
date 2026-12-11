@@ -867,6 +867,8 @@ struct DvzAxisStyle
     DvzStrokeDash spine_dash;
     DvzStrokeDash major_tick_dash;
     DvzStrokeDash minor_tick_dash;
+    DvzAxisTickDirection major_tick_direction;
+    DvzAxisTickDirection minor_tick_direction;
 };
 typedef struct DvzAxisStyle DvzAxisStyle;
 

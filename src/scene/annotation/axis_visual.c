@@ -419,6 +419,8 @@ _axis_spine_center(const DvzPanelFrameResolved* snapshot, DvzDim dim, float edge
 /**
  * Append one tick mark as a guide line.
  *
+ * The tick starts on the low plot edge and extends outside, inside or across it.
+ *
  * @param axis the axis
  * @param snapshot the panel frame snapshot
  * @param lines the batch
@@ -427,21 +429,28 @@ _axis_spine_center(const DvzPanelFrameResolved* snapshot, DvzDim dim, float edge
  * @param y0 plot bottom
  * @param z visual z coordinate
  * @param length tick length in visual units
+ * @param direction tick direction relative to the plot edge
  * @param color tick color
  * @param width tick width in pixels
  */
 static void _axis_append_tick(
     const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, AxisLines* lines, float p,
-    float x0, float y0, float z, float length, const uint8_t color[4], float width)
+    float x0, float y0, float z, float length, DvzAxisTickDirection direction,
+    const uint8_t color[4], float width)
 {
     ANN(axis);
     ANN(snapshot);
     if (!(length > 0.0f))
         return;
+    float outward = 0.0f;
+    float inward = 0.0f;
+    _axis_tick_span(direction, length, &outward, &inward);
     if (axis->dim == DVZ_DIM_X)
-        _axis_append_line(snapshot, lines, p, y0, p, y0 + length, z, width, color, true);
+        _axis_append_line(
+            snapshot, lines, p, y0 - outward, p, y0 + inward, z, width, color, true);
     else
-        _axis_append_line(snapshot, lines, x0, p, x0 + length, p, z, width, color, true);
+        _axis_append_line(
+            snapshot, lines, x0 - outward, p, x0 + inward, p, z, width, color, true);
 }
 
 
@@ -711,8 +720,8 @@ void _axis_update_visual(DvzAxis* axis)
             float len =
                 _axis_tick_length(axis, &snapshot, axis->style.major_tick_length * user_scale);
             _axis_append_tick(
-                axis, &snapshot, major, p, x0, y0, z, len, axis->style.major_tick_color,
-                axis->style.major_tick_width * user_scale);
+                axis, &snapshot, major, p, x0, y0, z, len, axis->style.major_tick_direction,
+                axis->style.major_tick_color, axis->style.major_tick_width * user_scale);
         }
         // Nonlinear axes draw their computed minor ticks below; linear ones subdivide.
         if (axis->style.show_minor_ticks && i + 1 < axis->tick_count &&
@@ -730,7 +739,8 @@ void _axis_update_visual(DvzAxis* axis)
                 if (mp < plot_min - 0.0001f || mp > plot_max + 0.0001f)
                     continue;
                 _axis_append_tick(
-                    axis, &snapshot, minor, mp, x0, y0, z, len, axis->style.minor_tick_color,
+                    axis, &snapshot, minor, mp, x0, y0, z, len,
+                    axis->style.minor_tick_direction, axis->style.minor_tick_color,
                     axis->style.minor_tick_width * user_scale);
             }
         }
@@ -747,8 +757,8 @@ void _axis_update_visual(DvzAxis* axis)
             if (mp < plot_min - 0.0001f || mp > plot_max + 0.0001f)
                 continue;
             _axis_append_tick(
-                axis, &snapshot, minor, mp, x0, y0, z, len, axis->style.minor_tick_color,
-                axis->style.minor_tick_width * user_scale);
+                axis, &snapshot, minor, mp, x0, y0, z, len, axis->style.minor_tick_direction,
+                axis->style.minor_tick_color, axis->style.minor_tick_width * user_scale);
         }
     }
 

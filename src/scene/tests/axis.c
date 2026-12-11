@@ -268,6 +268,60 @@ static uint32_t _axis_test_inward_minor_tick_line_count(DvzAxis* axis)
 
 
 /**
+ * Measure the tick segments of one color across the low plot edge of one axis.
+ *
+ * Offsets are signed panel pixels from the plot edge, positive inside the plot. Every segment
+ * of the color must span the same offsets.
+ *
+ * @param axis the axis
+ * @param color the tick color
+ * @param out_lo output offset of the outer tick end
+ * @param out_hi output offset of the inner tick end
+ * @return matching segment count, or UINT32_MAX when segments differ
+ */
+static uint32_t
+_axis_test_tick_span_px(DvzAxis* axis, const uint8_t color[4], float* out_lo, float* out_hi)
+{
+    ANN(axis);
+    ANN(axis->visual);
+    ANN(out_lo);
+    ANN(out_hi);
+    DvzPanelFrameResolved snapshot = {0};
+    if (!_scene_panel_frame_snapshot(axis->panel, &snapshot))
+        return 0;
+    DvzVisualDataView positions_view = {0};
+    DvzVisualDataView colors_view = {0};
+    int res = dvz_visual_data(axis->visual, "position", &positions_view);
+    ASSERT(res == 0);
+    res = dvz_visual_data(axis->visual, "color", &colors_view);
+    ASSERT(res == 0);
+    const float* positions = (const float*)positions_view.data;
+    const uint8_t* colors = (const uint8_t*)colors_view.data;
+    bool x_axis = axis->dim == DVZ_DIM_X;
+    uint32_t across = x_axis ? 1u : 0u;
+    float edge = x_axis ? snapshot.plot_view[2] : snapshot.plot_view[0];
+    float half_span = 0.5f * (x_axis ? snapshot.panel_px.height : snapshot.panel_px.width);
+    uint32_t count = 0;
+    for (uint32_t i = 0; i + 1 < colors_view.item_count; i += 2)
+    {
+        if (memcmp(&colors[4 * i], color, 4) != 0)
+            continue;
+        float a = (positions[3 * i + across] - edge) * half_span;
+        float b = (positions[3 * (i + 1) + across] - edge) * half_span;
+        float lo = fminf(a, b);
+        float hi = fmaxf(a, b);
+        if (count > 0 && (fabsf(lo - *out_lo) > 1e-3f || fabsf(hi - *out_hi) > 1e-3f))
+            return UINT32_MAX;
+        *out_lo = lo;
+        *out_hi = hi;
+        count++;
+    }
+    return count;
+}
+
+
+
+/**
  * Return the number of vertical grid lines emitted by one X axis visual.
  *
  * @param axis the X axis
@@ -895,6 +949,172 @@ static int test_axis_minor_ticks(TstContext* suite, const TstCase* item)
 }
 
 
+/**
+ * Return the expected outer and inner tick offsets from the plot edge, positive inside.
+ *
+ * @param direction the tick direction
+ * @param length tick length in pixels
+ * @param out_lo output outer offset
+ * @param out_hi output inner offset
+ */
+static void _axis_test_expected_span(
+    DvzAxisTickDirection direction, float length, float* out_lo, float* out_hi)
+{
+    *out_lo = direction == DVZ_AXIS_TICK_DIRECTION_IN      ? 0.0f :
+              direction == DVZ_AXIS_TICK_DIRECTION_INOUT ? -0.5f * length :
+                                                           -length;
+    *out_hi = *out_lo + length;
+}
+
+
+
+/**
+ * Tick directions place major and minor ticks across the plot edge, on both axes and at user
+ * scale 1 and 2, and move the tick labels past the outward part.
+ *
+ * @param suite the test suite
+ * @param item the test item
+ * @return zero on success
+ */
+static int test_axis_tick_direction(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 800, 600, 0);
+    ANN(figure);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0, 0, 1, 1});
+    ANN(panel);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 0.0, 10.0) == 0);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_Y, 0.0, 10.0) == 0);
+    DvzAxis* axes[2] = {dvz_panel_axis(panel, DVZ_DIM_X), dvz_panel_axis(panel, DVZ_DIM_Y)};
+    ANN(axes[0]);
+    ANN(axes[1]);
+
+    // The approved default is outward for both roles.
+    DvzAxisStyle defaults = dvz_axis_style();
+    AT(defaults.major_tick_direction == DVZ_AXIS_TICK_DIRECTION_OUT);
+    AT(defaults.minor_tick_direction == DVZ_AXIS_TICK_DIRECTION_OUT);
+    AT(axes[0]->style.major_tick_direction == DVZ_AXIS_TICK_DIRECTION_OUT);
+    AT(axes[1]->style.minor_tick_direction == DVZ_AXIS_TICK_DIRECTION_OUT);
+
+    const DvzAxisTickDirection dirs[3] = {
+        DVZ_AXIS_TICK_DIRECTION_OUT, DVZ_AXIS_TICK_DIRECTION_IN, DVZ_AXIS_TICK_DIRECTION_INOUT};
+    const uint8_t major_color[4] = {200, 10, 10, 255};
+    const uint8_t minor_color[4] = {10, 200, 10, 255};
+    for (uint32_t si = 0; si < 2; si++)
+    {
+        float scale = si == 0 ? 1.0f : 2.0f;
+        figure->user_scale = scale;
+        for (uint32_t a = 0; a < 2; a++)
+        {
+            DvzAxis* axis = axes[a];
+            for (uint32_t d = 0; d < 3; d++)
+            {
+                DvzAxisStyle style = dvz_axis_style();
+                memcpy(style.major_tick_color, major_color, 4);
+                memcpy(style.minor_tick_color, minor_color, 4);
+                // The roles are independent: minor ticks use the next direction.
+                style.major_tick_direction = dirs[d];
+                style.minor_tick_direction = dirs[(d + 1) % 3];
+                AT(dvz_axis_set_style(axis, &style) == DVZ_OK);
+                (void)_scene_figure_resolve_layouts(figure);
+                _scene_prepare_axis_visuals(figure);
+
+                float lo = 0.0f, hi = 0.0f, exp_lo = 0.0f, exp_hi = 0.0f;
+                uint32_t n = _axis_test_tick_span_px(axis, major_color, &lo, &hi);
+                AT(n > 0 && n != UINT32_MAX);
+                _axis_test_expected_span(
+                    style.major_tick_direction, style.major_tick_length * scale, &exp_lo,
+                    &exp_hi);
+                AC(lo, exp_lo, 1e-2f);
+                AC(hi, exp_hi, 1e-2f);
+                n = _axis_test_tick_span_px(axis, minor_color, &lo, &hi);
+                AT(n > 0 && n != UINT32_MAX);
+                _axis_test_expected_span(
+                    style.minor_tick_direction, style.minor_tick_length * scale, &exp_lo,
+                    &exp_hi);
+                AC(lo, exp_lo, 1e-2f);
+                AC(hi, exp_hi, 1e-2f);
+
+                // Tick labels sit the tick gap past the outward part of the shown ticks.
+                float major_lo = 0.0f, minor_lo = 0.0f, unused = 0.0f;
+                _axis_test_expected_span(
+                    style.major_tick_direction, style.major_tick_length, &major_lo, &unused);
+                _axis_test_expected_span(
+                    style.minor_tick_direction, style.minor_tick_length, &minor_lo, &unused);
+                float outward = fmaxf(0.0f, fmaxf(-major_lo, -minor_lo));
+                AC(_axis_tick_outward_px(axis), outward, 1e-6f);
+                DvzRect plot = {0};
+                AT(dvz_panel_plot_rect_px(panel, &plot));
+                AT(axis->text_count > 0);
+                float offset = a == 0 ? axis->text_positions[0][1] - (plot.y + plot.height) :
+                                        plot.x - axis->text_positions[0][0];
+                AC(offset, (outward + style.tick_gap_px) * scale, 1e-3f);
+            }
+        }
+    }
+    figure->user_scale = 1.0f;
+
+    // Log minor ticks follow the minor direction; hiding them removes them on log axes too.
+    DvzAxisScaleDesc log_scale = dvz_axis_scale_desc();
+    log_scale.kind = DVZ_AXIS_SCALE_LOG;
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 1.0, 1000.0) == 0);
+    AT(dvz_panel_set_scale(panel, DVZ_DIM_X, &log_scale) == DVZ_OK);
+    DvzAxisStyle style = dvz_axis_style();
+    memcpy(style.major_tick_color, major_color, 4);
+    memcpy(style.minor_tick_color, minor_color, 4);
+    style.major_tick_direction = DVZ_AXIS_TICK_DIRECTION_OUT;
+    style.minor_tick_direction = DVZ_AXIS_TICK_DIRECTION_IN;
+    AT(dvz_axis_set_style(axes[0], &style) == DVZ_OK);
+    (void)_scene_figure_resolve_layouts(figure);
+    _scene_prepare_axis_visuals(figure);
+    AT(axes[0]->minor_tick_count > 0);
+    float lo = 0.0f, hi = 0.0f;
+    uint32_t n = _axis_test_tick_span_px(axes[0], minor_color, &lo, &hi);
+    AT(n > 0 && n != UINT32_MAX);
+    AC(lo, 0.0f, 1e-2f);
+    AC(hi, style.minor_tick_length, 1e-2f);
+    n = _axis_test_tick_span_px(axes[0], major_color, &lo, &hi);
+    AT(n > 0 && n != UINT32_MAX);
+    AC(lo, -style.major_tick_length, 1e-2f);
+    AC(hi, 0.0f, 1e-2f);
+    style.show_minor_ticks = false;
+    AT(dvz_axis_set_style(axes[0], &style) == DVZ_OK);
+    _scene_prepare_axis_visuals(figure);
+    AT(_axis_test_tick_span_px(axes[0], minor_color, &lo, &hi) == 0);
+    AT(_axis_test_tick_span_px(axes[0], major_color, &lo, &hi) > 0);
+
+    // Unknown directions are refused and the previous style is kept.
+    DvzAxisStyle bad = style;
+    bad.major_tick_direction = (DvzAxisTickDirection)7;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_set_style(axes[0], &bad) == DVZ_ERROR);
+    bad = style;
+    bad.minor_tick_direction = (DvzAxisTickDirection)3;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axis_set_style(axes[0], &bad) == DVZ_ERROR);
+    AT(axes[0]->style.minor_tick_direction == DVZ_AXIS_TICK_DIRECTION_IN);
+
+    // A style built before the direction fields gets outward ticks.
+    DvzAxisStyle legacy = style;
+    legacy.struct_size = (uint32_t)offsetof(DvzAxisStyle, major_tick_direction);
+    legacy.spine_width = 3.0f;
+    AT(dvz_axis_set_style(axes[0], &legacy) == DVZ_OK);
+    AT(axes[0]->style.struct_size == DVZ_STRUCT_SIZE(DvzAxisStyle));
+    AC(axes[0]->style.spine_width, 3.0f, 1e-6f);
+    AT(axes[0]->style.major_tick_direction == DVZ_AXIS_TICK_DIRECTION_OUT);
+    AT(axes[0]->style.minor_tick_direction == DVZ_AXIS_TICK_DIRECTION_OUT);
+    // The guide dash era size also gets outward ticks.
+    legacy.struct_size = (uint32_t)offsetof(DvzAxisStyle, grid_dash);
+    AT(dvz_axis_set_style(axes[0], &legacy) == DVZ_OK);
+    AT(axes[0]->style.major_tick_direction == DVZ_AXIS_TICK_DIRECTION_OUT);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
 static int test_axis_spine_draws_after_ticks(TstContext* suite, const TstCase* item)
 {
     (void)suite;
@@ -1217,7 +1437,8 @@ static bool _axis_test_rotated_labels_match(
     if (!dvz_panel_plot_rect_px(panel, &plot) ||
         !dvz_panel_visible_domain(panel, DVZ_DIM_X, &x_min, &x_max))
         return false;
-    float line_y = plot.y + plot.height + axis->style.tick_gap_px;
+    // The tick-label line sits the tick gap past the outward ticks.
+    float line_y = plot.y + plot.height + axis->style.tick_gap_px + _axis_tick_outward_px(axis);
     float max_height = 0.0f;
     if (axis->text_count < count)
         return false;
@@ -2015,8 +2236,10 @@ static int test_axis_text_inset_panel_coordinates(TstContext* suite, const TstCa
     const float expected_y0 = 0.5f * (1.0f - y_visual) * panel_height;
     const float expected_x_tick_y = 0.5f * (1.0f - y_plot_min) * panel_height;
     AC(x_positions[0], expected_x0, 1e-3f);
-    AC(x_positions[1], expected_x_tick_y + tick_gap, 1e-3f);
-    AC(y_positions[0], expected_left_x - tick_gap, 1e-3f);
+    // Default outward ticks push the tick labels out by the major tick length.
+    AT(_axis_tick_outward_px(x_axis) == x_axis->style.major_tick_length);
+    AC(x_positions[1], expected_x_tick_y + tick_gap + _axis_tick_outward_px(x_axis), 1e-3f);
+    AC(y_positions[0], expected_left_x - tick_gap - _axis_tick_outward_px(y_axis), 1e-3f);
     AC(y_positions[1], expected_y0, 1e-3f);
 
     _scene_prepare_text_visuals(figure);
@@ -2026,7 +2249,7 @@ static int test_axis_text_inset_panel_coordinates(TstContext* suite, const TstCa
            _visual_family_state(x_axis->text_visual)->text.glyph_visual, "position", &glyph_position_view) == 0);
     const float* glyph_positions = (const float*)glyph_position_view.data;
     AC(glyph_positions[0], expected_x0, 1e-3f);
-    AC(glyph_positions[1], expected_x_tick_y + tick_gap, 1e-3f);
+    AC(glyph_positions[1], expected_x_tick_y + tick_gap + _axis_tick_outward_px(x_axis), 1e-3f);
 
     DvzVisual* y_glyph = _visual_family_state(y_axis->text_visual)->text.glyph_visual;
     ANN(y_glyph);
@@ -4061,6 +4284,7 @@ int test_scene_axis(TstSuite* suite)
 
     TST_CASE(test_axis_domain_and_ticks);
     TST_CASE(test_axis_minor_ticks);
+    TST_CASE(test_axis_tick_direction);
     TST_CASE(test_axis_spine_draws_after_ticks);
     TST_CASE(test_axis_tick_density_tracks_panel_size);
     TST_CASE(test_axis_text_labels);

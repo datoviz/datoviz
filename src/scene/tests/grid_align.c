@@ -189,6 +189,31 @@ static bool _ga_tick_labels(DvzAxis* axis, bool show)
 
 
 
+/**
+ * Set the tick direction of both roles and the tick-label visibility on one panel's axes.
+ *
+ * @param panel the panel
+ * @param direction the tick direction for major and minor ticks
+ * @param tick_labels whether tick labels are shown
+ * @return whether both styles were accepted
+ */
+static bool _ga_tick_direction(DvzPanel* panel, DvzAxisTickDirection direction, bool tick_labels)
+{
+    bool ok = true;
+    for (uint32_t d = 0; d < 2; d++)
+    {
+        DvzAxis* axis = dvz_panel_axis(panel, d == 0 ? DVZ_DIM_X : DVZ_DIM_Y);
+        DvzAxisStyle style = axis->style;
+        style.major_tick_direction = direction;
+        style.minor_tick_direction = direction;
+        style.show_tick_labels = tick_labels;
+        ok = dvz_axis_set_style(axis, &style) == DVZ_OK && ok;
+    }
+    return ok;
+}
+
+
+
 /*************************************************************************************************/
 /*  CPU tests                                                                                    */
 /*************************************************************************************************/
@@ -400,10 +425,23 @@ static int test_grid_align_zero_gap_shared_edges(TstContext* suite, const TstCas
     AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
     _ga_frame(figure);
     DvzRect rt = _ga_plot(top), rb = _ga_plot(bottom);
-    // The upper panel's x spine sits just outside its plot: the plots are exactly one spine
-    // width apart, with no other inner band.
-    float spine_w = dvz_panel_axis(top, DVZ_DIM_X)->style.spine_width;
+    // Default outward x ticks on the shared edge: the band is the tick length, past the spine.
+    DvzAxis* top_x = dvz_panel_axis(top, DVZ_DIM_X);
+    float spine_w = top_x->style.spine_width;
+    float tick_out = top_x->style.major_tick_length;
     AT(spine_w > 0.0f);
+    AT(tick_out > spine_w);
+    AT(_ga_eq(rb.y - (rt.y + rt.height), tick_out));
+
+    // Inward ticks, as ganged plots use: the upper panel's x spine sits just outside its plot,
+    // so the plots are exactly one spine width apart, with no other inner band.
+    DvzAxisStyle in_style = top_x->style;
+    in_style.major_tick_direction = DVZ_AXIS_TICK_DIRECTION_IN;
+    in_style.minor_tick_direction = DVZ_AXIS_TICK_DIRECTION_IN;
+    AT(dvz_axis_set_style(top_x, &in_style) == DVZ_OK);
+    _ga_frame(figure);
+    rt = _ga_plot(top);
+    rb = _ga_plot(bottom);
     AT(_ga_eq(rb.y - (rt.y + rt.height), spine_w));
     AT(_ga_eq(rt.x, rb.x));
     AT(_ga_eq(rt.width, rb.width));
@@ -450,6 +488,68 @@ static int test_grid_align_zero_gap_shared_edges(TstContext* suite, const TstCas
     AT(_ga_eq(rb.y - (rt.y + rt.height), spine_w + ob.top_px));
 
     dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Outward ticks take real room in the measured band; inward ticks take none. With text, the
+ * band grows by exactly the outward tick length.
+ */
+static int test_grid_align_tick_direction_bands(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const DvzAxisTickDirection dirs[3] = {
+        DVZ_AXIS_TICK_DIRECTION_OUT, DVZ_AXIS_TICK_DIRECTION_IN, DVZ_AXIS_TICK_DIRECTION_INOUT};
+    for (uint32_t text = 0; text < 2; text++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 900, 300, 0);
+        DvzGrid* grid = dvz_figure_grid(figure, 1, 3);
+        AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+        DvzPanel* panels[3] = {0};
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            panels[i] = _ga_panel(grid, 0, i, 0.0, 1.0, text ? "x" : NULL, text ? "y" : NULL);
+            AT(_ga_tick_direction(panels[i], dirs[i], text != 0));
+        }
+        _ga_frame(figure);
+        _ga_frame(figure);
+        DvzPanelReserve band[3] = {0};
+        for (uint32_t i = 0; i < 3; i++)
+            AT(dvz_panel_natural_reserve(panels[i], &band[i], NULL));
+        DvzAxisStyle style = dvz_panel_axis(panels[0], DVZ_DIM_X)->style;
+        float tick = style.major_tick_length;
+        float spine = style.spine_width;
+        AT(tick > 2.0f * spine);
+        log_info(
+            "tick direction bands (text %u): out %.2f/%.2f in %.2f/%.2f inout %.2f/%.2f", text,
+            band[0].bottom_px, band[0].left_px, band[1].bottom_px, band[1].left_px,
+            band[2].bottom_px, band[2].left_px);
+        if (!text)
+        {
+            AT(_ga_eq(band[0].bottom_px, tick));
+            AT(_ga_eq(band[0].left_px, tick));
+            AT(_ga_eq(band[1].bottom_px, spine));
+            AT(_ga_eq(band[1].left_px, spine));
+            AT(_ga_eq(band[2].bottom_px, 0.5f * tick));
+            AT(_ga_eq(band[2].left_px, 0.5f * tick));
+        }
+        else
+        {
+            AT(_ga_eq(band[0].bottom_px - band[1].bottom_px, tick));
+            AT(_ga_eq(band[0].left_px - band[1].left_px, tick));
+            AT(_ga_eq(band[2].bottom_px - band[1].bottom_px, 0.5f * tick));
+            AT(_ga_eq(band[2].left_px - band[1].left_px, 0.5f * tick));
+        }
+        // The aligned row shares the largest band: every plot bottom clears the outward ticks.
+        DvzRect plot = _ga_plot(panels[1]);
+        DvzRect outer = _ga_outer(panels[1]);
+        AT(outer.y + outer.height - (plot.y + plot.height) >= band[0].bottom_px - GA_EPS);
+        dvz_scene_destroy(scene);
+    }
     return 0;
 }
 
@@ -1408,6 +1508,9 @@ static int test_grid_align_gpu_edge_spines(TstContext* suite, const TstCase* ite
         DvzAxisStyle style = axis->style;
         style.show_tick_labels = false;
         style.show_grid = false;
+        // Inward ticks take no band, so the band is the spine alone.
+        style.major_tick_direction = DVZ_AXIS_TICK_DIRECTION_IN;
+        style.minor_tick_direction = DVZ_AXIS_TICK_DIRECTION_IN;
         style.spine_width = 2.0f;
         style.spine_color[0] = 255;
         style.spine_color[1] = 0;
@@ -1452,6 +1555,168 @@ static int test_grid_align_gpu_edge_spines(TstContext* suite, const TstCase* ite
     return 0;
 }
 
+
+#define GA_TICK_W 600
+#define GA_TICK_H 240
+
+/**
+ * Return whether one captured pixel is mostly one primary color.
+ *
+ * @param p the pixel
+ * @param channel 0 red, 1 green, 2 blue
+ * @return whether the channel dominates
+ */
+static bool _ga_primary(const uint8_t* p, uint32_t channel)
+{
+    for (uint32_t c = 0; c < 3; c++)
+    {
+        if (c == channel ? p[c] < 150 : p[c] > 110)
+            return false;
+    }
+    return true;
+}
+
+
+
+/**
+ * Count pixels of one primary color on one row or column segment.
+ *
+ * @param rgba captured pixels
+ * @param horizontal whether to scan a row (true) or a column
+ * @param line row or column index
+ * @param from first index along the scan
+ * @param to end index along the scan
+ * @param channel 0 red, 1 green, 2 blue
+ * @return matching pixel count
+ */
+static uint32_t _ga_count(
+    const uint8_t* rgba, bool horizontal, int line, int from, int to, uint32_t channel)
+{
+    uint32_t count = 0;
+    for (int k = from; k < to; k++)
+    {
+        int x = horizontal ? k : line;
+        int y = horizontal ? line : k;
+        if (x < 0 || y < 0 || x >= GA_TICK_W || y >= GA_TICK_H)
+            continue;
+        if (_ga_primary(_ga_px(rgba, GA_TICK_W, (uint32_t)x, (uint32_t)y), channel))
+            count++;
+    }
+    return count;
+}
+
+
+
+/**
+ * Rendered ticks point out, in or both ways on both axes, and outward ticks are not clipped.
+ */
+static int test_grid_align_gpu_tick_direction(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    static uint8_t rgba[GA_TICK_W * GA_TICK_H * 4];
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, GA_TICK_W, GA_TICK_H, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 3);
+    // No outer margin: the band alone must make room for outward ticks.
+    AT(dvz_grid_set_margins(grid, &(DvzPanelReserve){0}) == DVZ_OK);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    const DvzAxisTickDirection dirs[3] = {
+        DVZ_AXIS_TICK_DIRECTION_OUT, DVZ_AXIS_TICK_DIRECTION_IN, DVZ_AXIS_TICK_DIRECTION_INOUT};
+    DvzPanel* panels[3] = {0};
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        panels[i] = _ga_panel(grid, 0, i, 0.0, 10.0, NULL, NULL);
+        AT(dvz_panel_set_padding(panels[i], &(DvzPanelReserve){0}) == DVZ_OK);
+        for (uint32_t d = 0; d < 2; d++)
+        {
+            DvzAxis* axis = dvz_panel_axis(panels[i], d == 0 ? DVZ_DIM_X : DVZ_DIM_Y);
+            DvzAxisStyle style = axis->style;
+            style.show_tick_labels = false;
+            style.show_grid = false;
+            style.major_tick_direction = dirs[i];
+            style.minor_tick_direction = dirs[i];
+            style.major_tick_length = 10.0f;
+            style.minor_tick_length = 4.0f;
+            style.major_tick_width = 2.0f;
+            style.minor_tick_width = 2.0f;
+            const uint8_t major[4] = {255, 0, 0, 255};
+            const uint8_t minor[4] = {0, 255, 0, 255};
+            const uint8_t spine[4] = {0, 0, 255, 255};
+            memcpy(style.major_tick_color, major, 4);
+            memcpy(style.minor_tick_color, minor, 4);
+            memcpy(style.spine_color, spine, 4);
+            AT(dvz_axis_set_style(axis, &style) == DVZ_OK);
+        }
+    }
+    int rc = _ga_gpu_render(
+        suite, scene, figure, GA_TICK_W, GA_TICK_H, "grid_align_tick_direction.png", rgba);
+    DvzRect plots[3] = {0};
+    for (uint32_t i = 0; i < 3; i++)
+        plots[i] = _ga_plot(panels[i]);
+    dvz_scene_destroy(scene);
+    if (rc == 0)
+        return 0;
+    AT(rc == 1);
+
+    // Outward and in-out ticks need the band: the shared bottom edge leaves 10 px below it.
+    int bottom = (int)floorf(plots[0].y + plots[0].height + 0.5f);
+    AT(GA_TICK_H - bottom >= 10);
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        int x0 = (int)ceilf(plots[i].x) + 3, x1 = (int)floorf(plots[i].x + plots[i].width) - 3;
+        int left = (int)floorf(plots[i].x + 0.5f);
+        int y0 = (int)ceilf(plots[i].y) + 3, y1 = bottom - 3;
+        // Rows below the bottom edge (outside) and above it (inside).
+        uint32_t out2 = _ga_count(rgba, true, bottom + 2, x0, x1, 0);
+        uint32_t out7 = _ga_count(rgba, true, bottom + 7, x0, x1, 0);
+        uint32_t out9 = _ga_count(rgba, true, bottom + 9, x0, x1, 0);
+        uint32_t in2 = _ga_count(rgba, true, bottom - 3, x0, x1, 0);
+        uint32_t in7 = _ga_count(rgba, true, bottom - 8, x0, x1, 0);
+        uint32_t minor_out = _ga_count(rgba, true, bottom + 2, x0, x1, 1);
+        uint32_t minor_out_far = _ga_count(rgba, true, bottom + 6, x0, x1, 1);
+        uint32_t minor_in = _ga_count(rgba, true, bottom - 3, x0, x1, 1);
+        // Columns left of the left edge (outside) and right of it (inside).
+        uint32_t yout7 = _ga_count(rgba, false, left - 8, y0, y1, 0);
+        uint32_t yin7 = _ga_count(rgba, false, left + 7, y0, y1, 0);
+        uint32_t yminor_out = _ga_count(rgba, false, left - 3, y0, y1, 1);
+        uint32_t yminor_in = _ga_count(rgba, false, left + 2, y0, y1, 1);
+        log_info(
+            "tick direction %u: x major out %u/%u/%u in %u/%u minor out %u/%u in %u; "
+            "y major out %u in %u minor out %u in %u",
+            i, out2, out7, out9, in2, in7, minor_out, minor_out_far, minor_in, yout7, yin7,
+            yminor_out, yminor_in);
+        if (dirs[i] == DVZ_AXIS_TICK_DIRECTION_OUT)
+        {
+            AT(out2 > 0 && out7 > 0 && out9 > 0);
+            AT(in2 == 0 && in7 == 0);
+            AT(minor_out > 0 && minor_out_far == 0 && minor_in == 0);
+            AT(yout7 > 0 && yin7 == 0);
+            AT(yminor_out > 0 && yminor_in == 0);
+        }
+        else if (dirs[i] == DVZ_AXIS_TICK_DIRECTION_IN)
+        {
+            AT(out2 == 0 && out7 == 0 && out9 == 0);
+            AT(in2 > 0 && in7 > 0);
+            AT(minor_out == 0 && minor_in > 0);
+            AT(yout7 == 0 && yin7 > 0);
+            AT(yminor_out == 0 && yminor_in > 0);
+        }
+        else
+        {
+            // Five pixels each side: 2 px out and 3 px in are covered, 7 and 8 px are not.
+            AT(out2 > 0 && out7 == 0 && out9 == 0);
+            AT(in2 > 0 && in7 == 0);
+            // Two pixels each side for the 4 px minor ticks.
+            AT(_ga_count(rgba, true, bottom + 1, x0, x1, 1) > 0);
+            AT(_ga_count(rgba, true, bottom - 2, x0, x1, 1) > 0);
+            AT(_ga_count(rgba, true, bottom + 3, x0, x1, 1) == 0);
+            AT(_ga_count(rgba, true, bottom - 4, x0, x1, 1) == 0);
+            AT(yout7 == 0 && yin7 == 0);
+        }
+    }
+    return 0;
+}
+
 #endif
 
 
@@ -1471,6 +1736,7 @@ int test_scene_grid_align(TstSuite* suite)
     TST_CASE(test_grid_align_guide_label_same_frame);
     TST_CASE(test_grid_align_colorbar_band);
     TST_CASE(test_grid_align_zero_gap_shared_edges);
+    TST_CASE(test_grid_align_tick_direction_bands);
     TST_CASE(test_grid_align_explicit_reserves);
     TST_CASE(test_grid_align_plot_aspect);
     TST_CASE(test_grid_align_small_panels);
@@ -1485,10 +1751,13 @@ int test_scene_grid_align(TstSuite* suite)
     desc.isolation = TST_ISOLATION_PROCESS;
     desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
     tst_suite_add_case(suite, desc);
-    const char* gpu_names[2] = {
-        "test_grid_align_gpu_limit_line", "test_grid_align_gpu_edge_spines"};
-    TstFunction gpu_fns[2] = {test_grid_align_gpu_limit_line, test_grid_align_gpu_edge_spines};
-    for (uint32_t i = 0; i < 2; i++)
+    const char* gpu_names[3] = {
+        "test_grid_align_gpu_limit_line", "test_grid_align_gpu_edge_spines",
+        "test_grid_align_gpu_tick_direction"};
+    TstFunction gpu_fns[3] = {
+        test_grid_align_gpu_limit_line, test_grid_align_gpu_edge_spines,
+        test_grid_align_gpu_tick_direction};
+    for (uint32_t i = 0; i < 3; i++)
     {
         desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);
         desc.tags = "scene";

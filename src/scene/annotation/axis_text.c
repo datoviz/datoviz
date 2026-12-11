@@ -308,6 +308,21 @@ static float _axis_text_tick_gap(const DvzAxis* axis)
 }
 
 
+/**
+ * Return the distance from the plot edge to the tick-label line, in scaled pixels.
+ *
+ * Tick labels sit the tick gap past the end of outward ticks, as in Matplotlib.
+ *
+ * @param axis the axis
+ * @return tick-label offset in pixels
+ */
+static float _axis_text_tick_offset(const DvzAxis* axis)
+{
+    ANN(axis);
+    return _axis_text_tick_gap(axis) + _axis_tick_outward_px(axis) * _axis_text_user_scale(axis);
+}
+
+
 static float _axis_text_label_gap(const DvzAxis* axis)
 {
     ANN(axis);
@@ -336,10 +351,10 @@ static float _axis_text_label_offset(const DvzAxis* axis)
 {
     ANN(axis);
     float label_gap = _axis_text_label_gap(axis);
-    // Without tick labels, the axis label follows the (inward) ticks and spine directly.
+    // Without tick labels, the axis label follows the outward ticks and spine directly.
     if (!axis->style.show_tick_labels)
-        return label_gap;
-    float tick_gap = _axis_text_tick_gap(axis);
+        return _axis_tick_outward_px(axis) * _axis_text_user_scale(axis) + label_gap;
+    float tick_gap = _axis_text_tick_offset(axis);
     float tick_size =
         _axis_text_size(axis->style.tick_size_px, AXIS_TEXT_TICK_SIZE) *
         _axis_text_user_scale(axis);
@@ -582,7 +597,7 @@ void _axis_update_text(
         if (axis->dim == DVZ_DIM_X)
         {
             _axis_text_visual_to_pixels(snapshot, tick_positions[i], y0, &px, &py);
-            py += _axis_text_tick_gap(axis);
+            py += _axis_text_tick_offset(axis);
             float label_w = 0.0f;
             float label_h = 0.0f;
             if (rotated && count < DVZ_SCENE_MAX_AXIS_TEXTS &&
@@ -633,7 +648,7 @@ void _axis_update_text(
         else
         {
             _axis_text_visual_to_pixels(snapshot, x0, tick_positions[i], &px, &py);
-            px -= _axis_text_tick_gap(axis);
+            px -= _axis_text_tick_offset(axis);
             if (measure_ok)
             {
                 float w = 0.0f;

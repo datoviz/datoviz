@@ -82,8 +82,7 @@ Recommended internal classification:
 | data point, pixel, marker, mesh, image, volume, path | data/plot | plot |
 | grid lines | plot | plot |
 | axis spines | just outside the plot edge | panel |
-| inward tick marks | plot | plot |
-| outward tick marks | plot | panel |
+| tick marks (outward by default, inward or in-and-out) | across the plot edge | panel |
 | tick labels and axis labels | panel | panel |
 | legends, colorbars, pinned readouts | panel | panel |
 | HUD or external UI overlays | panel or screen | panel or none |
@@ -238,7 +237,7 @@ The scene does not enforce this, but overlapping spans produce undefined visual 
 In an aligned grid:
 
 - Every row and column boundary has one band: the largest space that the panels starting or ending there need. Plots in one row share their top and bottom edges; plots in one column share their left and right edges. A spanning panel takes the bands of its first and last track.
-- Axis bands come from tick labels, axis labels and offset text measured with the drawing font. Attached colorbars measure their tick labels the same way. Title bands use the title's line count and line height, legends keep their estimated reserve, and the manual base reserve is added as is. Inward ticks take no band. A shown spine sits just outside the plot, so the band on that edge is at least the spine width.
+- Axis bands come from tick labels, axis labels and offset text measured with the drawing font. Attached colorbars measure their tick labels the same way. Title bands use the title's line count and line height, legends keep their estimated reserve, and the manual base reserve is added as is. The outward part of the shown ticks (the whole length for outward ticks, half for in-and-out ticks, nothing for inward ticks) is part of the band, and guide text starts past it. A shown spine sits just outside the plot, so the band on that edge is at least the spine width.
 - Weighted tracks share the space left after margins, gutters, fixed tracks and bands, so their plot extents follow their weights. Fixed tracks keep their outer size.
 - Grid margins are the outer padding and gutters the interior spacing. No constant edge reserve is added. With a zero gutter, two plots touch when no spine or guide text sits on their shared edge, and a spine on that edge separates them by exactly its width.
 - Guide text is clipped to its panel. An end tick label that passes a plot end adds its measured overhang to that edge's band, on interior edges too, so visible end labels on a shared edge keep the plots apart by that overhang. Matplotlib lets such labels overlap instead.

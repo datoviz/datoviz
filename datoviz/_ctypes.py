@@ -394,6 +394,17 @@ DVZ_AXIS_SCALE_NONPOSITIVE_CLIP = DvzAxisScaleNonpositive.DVZ_AXIS_SCALE_NONPOSI
 DVZ_AXIS_SCALE_NONPOSITIVE_MASK = DvzAxisScaleNonpositive.DVZ_AXIS_SCALE_NONPOSITIVE_MASK
 
 
+class DvzAxisTickDirection(CtypesEnum):
+    DVZ_AXIS_TICK_DIRECTION_OUT = 0
+    DVZ_AXIS_TICK_DIRECTION_IN = 1
+    DVZ_AXIS_TICK_DIRECTION_INOUT = 2
+
+
+DVZ_AXIS_TICK_DIRECTION_OUT = DvzAxisTickDirection.DVZ_AXIS_TICK_DIRECTION_OUT
+DVZ_AXIS_TICK_DIRECTION_IN = DvzAxisTickDirection.DVZ_AXIS_TICK_DIRECTION_IN
+DVZ_AXIS_TICK_DIRECTION_INOUT = DvzAxisTickDirection.DVZ_AXIS_TICK_DIRECTION_INOUT
+
+
 class DvzAxisTickLabelAnchor(CtypesEnum):
     DVZ_AXIS_TICK_LABEL_ANCHOR_CENTER = 0
     DVZ_AXIS_TICK_LABEL_ANCHOR_LEFT = 1
@@ -5515,6 +5526,8 @@ DvzAxisStyle._fields_ = [
     ('spine_dash', DvzStrokeDash),
     ('major_tick_dash', DvzStrokeDash),
     ('minor_tick_dash', DvzStrokeDash),
+    ('major_tick_direction', ctypes.c_int),
+    ('minor_tick_direction', ctypes.c_int),
 ]
 
 
@@ -9739,6 +9752,11 @@ else:
  * The Y axis does not support rotated tick labels: a nonzero angle or a non-centre anchor on a
  * Y axis is refused. Styles built for the previous ABI (struct_size without the rotation fields)
  * are accepted and get the default unrotated, centred labels.
+ *
+ * `major_tick_direction` and `minor_tick_direction` choose outward (default), inward or
+ * in-and-out tick marks. Tick labels, an axis label without tick labels, and the axis band
+ * move out by the outward part of the shown ticks. Styles built before these fields get
+ * outward ticks; an unknown direction is refused.
  *
  * @param axis the axis
  * @param style axis style, or NULL for defaults
@@ -25680,9 +25698,10 @@ else:
  * Return the measured guide bands of a panel in an aligned grid.
  *
  * The band is the space each edge's guides need, without minimums, alignment or aspect slack:
- * the spine, measured tick labels, axis label and offset text, the title, attached colorbars and
- * legends, and the manual base reserve. The overhang is how far end tick labels extend along an
- * axis past each plot end. Values come from the last emitted frame, in logical pixels.
+ * the spine, outward ticks, measured tick labels, axis label and offset text, the title, attached
+ * colorbars and legends, and the manual base reserve. The overhang is how far end tick labels
+ * extend along an axis past each plot end. Values come from the last emitted frame, in logical
+ * pixels.
  *
  * @param panel the panel
  * @param out_band output band per edge, or NULL

@@ -859,9 +859,10 @@ DVZ_EXPORT bool dvz_panel_get_min_reserve(const DvzPanel* panel, DvzPanelReserve
  * Return the measured guide bands of a panel in an aligned grid.
  *
  * The band is the space each edge's guides need, without minimums, alignment or aspect slack:
- * the spine, measured tick labels, axis label and offset text, the title, attached colorbars and
- * legends, and the manual base reserve. The overhang is how far end tick labels extend along an
- * axis past each plot end. Values come from the last emitted frame, in logical pixels.
+ * the spine, outward ticks, measured tick labels, axis label and offset text, the title, attached
+ * colorbars and legends, and the manual base reserve. The overhang is how far end tick labels
+ * extend along an axis past each plot end. Values come from the last emitted frame, in logical
+ * pixels.
  *
  * @param panel the panel
  * @param out_band output band per edge, or NULL
@@ -1948,6 +1949,11 @@ DVZ_EXPORT DvzResult dvz_axis_clear_ticks(DvzAxis* axis);
  * The Y axis does not support rotated tick labels: a nonzero angle or a non-centre anchor on a
  * Y axis is refused. Styles built for the previous ABI (struct_size without the rotation fields)
  * are accepted and get the default unrotated, centred labels.
+ *
+ * `major_tick_direction` and `minor_tick_direction` choose outward (default), inward or
+ * in-and-out tick marks. Tick labels, an axis label without tick labels, and the axis band
+ * move out by the outward part of the shown ticks. Styles built before these fields get
+ * outward ticks; an unknown direction is refused.
  *
  * @param axis the axis
  * @param style axis style, or NULL for defaults

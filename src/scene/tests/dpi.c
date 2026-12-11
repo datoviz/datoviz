@@ -558,7 +558,11 @@ static int test_scene_dpi_user_scale_axis_text_gap(TstContext* suite, const TstC
         AT(found_label);
     }
 
-    const float expected = style.tick_gap_px + 2.25f * style.tick_size_px + style.label_gap_px;
+    // Default outward ticks push the label out by the major tick length.
+    AT(style.major_tick_direction == DVZ_AXIS_TICK_DIRECTION_OUT);
+    AT(style.major_tick_length >= style.minor_tick_length);
+    const float expected = style.major_tick_length + style.tick_gap_px +
+                           2.25f * style.tick_size_px + style.label_gap_px;
     AC(offsets[0], expected, 1e-4f);
     AC(offsets[1], 2.0f * expected, 1e-4f);
 

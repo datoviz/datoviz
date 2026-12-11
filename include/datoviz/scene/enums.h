@@ -768,6 +768,22 @@ typedef enum
 
 
 /**
+ * Side of the plot edge that axis tick marks extend to.
+ *
+ * Outward ticks start on the plot edge and point away from the plot, like Matplotlib's default.
+ * In-and-out ticks put half their length on each side. Zero is outward so zero-initialised
+ * styles get outward ticks.
+ */
+typedef enum
+{
+    DVZ_AXIS_TICK_DIRECTION_OUT = 0,
+    DVZ_AXIS_TICK_DIRECTION_IN,
+    DVZ_AXIS_TICK_DIRECTION_INOUT,
+} DvzAxisTickDirection;
+
+
+
+/**
  * Per-axis scale of a 2D panel dimension.
  *
  * The scale maps DATA values to scaled values before the affine panel view. Ranges, tick values

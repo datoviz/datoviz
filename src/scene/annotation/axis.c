@@ -105,10 +105,12 @@ static bool _axis_ticks_validate(const DvzAxisTicks* ticks)
 #define AXIS_STYLE_SIZE_V1 ((uint32_t)offsetof(DvzAxisStyle, tick_label_angle))
 // DvzAxisStyle size before the guide dash fields were appended.
 #define AXIS_STYLE_SIZE_V2 ((uint32_t)offsetof(DvzAxisStyle, grid_dash))
+// DvzAxisStyle size before the tick direction fields were appended.
+#define AXIS_STYLE_SIZE_V3 ((uint32_t)offsetof(DvzAxisStyle, major_tick_direction))
 
 
 /**
- * Resolve a caller axis style, accepting the previous ABI size with default rotation fields.
+ * Resolve a caller axis style, accepting previous ABI sizes with defaults for appended fields.
  *
  * @param style caller style, or NULL for defaults
  * @param axis_dim the axis dimension
@@ -128,13 +130,13 @@ static bool _axis_style_resolve(const DvzAxisStyle* style, DvzDim axis_dim, DvzA
         out->struct_size = DVZ_STRUCT_SIZE(DvzAxisStyle);
         return true;
     }
-    // The previous ABI size keeps solid guides.
+    // Previous ABI sizes keep solid guides (V2) and get outward ticks (V2, V3).
     DvzAxisStyle upgraded = {0};
-    if (style->struct_size == AXIS_STYLE_SIZE_V2 &&
+    if ((style->struct_size == AXIS_STYLE_SIZE_V2 || style->struct_size == AXIS_STYLE_SIZE_V3) &&
         !DVZ_STRUCT_UNKNOWN_FLAGS(style, DVZ_AXIS_STYLE_KNOWN_FLAGS))
     {
         upgraded = _axis_default_style();
-        memcpy(&upgraded, style, AXIS_STYLE_SIZE_V2);
+        memcpy(&upgraded, style, style->struct_size);
         upgraded.struct_size = DVZ_STRUCT_SIZE(DvzAxisStyle);
         style = &upgraded;
     }
@@ -158,6 +160,12 @@ static bool _axis_style_resolve(const DvzAxisStyle* style, DvzDim axis_dim, DvzA
         (uint32_t)style->tick_label_anchor > (uint32_t)DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT)
     {
         log_error("invalid axis tick-label angle or anchor");
+        return false;
+    }
+    if ((uint32_t)style->major_tick_direction > (uint32_t)DVZ_AXIS_TICK_DIRECTION_INOUT ||
+        (uint32_t)style->minor_tick_direction > (uint32_t)DVZ_AXIS_TICK_DIRECTION_INOUT)
+    {
+        log_error("invalid axis tick direction");
         return false;
     }
     if (axis_dim != DVZ_DIM_X && (style->tick_label_angle != 0.0f ||
@@ -242,7 +250,75 @@ DvzAxisStyle _axis_default_style(void)
         .spine_dash = dvz_stroke_dash(),
         .major_tick_dash = dvz_stroke_dash(),
         .minor_tick_dash = dvz_stroke_dash(),
+        .major_tick_direction = DVZ_AXIS_TICK_DIRECTION_OUT,
+        .minor_tick_direction = DVZ_AXIS_TICK_DIRECTION_OUT,
     };
+}
+
+
+
+/**
+ * Split one tick length into its parts outside and inside the plot edge.
+ *
+ * @param direction the tick direction
+ * @param length tick length
+ * @param out_outward output length outside the plot edge
+ * @param out_inward output length inside the plot edge
+ */
+void _axis_tick_span(
+    DvzAxisTickDirection direction, float length, float* out_outward, float* out_inward)
+{
+    ANN(out_outward);
+    ANN(out_inward);
+    if (!(length > 0.0f) || !isfinite(length))
+        length = 0.0f;
+    switch (direction)
+    {
+    case DVZ_AXIS_TICK_DIRECTION_IN:
+        *out_outward = 0.0f;
+        *out_inward = length;
+        break;
+    case DVZ_AXIS_TICK_DIRECTION_INOUT:
+        *out_outward = 0.5f * length;
+        *out_inward = 0.5f * length;
+        break;
+    case DVZ_AXIS_TICK_DIRECTION_OUT:
+    default:
+        *out_outward = length;
+        *out_inward = 0.0f;
+        break;
+    }
+}
+
+
+
+/**
+ * Return how far the shown tick marks of one axis extend outside the plot edge.
+ *
+ * Text and layout bands start after this extent, in unscaled logical pixels.
+ *
+ * @param axis the axis
+ * @return outward tick extent in logical pixels
+ */
+float _axis_tick_outward_px(const DvzAxis* axis)
+{
+    ANN(axis);
+    float extent = 0.0f;
+    float outward = 0.0f;
+    float inward = 0.0f;
+    if (axis->style.show_major_ticks)
+    {
+        _axis_tick_span(
+            axis->style.major_tick_direction, axis->style.major_tick_length, &outward, &inward);
+        extent = fmaxf(extent, outward);
+    }
+    if (axis->style.show_minor_ticks)
+    {
+        _axis_tick_span(
+            axis->style.minor_tick_direction, axis->style.minor_tick_length, &outward, &inward);
+        extent = fmaxf(extent, outward);
+    }
+    return extent;
 }
 
 
