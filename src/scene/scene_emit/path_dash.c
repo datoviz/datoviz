@@ -15,7 +15,8 @@
  *
  * The non-picking draws of the attachment are grouped by view: the MVP the common set will hold
  * and the physical viewport size. Each distinct view k gets four buffers keyed
- * `v<visual>_dash_<role>_p<panel>_w<k>`:
+ * `v<visual>_dash_<role>_p<panel>_a<attach serial>_w<k>`, so two attachments of one visual in one
+ * panel never share buffers:
  *   - params: matrices, viewport size, physical dash period, segment and tile counts;
  *   - scratch: per segment, the tile-local exclusive arc and run flags (pass 1);
  *   - blocks: per tile, the aggregate arc and run flag (pass 1), then the carry-in (pass 2);
@@ -185,6 +186,8 @@ static uint64_t _dash_emitter_stamp(DvzFramePlanEmitter* emitter, const char* ke
  * @param visual the path visual
  * @param visual_index the scene visual index
  * @param panel_id the panel id
+ * @param attach_serial the attachment serial: two attachments of one visual in one panel have
+ *     their own views, so they never share dash buffers
  * @param view the view slot
  * @param role the buffer role
  * @param out the output key
@@ -192,12 +195,12 @@ static uint64_t _dash_emitter_stamp(DvzFramePlanEmitter* emitter, const char* ke
  */
 static bool _dash_key(
     const DvzFigure* figure, const DvzVisual* visual, uint32_t visual_index, uint64_t panel_id,
-    uint32_t view, DashRole role, char out[DVZ_SCENE_LABEL_SIZE])
+    uint64_t attach_serial, uint32_t view, DashRole role, char out[DVZ_SCENE_LABEL_SIZE])
 {
-    char name[64];
+    char name[96];
     return dvz_snprintf(
-               name, sizeof(name), "dash_%s_p%" PRIu64 "_w%u", DASH_ROLE_NAMES[role], panel_id,
-               view) > 0 &&
+               name, sizeof(name), "dash_%s_p%" PRIu64 "_a%" PRIu64 "_w%u", DASH_ROLE_NAMES[role],
+               panel_id, attach_serial, view) > 0 &&
            _scene_visual_attr_resource_key(
                figure, visual, visual_index, name, out, DVZ_SCENE_LABEL_SIZE);
 }
@@ -584,7 +587,9 @@ bool _scene_path_dash_plan_attach(
     {
         char keys[DASH_ROLE_COUNT][DVZ_SCENE_LABEL_SIZE] = {{0}};
         for (uint32_t r = 0; r < DASH_ROLE_COUNT; r++)
-            if (!_dash_key(figure, visual, visual_index, panel->id, k, (DashRole)r, keys[r]))
+            if (!_dash_key(
+                    figure, visual, visual_index, panel->id, attach_serial, k, (DashRole)r,
+                    keys[r]))
                 return false;
 
         // All draws of one view share one stroke bundle: take its buffer keys from the first.
@@ -631,16 +636,45 @@ bool _scene_path_dash_plan_attach(
 
 
 /**
- * Parse a dash resource key `v<visual>_dash_<role>_p<panel>_w<view>`.
+ * Parse an unsigned decimal number.
+ *
+ * @param c input/output cursor, left after the digits
+ * @param out output value
+ * @return whether at least one digit was read without overflow
+ */
+static bool _dash_parse_u64(const char** c, uint64_t* out)
+{
+    const char* p = *c;
+    if (*p < '0' || *p > '9')
+        return false;
+    uint64_t value = 0;
+    while (*p >= '0' && *p <= '9')
+    {
+        uint64_t digit = (uint64_t)(*p++ - '0');
+        if (value > (UINT64_MAX - digit) / 10)
+            return false;
+        value = 10 * value + digit;
+    }
+    *c = p;
+    *out = value;
+    return true;
+}
+
+
+
+/**
+ * Parse a dash resource key `v<visual>_dash_<role>_p<panel>_a<attach serial>_w<view>`.
  *
  * @param key the emitter resource key
  * @param out_visual output scene visual index
  * @param out_panel output panel id
+ * @param out_attach output attachment serial
  * @param out_view output view slot
  * @return whether the key is a dash key
  */
-static bool
-_dash_parse_key(const char* key, uint32_t* out_visual, uint64_t* out_panel, uint32_t* out_view)
+static bool _dash_parse_key(
+    const char* key, uint32_t* out_visual, uint64_t* out_panel, uint64_t* out_attach,
+    uint32_t* out_view)
 {
     const char* c = key;
     if (c == NULL || *c++ != 'v' || *c < '0' || *c > '9')
@@ -663,31 +697,21 @@ _dash_parse_key(const char* key, uint32_t* out_visual, uint64_t* out_panel, uint
         if (strncmp(c, DASH_ROLE_NAMES[r], len) != 0)
             continue;
         const char* rest = c + len;
-        if (rest[0] != '_' || rest[1] != 'p' || rest[2] < '0' || rest[2] > '9')
+        uint64_t panel = 0, attach = 0, view = 0;
+        if (rest[0] != '_' || rest[1] != 'p')
             continue;
         rest += 2;
-        uint64_t panel = 0;
-        while (*rest >= '0' && *rest <= '9')
-        {
-            uint64_t digit = (uint64_t)(*rest++ - '0');
-            if (panel > (UINT64_MAX - digit) / 10)
-                return false;
-            panel = 10 * panel + digit;
-        }
-        if (rest[0] != '_' || rest[1] != 'w' || rest[2] < '0' || rest[2] > '9')
+        if (!_dash_parse_u64(&rest, &panel) || rest[0] != '_' || rest[1] != 'a')
             continue;
         rest += 2;
-        uint64_t view = 0;
-        while (*rest >= '0' && *rest <= '9')
-        {
-            view = 10 * view + (uint64_t)(*rest++ - '0');
-            if (view >= DVZ_PATH_DASH_MAX_VIEWS)
-                return false;
-        }
-        if (*rest != '\0')
+        if (!_dash_parse_u64(&rest, &attach) || rest[0] != '_' || rest[1] != 'w')
+            continue;
+        rest += 2;
+        if (!_dash_parse_u64(&rest, &view) || view >= DVZ_PATH_DASH_MAX_VIEWS || *rest != '\0')
             continue;
         *out_visual = (uint32_t)visual;
         *out_panel = panel;
+        *out_attach = attach;
         *out_view = (uint32_t)view;
         return true;
     }
@@ -699,18 +723,21 @@ _dash_parse_key(const char* key, uint32_t* out_visual, uint64_t* out_panel, uint
 /**
  * Return whether one per-view dash buffer still backs a dashed draw.
  *
- * The visual must be a visible dashed path still attached to the panel. In the emitted figure,
- * the attachment must have planned at least `view + 1` dash views in this attempt; another
- * figure's attachment keeps its buffers while the path stays dashed, as its own emissions
- * decide its views.
+ * The visual must be a visible dashed path whose attachment with the key's serial is still in
+ * the panel. In the emitted figure, that attachment must have planned at least `view + 1` dash
+ * views in this attempt; another figure's attachment keeps its buffers while the path stays
+ * dashed, as its own emissions decide its views.
  *
  * @param figure the figure being emitted
  * @param visual_index the scene visual index
  * @param panel_id the panel id of the key
+ * @param attach_serial the attachment serial of the key
  * @param view the view slot of the key
  * @return whether the buffer is live
  */
-static bool _dash_attach_live(DvzFigure* figure, uint32_t visual_index, uint64_t panel_id, uint32_t view)
+static bool _dash_attach_live(
+    DvzFigure* figure, uint32_t visual_index, uint64_t panel_id, uint64_t attach_serial,
+    uint32_t view)
 {
     DvzScene* scene = figure->scene;
     if (visual_index >= scene->visual_count)
@@ -735,7 +762,7 @@ static bool _dash_attach_live(DvzFigure* figure, uint32_t visual_index, uint64_t
             for (uint32_t ai = 0; ai < panel->visual_count; ai++)
             {
                 const DvzPanelAttach* attach = &panel->visuals[ai];
-                if (attach->visual != visual)
+                if (attach->visual != visual || attach->attach_serial != attach_serial)
                     continue;
                 const DvzPathLineAttachStatus* entry =
                     _path_line_status_find(line, attach->attach_serial);
@@ -782,10 +809,11 @@ bool _scene_path_dash_sweep(DvzFigure* figure, DvzFramePlan* plan, bool* out_mor
         const char* key = resources->resources[i].key;
         uint32_t visual_index = 0;
         uint64_t panel_id = 0;
+        uint64_t attach_serial = 0;
         uint32_t view = 0;
-        if (!_dash_parse_key(key, &visual_index, &panel_id, &view))
+        if (!_dash_parse_key(key, &visual_index, &panel_id, &attach_serial, &view))
             continue;
-        if (_dash_attach_live(figure, visual_index, panel_id, view))
+        if (_dash_attach_live(figure, visual_index, panel_id, attach_serial, view))
             continue;
         if (plan->retirement_count >= DVZ_FRAME_PLAN_MAX_RETIREMENTS)
         {
