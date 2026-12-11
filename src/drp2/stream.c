@@ -1905,8 +1905,21 @@ bool dvz_drp2_stream_begin_render_pass_desc(
     command->u.begin_render_pass.encoder_id = desc->encoder_id;
     command->u.begin_render_pass.texture_id = desc->color_attachments[0].texture_id;
     command->u.begin_render_pass.color_attachment_count = desc->color_attachment_count;
+    // Copy field by field: the zeroed command keeps struct padding deterministic on the wire.
     for (uint32_t i = 0; i < desc->color_attachment_count; i++)
-        command->u.begin_render_pass.color_attachments[i] = desc->color_attachments[i];
+    {
+        const DvzDrp2ColorAttachment* src = &desc->color_attachments[i];
+        DvzDrp2ColorAttachment* dst = &command->u.begin_render_pass.color_attachments[i];
+        dst->texture_id = src->texture_id;
+        dst->resolve_texture_id = src->resolve_texture_id;
+        dst->resolve_mode = src->resolve_mode;
+        dst->clear = src->clear;
+        dst->load_op = src->load_op;
+        dst->store_op = src->store_op;
+        dst->access = src->access;
+        for (uint32_t c = 0; c < 4; c++)
+            dst->clear_color[c] = src->clear_color[c];
+    }
     command->u.begin_render_pass.has_depth_attachment = desc->has_depth_attachment;
     command->u.begin_render_pass.depth_texture_id = desc->depth_texture_id;
     command->u.begin_render_pass.depth_load_op = desc->depth_load_op;

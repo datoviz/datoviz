@@ -120,6 +120,7 @@ int test_drp2(TstSuite* suite)
     TST_CASE(test_drp2_write_buffer_bytes_json_encodes_data_raw);
     TST_CASE(test_drp2_stream_json_payload_refs);
     TST_CASE(test_drp2_packet_roundtrip_payload_arena);
+    TST_CASE(test_drp2_packet_poisoned_padding_deterministic);
     TST_CASE(test_drp2_packet_roundtrip_frame_metadata);
     TST_CASE(test_drp2_packet_rejects_base64_payloads);
     TST_CASE(test_drp2_packet_phase_split_roundtrip);

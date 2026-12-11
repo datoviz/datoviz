@@ -51,6 +51,7 @@ int test_drp2_write_buffer_bytes_json_encodes_data_raw(TstContext* suite, const 
 int test_drp2_stream_json_payload_refs(TstContext* suite, const TstCase* item);
 
 int test_drp2_packet_roundtrip_payload_arena(TstContext* suite, const TstCase* item);
+int test_drp2_packet_poisoned_padding_deterministic(TstContext* suite, const TstCase* item);
 
 int test_drp2_packet_roundtrip_frame_metadata(TstContext* suite, const TstCase* item);
 

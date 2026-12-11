@@ -199,3 +199,45 @@ def test_reencode_rejects_mutated_packets():
 def test_schema_digest_matches_native():
     assert sc.native_schema_digest() == sc._meta.SCHEMA_DIGEST
     assert sc.native_groups() == sum(1 << b for b in sc._meta.GROUPS.values())
+
+
+def test_same_packet_emits_identical_drp2_bytes_across_scenes():
+    """One build packet applied to several fresh scenes in one process emits identical DRP2 bytes.
+
+    Struct padding copied from caller stacks used to leak into CreateBindGroup records, so the
+    second scene in a process differed from the first (GPU-free: emission only).
+    """
+    import sys
+
+    sys.path.insert(0, str(ROOT_DIR / 'tools'))
+    from scene_calls_native import emit, figure_id, logical_size
+
+    with sc.Recorder() as rec:
+        scene = rec.dvz_scene()
+        figure = rec.dvz_figure(scene, 160, 120, 0)
+        desc = rec.dvz_panel_desc()
+        desc.width = 1.0
+        desc.height = 1.0
+        panel = rec.dvz_panel(figure, ctypes.byref(desc))
+        rec.dvz_panel_set_domain(panel, raw.DVZ_DIM_X, 0.0, 10.0)
+        rec.dvz_panel_set_domain(panel, raw.DVZ_DIM_Y, 0.0, 10.0)
+        for dim in (raw.DVZ_DIM_X, raw.DVZ_DIM_Y):
+            rec.dvz_axis_set_label(rec.dvz_panel_axis(panel, dim), b'axis')
+        points = rec.dvz_point(scene, 0)
+        xs = np.array([1, 4, 9], dtype=np.float32)
+        rec.dvz_visual_set_data(points, 'position', np.c_[xs, xs, np.zeros(3, np.float32)])
+        rec.dvz_visual_set_data(points, 'color', np.tile(np.uint8([0, 255, 0, 255]), (3, 1)))
+        rec.dvz_visual_set_data(points, 'diameter_px', np.full(3, 7.0, np.float32))
+        rec.dvz_panel_add_visual(panel, points, None)
+    packet, arena = rec.build_packet()
+    outputs = []
+    for _ in range(3):
+        scene = raw.dvz_scene()
+        with sc.NativeSession(scene) as session:
+            session.apply(packet, arena)
+            figure = ctypes.cast(session.figure(figure_id(packet)), ctypes.POINTER(raw.DvzFigure))
+            outputs.append(emit(figure, logical_size(packet)))
+        raw.dvz_scene_destroy(scene)
+    assert outputs[0]['setup'][0]
+    assert outputs[1] == outputs[0]
+    assert outputs[2] == outputs[0]

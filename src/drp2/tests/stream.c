@@ -1123,3 +1123,111 @@ int test_drp2_wboit_accumulation_resolve_stream(TstContext* suite, const TstCase
     dvz_drp2_stream_destroy(stream);
     return 0;
 }
+
+
+
+/**
+ * Build a stream whose bind-group and render-pass inputs carry poisoned struct padding.
+ *
+ * @param poison byte written over the input structs before their fields are assigned
+ * @return the command stream
+ */
+static DvzDrp2CommandStream* _poisoned_padding_stream(uint8_t poison)
+{
+    DvzDrp2CommandStream* stream = dvz_drp2_stream();
+    ANN(stream);
+
+    DvzDrp2BindGroupLayoutEntry layout[2];
+    memset(layout, poison, sizeof(layout));
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        layout[i].binding = i;
+        layout[i].binding_type = DVZ_DRP2_BINDING_TYPE_UNIFORM_BUFFER;
+        layout[i].visibility = DVZ_DRP2_SHADER_STAGE_VERTEX;
+        layout[i].access = DVZ_DRP2_BINDING_ACCESS_READ;
+        layout[i].has_dynamic_offset = false;
+    }
+    dvz_drp2_stream_create_bind_group_layout_entries(stream, 3, 2, layout);
+
+    DvzDrp2BindGroupEntry entries[2];
+    memset(entries, poison, sizeof(entries));
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        entries[i].binding = i;
+        entries[i].binding_type = DVZ_DRP2_BINDING_TYPE_UNIFORM_BUFFER;
+        entries[i].resource_kind = DVZ_DRP2_BINDING_RESOURCE_BUFFER;
+        entries[i].resource_id = 1 + i;
+        entries[i].offset = 0;
+        entries[i].size = 16;
+    }
+    dvz_drp2_stream_create_bind_group_entries(stream, 4, 3, 2, entries);
+
+    DvzDrp2RenderPassDesc desc = dvz_drp2_render_pass_desc();
+    desc.id = 11;
+    desc.encoder_id = 10;
+    desc.render_area_px[2] = 64;
+    desc.render_area_px[3] = 64;
+    desc.viewport_px[2] = 64.0f;
+    desc.viewport_px[3] = 64.0f;
+    desc.scissor_px[2] = 64.0f;
+    desc.scissor_px[3] = 64.0f;
+    memset(desc.color_attachments, poison, sizeof(desc.color_attachments));
+    desc.color_attachment_count = 1;
+    desc.color_attachments[0].texture_id = 9;
+    desc.color_attachments[0].resolve_texture_id = 0;
+    desc.color_attachments[0].resolve_mode = 0;
+    desc.color_attachments[0].clear = true;
+    desc.color_attachments[0].load_op = DVZ_DRP2_ATTACHMENT_LOAD_CLEAR;
+    desc.color_attachments[0].store_op = DVZ_DRP2_ATTACHMENT_STORE_STORE;
+    desc.color_attachments[0].access = DVZ_DRP2_ATTACHMENT_ACCESS_WRITE;
+    for (uint32_t c = 0; c < 4; c++)
+        desc.color_attachments[0].clear_color[c] = 0.25f * (float)c;
+    dvz_drp2_stream_begin_render_pass_desc(stream, &desc);
+    return stream;
+}
+
+
+
+/**
+ * Check that poisoned input padding never reaches encoded packet bytes.
+ *
+ * @param suite the test suite
+ * @param item the test item
+ * @return 0 on success
+ */
+int test_drp2_packet_poisoned_padding_deterministic(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+
+    void* reference = NULL;
+    uint64_t reference_size = 0;
+    const uint8_t poisons[] = {0x00, 0xAB, 0xFF};
+    for (uint32_t p = 0; p < sizeof(poisons); p++)
+    {
+        DvzDrp2CommandStream* stream = _poisoned_padding_stream(poisons[p]);
+        AT(dvz_drp2_stream_count(stream) == 3);
+        void* packet = NULL;
+        uint64_t packet_size = 0;
+        void* arena = NULL;
+        uint64_t arena_size = 0;
+        AT(dvz_drp2_packet_encode_stream(
+            stream, DVZ_DRP2_PACKET_SETUP, 1, 0, &packet, &packet_size, &arena, &arena_size));
+        ANN(packet);
+        if (reference == NULL)
+        {
+            reference = packet;
+            reference_size = packet_size;
+        }
+        else
+        {
+            AT(packet_size == reference_size);
+            AT(memcmp(packet, reference, (size_t)packet_size) == 0);
+            dvz_drp2_packet_destroy(packet);
+        }
+        dvz_drp2_packet_destroy(arena);
+        dvz_drp2_stream_destroy(stream);
+    }
+    dvz_drp2_packet_destroy(reference);
+    return 0;
+}
