@@ -44,8 +44,11 @@
 #define DVZ_PANEL_AXES_2D_DESC_KNOWN_FLAGS 0u
 
 
-// DvzAxisTickPolicy size before log_numticks was appended.
+// DvzAxisTickPolicy size before log_numticks, then before the minor locator, was appended.
 #define AXIS_TICK_POLICY_SIZE_V1 ((uint32_t)offsetof(DvzAxisTickPolicy, log_numticks))
+#define AXIS_TICK_POLICY_SIZE_V2 ((uint32_t)offsetof(DvzAxisTickPolicy, minor_locator))
+// Largest explicit AutoMinorLocator division count.
+#define AXIS_MINOR_NDIVS_MAX 100u
 
 
 /**
@@ -61,18 +64,40 @@ static bool _axis_tick_policy_resolve(const DvzAxisTickPolicy* policy, DvzAxisTi
     *out = _axis_default_tick_policy();
     if (policy == NULL)
         return true;
-    if (policy->struct_size == AXIS_TICK_POLICY_SIZE_V1 &&
+    if ((policy->struct_size == AXIS_TICK_POLICY_SIZE_V1 ||
+         policy->struct_size == AXIS_TICK_POLICY_SIZE_V2) &&
         !DVZ_STRUCT_UNKNOWN_FLAGS(policy, DVZ_AXIS_TICK_POLICY_KNOWN_FLAGS))
     {
-        memcpy(out, policy, AXIS_TICK_POLICY_SIZE_V1);
+        // Older callers keep the defaults of the fields appended after their size.
+        memcpy(out, policy, policy->struct_size);
         out->struct_size = DVZ_STRUCT_SIZE(DvzAxisTickPolicy);
-        out->log_numticks = 0;
         return true;
     }
     if (!DVZ_STRUCT_VALID(policy, DvzAxisTickPolicy, DVZ_AXIS_TICK_POLICY_KNOWN_FLAGS))
     {
         log_error("invalid axis tick policy ABI");
         return false;
+    }
+    if (policy->minor_locator != DVZ_AXIS_MINOR_LOCATOR_SUBDIVIDE &&
+        policy->minor_locator != DVZ_AXIS_MINOR_LOCATOR_AUTO)
+    {
+        log_error("invalid axis minor locator %d", (int)policy->minor_locator);
+        return false;
+    }
+    if (policy->minor_ndivs > AXIS_MINOR_NDIVS_MAX ||
+        policy->minor_sub_count > DVZ_AXIS_MAX_MINOR_SUBS)
+    {
+        log_error("axis minor_ndivs must be <= %u and minor_sub_count <= %u",
+                  AXIS_MINOR_NDIVS_MAX, DVZ_AXIS_MAX_MINOR_SUBS);
+        return false;
+    }
+    for (uint32_t i = 0; i < policy->minor_sub_count; i++)
+    {
+        if (!isfinite(policy->minor_subs[i]) || !(policy->minor_subs[i] > 0.0))
+        {
+            log_error("axis minor_subs must be finite positive values");
+            return false;
+        }
     }
     *out = *policy;
     return true;
@@ -797,6 +822,48 @@ DvzResult dvz_axis_clear_ticks(DvzAxis* axis)
         axis->explicit_tick_labels[i][0] = '\0';
     }
     axis->tick_lstep = 0.0;
+    _axis_mark_dirty(axis);
+    return DVZ_OK;
+}
+
+
+
+/**
+ * Set fixed minor tick positions for one panel-owned axis.
+ *
+ * @param axis the axis
+ * @param ticks fixed minor tick descriptor, or NULL to clear
+ * @return whether the minor ticks were stored
+ */
+DvzResult dvz_axis_set_minor_ticks(DvzAxis* axis, const DvzAxisTicks* ticks)
+{
+    if (axis == NULL)
+        return DVZ_ERROR;
+    if (ticks != NULL)
+    {
+        if (!DVZ_STRUCT_VALID(ticks, DvzAxisTicks, DVZ_AXIS_TICKS_KNOWN_FLAGS))
+        {
+            log_error("invalid DvzAxisTicks ABI prologue");
+            return DVZ_ERROR;
+        }
+        if (ticks->count > DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS ||
+            (ticks->count > 0 && ticks->values == NULL) || ticks->labels != NULL)
+        {
+            log_error("minor ticks take at most %u values and no labels",
+                      DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS);
+            return DVZ_ERROR;
+        }
+        for (uint32_t i = 0; i < ticks->count; i++)
+        {
+            if (!isfinite(ticks->values[i]))
+                return DVZ_ERROR;
+        }
+    }
+    uint32_t count = ticks != NULL ? ticks->count : 0;
+    axis->explicit_minor_enabled = count > 0;
+    axis->explicit_minor_count = count;
+    for (uint32_t i = 0; i < DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS; i++)
+        axis->explicit_minor_ticks[i] = i < count ? ticks->values[i] : 0.0;
     _axis_mark_dirty(axis);
     return DVZ_OK;
 }

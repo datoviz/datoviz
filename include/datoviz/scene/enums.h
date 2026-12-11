@@ -784,6 +784,23 @@ typedef enum
 
 
 /**
+ * Minor tick locator of an axis.
+ *
+ * `SUBDIVIDE` splits each interval between consecutive major ticks into `minor_per_interval + 1`
+ * equal parts on linear axes; log axes keep their `LogLocator(subs='auto')` minors and symlog
+ * axes draw none. `AUTO` follows Matplotlib's minor locator for the axis scale and recomputes it
+ * from the visible range in every frame: `AutoMinorLocator` on linear axes, including minors
+ * between the view edges and the outer majors, and `SymmetricalLogLocator(subs)` on symlog axes.
+ */
+typedef enum
+{
+    DVZ_AXIS_MINOR_LOCATOR_SUBDIVIDE = 0,
+    DVZ_AXIS_MINOR_LOCATOR_AUTO,
+} DvzAxisMinorLocator;
+
+
+
+/**
  * Per-axis scale of a 2D panel dimension.
  *
  * The scale maps DATA values to scaled values before the affine panel view. Ranges, tick values

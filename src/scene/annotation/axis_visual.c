@@ -723,9 +723,9 @@ void _axis_update_visual(DvzAxis* axis)
                 axis, &snapshot, major, p, x0, y0, z, len, axis->style.major_tick_direction,
                 axis->style.major_tick_color, axis->style.major_tick_width * user_scale);
         }
-        // Nonlinear axes draw their computed minor ticks below; linear ones subdivide.
+        // Resolved minor ticks are drawn below; otherwise linear axes subdivide.
         if (axis->style.show_minor_ticks && i + 1 < axis->tick_count &&
-            _panel_axis_scale(axis->panel, axis->dim) == NULL)
+            !axis->minor_ticks_resolved && _panel_axis_scale(axis->panel, axis->dim) == NULL)
         {
             uint32_t minor_count = _axis_minor_count(axis);
             float len =
@@ -745,7 +745,7 @@ void _axis_update_visual(DvzAxis* axis)
             }
         }
     }
-    if (axis->style.show_minor_ticks && _panel_axis_scale(axis->panel, axis->dim) != NULL)
+    if (axis->style.show_minor_ticks && axis->minor_ticks_resolved)
     {
         float len =
             _axis_tick_length(axis, &snapshot, axis->style.minor_tick_length * user_scale);

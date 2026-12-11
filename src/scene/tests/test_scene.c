@@ -34,6 +34,7 @@ int test_scene(TstSuite* suite)
     test_scene_frame_demand(suite);
     test_scene_axis(suite);
     test_scene_axis_scale(suite);
+    test_scene_axis_minor(suite);
     test_scene_fly(suite);
     test_scene_turntable(suite);
     test_scene_frame_plan(suite);

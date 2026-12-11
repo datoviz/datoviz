@@ -465,12 +465,15 @@ static int test_axis_scale_log_labels(TstContext* suite, const TstCase* item)
     const char* b2_labels[5] = {"2⁰", "3", "2²", "6", "2³"};
     AT(_axs_expect_labels(fx.axis, b2, b2_labels, 5, 1.0, 8.0) == 0);
 
-    // Symlog: 0 is a number, signed decades get superscripts, other values numbers.
+    // Symlog explicit ticks: 0 is a number, signed decades get superscripts, other values
+    // numbers (automatic non-decade majors use the 1.5×10⁰ form, see axis_minor.c).
     DvzAxisScaleDesc sym = dvz_axis_scale_desc();
     sym.kind = DVZ_AXIS_SCALE_SYMLOG;
     sym.linthresh = 1.0;
     AT(dvz_panel_set_scale(fx.panel, DVZ_DIM_X, &sym) == DVZ_OK);
     const double sl[5] = {-100.0, -3.0, 0.0, 10.0, 50.0};
+    DvzAxisTicks sl_ticks = {.struct_size = sizeof(DvzAxisTicks), .count = 5, .values = sl};
+    AT(dvz_axis_set_ticks(fx.axis, &sl_ticks) == DVZ_OK);
     const char* sl_labels[5] = {"-10²", "-3", "0", "10¹", "50"};
     AT(_axs_expect_labels(fx.axis, sl, sl_labels, 5, -100.0, 100.0) == 0);
     dvz_scene_destroy(fx.scene);

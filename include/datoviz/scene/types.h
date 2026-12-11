@@ -39,6 +39,7 @@
 #define DVZ_SCENE_DIAGNOSTIC_SIZE 256
 #define DVZ_SCENE_MAX_PANEL_LIGHTS 8
 #define DVZ_STROKE_DASH_MAX_ENTRIES 16
+#define DVZ_AXIS_MAX_MINOR_SUBS     16
 
 
 
@@ -800,6 +801,13 @@ struct DvzAxisTickPolicy
     uint32_t minor_per_interval;
     /* Log axes: requested major tick count (Matplotlib `numticks`), 0 for automatic. */
     uint32_t log_numticks;
+    /* Minor tick locator; SUBDIVIDE (default) uses minor_per_interval. */
+    DvzAxisMinorLocator minor_locator;
+    /* AUTO on linear axes: divisions per major interval, 0 for Matplotlib's n='auto' (5 or 4). */
+    uint32_t minor_ndivs;
+    /* AUTO on symlog axes: multiples of each decade, 0 entries for Matplotlib's default [1]. */
+    uint32_t minor_sub_count;
+    double minor_subs[DVZ_AXIS_MAX_MINOR_SUBS];
 };
 typedef struct DvzAxisTickPolicy DvzAxisTickPolicy;
 

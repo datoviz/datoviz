@@ -189,6 +189,82 @@ void _axis_format_log_label(double value, double base, char* out, uint32_t out_s
 
 
 
+/**
+ * Write the base of a log or symlog scale like Matplotlib: `%d` when integral, else the shortest
+ * round-trip text.
+ *
+ * @param base log base
+ * @param out output buffer
+ * @param out_size output buffer size
+ */
+static void _axis_format_log_base(double base, char* out, uint32_t out_size)
+{
+    ANN(out);
+    if (base == floor(base) && fabs(base) < 1e15)
+    {
+        (void)snprintf(out, out_size, "%lld", (long long)base);
+        return;
+    }
+    for (int precision = 1; precision <= 17; precision++)
+    {
+        (void)snprintf(out, out_size, "%.*g", precision, base);
+        if (strtod(out, NULL) == base)
+            break;
+    }
+}
+
+
+
+/**
+ * Format a non-decade tick like Matplotlib's LogFormatterSciNotation, in Unicode.
+ *
+ * The value is written `c×b^e` with `e = floor(log_b |x|)` and `c = b^(log_b |x| - e)`, rounded
+ * to an integer when within 1e-10 and otherwise printed with `%g`: `1.5×10⁰`, `-5×10⁻¹`.
+ *
+ * @param value tick value (non-zero)
+ * @param base log base
+ * @param out output buffer
+ * @param out_size output buffer size
+ */
+static void _axis_format_log_non_decade(double value, double base, char* out, uint32_t out_size)
+{
+    ANN(out);
+    static const char* const superscripts[10] = {
+        "⁰", "¹", "²", "³", "⁴",
+        "⁵", "⁶", "⁷", "⁸", "⁹",
+    };
+    double fx = log(fabs(value)) / log(base);
+    if (!isfinite(fx))
+    {
+        _axis_format_numeric_tick(value, 0.0, out, out_size);
+        return;
+    }
+    double exponent = floor(fx);
+    double coeff = pow(base, fx - exponent);
+    if (fabs(coeff - round(coeff)) < 1e-10)
+        coeff = round(coeff);
+    char coeff_text[32] = {0};
+    (void)snprintf(coeff_text, sizeof(coeff_text), "%g", coeff);
+    char base_text[32] = {0};
+    _axis_format_log_base(base, base_text, sizeof(base_text));
+    long long e = (long long)exponent;
+    char digits[32] = {0};
+    (void)snprintf(digits, sizeof(digits), "%lld", e < 0 ? -e : e);
+    char text[160] = {0};
+    if (value < 0.0)
+        strcat(text, "-");
+    strcat(text, coeff_text);
+    strcat(text, "×");
+    strcat(text, base_text);
+    if (e < 0)
+        strcat(text, "⁻");
+    for (const char* d = digits; *d >= '0' && *d <= '9'; d++)
+        strcat(text, superscripts[*d - '0']);
+    dvz_strlcpy(out, text, out_size);
+}
+
+
+
 static void _axis_format_tick_label(
     const DvzAxis* axis, double value, double visible_min, double visible_max, char* out,
     uint32_t out_size)
@@ -225,6 +301,13 @@ static void _axis_format_tick_label(
         if (fabs(e - round(e)) < 1e-9)
         {
             _axis_format_log_label(value, scale->base, out, out_size);
+            return;
+        }
+        // Automatic symlog majors that are not decades (vmin and vmax of a linear-only view)
+        // get LogFormatterSciNotation's non-decade form.
+        if (scale->kind == DVZ_AXIS_SCALE_SYMLOG && !axis->explicit_ticks_enabled)
+        {
+            _axis_format_log_non_decade(value, scale->base, out, out_size);
             return;
         }
     }

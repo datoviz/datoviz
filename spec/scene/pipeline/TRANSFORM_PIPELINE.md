@@ -163,7 +163,7 @@ Rules:
 
 Only vertices are transformed. Triangle edges stay straight in scaled space, so a producer that needs curved edges must tessellate in scaled space.
 
-Log ticks follow GSP `auto-log-v1`, a port of Matplotlib's `LogLocator`. Decade labels use Unicode superscripts, such as `10³` or `2⁻³`. Other ticks, such as explicit ticks at 2 or 50, get plain number labels. Minor ticks have no labels. `DvzAxisTickPolicy.log_numticks` sets the tick density. Symlog ticks follow Matplotlib's `SymmetricalLogLocator`. Like Matplotlib, a tick is kept when it lies within a relative tolerance of `1e-10` of the range in scaled space.
+Log ticks follow GSP `auto-log-v1`, a port of Matplotlib's `LogLocator`. Decade labels use Unicode superscripts, such as `10³` or `2⁻³`. Other ticks, such as explicit ticks at 2 or 50, get plain number labels. Minor ticks have no labels. `DvzAxisTickPolicy.log_numticks` sets the tick density. Symlog ticks follow Matplotlib's `SymmetricalLogLocator` with `subs=[1]`. An automatic symlog major that is not a decade only occurs when the view lies inside the linear region; it gets the `LogFormatterSciNotation` form, such as `1.5×10⁰`, while explicit ticks keep plain labels. Minor ticks follow [Axes](../semantics/AXES.md#minor-ticks). Like Matplotlib, a tick is kept when it lies within a relative tolerance of `1e-10` of the range in scaled space.
 
 Polar, 3D and custom nonlinear axes remain deferred; see [Coordinate Transform Stage](#coordinate-transform-stage).
 

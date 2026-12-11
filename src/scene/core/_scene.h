@@ -2326,10 +2326,16 @@ struct DvzAxis
     double explicit_ticks[DVZ_SCENE_MAX_AXIS_TICKS];
     char explicit_tick_labels[DVZ_SCENE_MAX_AXIS_TICKS][DVZ_SCENE_LABEL_SIZE];
     double ticks[DVZ_SCENE_MAX_AXIS_TICKS];
-    /* Minor tick values of a nonlinear (log) axis, computed with the majors; linear axes
-     * subdivide major intervals instead (minor_per_interval). */
+    /* Visible minor tick values computed with the majors (log and symlog axes, AUTO locator,
+     * fixed minors). When minor_ticks_resolved is false, linear axes subdivide major intervals
+     * instead (minor_per_interval). */
+    bool minor_ticks_resolved;
     uint32_t minor_tick_count;
     double minor_ticks[DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS];
+    /* Fixed minor ticks (dvz_axis_set_minor_ticks), in data coordinates. */
+    bool explicit_minor_enabled;
+    uint32_t explicit_minor_count;
+    double explicit_minor_ticks[DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS];
     /* Guide path visuals: marks (spine and ticks of the first dash group), grid, and the mark
      * groups whose dash differs, created on demand (see _axis_mark_groups()). */
     DvzVisual* visual;

@@ -400,6 +400,9 @@ array_facade:
   dvz_axis_set_ticks:
     special: axis_ticks
 
+  dvz_axis_set_minor_ticks:
+    special: axis_minor_ticks
+
   dvz_colorbar_set_ticks:
     special: colorbar_ticks
 

@@ -785,35 +785,37 @@ void _axis_compute_log_ticks(DvzAxis* axis, double vmin, double vmax, double bas
 
 
 /**
- * Compute the major ticks of a symlog axis: Matplotlib 3.11 `SymmetricalLogLocator`
- * (`subs=[1]`, `numticks=15`): 0 and signed decades outside the linear threshold.
+ * Return the locations of Matplotlib 3.11 `SymmetricalLogLocator.tick_values` with `subs=[1]`
+ * and `numticks=15`, before any view filtering: 0 and signed decades outside the linear
+ * threshold, or vmin, 0 and vmax when only the linear range is in view.
  *
- * @param axis the axis
  * @param vmin sorted visible DATA minimum
  * @param vmax sorted visible DATA maximum
  * @param scale the symlog scale
+ * @param values output locations, ascending
+ * @param capacity output capacity
+ * @param out_linear_only set when only the linear range is in view
+ * @return number of locations
  */
-void _axis_compute_symlog_ticks(
-    DvzAxis* axis, double vmin, double vmax, const DvzAxisScaleDesc* scale)
+static uint32_t _axis_symlog_locator_values(
+    double vmin, double vmax, const DvzAxisScaleDesc* scale, double* values, uint32_t capacity,
+    bool* out_linear_only)
 {
-    ANN(axis);
     ANN(scale);
-    axis->tick_count = 0;
-    axis->minor_tick_count = 0;
-    axis->tick_lstep = 0.0;
-    axis->tick_cache_valid = false;
+    ANN(values);
+    ANN(out_linear_only);
     const double t = scale->linthresh;
     const double base = scale->base;
     const int64_t numticks = 15;
-    double values[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
     uint32_t count = 0;
-    if (-t <= vmin && vmin < vmax && vmax <= t)
+    *out_linear_only = -t <= vmin && vmin < vmax && vmax <= t;
+    if (*out_linear_only)
     {
         // Only the linear range is in view: Matplotlib shows vmin, 0 and vmax.
-        _axis_tick_push(values, &count, DVZ_SCENE_MAX_AXIS_TICKS, vmin);
+        _axis_tick_push(values, &count, capacity, vmin);
         if (vmin < 0.0 && vmax > 0.0)
-            _axis_tick_push(values, &count, DVZ_SCENE_MAX_AXIS_TICKS, 0.0);
-        _axis_tick_push(values, &count, DVZ_SCENE_MAX_AXIS_TICKS, vmax);
+            _axis_tick_push(values, &count, capacity, 0.0);
+        _axis_tick_push(values, &count, capacity, vmax);
     }
     else
     {
@@ -841,19 +843,44 @@ void _axis_compute_symlog_ticks(
         {
             uint32_t n = (uint32_t)fmax(0.0, ceil((a_hi - a_lo) / stride));
             for (uint32_t i = n; i-- > 0;)
-                _axis_tick_push(
-                    values, &count, DVZ_SCENE_MAX_AXIS_TICKS, -pow(base, a_lo + i * stride));
+                _axis_tick_push(values, &count, capacity, -pow(base, a_lo + i * stride));
         }
         if (has_b)
-            _axis_tick_push(values, &count, DVZ_SCENE_MAX_AXIS_TICKS, 0.0);
+            _axis_tick_push(values, &count, capacity, 0.0);
         if (has_c)
         {
             uint32_t n = (uint32_t)fmax(0.0, ceil((c_hi - c_lo) / stride));
             for (uint32_t i = 0; i < n; i++)
-                _axis_tick_push(
-                    values, &count, DVZ_SCENE_MAX_AXIS_TICKS, pow(base, c_lo + i * stride));
+                _axis_tick_push(values, &count, capacity, pow(base, c_lo + i * stride));
         }
     }
+    return count;
+}
+
+
+
+/**
+ * Compute the major ticks of a symlog axis: Matplotlib 3.11 `SymmetricalLogLocator`
+ * (`subs=[1]`, `numticks=15`): 0 and signed decades outside the linear threshold.
+ *
+ * @param axis the axis
+ * @param vmin sorted visible DATA minimum
+ * @param vmax sorted visible DATA maximum
+ * @param scale the symlog scale
+ */
+void _axis_compute_symlog_ticks(
+    DvzAxis* axis, double vmin, double vmax, const DvzAxisScaleDesc* scale)
+{
+    ANN(axis);
+    ANN(scale);
+    axis->tick_count = 0;
+    axis->minor_tick_count = 0;
+    axis->tick_lstep = 0.0;
+    axis->tick_cache_valid = false;
+    double values[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+    bool linear_only = false;
+    uint32_t count = _axis_symlog_locator_values(
+        vmin, vmax, scale, values, DVZ_SCENE_MAX_AXIS_TICKS, &linear_only);
     // Keep ticks within 1e-10 of the view in scaled space, like Matplotlib's
     // _interval_contained_close: the visible range comes back through the view and the symlog
     // inverse, so an edge decade such as 1000 can arrive as 999.999999999999.
@@ -873,11 +900,11 @@ void _axis_compute_symlog_ticks(
 
 
 /**
- * Compute major tick values for one axis.
+ * Compute major tick values for one axis (and the LogLocator minors of a log axis).
  *
  * @param axis the axis
  */
-void _axis_compute_ticks(DvzAxis* axis)
+static void _axis_compute_major_ticks(DvzAxis* axis)
 {
     ANN(axis);
     axis->tick_count = 0;
@@ -957,4 +984,262 @@ void _axis_compute_ticks(DvzAxis* axis)
     axis->tick_covered_max = lmax;
     axis->tick_cache_valid = true;
     _axis_fill_visible_ticks(axis, min, max, step);
+}
+
+
+
+/**
+ * Sort a small array of doubles in place, ascending.
+ *
+ * @param values the values
+ * @param count number of values
+ */
+static void _axis_sort_values(double* values, uint32_t count)
+{
+    ANN(values);
+    for (uint32_t i = 1; i < count; i++)
+    {
+        double v = values[i];
+        uint32_t j = i;
+        for (; j > 0 && values[j - 1] > v; j--)
+            values[j] = values[j - 1];
+        values[j] = v;
+    }
+}
+
+
+
+/**
+ * Return the axis scale forward transform of a value (identity on linear axes).
+ *
+ * @param scale the axis scale, or NULL for linear
+ * @param value data value
+ * @return scaled value, NaN when outside the scale's domain
+ */
+static double _axis_minor_forward(const DvzAxisScaleDesc* scale, double value)
+{
+    return scale != NULL ? _axis_scale_forward(scale, value) : value;
+}
+
+
+
+/**
+ * Keep the visible minor candidates that do not coincide with a major tick, ascending, up to the
+ * axis capacity (Matplotlib `Axis.get_minorticklocs` and `_interval_contains_close`).
+ *
+ * @param axis the axis
+ * @param scale the axis scale, or NULL for linear
+ * @param vmin sorted visible minimum
+ * @param vmax sorted visible maximum
+ * @param candidates minor candidates, sorted in place
+ * @param count number of candidates
+ * @param majors major locator output
+ * @param major_count number of majors
+ */
+static void _axis_push_minor_ticks(
+    DvzAxis* axis, const DvzAxisScaleDesc* scale, double vmin, double vmax, double* candidates,
+    uint32_t count, const double* majors, uint32_t major_count)
+{
+    ANN(axis);
+    _axis_sort_values(candidates, count);
+    double lo = _axis_minor_forward(scale, vmin);
+    double hi = _axis_minor_forward(scale, vmax);
+    if (!isfinite(lo) || !isfinite(hi))
+        return;
+    if (hi < lo)
+    {
+        double tmp = lo;
+        lo = hi;
+        hi = tmp;
+    }
+    const double overlap = (hi - lo) * 1e-5;
+    const double inside = (hi - lo) * 1e-10;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        double f = _axis_minor_forward(scale, candidates[i]);
+        if (!isfinite(f) || f < lo - inside || f > hi + inside)
+            continue;
+        bool coincident = false;
+        for (uint32_t j = 0; j < major_count && !coincident; j++)
+        {
+            double fm = _axis_minor_forward(scale, majors[j]);
+            coincident = isfinite(fm) && fabs(f - fm) <= overlap;
+        }
+        if (!coincident)
+            _axis_tick_push(
+                axis->minor_ticks, &axis->minor_tick_count, DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS,
+                candidates[i]);
+    }
+}
+
+
+
+/**
+ * Return whether a value is within numpy.isclose's default tolerance of a reference.
+ *
+ * @param value the value
+ * @param reference the reference
+ * @return whether |value - reference| <= 1e-8 + 1e-5 |reference|
+ */
+static bool _axis_np_isclose(double value, double reference)
+{
+    return fabs(value - reference) <= 1e-8 + 1e-5 * fabs(reference);
+}
+
+
+
+/**
+ * Compute Matplotlib 3.11 `AutoMinorLocator` candidates on a linear axis.
+ *
+ * Majors are sorted and deduplicated; the step between the first two sets the minor step, and
+ * minors run from the first major across the whole visible range.
+ *
+ * @param axis the axis
+ * @param vmin sorted visible minimum
+ * @param vmax sorted visible maximum
+ * @param out output candidates
+ * @param capacity output capacity
+ * @return number of candidates
+ */
+static uint32_t
+_axis_auto_minor_linear(const DvzAxis* axis, double vmin, double vmax, double* out, uint32_t capacity)
+{
+    ANN(axis);
+    ANN(out);
+    double majors[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < axis->tick_count; i++)
+        if (isfinite(axis->ticks[i]))
+            majors[n++] = axis->ticks[i];
+    _axis_sort_values(majors, n);
+    uint32_t unique = 0;
+    for (uint32_t i = 0; i < n; i++)
+        if (unique == 0 || majors[i] != majors[unique - 1])
+            majors[unique++] = majors[i];
+    if (unique < 2)
+        return 0;
+    const double major_step = majors[1] - majors[0];
+    uint32_t ndivs = axis->tick_policy.minor_ndivs;
+    if (ndivs == 0)
+    {
+        // Python's `x % 1` is in [0, 1) for negative logarithms too.
+        double r = fmod(log10(major_step), 1.0);
+        if (r < 0.0)
+            r += 1.0;
+        double mantissa = pow(10.0, r);
+        ndivs = (_axis_np_isclose(mantissa, 1.0) || _axis_np_isclose(mantissa, 2.5) ||
+                 _axis_np_isclose(mantissa, 5.0) || _axis_np_isclose(mantissa, 10.0))
+                    ? 5
+                    : 4;
+    }
+    const double minor_step = major_step / (double)ndivs;
+    const double t0 = majors[0];
+    if (!(minor_step > 0.0) || !isfinite(minor_step))
+        return 0;
+    // Python's round() rounds half to even, like rint() in the default rounding mode.
+    double kmin = rint((vmin - t0) / minor_step);
+    double kmax = rint((vmax - t0) / minor_step) + 1.0;
+    if (!isfinite(kmin) || !isfinite(kmax))
+        return 0;
+    uint32_t count = 0;
+    for (double k = kmin; k < kmax && count < capacity; k += 1.0)
+        out[count++] = k * minor_step + t0;
+    return count;
+}
+
+
+
+/**
+ * Resolve the minor ticks of one axis after its majors.
+ *
+ * Fixed minors win on every scale. The AUTO locator gives `AutoMinorLocator` minors on linear
+ * axes and `SymmetricalLogLocator(subs)` minors on symlog axes; log axes keep the `LogLocator`
+ * minors computed with their majors. SUBDIVIDE leaves linear axes to subdivide at draw time.
+ *
+ * @param axis the axis
+ */
+static void _axis_compute_minor_ticks(DvzAxis* axis)
+{
+    ANN(axis);
+    const DvzAxisScaleDesc* scale =
+        axis->panel != NULL ? _panel_axis_scale(axis->panel, axis->dim) : NULL;
+    const bool datetime = axis->datetime_format != NULL && axis->datetime_range_set;
+    const bool fixed = axis->explicit_minor_enabled;
+    const bool use_auto =
+        axis->tick_policy.minor_locator == DVZ_AXIS_MINOR_LOCATOR_AUTO && !datetime;
+    const bool is_log = scale != NULL && scale->kind == DVZ_AXIS_SCALE_LOG;
+    const bool is_symlog = scale != NULL && scale->kind == DVZ_AXIS_SCALE_SYMLOG;
+    if (!fixed && (!use_auto || is_log))
+    {
+        // Log axes keep their LogLocator minors, symlog axes draw none, and linear axes
+        // subdivide their major intervals when drawn.
+        axis->minor_ticks_resolved = scale != NULL;
+        return;
+    }
+    axis->minor_ticks_resolved = true;
+    axis->minor_tick_count = 0;
+    double vmin = 0.0, vmax = 0.0;
+    if (!_axis_visible_sorted_interval(axis, &vmin, &vmax))
+        return;
+
+    double candidates[4 * DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS] = {0};
+    const uint32_t capacity = (uint32_t)(sizeof(candidates) / sizeof(candidates[0]));
+    uint32_t count = 0;
+    const double* majors = axis->ticks;
+    uint32_t major_count = axis->tick_count;
+    double decades[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+    if (fixed)
+    {
+        for (uint32_t i = 0; i < axis->explicit_minor_count; i++)
+            candidates[count++] = axis->explicit_minor_ticks[i];
+    }
+    else if (is_symlog)
+    {
+        bool linear_only = false;
+        uint32_t decade_count = _axis_symlog_locator_values(
+            vmin, vmax, scale, decades, DVZ_SCENE_MAX_AXIS_TICKS, &linear_only);
+        // Automatic majors come from the same locator before view filtering.
+        if (!axis->explicit_ticks_enabled)
+        {
+            majors = decades;
+            major_count = decade_count;
+        }
+        const double default_subs[1] = {1.0};
+        const double* subs =
+            axis->tick_policy.minor_sub_count > 0 ? axis->tick_policy.minor_subs : default_subs;
+        const uint32_t sub_count =
+            axis->tick_policy.minor_sub_count > 0 ? axis->tick_policy.minor_sub_count : 1;
+        // Matplotlib applies subs to decades only; the linear-only view keeps vmin, 0, vmax.
+        const bool use_subs = !linear_only && !(sub_count == 1 && subs[0] == 1.0);
+        for (uint32_t i = 0; i < decade_count; i++)
+        {
+            if (!use_subs || decades[i] == 0.0)
+            {
+                _axis_tick_push(candidates, &count, capacity, decades[i]);
+                continue;
+            }
+            for (uint32_t j = 0; j < sub_count; j++)
+                _axis_tick_push(candidates, &count, capacity, subs[j] * decades[i]);
+        }
+    }
+    else if (scale == NULL)
+    {
+        count = _axis_auto_minor_linear(axis, vmin, vmax, candidates, capacity);
+    }
+    _axis_push_minor_ticks(axis, scale, vmin, vmax, candidates, count, majors, major_count);
+}
+
+
+
+/**
+ * Compute major and minor tick values for one axis.
+ *
+ * @param axis the axis
+ */
+void _axis_compute_ticks(DvzAxis* axis)
+{
+    ANN(axis);
+    axis->minor_ticks_resolved = false;
+    _axis_compute_major_ticks(axis);
+    _axis_compute_minor_ticks(axis);
 }

@@ -672,6 +672,7 @@ def _validate_policy(api: dict, policy: dict) -> None:
         if special is not None and special not in {
             'visual_data_updates',
             'axis_ticks',
+            'axis_minor_ticks',
             'colorbar_ticks',
             'gui_tree_set_rows', 'gui_tree_set_swatches', 'gui_tree_set_styles',
             'gui_tree_set_projection', 'gui_tree_set_annotations',
@@ -880,6 +881,22 @@ def dvz_axis_set_ticks(axis, values, labels=None):
 dvz_axis_set_ticks.__doc__ = getattr(_raw.dvz_axis_set_ticks, "__doc__", None)
 dvz_axis_set_ticks.argtypes = getattr(_raw.dvz_axis_set_ticks, "argtypes", None)
 dvz_axis_set_ticks.restype = getattr(_raw.dvz_axis_set_ticks, "restype", None)
+
+
+'''
+    if name == 'dvz_axis_set_minor_ticks':
+        return '''\
+def dvz_axis_set_minor_ticks(axis, values):
+    if values is None:
+        return _raw.dvz_axis_set_minor_ticks(axis, None)
+    _ticks_ptr, _ticks_keepalive = _axis_ticks_arg(values, None)
+    _keepalive = (_ticks_keepalive,)
+    return _raw.dvz_axis_set_minor_ticks(axis, _ticks_ptr)
+
+
+dvz_axis_set_minor_ticks.__doc__ = getattr(_raw.dvz_axis_set_minor_ticks, "__doc__", None)
+dvz_axis_set_minor_ticks.argtypes = getattr(_raw.dvz_axis_set_minor_ticks, "argtypes", None)
+dvz_axis_set_minor_ticks.restype = getattr(_raw.dvz_axis_set_minor_ticks, "restype", None)
 
 
 '''

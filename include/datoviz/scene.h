@@ -1907,6 +1907,13 @@ DVZ_EXPORT DvzResult dvz_axis_set_label(DvzAxis* axis, const char* label);
 /**
  * Set the tick policy for one panel-owned axis.
  *
+ * `minor_locator` chooses the minor ticks (see DvzAxisMinorLocator). With
+ * `DVZ_AXIS_MINOR_LOCATOR_AUTO`, linear axes place `minor_ndivs` divisions per major step (0 picks
+ * 5 when the step mantissa is 1, 2.5, 5 or 10 and 4 otherwise) from the first major across the
+ * whole view, and symlog axes place `minor_subs` multiples of their decades. Minors that coincide
+ * with a major tick are dropped, at most 128 visible minors are drawn, and datetime axes ignore
+ * the locator.
+ *
  * @param axis the axis
  * @param policy tick policy, or NULL for defaults
  * @return DVZ_OK if the axis was updated, DVZ_ERROR otherwise
@@ -1937,6 +1944,21 @@ DVZ_EXPORT DvzResult dvz_axis_set_ticks(DvzAxis* axis, const DvzAxisTicks* ticks
  * @return DVZ_OK if the axis was updated, DVZ_ERROR otherwise
  */
 DVZ_EXPORT DvzResult dvz_axis_clear_ticks(DvzAxis* axis);
+
+
+/**
+ * Set fixed minor tick positions for one panel-owned axis, like Matplotlib's `FixedLocator`.
+ *
+ * Values are panel data coordinates and stay fixed under pan and zoom. They replace the tick
+ * policy's minor locator on every scale until cleared. Minors that coincide with a major tick and
+ * minors outside the visible range are not drawn. Labels must be NULL: minor ticks are unlabeled.
+ * At most 128 values are accepted. Passing NULL or an empty record clears the fixed minors.
+ *
+ * @param axis the axis
+ * @param ticks fixed minor tick descriptor, or NULL to clear
+ * @return DVZ_OK if the minor ticks were stored, DVZ_ERROR otherwise
+ */
+DVZ_EXPORT DvzResult dvz_axis_set_minor_ticks(DvzAxis* axis, const DvzAxisTicks* ticks);
 
 
 /**

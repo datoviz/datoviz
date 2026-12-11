@@ -118,6 +118,17 @@ Linear, log and symlog scales are implemented for 2D panels. Categorical, dateti
 full 3D placement behavior are deferred until implementation pressure justifies their contracts.
 
 
+### Minor Ticks
+
+`DvzAxisTickPolicy.minor_locator` selects the minor ticks. The default, `DVZ_AXIS_MINOR_LOCATOR_SUBDIVIDE`, splits each visible linear major interval into `minor_per_interval + 1` parts; log axes use `LogLocator(subs='auto')` minors and symlog axes have none.
+
+`DVZ_AXIS_MINOR_LOCATOR_AUTO` follows Matplotlib. On linear axes it is `AutoMinorLocator`: `minor_ndivs` divisions per major step, where 0 picks 5 for steps with mantissa 1, 2.5, 5 or 10 and 4 otherwise, laid out from the first major across the whole view. On symlog axes it is `SymmetricalLogLocator(subs=minor_subs)`. Log axes keep their `LogLocator` minors. AUTO minors are recomputed from the visible range on every frame, so they follow pan and zoom.
+
+`dvz_axis_set_minor_ticks()` sets fixed minor positions in data coordinates, like `FixedLocator`. They take precedence over the locator on every scale and do not change with the view.
+
+In every mode, a minor tick is dropped when it lies outside the view or within `1e-5` of the view span from a major tick in scaled space. At most 128 are drawn. Minor ticks have no labels and no grid lines.
+
+
 ## 2D, 3D, And Colorbar Relationship
 
 | Object | Contract |

@@ -23,6 +23,7 @@ def main() -> int:
     assert hasattr(raw, 'dvz_scene')
     assert dvz.dvz_visual_set_data is not raw.dvz_visual_set_data
     assert dvz.dvz_axis_set_ticks is not raw.dvz_axis_set_ticks
+    assert dvz.dvz_axis_set_minor_ticks is not raw.dvz_axis_set_minor_ticks
 
     required_symbols = [
         'DvzAxisTicks',
@@ -41,6 +42,7 @@ def main() -> int:
         'dvz_axis_set_label',
         'dvz_axis_set_tick_policy',
         'dvz_axis_set_ticks',
+        'dvz_axis_set_minor_ticks',
         'dvz_axis_clear_ticks',
         'dvz_colorbar',
         'dvz_colorbar_desc',
@@ -94,6 +96,10 @@ def main() -> int:
             axis, np.array([0.0, 1.0], dtype=np.float64), ['zero', 'one']
         ) != 0:
             raise RuntimeError('facade dvz_axis_set_ticks() failed')
+        if dvz.dvz_axis_set_minor_ticks(axis, np.array([0.25, 0.5], dtype=np.float64)) != 0:
+            raise RuntimeError('facade dvz_axis_set_minor_ticks() failed')
+        if dvz.dvz_axis_set_minor_ticks(axis, None) != 0:
+            raise RuntimeError('facade dvz_axis_set_minor_ticks(None) failed')
         if dvz.dvz_axis_clear_ticks(axis) != 0:
             raise RuntimeError('dvz_axis_clear_ticks() failed')
 
