@@ -1023,7 +1023,7 @@ static DvzDrp2CommandStream* _scene_figure_emit_stream_attempt(
 
     for (uint32_t pi = 0; pi < figure->panel_count; pi++)
         (void)_scene_panel_sync_fly_pivot_marker(&figure->panels[pi]);
-    _scene_prepare_guide_visuals(figure);
+    // Guide lines and spans are prepared with the uploads, after the aligned grid solve.
     _scene_prepare_bars_visuals(figure);
     _scene_prepare_band_visuals(figure);
     if (figure->emit_timing_enabled)

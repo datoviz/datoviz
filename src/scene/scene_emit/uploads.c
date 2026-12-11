@@ -148,6 +148,8 @@ bool _scene_emit_visual_uploads(
     _scene_prepare_composite_visuals(figure);
     _scene_prepare_orientation_gizmos(figure);
     _scene_prepare_axis_visuals(figure);
+    // Guide labels and endpoints read the plot rectangle, so they follow the aligned solve.
+    _scene_prepare_guide_visuals(figure);
     _scene_prepare_colorbar_visuals(figure, report);
     _scene_prepare_legend_visuals(figure, report);
     _scene_prepare_text_visuals(figure);

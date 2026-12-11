@@ -182,9 +182,9 @@ static float _axis_overhang_reserve_px(const DvzAxis* axis)
  * Return one axis band from its measured guide text, in unscaled logical pixels.
  *
  * Unlike _axis_reserve_px(), this uses the measured tick-label column or row and axis-label
- * thickness, reserves nothing for the inward ticks and spine, and adds no outer edge reserve: in
- * an aligned grid, grid margins are the outer padding. Without a measurement it falls back to the
- * estimate.
+ * thickness, reserves nothing for the inward ticks, and adds no outer edge reserve: in an aligned
+ * grid, grid margins are the outer padding. A shown spine lies just outside the plot, so the band
+ * is at least the spine width. Without a measurement the text part falls back to the estimate.
  *
  * @param axis the axis
  * @return band contribution in pixels
@@ -196,18 +196,19 @@ static float _axis_measured_reserve_px(const DvzAxis* axis)
         return 0.0f;
     if (_axis_has_explicit_reserve(axis))
         return _axis_reserve_px(axis);
-    // Ticks and the spine are drawn inside the plot rectangle: only text needs outside space.
+    // Ticks point inward and take no band; the spine sits just outside the plot.
+    float spine = axis->style.show_spine ? _axis_style_size(axis->style.spine_width, 0.0f) : 0.0f;
     if (!_axis_has_text(axis))
-        return 0.0f;
+        return spine;
     if (!axis->measure_valid)
-        return _axis_reserve_px(axis);
+        return fmaxf(spine, _axis_reserve_px(axis));
     float tick_gap = _axis_style_size(axis->style.tick_gap_px, AXIS_TEXT_TICK_GAP);
     float label_gap = _axis_style_size(axis->style.label_gap_px, AXIS_TEXT_LABEL_GAP);
     // Matches the text placement: tick labels sit tick_gap outside the plot edge.
     float tick_extent =
         axis->style.show_tick_labels ? tick_gap + axis->measure_tick_label_px : 0.0f;
     float label_extent = axis->measure_label_px > 0.0f ? label_gap + axis->measure_label_px : 0.0f;
-    return tick_extent + label_extent + 4.0f;
+    return fmaxf(spine, tick_extent + label_extent + 4.0f);
 }
 
 
@@ -220,8 +221,8 @@ static float _axis_measured_reserve_px(const DvzAxis* axis)
  * Measure one aligned panel's natural guide bands and end-label overhang.
  *
  * The band sums the measured axis bands with the manual base, colorbar, legend and title
- * reserves. The overhang records how far end tick labels pass each plot end; the grid solver uses
- * it on outer grid edges only.
+ * reserves. The overhang records how far end tick labels pass each plot end; the grid solver
+ * reserves it on every edge, interior ones included, because guide text is clipped to the panel.
  *
  * @param panel the panel
  */

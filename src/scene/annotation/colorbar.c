@@ -24,11 +24,12 @@
 #include "_compat.h"
 #include "_log.h"
 #include "_scene.h"
-#include "core/generated_visual_policy.h"
+#include "annotation/text_internal.h"
 #include "annotation/text_visual_bridge.h"
-#include "core/scene_notify_internal.h"
 #include "colormap_internal.h"
 #include "core/format_state_internal.h"
+#include "core/generated_visual_policy.h"
+#include "core/scene_notify_internal.h"
 #include "datoviz/scene.h"
 #include "prepare_internal.h"
 #include "scale_internal.h"
@@ -68,6 +69,7 @@
 static void _colorbar_hide(DvzColorbar* colorbar);
 static void _colorbar_apply_auto_reserve(DvzColorbar* colorbar);
 static float _colorbar_effective_reserve_px(DvzColorbar* colorbar);
+static bool _colorbar_ensure_visuals(DvzColorbar* colorbar);
 
 
 
@@ -649,12 +651,46 @@ static float _colorbar_text_width_px(const char* text, float size)
 
 
 /**
- * Estimate the maximum formatted tick-label width in pixels.
+ * Return one tick-label width in pixels.
+ *
+ * Colour bars in aligned grids measure the label with their own text visual and font, so the
+ * shared band matches the drawn text; other colour bars keep the character-count estimate.
+ *
+ * @param colorbar colorbar
+ * @param label tick label
+ * @return label width in pixels
+ */
+static float _colorbar_label_width_px(DvzColorbar* colorbar, const char* label)
+{
+    ANN(colorbar);
+    if (label == NULL || label[0] == '\0')
+        return 0.0f;
+    DvzPanel* panel = colorbar->panel;
+    if (panel != NULL && _scene_panel_is_aligned(panel) &&
+        (colorbar->text_visual != NULL || _colorbar_ensure_visuals(colorbar)))
+    {
+        float spec_size =
+            colorbar->title[0] != '\0' ? COLORBAR_TITLE_TEXT_SIZE_PX : COLORBAR_TICK_TEXT_SIZE_PX;
+        float width = 0.0f;
+        float height = 0.0f;
+        if (_text_visual_measure(
+                panel->figure, colorbar->text_visual, label, COLORBAR_TICK_TEXT_SIZE_PX, spec_size,
+                &width, &height) &&
+            isfinite(width) && width >= 0.0f)
+            return width;
+    }
+    return _colorbar_text_width_px(label, COLORBAR_TICK_TEXT_SIZE_PX);
+}
+
+
+
+/**
+ * Return the maximum formatted tick-label width in pixels.
  *
  * @param colorbar colorbar
  * @param min scale minimum
  * @param max scale maximum
- * @return maximum label width estimate
+ * @return maximum label width
  */
 static float _colorbar_tick_label_width_px(DvzColorbar* colorbar, double min, double max)
 {
@@ -667,7 +703,7 @@ static float _colorbar_tick_label_width_px(DvzColorbar* colorbar, double min, do
     {
         char label[DVZ_SCENE_LABEL_SIZE] = {0};
         _colorbar_tick_label(colorbar, i, colorbar->ticks[i], label, sizeof(label));
-        width = fmaxf(width, _colorbar_text_width_px(label, COLORBAR_TICK_TEXT_SIZE_PX));
+        width = fmaxf(width, _colorbar_label_width_px(colorbar, label));
     }
     return width;
 }
@@ -1109,8 +1145,7 @@ static void _colorbar_update_title(
         {
             char label[DVZ_SCENE_LABEL_SIZE] = {0};
             _colorbar_tick_label(colorbar, i, colorbar->ticks[i], label, sizeof(label));
-            label_width = fmaxf(label_width, _colorbar_text_width_px(
-                                                 label, COLORBAR_TICK_TEXT_SIZE_PX));
+            label_width = fmaxf(label_width, _colorbar_label_width_px(colorbar, label));
         }
         float x = 0.0f;
         if (colorbar->anchor == DVZ_SCENE_ANCHOR_PANEL_LEFT)

@@ -26,8 +26,11 @@
 #include "_log.h"
 #include "_scene.h"
 #include "annotation/prepare_internal.h"
+#include "annotation/text_internal.h"
 #include "datoviz/scene.h"
 #include "datoviz/scene/annotation.h"
+#include "datoviz/scene/plot.h"
+#include "datoviz/scene/scale.h"
 #include "helpers.h"
 #include "test_scene.h"
 #include "testing.h"
@@ -397,10 +400,26 @@ static int test_grid_align_zero_gap_shared_edges(TstContext* suite, const TstCas
     AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
     _ga_frame(figure);
     DvzRect rt = _ga_plot(top), rb = _ga_plot(bottom);
-    AT(_ga_eq(rt.y + rt.height, rb.y));
+    // The upper panel's x spine sits just outside its plot: the plots are exactly one spine
+    // width apart, with no other inner band.
+    float spine_w = dvz_panel_axis(top, DVZ_DIM_X)->style.spine_width;
+    AT(spine_w > 0.0f);
+    AT(_ga_eq(rb.y - (rt.y + rt.height), spine_w));
     AT(_ga_eq(rt.x, rb.x));
     AT(_ga_eq(rt.width, rb.width));
     AT(_ga_eq(rt.height, rb.height));
+
+    // Without a spine on the shared edge the plots touch.
+    DvzAxisStyle top_x_style = dvz_panel_axis(top, DVZ_DIM_X)->style;
+    top_x_style.show_spine = false;
+    AT(dvz_axis_set_style(dvz_panel_axis(top, DVZ_DIM_X), &top_x_style) == DVZ_OK);
+    _ga_frame(figure);
+    rt = _ga_plot(top);
+    rb = _ga_plot(bottom);
+    AT(_ga_eq(rt.y + rt.height, rb.y));
+    AT(_ga_eq(rt.height, rb.height));
+    top_x_style.show_spine = true;
+    AT(dvz_axis_set_style(dvz_panel_axis(top, DVZ_DIM_X), &top_x_style) == DVZ_OK);
 
     // Showing the inner tick labels adds exactly their own band, once.
     AT(_ga_tick_labels(dvz_panel_axis(top, DVZ_DIM_X), true));
@@ -413,7 +432,8 @@ static int test_grid_align_zero_gap_shared_edges(TstContext* suite, const TstCas
     AT(_ga_eq(rb.y - (rt.y + rt.height), nt.bottom_px));
     AT(rb.y - (rt.y + rt.height) < legacy_gap);
 
-    // An end label at the shared edge is not cut: its overhang alone separates the plots.
+    // An end label at the shared edge is not cut: the gap is the upper spine plus the lower
+    // panel's measured end-label overhang, nothing else.
     AT(_ga_tick_labels(dvz_panel_axis(top, DVZ_DIM_X), false));
     static const double ends[3] = {-1.0, 0.0, 1.0};
     static const char* const end_labels[3] = {"-1", "0", "1"};
@@ -423,9 +443,11 @@ static int test_grid_align_zero_gap_shared_edges(TstContext* suite, const TstCas
     rb = _ga_plot(bottom);
     DvzPanelReserve nb = {0}, ob = {0};
     AT(dvz_panel_natural_reserve(bottom, &nb, &ob));
+    AT(dvz_panel_natural_reserve(top, &nt, NULL));
+    AT(_ga_eq(nt.bottom_px, spine_w));
     AT(ob.top_px > 2.0f);
     AT(ob.top_px < 15.0f);
-    AT(_ga_eq(rb.y - (rt.y + rt.height), ob.top_px));
+    AT(_ga_eq(rb.y - (rt.y + rt.height), spine_w + ob.top_px));
 
     dvz_scene_destroy(scene);
     return 0;
@@ -799,6 +821,242 @@ static int test_grid_align_emit_consistency(TstContext* suite, const TstCase* it
 
 
 
+/**
+ * Return one axis spine segment in figure pixels, found by its unique colour.
+ *
+ * @param axis the axis
+ * @param out output segment as x0, y0, x1, y1 in figure pixels
+ * @return whether exactly one spine segment was found
+ */
+static bool _ga_spine_segment(DvzAxis* axis, float out[4])
+{
+    DvzVisualDataView positions = {0}, colors = {0};
+    if (axis->visual == NULL || dvz_visual_data(axis->visual, "position", &positions) != 0 ||
+        dvz_visual_data(axis->visual, "color", &colors) != 0)
+        return false;
+    const float* pos = (const float*)positions.data;
+    const uint8_t* col = (const uint8_t*)colors.data;
+    DvzRect outer = _ga_outer(axis->panel);
+    uint32_t found = 0;
+    for (uint32_t i = 0; i + 1 < positions.item_count; i += 2)
+    {
+        if (memcmp(&col[4 * i], axis->style.spine_color, 4) != 0)
+            continue;
+        for (uint32_t j = 0; j < 2; j++)
+        {
+            out[2 * j + 0] = outer.x + 0.5f * (pos[3 * (i + j) + 0] + 1.0f) * outer.width;
+            out[2 * j + 1] = outer.y + 0.5f * (1.0f - pos[3 * (i + j) + 1]) * outer.height;
+        }
+        found++;
+    }
+    return found == 1;
+}
+
+
+
+/**
+ * Check the spine geometry of one panel at one user scale.
+ *
+ * @param user_scale figure user scale
+ * @param align whether the panel sits in an aligned grid
+ * @return 0 on success
+ */
+static int _ga_spine_outside(float user_scale, bool align)
+{
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 400, 300, 0);
+    figure->user_scale = user_scale;
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 1);
+    AT(dvz_grid_set_align(grid, align ? DVZ_GRID_ALIGN_RESERVES : DVZ_GRID_ALIGN_NONE) == DVZ_OK);
+    DvzPanel* panel = _ga_panel(grid, 0, 0, 0.0, 0.3, "x", "y");
+    DvzAxis* axes[2] = {dvz_panel_axis(panel, DVZ_DIM_X), dvz_panel_axis(panel, DVZ_DIM_Y)};
+    const float widths[2] = {2.0f, 3.0f};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        DvzAxisStyle style = axes[i]->style;
+        style.spine_width = widths[i];
+        style.spine_color[0] = (uint8_t)(11 + i);
+        style.spine_color[1] = 22;
+        style.spine_color[2] = 33;
+        style.spine_color[3] = 255;
+        AT(dvz_axis_set_style(axes[i], &style) == DVZ_OK);
+    }
+    _ga_frame(figure);
+    DvzRect plot = _ga_plot(panel);
+    float wx = widths[0] * user_scale, wy = widths[1] * user_scale;
+    float xs[4] = {0}, ys[4] = {0};
+    AT(_ga_spine_segment(axes[0], xs));
+    AT(_ga_spine_segment(axes[1], ys));
+
+    // The x spine lies below the plot: its inner edge is on the plot bottom or up to one pixel
+    // below it after snapping, never inside the plot.
+    float bottom = plot.y + plot.height;
+    float xc = xs[1];
+    AT(_ga_eq(xs[1], xs[3]));
+    AT(xc - 0.5f * wx >= bottom - 1e-3f);
+    AT(xc - 0.5f * wx <= bottom + 1.0f + 1e-3f);
+    // The y spine lies left of the plot, likewise.
+    float yc = ys[0];
+    AT(_ga_eq(ys[0], ys[2]));
+    AT(yc + 0.5f * wy <= plot.x + 1e-3f);
+    AT(yc + 0.5f * wy >= plot.x - 1.0f - 1e-3f);
+    // The y spine spans the plot height; the x spine runs from the y spine's outer edge to the
+    // plot's right edge, closing the corner.
+    AT(_ga_eq(fminf(ys[1], ys[3]), plot.y));
+    AT(_ga_eq(fmaxf(ys[1], ys[3]), bottom));
+    AT(_ga_eq(fminf(xs[0], xs[2]), yc - 0.5f * wy));
+    AT(_ga_eq(fmaxf(xs[0], xs[2]), plot.x + plot.width));
+    // The spines stay inside the panel, so the panel clip keeps them.
+    DvzRect outer = _ga_outer(panel);
+    AT(yc - 0.5f * wy >= outer.x - 1e-3f);
+    AT(xc + 0.5f * wx <= outer.y + outer.height + 1e-3f);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Spines sit just outside the plot with a closed corner, at user scale 1 and 2 (D26a T1).
+ */
+static int test_grid_align_spine_outside(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    AT(_ga_spine_outside(1.0f, false) == 0);
+    AT(_ga_spine_outside(2.0f, false) == 0);
+    AT(_ga_spine_outside(1.0f, true) == 0);
+    AT(_ga_spine_outside(2.0f, true) == 0);
+    return 0;
+}
+
+
+
+/**
+ * Emit one frame of a figure through the frame-plan path.
+ *
+ * @param figure the figure
+ * @param width target width
+ * @param height target height
+ * @return whether a stream was emitted
+ */
+static bool _ga_emit(DvzFigure* figure, uint32_t width, uint32_t height)
+{
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.supports_color_blending = true;
+    DvzDiagnosticReport report = {0};
+    dvz_diagnostic_report_init(&report);
+    DvzFramePlanEmitConfig config = dvz_frame_plan_emit_config();
+    config.target_width = width;
+    config.target_height = height;
+    DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &config);
+    bool ok = stream != NULL;
+    _test_scene_stream_destroy(stream);
+    return ok;
+}
+
+
+
+/**
+ * A labelled guide line follows the final aligned plot rectangle in the first emitted frame.
+ */
+static int test_grid_align_guide_label_same_frame(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 2, 1);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* top = _ga_panel(grid, 0, 0, 0.0, 1.0, NULL, NULL);
+    DvzPanel* bottom = _ga_panel(grid, 1, 0, 0.0, 1.0, "x", NULL);
+    AT(_ga_ticks(dvz_panel_axis(top, DVZ_DIM_Y), GA_WIDE_VALUES, GA_WIDE_LABELS, 3));
+    DvzGuideLineDesc desc = dvz_guide_line_desc();
+    desc.orientation = DVZ_GUIDE_ORIENTATION_HORIZONTAL;
+    desc.value = 0.25;
+    desc.label = "threshold";
+    DvzGuideLine* guide = dvz_guide_line(bottom, &desc);
+    ANN(guide);
+
+    // One emission: the wide top labels widen the shared left band in this very frame.
+    AT(_ga_emit(figure, 640, 480));
+    ANN(guide->label);
+    DvzRect plot = _ga_plot(bottom), outer = _ga_outer(bottom);
+    AT(plot.x - outer.x > 60.0f);
+    double expected_x = (double)(plot.x - outer.x) + 0.5 * (double)plot.width;
+    double expected_y = (double)(plot.y - outer.y) + 0.75 * (double)plot.height;
+    log_debug(
+        "guide label %.2f %.2f, expected %.2f %.2f", guide->label->placement.position[0],
+        guide->label->placement.position[1], expected_x, expected_y);
+    AT(fabs(guide->label->placement.position[0] - expected_x) < 1e-3);
+    AT(fabs(guide->label->placement.position[1] - expected_y) < 1e-3);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * An attached colour bar's band is measured with its font and keeps aligned plots equal.
+ */
+static int test_grid_align_colorbar_band(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 900, 400, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 2);
+    AT(dvz_grid_set_gutter(grid, 10.0f, 10.0f) == DVZ_OK);
+    DvzPanel* a = _ga_panel(grid, 0, 0, 0.0, 1.0, NULL, NULL);
+    DvzPanel* b = _ga_panel(grid, 0, 1, 0.0, 1.0, NULL, NULL);
+    DvzScale* scale = dvz_scale(
+        scene,
+        &(DvzScaleDesc){DVZ_STRUCT_INIT_FIELDS(DvzScaleDesc), .kind = DVZ_SCALE_CONTINUOUS});
+    ANN(scale);
+    AT(dvz_scale_set_domain(scale, 0.0, 1.0) == DVZ_OK);
+    DvzColorbar* colorbar = dvz_colorbar(b, scale, NULL);
+    ANN(colorbar);
+    // Wide glyphs: the character-count estimate is well below the drawn width.
+    static const double values[2] = {0.0, 1.0};
+    static const char* const labels[2] = {"WWWWWWWWWWWWWWWWWWWW", "0"};
+    DvzColorbarTicks ticks = dvz_colorbar_ticks();
+    ticks.count = 2;
+    ticks.values = values;
+    ticks.labels = labels;
+    AT(dvz_colorbar_set_ticks(colorbar, &ticks) == DVZ_OK);
+
+    // Control: the non-aligned reserve uses the estimate.
+    _ga_frame(figure);
+    float estimate = b->colorbar_reserve.right_px;
+    AT(estimate > 0.0f);
+
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    _ga_frame(figure);
+    ANN(colorbar->text_visual);
+    float measured_w = 0.0f, measured_h = 0.0f;
+    // 12 px is the colour-bar tick text size used to draw and to reserve.
+    AT(_text_visual_measure(
+        figure, colorbar->text_visual, labels[0], 12.0f, 12.0f, &measured_w, &measured_h));
+    AT(measured_w > 0.60f * 12.0f * 20.0f + 20.0f);
+    float measured = b->colorbar_reserve.right_px;
+    AT(_ga_eq(measured - estimate, measured_w - 0.60f * 12.0f * 20.0f));
+
+    DvzPanelReserve nb = {0};
+    AT(dvz_panel_natural_reserve(b, &nb, NULL));
+    AT(nb.right_px >= measured - GA_EPS);
+    DvzRect ra = _ga_plot(a), rb = _ga_plot(b), ob = _ga_outer(b);
+    AT(_ga_eq(ra.width, rb.width));
+    AT(_ga_eq(ra.height, rb.height));
+    AT((ob.x + ob.width) - (rb.x + rb.width) >= measured - GA_EPS);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
 /*************************************************************************************************/
 /*  GPU tests                                                                                    */
 /*************************************************************************************************/
@@ -974,7 +1232,11 @@ static int test_grid_align_gpu_spines(TstContext* suite, const TstCase* item)
     AT(top_x >= 0);
     AT(bottom_x >= 0);
     AT(abs(top_x - bottom_x) <= 1);
-    AT(fabsf((float)top_x - pa[0].x) <= 1.5f);
+    // The 2 px spine sits just left of the plot: no red column inside the plot.
+    AT((float)top_x >= pa[0].x - 4.0f);
+    AT((float)top_x + 2.0f <= pa[0].x + 1e-3f);
+    uint32_t inside = (uint32_t)ceilf(pa[0].x);
+    AT(_ga_red_column(aligned, top_y, inside, inside + 4) < 0);
 
     // Control: per-panel reserves put the two spines at different columns (the y label of the
     // top panel only widens its own band).
@@ -998,6 +1260,198 @@ static int test_grid_align_gpu_spines(TstContext* suite, const TstCase* item)
     return 0;
 }
 
+/**
+ * Render one figure offscreen twice and capture the settled frame.
+ *
+ * @param suite test context
+ * @param scene the scene
+ * @param figure the figure
+ * @param width capture width
+ * @param height capture height
+ * @param name PNG file name for inspection
+ * @param rgba output pixels
+ * @return 1 on success, 0 when skipped, -1 on failure
+ */
+static int _ga_gpu_render(
+    TstContext* suite, DvzScene* scene, DvzFigure* figure, uint32_t width, uint32_t height,
+    const char* name, uint8_t* rgba)
+{
+    DvzApp* app = dvz_app(scene);
+    if (app == NULL)
+    {
+        tst_skip(suite, "GPU app creation failed");
+        return 0;
+    }
+    DvzView* view = dvz_view_offscreen(app, figure, width, height);
+    int rc = -1;
+    if (view != NULL && dvz_view_render_once(view) == DVZ_CANVAS_FRAME_READY &&
+        dvz_view_render_once(view) == DVZ_CANVAS_FRAME_READY &&
+        dvz_canvas_capture_rgba_into(
+            dvz_view_canvas(view), width, height, rgba, (DvzSize)width * height * 4) == 0)
+    {
+        rc = 1;
+        char path[TST_PATH_MAX] = {0};
+        if (tst_tmp_path(name, path, sizeof(path)) == 0 && dvz_view_capture_png(view, path) == 0)
+            log_info("grid align capture: %s", path);
+    }
+    dvz_app_destroy(app);
+    return rc;
+}
+
+
+
+/**
+ * Return one captured pixel.
+ *
+ * @param rgba captured pixels
+ * @param width capture width
+ * @param x column
+ * @param y row
+ * @return pixel pointer
+ */
+static const uint8_t* _ga_px(const uint8_t* rgba, uint32_t width, uint32_t x, uint32_t y)
+{
+    return &rgba[4 * ((size_t)y * width + x)];
+}
+
+
+
+#define GA_LINE_W 320
+#define GA_LINE_H 240
+
+/**
+ * A data line on the y axis limit keeps its inside half visible next to the spine (D26a T2).
+ */
+static int test_grid_align_gpu_limit_line(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    static uint8_t rgba[GA_LINE_W * GA_LINE_H * 4];
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, GA_LINE_W, GA_LINE_H, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 1);
+    DvzPanel* panel = _ga_panel(grid, 0, 0, 0.0, 0.3, NULL, NULL);
+    DvzAxis* x_axis = dvz_panel_axis(panel, DVZ_DIM_X);
+    DvzAxisStyle style = x_axis->style;
+    style.spine_width = 2.0f;
+    style.spine_color[0] = 0;
+    style.spine_color[1] = 0;
+    style.spine_color[2] = 255;
+    style.spine_color[3] = 255;
+    style.show_grid = false;
+    AT(dvz_axis_set_style(x_axis, &style) == DVZ_OK);
+
+    // A 2 px orange line at y = 0, the bottom limit.
+    vec3 position[2] = {{0.0f, 0.0f, 0.0f}, {10.0f, 0.0f, 0.0f}};
+    DvzColor color[2] = {dvz_color_rgba(255, 128, 0, 255), dvz_color_rgba(255, 128, 0, 255)};
+    float width[2] = {2.0f, 2.0f};
+    DvzVisual* path = dvz_path(scene, 0);
+    ANN(path);
+    AT(dvz_visual_set_data(path, "position", position, 2) == DVZ_OK);
+    AT(dvz_visual_set_data(path, "color", color, 2) == DVZ_OK);
+    AT(dvz_visual_set_data(path, "line_width", width, 2) == DVZ_OK);
+    DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+    AT(dvz_panel_add_visual(panel, path, &attach) == DVZ_OK);
+
+    int rc =
+        _ga_gpu_render(suite, scene, figure, GA_LINE_W, GA_LINE_H, "grid_align_limit.png", rgba);
+    DvzRect plot = _ga_plot(panel);
+    dvz_scene_destroy(scene);
+    if (rc == 0)
+        return 0;
+    AT(rc == 1);
+
+    uint32_t x = (uint32_t)(plot.x + 0.5f * plot.width);
+    uint32_t bottom = (uint32_t)floorf(plot.y + plot.height);
+    uint32_t orange_rows = 0, blue_rows = 0;
+    for (uint32_t y = bottom - 3; y < bottom; y++)
+    {
+        const uint8_t* p = _ga_px(rgba, GA_LINE_W, x, y);
+        if (p[0] > 200 && p[1] > 70 && p[1] < 190 && p[2] < 90)
+            orange_rows++;
+    }
+    for (uint32_t y = bottom; y < bottom + 3 && y < GA_LINE_H; y++)
+    {
+        const uint8_t* p = _ga_px(rgba, GA_LINE_W, x, y);
+        if (p[2] > 180 && p[0] < 80 && p[1] < 80)
+            blue_rows++;
+    }
+    log_info(
+        "limit line: plot bottom %.2f, orange rows inside %u, blue spine rows below %u",
+        plot.y + plot.height, orange_rows, blue_rows);
+    AT(orange_rows >= 1);
+    AT(blue_rows >= 1);
+    return 0;
+}
+
+
+
+#define GA_EDGE_W 240
+#define GA_EDGE_H 200
+
+/**
+ * With zero margins and no text, spines at the canvas edge stay drawn, corner closed (D26a T4).
+ */
+static int test_grid_align_gpu_edge_spines(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    static uint8_t rgba[GA_EDGE_W * GA_EDGE_H * 4];
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, GA_EDGE_W, GA_EDGE_H, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 1);
+    AT(dvz_grid_set_margins(grid, &(DvzPanelReserve){0}) == DVZ_OK);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panel = _ga_panel(grid, 0, 0, 0.0, 1.0, NULL, NULL);
+    AT(dvz_panel_set_padding(panel, &(DvzPanelReserve){0}) == DVZ_OK);
+    for (uint32_t d = 0; d < 2; d++)
+    {
+        DvzAxis* axis = dvz_panel_axis(panel, d == 0 ? DVZ_DIM_X : DVZ_DIM_Y);
+        DvzAxisStyle style = axis->style;
+        style.show_tick_labels = false;
+        style.show_grid = false;
+        style.spine_width = 2.0f;
+        style.spine_color[0] = 255;
+        style.spine_color[1] = 0;
+        style.spine_color[2] = 0;
+        style.spine_color[3] = 255;
+        AT(dvz_axis_set_style(axis, &style) == DVZ_OK);
+    }
+    int rc =
+        _ga_gpu_render(suite, scene, figure, GA_EDGE_W, GA_EDGE_H, "grid_align_edge.png", rgba);
+    DvzRect plot = _ga_plot(panel);
+    uint32_t fig_w = figure->width, fig_h = figure->height;
+    dvz_scene_destroy(scene);
+    if (rc == 0)
+        return 0;
+    AT(rc == 1);
+
+    // The band is exactly the spine width, so the spines occupy the first columns and last rows.
+    log_info(
+        "edge spines: plot %.2f %.2f %.2f %.2f, figure %u x %u", plot.x, plot.y, plot.width,
+        plot.height, fig_w, fig_h);
+    AT(_ga_eq(plot.x, 2.0f));
+    AT(_ga_eq(plot.y + plot.height, (float)GA_EDGE_H - 2.0f));
+    uint32_t mid_y = GA_EDGE_H / 2, mid_x = GA_EDGE_W / 2;
+    // Nothing red inside the plot: the spines do not cover it.
+    const uint8_t* in_left = _ga_px(rgba, GA_EDGE_W, 2, mid_y);
+    const uint8_t* in_bottom = _ga_px(rgba, GA_EDGE_W, mid_x, GA_EDGE_H - 3);
+    AT(!(in_left[0] > 180 && in_left[1] < 80));
+    AT(!(in_bottom[0] > 180 && in_bottom[1] < 80));
+    for (uint32_t x = 0; x < 2; x++)
+    {
+        const uint8_t* p = _ga_px(rgba, GA_EDGE_W, x, mid_y);
+        AT(p[0] > 180 && p[1] < 80 && p[2] < 80);
+    }
+    for (uint32_t y = GA_EDGE_H - 2; y < GA_EDGE_H; y++)
+    {
+        const uint8_t* p = _ga_px(rgba, GA_EDGE_W, mid_x, y);
+        AT(p[0] > 180 && p[1] < 80 && p[2] < 80);
+        // Closed corner: the bottom spine reaches under the left spine.
+        const uint8_t* c = _ga_px(rgba, GA_EDGE_W, 0, y);
+        AT(c[0] > 180 && c[1] < 80 && c[2] < 80);
+    }
+    return 0;
+}
+
 #endif
 
 
@@ -1013,6 +1467,9 @@ int test_scene_grid_align(TstSuite* suite)
     const char* tags = "scene";
     TST_CASE(test_grid_align_label_widths);
     TST_CASE(test_grid_align_title_xlabel_bands);
+    TST_CASE(test_grid_align_spine_outside);
+    TST_CASE(test_grid_align_guide_label_same_frame);
+    TST_CASE(test_grid_align_colorbar_band);
     TST_CASE(test_grid_align_zero_gap_shared_edges);
     TST_CASE(test_grid_align_explicit_reserves);
     TST_CASE(test_grid_align_plot_aspect);
@@ -1028,6 +1485,18 @@ int test_scene_grid_align(TstSuite* suite)
     desc.isolation = TST_ISOLATION_PROCESS;
     desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
     tst_suite_add_case(suite, desc);
+    const char* gpu_names[2] = {
+        "test_grid_align_gpu_limit_line", "test_grid_align_gpu_edge_spines"};
+    TstFunction gpu_fns[2] = {test_grid_align_gpu_limit_line, test_grid_align_gpu_edge_spines};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);
+        desc.tags = "scene";
+        desc.resources = TST_RES_CPU | TST_RES_GPU | TST_RES_VULKAN;
+        desc.isolation = TST_ISOLATION_PROCESS;
+        desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
+        tst_suite_add_case(suite, desc);
+    }
 #endif
     return 0;
 }

@@ -389,6 +389,34 @@ static void _axis_append_line(
 
 
 /**
+ * Return the snapped centre of a spine lying just outside one low plot edge.
+ *
+ * The spine's inner edge sits on the plot edge or up to one pixel outside it after pixel
+ * snapping; it never covers the plot.
+ *
+ * @param snapshot the panel frame snapshot
+ * @param dim the visual dimension across the spine (Y for the x spine, X for the y spine)
+ * @param edge low plot edge in visual coordinates
+ * @param width_px spine width in pixels
+ * @return spine centre in visual coordinates
+ */
+static float
+_axis_spine_center(const DvzPanelFrameResolved* snapshot, DvzDim dim, float edge, float width_px)
+{
+    ANN(snapshot);
+    float pixel = _axis_visual_pixel_size(snapshot, dim);
+    float center = edge - 0.5f * width_px * pixel;
+    if (!(pixel > 0.0f))
+        return center;
+    center = _axis_snap_visual_pixel_center(snapshot, center, dim, width_px);
+    if (center + 0.5f * width_px * pixel > edge + 1e-3f * pixel)
+        center -= pixel;
+    return center;
+}
+
+
+
+/**
  * Append one tick mark as a guide line.
  *
  * @param axis the axis
@@ -724,21 +752,31 @@ void _axis_update_visual(DvzAxis* axis)
         }
     }
 
-    // The spine lies inside the plot rectangle, half its width from the plot edge.
+    // The spine lies just outside the plot rectangle, so data on an axis limit stays visible.
+    // When both spines show, the x spine extends under the y spine to close the corner.
     if (axis->style.show_spine)
     {
         float width = axis->style.spine_width * user_scale;
         if (axis->dim == DVZ_DIM_X)
         {
-            float y = y0 + 0.5f * width * _axis_visual_pixel_size(&snapshot, DVZ_DIM_Y);
+            float y = _axis_spine_center(&snapshot, DVZ_DIM_Y, y0, width);
+            float x_start = x0;
+            const DvzAxis* y_axis = &axis->panel->axes[DVZ_DIM_Y];
+            float y_width = y_axis->style.spine_width * user_scale;
+            if (y_axis->panel == axis->panel && y_axis->enabled && y_axis->style.show_spine &&
+                y_width > 0.0f && isfinite(y_width))
+            {
+                float x = _axis_spine_center(&snapshot, DVZ_DIM_X, x0, y_width);
+                x_start = x - 0.5f * y_width * _axis_visual_pixel_size(&snapshot, DVZ_DIM_X);
+            }
             _axis_append_line(
-                &snapshot, spine, x0, y, x1, y, z, width, axis->style.spine_color, true);
+                &snapshot, spine, x_start, y, x1, y, z, width, axis->style.spine_color, false);
         }
         else
         {
-            float x = x0 + 0.5f * width * _axis_visual_pixel_size(&snapshot, DVZ_DIM_X);
+            float x = _axis_spine_center(&snapshot, DVZ_DIM_X, x0, width);
             _axis_append_line(
-                &snapshot, spine, x, y0, x, y1, z, width, axis->style.spine_color, true);
+                &snapshot, spine, x, y0, x, y1, z, width, axis->style.spine_color, false);
         }
     }
 
