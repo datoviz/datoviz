@@ -265,7 +265,7 @@ bool _scene_query_point_like_build_ex(
 
     // Nonlinear axes: the query draws the attachment's scaled geometry, like the render.
     const void* position_rows = _scene_query_scaled_positions(
-        ctx->panel, visual, &out_plan->scratch, pos_attr->data, pos_attr->item_count,
+        ctx->panel, visual, ctx->attach, &out_plan->scratch, pos_attr->data, pos_attr->item_count,
         pos_attr->item_size);
     bool owned = _dvz_scene_query_plan_owned(ctx);
     DvzFramePlan* plan = _dvz_scene_query_plan_open(ctx, plan_id);

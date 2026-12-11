@@ -139,6 +139,9 @@ struct DvzSceneQueryBuildContext
     const DvzCapabilitySnapshot* caps;
     DvzQueryProfile profile;
     vec2 request_ndc;
+    /* The attachment being queried: a visual attached several times to one panel is drawn,
+     * queried and inverted once per attachment. NULL resolves to the visual's first one. */
+    const DvzPanelAttach* attach;
     DvzSceneQueryIdentity* identity;
     /* Request-scoped render context and panel layouts, borrowed from the request for the
      * duration of its selection and build; NULL in any copy kept beyond them. */
@@ -269,6 +272,9 @@ bool _scene_query_rect_ndc(
 
 const DvzPanelAttach* _scene_query_visual_attach(const DvzPanel* panel, const DvzVisual* visual);
 
+const DvzPanelAttach* _scene_query_resolve_attach(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach);
+
 bool _scene_query_attach_drawn_viewport(
     const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach, double out[4]);
 
@@ -277,7 +283,8 @@ void _scene_query_attachment_frame(
     const vec2 request_ndc, DvzMVP* mvp);
 
 void _scene_request_visual_mvp(
-    const DvzPanel* panel, const DvzVisual* visual, const vec2 request_ndc, DvzMVP* out);
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach,
+    const vec2 request_ndc, DvzMVP* out);
 
 void _scene_request_executor_init(DvzSceneRequestExecutor* executor);
 
@@ -308,6 +315,10 @@ DvzVisual* _dvz_scene_query_candidate_visual(const DvzPanel* panel, uint32_t cap
 const DvzSceneQueryFamilyOps* _dvz_scene_query_family_ops_for_visual(
     const DvzPanel* panel, const DvzVisual* visual, const DvzQueryRequest* request);
 
+const DvzSceneQueryFamilyOps* _dvz_scene_query_family_ops_for_attach(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach,
+    const DvzQueryRequest* request);
+
 const DvzSceneQueryFamilyOps* _dvz_scene_query_family_ops_for_navigation_depth(
     const DvzPanel* panel, const DvzVisual* visual, const DvzQueryRequest* request);
 
@@ -318,8 +329,8 @@ bool _dvz_scene_query_execute_family(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
     const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
     const vec2 request_ndc, DvzQueryProfile profile, DvzVisual* visual,
-    const DvzSceneQueryFamilyOps* ops, DvzPathEnvelopeLayoutScope* layouts,
-    DvzQueryResult* out_result);
+    const DvzPanelAttach* attach, const DvzSceneQueryFamilyOps* ops,
+    DvzPathEnvelopeLayoutScope* layouts, DvzQueryResult* out_result);
 
 bool _dvz_scene_query_process_pending(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
@@ -354,15 +365,16 @@ bool _dvz_scene_query_decode_target_id(
 
 void _scene_query_scratch_destroy(DvzSceneQueryScratch* plan);
 
-bool _scene_query_attach_scaled(const DvzPanel* panel, const DvzVisual* visual);
+bool _scene_query_attach_scaled(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach);
 
 const void* _scene_query_scaled_positions(
-    const DvzPanel* panel, const DvzVisual* visual, DvzSceneQueryScratch* scratch,
-    const void* rows, uint64_t count, uint32_t item_size);
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach,
+    DvzSceneQueryScratch* scratch, const void* rows, uint64_t count, uint32_t item_size);
 
 bool _scene_query_scale_inplace(
-    const DvzPanel* panel, const DvzVisual* visual, float* rows, uint64_t count,
-    uint32_t components);
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach, float* rows,
+    uint64_t count, uint32_t components);
 
 bool _dvz_scene_query_alloc(
     const char* label, void** out_ptr, uint64_t count, uint64_t item_size);
@@ -376,11 +388,13 @@ bool _dvz_scene_query_target_extent(
     uint32_t* out_target_height);
 
 void _dvz_scene_query_apply_render_state(
-    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual, const vec2 request_ndc,
-    uint32_t target_width, uint32_t target_height);
+    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual,
+    const DvzPanelAttach* attach, const vec2 request_ndc, uint32_t target_width,
+    uint32_t target_height);
 
 void _dvz_scene_query_apply_identity_state(
-    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual, uint32_t slot,
+    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual,
+    const DvzPanelAttach* attach, uint32_t slot,
     const vec2 request_ndc, bool panel_frame, uint32_t target_width, uint32_t target_height,
     uint32_t token_flags);
 
@@ -459,7 +473,7 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
 
 void _dvz_scene_query_identity_finish(
     DvzSceneQueryIdentityPass* pass, const uint32_t* payload, uint32_t payload_size,
-    DvzQueryResult* out_result);
+    DvzQueryResult* out_result, const DvzPanelAttach** out_attach);
 
 void _dvz_scene_query_identity_pass_destroy(DvzSceneQueryIdentityPass* pass);
 
@@ -467,7 +481,7 @@ bool _dvz_scene_query_identity_process(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
     const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
     const vec2 request_ndc, DvzQueryProfile profile, DvzPathEnvelopeLayoutScope* layouts,
-    DvzQueryResult* out_result);
+    DvzQueryResult* out_result, const DvzPanelAttach** out_attach);
 
 bool _dvz_scene_query_material_contributes(const DvzVisual* visual);
 

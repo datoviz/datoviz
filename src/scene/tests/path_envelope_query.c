@@ -1399,7 +1399,7 @@ int test_scene_path_envelope_query_failure(TstContext* suite, const TstCase* ite
     tst_expect_error_begin(suite);
     bool answered = _dvz_scene_query_execute_family(
         figure, runtime, &scene->query_executor, &caps, &pending, ndc,
-        DVZ_QUERY_PROFILE_U32_R32, foreground, _dvz_scene_query_path_ops(), &scope, &result);
+        DVZ_QUERY_PROFILE_U32_R32, foreground, NULL, _dvz_scene_query_path_ops(), &scope, &result);
     (void)tst_expect_error_end(suite);
     AT(answered && result.status == DVZ_QUERY_STATUS_GPU_EXEC_FAILED && !result.hit);
     AT(result.visual_id == foreground_id && !scene->test.fail_path_query_layout);
@@ -1423,7 +1423,7 @@ int test_scene_path_envelope_query_failure(TstContext* suite, const TstCase* ite
     _scene_path_envelope_layout_scope_destroy(&scope);
     // Decode after scope destruction with a synthetic background token; this is not GPU coverage.
     const uint32_t payload[2] = {1, 0};
-    _dvz_scene_query_identity_finish(&pass, payload, sizeof(uint32_t), &result);
+    _dvz_scene_query_identity_finish(&pass, payload, sizeof(uint32_t), &result, NULL);
     AT(result.hit && result.visual_id == background_id);
     AT(pass.plan == NULL && pass.slots == NULL);
     dvz_scene_destroy(scene);

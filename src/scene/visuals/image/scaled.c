@@ -264,19 +264,21 @@ bool _scene_image_scaled_build(
  *
  * @param panel the panel
  * @param visual the image visual
+ * @param routed the queried attachment, or NULL for the visual's first
  * @param rows the query positions, 6 vertices per item, scaled in place
  * @param vertex_count the vertex count
  * @return false on allocation failure
  */
 bool _scene_image_query_scale(
-    const DvzPanel* panel, const DvzVisual* visual, float* rows, uint64_t vertex_count)
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* routed, float* rows,
+    uint64_t vertex_count)
 {
     ANN(panel);
     ANN(visual);
-    if (rows == NULL || vertex_count == 0 || !_scene_query_attach_scaled(panel, visual))
+    if (rows == NULL || vertex_count == 0 || !_scene_query_attach_scaled(panel, visual, routed))
         return true;
     const DvzAxisScaleDesc linear = dvz_axis_scale_desc();
-    const DvzPanelAttach* attach = _panel_visual_attach(panel, visual);
+    const DvzPanelAttach* attach = _scene_query_resolve_attach(panel, visual, routed);
     const DvzAxisScaleDesc* sx = _attach_axis_scale(panel, attach, DVZ_DIM_X);
     const DvzAxisScaleDesc* sy = _attach_axis_scale(panel, attach, DVZ_DIM_Y);
     const DvzAxisScaleDesc scales[2] = {sx != NULL ? *sx : linear, sy != NULL ? *sy : linear};
@@ -286,7 +288,7 @@ bool _scene_image_query_scale(
         return false;
     for (uint64_t i = 0; i < item_count; i++)
         hidden[i] = !_image_scaled_item_drawable(visual, scales, &rows[3 * 6 * i], NULL);
-    bool ok = _scene_query_scale_inplace(panel, visual, rows, vertex_count, 3);
+    bool ok = _scene_query_scale_inplace(panel, visual, attach, rows, vertex_count, 3);
     for (uint64_t i = 0; ok && i < item_count; i++)
         if (hidden[i])
             dvz_memset(&rows[3 * 6 * i], 18 * sizeof(float), 0, 18 * sizeof(float));

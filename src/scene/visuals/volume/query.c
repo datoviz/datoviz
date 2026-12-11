@@ -334,15 +334,19 @@ static bool _volume_query_voxel_id(
  *
  * @param plan frame plan
  * @param panel panel receiving the query
+ * @param visual queried visual
+ * @param attach the queried attachment, or NULL for the visual's first
  * @param request_ndc request coordinate in panel-local NDC
  * @param target_width offscreen target width
  * @param target_height offscreen target height
  */
 static void _volume_query_apply_render_state(
     DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual,
-    const vec2 request_ndc, uint32_t target_width, uint32_t target_height)
+    const DvzPanelAttach* attach, const vec2 request_ndc, uint32_t target_width,
+    uint32_t target_height)
 {
-    _dvz_scene_query_apply_render_state(plan, panel, visual, request_ndc, target_width, target_height);
+    _dvz_scene_query_apply_render_state(
+        plan, panel, visual, attach, request_ndc, target_width, target_height);
 }
 
 
@@ -509,7 +513,7 @@ static bool _volume_query_build_sample(
     if (ok && render != NULL && render->u.render.visual_count > 0)
     {
         DvzMVP mvp = {0};
-        _scene_request_visual_mvp(ctx->panel, ctx->visual, ctx->request_ndc, &mvp);
+        _scene_request_visual_mvp(ctx->panel, ctx->visual, ctx->attach, ctx->request_ndc, &mvp);
         render->u.render.has_mvp = true;
         render->u.render.apply_mvp = mvp;
         render->u.render.controller_modes[0] = DVZ_CONTROLLER_APPLY;
@@ -714,7 +718,8 @@ static bool _volume_query_build(
          dvz_frame_plan_render_visual_metadata(plan, &metadata);
     if (ok)
         _volume_query_apply_render_state(
-            plan, ctx->panel, ctx->visual, ctx->request_ndc, target_width, target_height);
+            plan, ctx->panel, ctx->visual, ctx->attach, ctx->request_ndc, target_width,
+            target_height);
 
     DvzFramePlanCopyDesc copy = dvz_frame_plan_copy_desc();
     copy.src_resource_id = "target.query";

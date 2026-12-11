@@ -707,8 +707,13 @@ static bool _mesh_query_build(
     DvzMeshQueryTextured textured_inputs = {0};
     bool textured = _mesh_query_textured_inputs(ctx->visual, &textured_inputs, NULL) ==
                     DVZ_MESH_QUERY_COVERAGE_TEXTURED;
+    /* Scaled positions depend on the attachment's coordinate chain, not only on the retained
+     * revisions, so they are never served from (or recorded as) the retained cache: another
+     * attachment of the visual, or a domain change, must not reuse them. */
+    const bool scaled = _scene_query_attach_scaled(ctx->panel, ctx->visual, ctx->attach);
     bool include_static_uploads =
-        !owned || textured || _mesh_query_needs_static_upload(ctx->executor, ctx->visual, versions);
+        !owned || textured || scaled ||
+        _mesh_query_needs_static_upload(ctx->executor, ctx->visual, versions);
 
     uint64_t vertex_count = 0;
     uint32_t topology = 0;
@@ -800,7 +805,7 @@ static bool _mesh_query_build(
     // Nonlinear axes: the query draws the attachment's scaled geometry, like the render.
     bool ok = plan != NULL &&
               _scene_query_scale_inplace(
-                  ctx->panel, ctx->visual, (float*)out_plan->scratch.query_positions,
+                  ctx->panel, ctx->visual, ctx->attach, (float*)out_plan->scratch.query_positions,
                   position_bytes / sizeof(vec3), 3);
     if (include_static_uploads)
     {
@@ -821,7 +826,15 @@ static bool _mesh_query_build(
             ok = ok && dvz_frame_plan_upload_bytes(
                            plan, clip_id, 0, clip_bytes, "fragment_clip",
                            out_plan->scratch.query_fragment_clip);
-        if (owned && !textured)
+        if (owned && !textured && scaled)
+        {
+            // The retained resources now hold scaled rows: invalidate the unscaled entry.
+            out_plan->mark_static_cache_uploaded = true;
+            out_plan->static_cache_family = DVZ_SCENE_VISUAL_FAMILY_NONE;
+            out_plan->static_cache_visual = ctx->visual;
+            out_plan->static_cache_key_count = 0;
+        }
+        else if (owned && !textured)
         {
             out_plan->mark_static_cache_uploaded = true;
             out_plan->static_cache_family = DVZ_SCENE_VISUAL_FAMILY_MESH;

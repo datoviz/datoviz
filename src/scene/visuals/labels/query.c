@@ -208,12 +208,14 @@ static bool _labels_query_attr(
  *
  * @param panel requesting panel
  * @param visual labels visual
+ * @param routed the queried attachment, or NULL for the visual's first
  * @param request_ndc requested panel-local NDC coordinate
  * @param out_uv output texture coordinate
  * @return true when the request falls on the labels visual
  */
 static bool _labels_query_visual_uv(
-    const DvzPanel* panel, const DvzVisual* visual, const vec2 request_ndc, double out_uv[2])
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* routed,
+    const vec2 request_ndc, double out_uv[2])
 {
     ANN(panel);
     ANN(visual);
@@ -225,7 +227,7 @@ static bool _labels_query_visual_uv(
         return false;
     const float* position = (const float*)pos_attr->data;
 
-    const DvzPanelAttach* attach = _scene_query_visual_attach(panel, visual);
+    const DvzPanelAttach* attach = _scene_query_resolve_attach(panel, visual, routed);
     DvzMVP mvp = {0};
     if (attach == NULL || !_scene_panel_attachment_mvp(panel, visual, attach, NULL, &mvp))
         _scene_panel_apply_mvp(panel, &mvp);
@@ -586,7 +588,7 @@ static bool _labels_query_build(
         return false;
 
     double uv[2] = {0};
-    if (!_labels_query_visual_uv(ctx->panel, ctx->visual, ctx->request_ndc, uv))
+    if (!_labels_query_visual_uv(ctx->panel, ctx->visual, ctx->attach, ctx->request_ndc, uv))
         return false;
     if (uv[0] < 0.0 || uv[0] > 1.0 || uv[1] < 0.0 || uv[1] > 1.0)
         return false;
@@ -676,7 +678,7 @@ static bool _labels_query_build(
          dvz_frame_plan_render_visual_metadata(plan, &metadata);
     if (ok)
         _dvz_scene_query_apply_render_state(
-            plan, ctx->panel, ctx->visual, ctx->request_ndc, 1, 1);
+            plan, ctx->panel, ctx->visual, ctx->attach, ctx->request_ndc, 1, 1);
 
     DvzFramePlanCopyDesc copy = dvz_frame_plan_copy_desc();
     copy.src_resource_id = "target.query.labels";

@@ -631,7 +631,7 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
         uint32_t payload[2] = {0, 0};
         dvz_memcpy(payload, sizeof(payload), bytes, scene->query_plan.byte_size);
         _dvz_scene_query_identity_finish(
-            &scene->query_identity, payload, scene->query_plan.byte_size, &result);
+            &scene->query_identity, payload, scene->query_plan.byte_size, &result, NULL);
         if (!_finish_active_query(scene, &stamp, &result))
             return _fail(scene, "WASM query result queue push failed");
         return 0;

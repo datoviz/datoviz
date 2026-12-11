@@ -155,18 +155,22 @@ static void _query_executor_reset_for_schema(
  * @param pending pending query request
  * @param layouts request-scoped panel layouts
  * @param out_result output result
+ * @param out_attach output attachment that answered the request, NULL when none did
  * @return true when a result was produced
  */
 static bool _query_process_pending_scoped(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
     const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
-    DvzPathEnvelopeLayoutScope* layouts, DvzQueryResult* out_result)
+    DvzPathEnvelopeLayoutScope* layouts, DvzQueryResult* out_result,
+    const DvzPanelAttach** out_attach)
 {
     ANN(figure);
     ANN(executor);
     ANN(caps);
     ANN(pending);
     ANN(out_result);
+    ANN(out_attach);
+    *out_attach = NULL;
     _query_result_init(figure, pending, out_result);
 
     vec2 request_ndc = {0};
@@ -217,7 +221,7 @@ static bool _query_process_pending_scoped(
      * nonselectable content as blockers. */
     if (_dvz_scene_query_identity_process(
             figure, runtime, executor, caps, pending, request_ndc, out_result->profile, layouts,
-            out_result))
+            out_result, out_attach))
     {
         out_result->freshness_serial = pending->freshness_serial;
         return true;
@@ -241,8 +245,8 @@ static bool _query_process_pending_scoped(
                 (visual->query_capabilities & capability) == 0 ||
                 !_dvz_scene_query_material_contributes(visual))
                 continue;
-            const DvzSceneQueryFamilyOps* ops =
-                _dvz_scene_query_family_ops_for_visual(pending->panel, visual, &pending->request);
+            const DvzSceneQueryFamilyOps* ops = _dvz_scene_query_family_ops_for_attach(
+                pending->panel, visual, attach, &pending->request);
             if (ops != NULL && ops->build != NULL && ops->decode != NULL)
                 eligible_count++;
         }
@@ -276,7 +280,8 @@ static bool _query_process_pending_scoped(
         const DvzSceneQueryFamilyOps* ops = pending->navigation_depth
             ? _dvz_scene_query_family_ops_for_navigation_depth(
                   pending->panel, visual, &pending->request)
-            : _dvz_scene_query_family_ops_for_visual(pending->panel, visual, &pending->request);
+            : _dvz_scene_query_family_ops_for_attach(
+                  pending->panel, visual, attach, &pending->request);
         if (ops == NULL || ops->build == NULL || ops->decode == NULL)
             continue;
         if (navigation_visual == NULL)
@@ -284,8 +289,9 @@ static bool _query_process_pending_scoped(
         native_attempted = true;
         if (_dvz_scene_query_execute_family(
                 figure, runtime, executor, caps, pending, request_ndc, out_result->profile,
-                visual, ops, layouts, out_result))
+                visual, attach, ops, layouts, out_result))
         {
+            *out_attach = attach;
             out_result->freshness_serial = pending->freshness_serial;
             out_result->profile = _dvz_scene_query_select_profile(&pending->request, caps);
             return true;
@@ -345,16 +351,22 @@ static bool _query_panel_planar(const DvzPanel* panel)
  * Fill the Q1 DATA position of a hit: the inverse of the query pixel through the hit attachment's
  * drawn geometry (resolved viewport, navigation, affine model) and its bound-domain scales.
  *
+ * The attachment is the one whose draw answered the request (the identity slot or family route
+ * that hit), not the first attachment of the hit visual: a visual attached twice with different
+ * coordinate spaces or viewports inverts through the placement that was hit.
+ *
  * Only a HIT on a DATA attachment (not FIXED) of a planar panel with a non-empty viewport and a
  * finite inverse sets `has_data_position`; every other result leaves it false. Item ids are never
  * changed.
  *
  * @param figure the figure
  * @param pending the pending query
+ * @param attach the attachment that answered the request, or NULL
  * @param result the result to complete
  */
 static void _query_fill_data_position(
-    DvzFigure* figure, const DvzPendingQueryRequest* pending, DvzQueryResult* result)
+    DvzFigure* figure, const DvzPendingQueryRequest* pending, const DvzPanelAttach* attach,
+    DvzQueryResult* result)
 {
     ANN(figure);
     ANN(pending);
@@ -367,15 +379,11 @@ static void _query_fill_data_position(
     if (!result->hit || result->status != DVZ_QUERY_STATUS_HIT || panel == NULL ||
         figure->scene == NULL || !_query_panel_planar(panel))
         return;
-    const DvzPanelAttach* attach = NULL;
-    for (uint32_t i = 0; i < panel->visual_count && attach == NULL; i++)
-    {
-        const DvzPanelAttach* candidate = &panel->visuals[i];
-        if (candidate->visual != NULL &&
-            _scene_visual_public_id(figure->scene, candidate->visual) == result->visual_id)
-            attach = candidate;
-    }
-    if (attach == NULL || attach->coord_space != DVZ_VISUAL_COORD_DATA ||
+    // An unrouted hit cannot name its placement: fail closed rather than guess.
+    if (attach == NULL || attach->visual == NULL ||
+        _scene_visual_public_id(figure->scene, attach->visual) != result->visual_id)
+        return;
+    if (attach->coord_space != DVZ_VISUAL_COORD_DATA ||
         attach->controller_mode == DVZ_CONTROLLER_FIXED)
         return;
     // Invert through the rectangle the attachment was drawn into: its PLOT, PANEL or TARGET
@@ -417,11 +425,12 @@ bool _dvz_scene_query_process_pending(
 {
     DvzPathEnvelopeLayoutScope layouts;
     _scene_path_envelope_layout_scope_init(&layouts);
+    const DvzPanelAttach* attach = NULL;
     bool done = _query_process_pending_scoped(
-        figure, runtime, executor, caps, pending, &layouts, out_result);
+        figure, runtime, executor, caps, pending, &layouts, out_result, &attach);
     _scene_path_envelope_layout_scope_destroy(&layouts);
     if (done)
-        _query_fill_data_position(figure, pending, out_result);
+        _query_fill_data_position(figure, pending, attach, out_result);
     return done;
 }
 
@@ -438,6 +447,7 @@ bool _dvz_scene_query_process_pending(
  * @param request_ndc panel-local NDC coordinate
  * @param profile selected query profile
  * @param visual candidate visual
+ * @param attach the candidate's queried attachment, or NULL for its first
  * @param ops family operation table
  * @param layouts request-scoped panel layouts, may be NULL
  * @param out_result output result
@@ -447,8 +457,8 @@ bool _dvz_scene_query_execute_family(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
     const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
     const vec2 request_ndc, DvzQueryProfile profile, DvzVisual* visual,
-    const DvzSceneQueryFamilyOps* ops, DvzPathEnvelopeLayoutScope* layouts,
-    DvzQueryResult* out_result)
+    const DvzPanelAttach* attach, const DvzSceneQueryFamilyOps* ops,
+    DvzPathEnvelopeLayoutScope* layouts, DvzQueryResult* out_result)
 {
     ANN(figure);
     ANN(figure->scene);
@@ -468,6 +478,7 @@ bool _dvz_scene_query_execute_family(
         .figure = figure,
         .panel = pending->panel,
         .visual = visual,
+        .attach = attach,
         .executor = executor,
         .pending = pending,
         .caps = caps,

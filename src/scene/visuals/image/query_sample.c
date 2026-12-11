@@ -202,14 +202,16 @@ static bool _image_query_expand_rects(
  *
  * @param panel the panel receiving the request
  * @param visual the image visual to query
+ * @param attach the queried attachment, or NULL for the visual's first
  * @param pending the pending query request
  * @param request_ndc the request coordinate in panel-local NDC
  * @param out_plan the output plan wrapper
  * @return true when the plan was assembled
  */
 bool _scene_image_query_plan(
-    const DvzPanel* panel, DvzVisual* visual, const DvzPendingQueryRequest* pending,
-    const vec2 request_ndc, bool include_static_uploads, DvzSceneQueryScratch* out_plan)
+    const DvzPanel* panel, DvzVisual* visual, const DvzPanelAttach* attach,
+    const DvzPendingQueryRequest* pending, const vec2 request_ndc, bool include_static_uploads,
+    DvzSceneQueryScratch* out_plan)
 {
     ANN(panel);
     ANN(visual);
@@ -218,7 +220,7 @@ bool _scene_image_query_plan(
     ANN(out_plan);
 
     // Texture samples on nonlinear axes would need the inverse-sampling shader: declined.
-    if (_scene_query_attach_scaled(panel, visual))
+    if (_scene_query_attach_scaled(panel, visual, attach))
         return false;
     int pos_idx = _attr_index(visual, "position");
     if (pos_idx < 0)
@@ -384,7 +386,7 @@ bool _scene_image_query_plan(
     DvzFramePlanNode* render = plan != NULL ? dvz_frame_plan_last_render_node(plan) : NULL;
     if (ok && render != NULL && render->u.render.visual_count > 0)
     {
-        _dvz_scene_query_apply_render_state(plan, panel, visual, request_ndc, 1, 1);
+        _dvz_scene_query_apply_render_state(plan, panel, visual, attach, request_ndc, 1, 1);
         // Preserve the panel's raster scale in the one-pixel request target. Compressing the
         // whole image into one pixel loses fine UV coordinates to subpixel raster precision.
         const float width = panel->desc.width * (float)panel->figure->width;

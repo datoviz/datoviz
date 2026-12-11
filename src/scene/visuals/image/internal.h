@@ -40,8 +40,9 @@ bool _image_query_generated_rect_geometry(
     bool include_texcoords, uint64_t* out_vertex_count);
 
 bool _scene_image_query_plan(
-    const DvzPanel* panel, DvzVisual* visual, const DvzPendingQueryRequest* pending,
-    const vec2 request_ndc, bool include_static_uploads, DvzSceneQueryScratch* out_plan);
+    const DvzPanel* panel, DvzVisual* visual, const DvzPanelAttach* attach,
+    const DvzPendingQueryRequest* pending, const vec2 request_ndc, bool include_static_uploads,
+    DvzSceneQueryScratch* out_plan);
 
 bool _image_uses_generated_quads(const DvzVisual* visual);
 
@@ -93,4 +94,5 @@ bool _image_scaled_item_drawable(
     const DvzVisual* visual, const DvzAxisScaleDesc scales[2], const float* quad,
     double out_rect[4]);
 bool _scene_image_query_scale(
-    const DvzPanel* panel, const DvzVisual* visual, float* rows, uint64_t vertex_count);
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach, float* rows,
+    uint64_t vertex_count);

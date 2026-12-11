@@ -160,7 +160,7 @@ DvzVisual* _dvz_scene_query_candidate_visual(const DvzPanel* panel, uint32_t cap
 
 
 /**
- * Return the family query operation table eligible for one visual.
+ * Return the family query operation table eligible for one visual, judged on its first attachment.
  *
  * @param panel the panel
  * @param visual the visual
@@ -170,11 +170,29 @@ DvzVisual* _dvz_scene_query_candidate_visual(const DvzPanel* panel, uint32_t cap
 const DvzSceneQueryFamilyOps* _dvz_scene_query_family_ops_for_visual(
     const DvzPanel* panel, const DvzVisual* visual, const DvzQueryRequest* request)
 {
+    return _dvz_scene_query_family_ops_for_attach(panel, visual, NULL, request);
+}
+
+
+
+/**
+ * Return the family query operation table eligible for one attachment of a visual.
+ *
+ * @param panel the panel
+ * @param visual the visual
+ * @param routed the queried attachment, or NULL for the visual's first
+ * @param request the query request
+ * @return operation table, or NULL when no native family path is eligible
+ */
+const DvzSceneQueryFamilyOps* _dvz_scene_query_family_ops_for_attach(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* routed,
+    const DvzQueryRequest* request)
+{
     ANN(panel);
     ANN(visual);
     ANN(request);
-    // A visual that does not draw on this panel's nonlinear axes cannot be queried there.
-    const DvzPanelAttach* attach = _panel_visual_attach(panel, visual);
+    // An attachment that does not draw on this panel's nonlinear axes cannot be queried there.
+    const DvzPanelAttach* attach = _scene_query_resolve_attach(panel, visual, routed);
     if (attach != NULL && !_scene_scale_stage_coord_supported(panel, attach, visual))
         return NULL;
     for (uint32_t i = 0; i < _dvz_scene_query_registry_count(); i++)

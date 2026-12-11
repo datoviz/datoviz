@@ -218,6 +218,25 @@ const DvzPanelAttach* _scene_query_visual_attach(const DvzPanel* panel, const Dv
 
 
 /**
+ * Return the attachment a query draws: the given one when it belongs to the visual, else the
+ * visual's first attachment (callers that do not route an attachment).
+ *
+ * @param panel the panel
+ * @param visual the visual, or NULL
+ * @param attach the routed attachment, or NULL
+ * @return the attachment, or NULL when the visual is absent
+ */
+const DvzPanelAttach* _scene_query_resolve_attach(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach)
+{
+    if (attach != NULL && visual != NULL && attach->visual == visual)
+        return attach;
+    return _scene_query_visual_attach(panel, visual);
+}
+
+
+
+/**
  * Express one attachment's clip space in the panel query frame.
  *
  * The renderer draws each attachment in its own viewport (the plot rectangle inside the padding
@@ -341,16 +360,18 @@ bool _scene_query_attach_drawn_viewport(
  *
  * @param panel panel receiving the query
  * @param visual visual being queried, or NULL
+ * @param routed the queried attachment, or NULL for the visual's first
  * @param request_ndc request coordinate in panel-local NDC
  * @param out destination MVP
  */
 void _scene_request_visual_mvp(
-    const DvzPanel* panel, const DvzVisual* visual, const vec2 request_ndc, DvzMVP* out)
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* routed,
+    const vec2 request_ndc, DvzMVP* out)
 {
     ANN(panel);
     ANN(request_ndc);
     ANN(out);
-    const DvzPanelAttach* attach = _scene_query_visual_attach(panel, visual);
+    const DvzPanelAttach* attach = _scene_query_resolve_attach(panel, visual, routed);
     if (attach == NULL || !_scene_panel_attachment_mvp(panel, visual, attach, NULL, out))
         _scene_panel_apply_mvp(panel, out);
     _scene_query_attachment_frame(panel, visual, attach, request_ndc, out);

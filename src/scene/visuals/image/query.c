@@ -185,15 +185,19 @@ static bool _image_query_target_extent(
  *
  * @param plan frame plan
  * @param panel panel receiving the query
+ * @param visual queried visual
+ * @param attach the queried attachment, or NULL for the visual's first
  * @param request_ndc request coordinate in panel-local NDC
  * @param target_width offscreen target width
  * @param target_height offscreen target height
  */
 static void _image_query_apply_render_state(
     DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual,
-    const vec2 request_ndc, uint32_t target_width, uint32_t target_height)
+    const DvzPanelAttach* attach, const vec2 request_ndc, uint32_t target_width,
+    uint32_t target_height)
 {
-    _dvz_scene_query_apply_render_state(plan, panel, visual, request_ndc, target_width, target_height);
+    _dvz_scene_query_apply_render_state(
+        plan, panel, visual, attach, request_ndc, target_width, target_height);
 }
 
 
@@ -366,7 +370,8 @@ static bool _image_query_build(const DvzSceneQueryBuildContext* ctx, DvzSceneQue
             ctx->executor, ctx->visual, position_version, texcoord_version, texture_version);
 
         if (!_scene_image_query_plan(
-                ctx->panel, ctx->visual, ctx->pending, ctx->request_ndc, include_static_uploads,
+                ctx->panel, ctx->visual, ctx->attach, ctx->pending, ctx->request_ndc,
+                include_static_uploads,
                 &out_plan->scratch))
         {
             _scene_query_scratch_destroy(&out_plan->scratch);
@@ -402,7 +407,8 @@ static bool _image_query_build(const DvzSceneQueryBuildContext* ctx, DvzSceneQue
     // render hides are not hittable.
     if (!_image_query_geometry(ctx->visual, &out_plan->scratch, &vertex_count) ||
         !_scene_image_query_scale(
-            ctx->panel, ctx->visual, (float*)out_plan->scratch.query_positions, vertex_count))
+            ctx->panel, ctx->visual, ctx->attach, (float*)out_plan->scratch.query_positions,
+            vertex_count))
     {
         _scene_query_scratch_destroy(&out_plan->scratch);
         return false;
@@ -460,7 +466,8 @@ static bool _image_query_build(const DvzSceneQueryBuildContext* ctx, DvzSceneQue
          dvz_frame_plan_render_visual_metadata(plan, &metadata);
     if (ok)
         _image_query_apply_render_state(
-            plan, ctx->panel, ctx->visual, ctx->request_ndc, target_width, target_height);
+            plan, ctx->panel, ctx->visual, ctx->attach, ctx->request_ndc, target_width,
+            target_height);
 
     DvzFramePlanCopyDesc copy = dvz_frame_plan_copy_desc();
     copy.src_resource_id = "target.query";

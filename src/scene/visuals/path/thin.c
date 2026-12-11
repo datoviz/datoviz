@@ -323,7 +323,7 @@ bool _path_thin_query_build(const DvzSceneQueryBuildContext* ctx, DvzSceneQueryP
     if (!_dvz_scene_query_alloc("path", (void**)&scaled, point_count, sizeof(vec3)))
         return false;
     dvz_memcpy(scaled, point_count * sizeof(vec3), source, point_count * sizeof(vec3));
-    if (!_scene_query_scale_inplace(ctx->panel, visual, scaled, point_count, 3))
+    if (!_scene_query_scale_inplace(ctx->panel, visual, ctx->attach, scaled, point_count, 3))
     {
         dvz_free(scaled);
         return false;

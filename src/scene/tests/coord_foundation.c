@@ -34,6 +34,7 @@
 #include "datoviz/app.h"
 #include "datoviz/canvas.h"
 #include "datoviz/drp2/packet.h"
+#include "datoviz/geom.h"
 #include "datoviz/scene.h"
 #include "datoviz/scene/text.h"
 #include "scene_emit/scale_stage.h"
@@ -1606,6 +1607,235 @@ static int _cf_padded_run(TstContext* suite, float device)
 }
 
 
+/* One visual attached four times to one padded log-log panel (A-3: one binding, several
+ * placements): DATA in the PLOT viewport, DATA in the PANEL viewport, VIEW, and DATA FIXED. Each
+ * rendered placement is predicted by the analytic oracle. A query at each APPLY placement hits
+ * that placement, and Q1 inverts through the attachment that was hit: DATA placements give the
+ * oracle inverse of their own viewport, the VIEW placement gives no DATA position. After a zoom
+ * and pan the FIXED placement keeps its pixels and is not queryable. DPR 2. */
+static int test_coord_gpu_multi_attach(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    CfGpu g = {0};
+    AT(_cf_gpu_scene(&g) == 0);
+    DvzPanel* lg = g.lin;
+    const DvzPanelReserve pad = {
+        .left_px = 30.0f, .right_px = 8.0f, .top_px = 10.0f, .bottom_px = 24.0f};
+    AT(dvz_panel_set_padding(lg, &pad) == DVZ_OK);
+    AT(_cf_loglog(lg, DVZ_AXIS_SCALE_NONPOSITIVE_MASK) == 0);
+    AT(dvz_panel_set_domain(lg, DVZ_DIM_X, 0.01, 1.0) == DVZ_OK);
+    AT(dvz_panel_set_domain(lg, DVZ_DIM_Y, 0.01, 1.0) == DVZ_OK);
+
+    // Positions valid both as DATA on [0.01, 1] and as VIEW NDC; with the navigation below every
+    // pair of placements is at least 20 px apart (Chebyshev), before and after navigation.
+    const double px[2] = {0.03, 0.03}, py[2] = {0.015, 0.5};
+    DvzVisual* v = _cf_points_rgb(g.scene, px, py, 2, dvz_color_rgba(255, 0, 0, 255), 8.0f);
+    AT(v != NULL);
+    AT(dvz_visual_set_query_capabilities(v, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    DvzVisualAttachDesc plot = dvz_visual_attach_desc();
+    DvzVisualAttachDesc whole = plot;
+    whole.viewport_rect = DVZ_VISUAL_VIEWPORT_PANEL;
+    whole.clip_rect = DVZ_VISUAL_CLIP_PANEL;
+    DvzVisualAttachDesc view = plot;
+    view.coord_space = DVZ_VISUAL_COORD_VIEW;
+    DvzVisualAttachDesc fixed = plot;
+    fixed.controller_mode = DVZ_CONTROLLER_FIXED;
+    AT(dvz_panel_add_visual(lg, v, &plot) == DVZ_OK);
+    AT(dvz_panel_add_visual(lg, v, &whole) == DVZ_OK);
+    AT(dvz_panel_add_visual(lg, v, &view) == DVZ_OK);
+    AT(dvz_panel_add_visual(lg, v, &fixed) == DVZ_OK);
+    uint32_t placements = 0;
+    for (uint32_t i = 0; i < lg->visual_count; i++)
+        placements += lg->visuals[i].visual == v ? 1u : 0u;
+    AT(placements == 4);
+
+    int ready = _cf_gpu_app(suite, &g, 2.0f, 1.0f);
+    if (ready <= 0)
+    {
+        _cf_gpu_free(&g);
+        return ready < 0 ? -1 : 0;
+    }
+    const double d = (double)g.device;
+    const double plot_rect[4] = {30.0, 10.0, 160.0 - 38.0, 160.0 - 34.0};
+    const double whole_rect[4] = {0.0, 0.0, 160.0, 160.0};
+    const int kind[2] = {1, 1};
+    const double lo0[2] = {0.01, 0.01}, hi0[2] = {1.0, 1.0};
+    const uint64_t vid = _scene_visual_public_id(g.scene, v);
+    double max_q1_err = 0.0;
+    for (uint32_t nav = 0; nav < 2; nav++)
+    {
+        if (nav == 1)
+        {
+            DvzController* controller = dvz_panzoom(g.scene, NULL);
+            AT(controller != NULL);
+            AT(dvz_panel_bind_controller(lg, controller, DVZ_DIM_MASK_XY) == 0);
+            DvzPanzoom* pz = dvz_controller_panzoom(controller);
+            AT(pz != NULL);
+            dvz_panzoom_zoom(pz, (vec2){1.2f, 0.7f});
+            dvz_panzoom_pan(pz, (vec2){-0.2f, -0.3f});
+        }
+        char name[64] = {0};
+        snprintf(name, sizeof(name), "coord_multi_attach_nav%u.png", nav);
+        AT(_cf_gpu_frame(&g, name) == 0);
+        double lo[2], hi[2];
+        for (uint32_t k = 0; k < 2; k++)
+            AT(dvz_panel_visible_domain(lg, (DvzDim)k, &lo[k], &hi[k]));
+
+        // Both DATA placements: ink at the oracle, query hits that placement, Q1 through it.
+        uint32_t checked = 0;
+        for (uint32_t i = 0; i < 2; i++)
+        {
+            const double src[2] = {px[i], py[i]};
+            int rc = _cf_padded_item(
+                &g, lg, 0.0, plot_rect, kind, 1.0, lo, hi, src, 0, v, i, &max_q1_err);
+            AT(rc >= 0);
+            checked += (uint32_t)rc;
+            rc = _cf_padded_item(
+                &g, lg, 0.0, whole_rect, kind, 1.0, lo, hi, src, 0, v, i, &max_q1_err);
+            AT(rc >= 0);
+            checked += (uint32_t)rc;
+        }
+        log_info("multi-attach nav %u: %u DATA placements checked, max Q1 error %.3g", nav,
+                 checked, max_q1_err);
+        AT(checked == 4);
+
+        if (nav == 0)
+        {
+            // The VIEW placement: NDC on the plot rectangle; hit, but never a DATA position.
+            for (uint32_t i = 0; i < 2; i++)
+            {
+                const double pred[2] = {
+                    plot_rect[0] + 0.5 * (px[i] + 1.0) * plot_rect[2],
+                    plot_rect[1] + 0.5 * (1.0 - py[i]) * plot_rect[3]};
+                const int32_t r = (int32_t)(7.0 * d);
+                double c[2] = {0};
+                AT(_cf_centroid(
+                       &g, 0, (int32_t)(pred[0] * d) - r, (int32_t)(pred[1] * d) - r,
+                       (int32_t)(pred[0] * d) + r + 1, (int32_t)(pred[1] * d) + r + 1, c) > 0);
+                AT(fabs(c[0] - pred[0] * d) <= d && fabs(c[1] - pred[1] * d) <= d);
+                DvzQueryResult res = {0};
+                AT(_cf_query_px(&g, lg, c[0] / d, c[1] / d, &res) == 0);
+                AT(res.hit && res.status == DVZ_QUERY_STATUS_HIT);
+                AT(res.visual_id == vid && res.item_id == i);
+                AT(!res.has_data_position);
+            }
+        }
+        else
+        {
+            // The FIXED placement keeps the un-navigated pixels and is excluded from queries.
+            for (uint32_t i = 0; i < 2; i++)
+            {
+                const double src[2] = {px[i], py[i]};
+                double pred[2] = {0};
+                _cf_oracle_data_to_pixel(plot_rect, kind, 1.0, lo0, hi0, src, pred);
+                // No navigated DATA placement of either item lies on it.
+                for (uint32_t j = 0; j < 2; j++)
+                {
+                    const double other[2] = {px[j], py[j]};
+                    double a[2] = {0}, b[2] = {0};
+                    _cf_oracle_data_to_pixel(plot_rect, kind, 1.0, lo, hi, other, a);
+                    _cf_oracle_data_to_pixel(whole_rect, kind, 1.0, lo, hi, other, b);
+                    AT(hypot(a[0] - pred[0], a[1] - pred[1]) > 16.0);
+                    AT(hypot(b[0] - pred[0], b[1] - pred[1]) > 16.0);
+                }
+                const int32_t r = (int32_t)(6.0 * d);
+                double c[2] = {0};
+                AT(_cf_centroid(
+                       &g, 0, (int32_t)(pred[0] * d) - r, (int32_t)(pred[1] * d) - r,
+                       (int32_t)(pred[0] * d) + r + 1, (int32_t)(pred[1] * d) + r + 1, c) > 0);
+                AT(fabs(c[0] - pred[0] * d) <= d && fabs(c[1] - pred[1] * d) <= d);
+                DvzQueryResult res = {0};
+                AT(_cf_query_px(&g, lg, c[0] / d, c[1] / d, &res) == 0);
+                if (res.hit || res.has_data_position)
+                    log_error(
+                        "FIXED item %u at (%.2f, %.2f): hit %d item %" PRIu64 " flag %d", i,
+                        c[0] / d, c[1] / d, res.hit, res.item_id, res.has_data_position);
+                AT(!res.hit && !res.has_data_position);
+            }
+        }
+    }
+    _cf_gpu_free(&g);
+    return 0;
+}
+
+
+/* Query at the oracle centre of a DATA rectangle on panel `lg` (left half, unpadded). */
+static int _cf_mesh_query(
+    CfGpu* g, DvzPanel* lg, const int kind[2], const double lo[2], const double hi[2],
+    const double rect_lo[2], const double rect_hi[2], DvzQueryResult* out)
+{
+    const double whole[4] = {0.0, 0.0, 160.0, 160.0};
+    double a[2] = {0}, b[2] = {0};
+    _cf_oracle_data_to_pixel(whole, kind, 1.0, lo, hi, rect_lo, a);
+    _cf_oracle_data_to_pixel(whole, kind, 1.0, lo, hi, rect_hi, b);
+    AT(_cf_query_px(g, lg, 0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), out) == 0);
+    return 0;
+}
+
+
+/* The retained single-visual mesh query cache never serves scaled rows: toggling a panel between
+ * log and linear scales, with unchanged positions, moves the queryable mesh with its render. */
+static int test_coord_gpu_mesh_rescale(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    CfGpu g = {0};
+    AT(_cf_gpu_scene(&g) == 0);
+    DvzPanel* lg = g.lin;
+    AT(_cf_loglog(lg, DVZ_AXIS_SCALE_NONPOSITIVE_MASK) == 0);
+    AT(dvz_panel_set_domain(lg, DVZ_DIM_X, 1.0, 100.0) == DVZ_OK);
+    AT(dvz_panel_set_domain(lg, DVZ_DIM_Y, 1.0, 100.0) == DVZ_OK);
+    DvzVisual* mesh = dvz_mesh(g.scene, 0);
+    DvzGeometry* geometry = dvz_geometry(4, 6);
+    AT(mesh != NULL && geometry != NULL);
+    const double corner[4][2] = {{20, 20}, {40, 20}, {20, 40}, {40, 40}};
+    const DvzIndex index[6] = {0, 1, 2, 2, 1, 3};
+    for (uint32_t i = 0; i < 4; i++)
+    {
+        geometry->positions[i][0] = corner[i][0];
+        geometry->positions[i][1] = corner[i][1];
+        geometry->positions[i][2] = 0.0;
+        geometry->colors[i] = dvz_color_rgba(255, 0, 0, 255);
+    }
+    for (uint32_t i = 0; i < 6; i++)
+        geometry->indices[i] = index[i];
+    AT(dvz_mesh_set_geometry(mesh, geometry) == DVZ_OK);
+    dvz_geometry_destroy(geometry);
+    AT(dvz_visual_set_query_capabilities(mesh, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    AT(dvz_panel_add_visual(lg, mesh, NULL) == DVZ_OK);
+    int ready = _cf_gpu_app(suite, &g, 1.0f, 1.0f);
+    if (ready <= 0)
+    {
+        _cf_gpu_free(&g);
+        return ready < 0 ? -1 : 0;
+    }
+    const uint64_t vid = _scene_visual_public_id(g.scene, mesh);
+    const double lo[2] = {1.0, 1.0}, hi[2] = {100.0, 100.0};
+    const double rlo[2] = {20.0, 20.0}, rhi[2] = {40.0, 40.0};
+    const int log_kind[2] = {1, 1}, lin_kind[2] = {0, 0};
+    const DvzAxisScaleDesc lgs = _cf_log(DVZ_AXIS_SCALE_NONPOSITIVE_MASK);
+    DvzAxisScaleDesc lin = dvz_axis_scale_desc();
+    lin.kind = DVZ_AXIS_SCALE_LINEAR;
+    for (uint32_t step = 0; step < 3; step++)
+    {
+        const bool is_log = step != 1;
+        if (step > 0)
+            for (uint32_t k = 0; k < 2; k++)
+                AT(dvz_panel_set_scale(lg, (DvzDim)k, is_log ? &lgs : &lin) == DVZ_OK);
+        AT(_cf_gpu_frame(&g, NULL) == 0);
+        DvzQueryResult here = {0}, there = {0};
+        AT(_cf_mesh_query(&g, lg, is_log ? log_kind : lin_kind, lo, hi, rlo, rhi, &here) == 0);
+        AT(_cf_mesh_query(&g, lg, is_log ? lin_kind : log_kind, lo, hi, rlo, rhi, &there) == 0);
+        if (!here.hit || there.hit)
+            log_error("mesh rescale step %u: hit at drawn place %d, at other place %d", step,
+                      here.hit, there.hit);
+        AT(here.hit && here.visual_id == vid);
+        AT(!there.hit);
+    }
+    _cf_gpu_free(&g);
+    return 0;
+}
+
+
 static int test_coord_gpu_padded(TstContext* suite, const TstCase* item)
 {
     (void)item;
@@ -2035,12 +2265,14 @@ int test_scene_coord_foundation(TstSuite* suite)
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
     const char* gpu_names[] = {
         "test_coord_gpu_anchor_families", "test_coord_gpu_q1", "test_coord_gpu_padded",
-        "test_coord_gpu_padded_sweep",
+        "test_coord_gpu_padded_sweep", "test_coord_gpu_multi_attach",
+        "test_coord_gpu_mesh_rescale",
         "test_coord_gpu_unclipped_text", "test_coord_gpu_unclipped_nav",
         "test_coord_gpu_unsupported"};
     TstFunction gpu_fns[] = {
         test_coord_gpu_anchor_families, test_coord_gpu_q1, test_coord_gpu_padded,
-        test_coord_gpu_padded_sweep,
+        test_coord_gpu_padded_sweep, test_coord_gpu_multi_attach,
+        test_coord_gpu_mesh_rescale,
         test_coord_gpu_unclipped_text, test_coord_gpu_unclipped_nav, test_coord_gpu_unsupported};
     for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(gpu_fns); i++)
     {

@@ -162,7 +162,8 @@ void _stroke_query_apply_render_state(
     DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual,
     const float* request_ndc, uint32_t target_width, uint32_t target_height)
 {
-    _dvz_scene_query_apply_render_state(plan, panel, visual, request_ndc, target_width, target_height);
+    _dvz_scene_query_apply_render_state(
+        plan, panel, visual, NULL, request_ndc, target_width, target_height);
 }
 
 
@@ -265,7 +266,8 @@ bool _stroke_query_build(
         out_plan->scratch.query_position_end, out_plan->scratch.query_position_next};
     for (uint32_t r = 0; r < 4 && !desc->scaled_geometry; r++)
     {
-        if (!_scene_query_scale_inplace(ctx->panel, ctx->visual, query_rows[r], vertex_count, 3))
+        if (!_scene_query_scale_inplace(
+                ctx->panel, ctx->visual, ctx->attach, query_rows[r], vertex_count, 3))
         {
             _scene_query_scratch_destroy(&out_plan->scratch);
             return false;
@@ -866,7 +868,7 @@ bool _path_stroke_query_geometry_scaled(
     ANN(ctx);
     ANN(ctx->visual);
     const DvzVisual* visual = ctx->visual;
-    if (!_scene_query_attach_scaled(ctx->panel, visual))
+    if (!_scene_query_attach_scaled(ctx->panel, visual, ctx->attach))
         return _path_stroke_query_geometry_rows(
             visual, NULL, scratch, out_vertex_count, out_index_count);
     const DvzVisualAttr* pos_attr = NULL;
@@ -877,7 +879,7 @@ bool _path_stroke_query_geometry_scaled(
     if (!_stroke_query_alloc("path", (void**)&scaled, count, 3 * sizeof(float)))
         return false;
     dvz_memcpy(scaled, count * 3 * sizeof(float), pos_attr->data, count * 3 * sizeof(float));
-    bool ok = _scene_query_scale_inplace(ctx->panel, visual, scaled, count, 3) &&
+    bool ok = _scene_query_scale_inplace(ctx->panel, visual, ctx->attach, scaled, count, 3) &&
               _path_stroke_query_geometry_rows(
                   visual, scaled, scratch, out_vertex_count, out_index_count);
     dvz_free(scaled);

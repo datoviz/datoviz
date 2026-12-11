@@ -108,12 +108,14 @@ void _scene_query_scratch_destroy(DvzSceneQueryScratch* plan)
  *
  * @param panel the panel
  * @param visual the visual
+ * @param attach the queried attachment, or NULL for the visual's first
  * @return whether its query geometry must be scaled like its draw
  */
-bool _scene_query_attach_scaled(const DvzPanel* panel, const DvzVisual* visual)
+bool _scene_query_attach_scaled(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach)
 {
-    const DvzPanelAttach* attach = _panel_visual_attach(panel, visual);
-    return attach != NULL && _attach_scaled(panel, attach);
+    const DvzPanelAttach* resolved = _scene_query_resolve_attach(panel, visual, attach);
+    return resolved != NULL && _attach_scaled(panel, resolved);
 }
 
 
@@ -126,6 +128,7 @@ bool _scene_query_attach_scaled(const DvzPanel* panel, const DvzVisual* visual)
  *
  * @param panel the panel
  * @param visual the visual
+ * @param attach the queried attachment, or NULL for the visual's first
  * @param scratch the query scratch owning the copy
  * @param rows the retained rows
  * @param count row count
@@ -133,17 +136,18 @@ bool _scene_query_attach_scaled(const DvzPanel* panel, const DvzVisual* visual)
  * @return the rows to upload, or NULL on allocation failure
  */
 const void* _scene_query_scaled_positions(
-    const DvzPanel* panel, const DvzVisual* visual, DvzSceneQueryScratch* scratch,
-    const void* rows, uint64_t count, uint32_t item_size)
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach,
+    DvzSceneQueryScratch* scratch, const void* rows, uint64_t count, uint32_t item_size)
 {
     ANN(scratch);
-    if (rows == NULL || !_scene_query_attach_scaled(panel, visual))
+    if (rows == NULL || !_scene_query_attach_scaled(panel, visual, attach))
         return rows;
     if ((item_size != 2 * sizeof(float) && item_size != 3 * sizeof(float)) ||
         scratch->query_scaled_count >= 4)
         return NULL;
     float* scaled = _scene_scale_stage_positions(
-        panel, _panel_visual_attach(panel, visual), visual, (const float*)rows, count,
+        panel, _scene_query_resolve_attach(panel, visual, attach), visual, (const float*)rows,
+        count,
         item_size / (uint32_t)sizeof(float));
     if (scaled == NULL)
         return NULL;
@@ -158,19 +162,21 @@ const void* _scene_query_scaled_positions(
  *
  * @param panel the panel
  * @param visual the visual
+ * @param attach the queried attachment, or NULL for the visual's first
  * @param rows query-owned rows
  * @param count row count
  * @param components floats per row, 2 or 3
  * @return false on allocation failure
  */
 bool _scene_query_scale_inplace(
-    const DvzPanel* panel, const DvzVisual* visual, float* rows, uint64_t count,
-    uint32_t components)
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach, float* rows,
+    uint64_t count, uint32_t components)
 {
-    if (rows == NULL || count == 0 || !_scene_query_attach_scaled(panel, visual))
+    if (rows == NULL || count == 0 || !_scene_query_attach_scaled(panel, visual, attach))
         return true;
     float* scaled = _scene_scale_stage_positions(
-        panel, _panel_visual_attach(panel, visual), visual, rows, count, components);
+        panel, _scene_query_resolve_attach(panel, visual, attach), visual, rows, count,
+        components);
     if (scaled == NULL)
         return false;
     dvz_memcpy(
@@ -248,6 +254,7 @@ bool _dvz_scene_query_target_extent(
  *
  * @param panel panel receiving the query
  * @param visual attached visual, or NULL for the panel MVP
+ * @param routed the queried attachment, or NULL for the visual's first
  * @param request_ndc request coordinate in the target frame NDC
  * @param panel_frame whether the target frame is the panel rather than the visual's viewport
  * @param target_width offscreen target width
@@ -256,13 +263,14 @@ bool _dvz_scene_query_target_extent(
  * @param out output MVP
  */
 static void _query_request_mvp(
-    const DvzPanel* panel, const DvzVisual* visual, const vec2 request_ndc, bool panel_frame,
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* routed,
+    const vec2 request_ndc, bool panel_frame,
     uint32_t target_width, uint32_t target_height, uint32_t token_flags, DvzMVP* out)
 {
     ANN(panel);
     ANN(request_ndc);
     ANN(out);
-    const DvzPanelAttach* attach = _scene_query_visual_attach(panel, visual);
+    const DvzPanelAttach* attach = _scene_query_resolve_attach(panel, visual, routed);
     DvzMVP mvp = {0};
     if (attach == NULL || !_scene_panel_attachment_mvp(panel, visual, attach, NULL, &mvp))
         _scene_panel_apply_mvp(panel, &mvp);
@@ -286,14 +294,16 @@ static void _query_request_mvp(
  * @param plan frame plan
  * @param panel panel receiving the query
  * @param visual queried visual, or NULL for the panel MVP
+ * @param attach the queried attachment, or NULL for the visual's first
  * @param request_ndc request coordinate in panel-local NDC
  * @param panel_frame whether to map the attachment viewport and clip into the panel frame
  * @param target_width offscreen target width
  * @param target_height offscreen target height
  */
 static void _query_apply_render_state(
-    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual, const vec2 request_ndc,
-    bool panel_frame, uint32_t target_width, uint32_t target_height)
+    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual,
+    const DvzPanelAttach* attach, const vec2 request_ndc, bool panel_frame,
+    uint32_t target_width, uint32_t target_height)
 {
     ANN(plan);
     ANN(panel);
@@ -304,7 +314,7 @@ static void _query_apply_render_state(
 
     DvzMVP mvp = {0};
     _query_request_mvp(
-        panel, visual, request_ndc, panel_frame, target_width, target_height, 0, &mvp);
+        panel, visual, attach, request_ndc, panel_frame, target_width, target_height, 0, &mvp);
     render->u.render.has_mvp = true;
     render->u.render.apply_mvp = mvp;
     render->u.render.has_viewport = true;
@@ -321,15 +331,18 @@ static void _query_apply_render_state(
  * @param plan frame plan
  * @param panel panel receiving the query
  * @param visual queried visual, or NULL for the panel MVP
+ * @param attach the queried attachment, or NULL for the visual's first
  * @param request_ndc request coordinate in panel-local NDC
  * @param target_width offscreen target width
  * @param target_height offscreen target height
  */
 void _dvz_scene_query_apply_render_state(
-    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual, const vec2 request_ndc,
-    uint32_t target_width, uint32_t target_height)
+    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual,
+    const DvzPanelAttach* attach, const vec2 request_ndc, uint32_t target_width,
+    uint32_t target_height)
 {
-    _query_apply_render_state(plan, panel, visual, request_ndc, true, target_width, target_height);
+    _query_apply_render_state(
+        plan, panel, visual, attach, request_ndc, true, target_width, target_height);
 }
 
 
@@ -340,6 +353,7 @@ void _dvz_scene_query_apply_render_state(
  * @param plan frame plan whose last node is the identity render node
  * @param panel panel receiving the query
  * @param visual contributing visual
+ * @param attach the contributing attachment, or NULL for the visual's first
  * @param slot render-node visual slot of the contribution
  * @param request_ndc request coordinate in the target frame NDC
  * @param panel_frame whether the target is panel-sized (true) or already the visual's viewport
@@ -348,8 +362,9 @@ void _dvz_scene_query_apply_render_state(
  * @param token_flags identity token bits for draw-index families, zero otherwise
  */
 void _dvz_scene_query_apply_identity_state(
-    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual, uint32_t slot,
-    const vec2 request_ndc, bool panel_frame, uint32_t target_width, uint32_t target_height,
+    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual,
+    const DvzPanelAttach* attach, uint32_t slot, const vec2 request_ndc, bool panel_frame,
+    uint32_t target_width, uint32_t target_height,
     uint32_t token_flags)
 {
     ANN(plan);
@@ -362,10 +377,11 @@ void _dvz_scene_query_apply_identity_state(
 
     DvzMVP panel_mvp = {0};
     _query_request_mvp(
-        panel, NULL, request_ndc, panel_frame, target_width, target_height, 0, &panel_mvp);
+        panel, NULL, NULL, request_ndc, panel_frame, target_width, target_height, 0, &panel_mvp);
     DvzMVP mvp = {0};
     _query_request_mvp(
-        panel, visual, request_ndc, panel_frame, target_width, target_height, token_flags, &mvp);
+        panel, visual, attach, request_ndc, panel_frame, target_width, target_height,
+        token_flags, &mvp);
     render->u.render.has_mvp = true;
     render->u.render.apply_mvp = panel_mvp;
     render->u.render.has_viewport = true;
@@ -572,8 +588,8 @@ bool _dvz_scene_query_plan_close_frame(
               dvz_frame_plan_render_visual_metadata(plan, metadata);
     if (ok)
         _query_apply_render_state(
-            plan, ctx->panel, ctx->visual, ctx->request_ndc, panel_frame, target_width,
-            target_height);
+            plan, ctx->panel, ctx->visual, ctx->attach, ctx->request_ndc, panel_frame,
+            target_width, target_height);
     return ok && _dvz_scene_query_plan_append_readback_format(
                      plan, ctx->pending->request.request_id, format);
 }

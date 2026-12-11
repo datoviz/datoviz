@@ -1261,7 +1261,7 @@ int test_scene_image_query_plan_preserves_linear_color_role(
     };
     DvzSceneQueryScratch scratch = {0};
     vec2 request_ndc = {0.0f, 0.0f};
-    AT(_scene_image_query_plan(panel, image, &pending, request_ndc, true, &scratch));
+    AT(_scene_image_query_plan(panel, image, NULL, &pending, request_ndc, true, &scratch));
     ANN(scratch.plan);
 
     char* json = dvz_frame_plan_json(scratch.plan);

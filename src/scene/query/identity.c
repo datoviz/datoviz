@@ -48,6 +48,7 @@
 struct DvzQueryIdentitySlot
 {
     DvzVisual* visual;
+    const DvzPanelAttach* attach; /* the contributing attachment of `visual` */
     const DvzSceneQueryFamilyOps* ops;
     bool blocker;
     DvzQueryStatus blocker_status; /* reported when the blocker wins; UNSUPPORTED_TARGET if 0 */
@@ -255,12 +256,14 @@ static bool _identity_collect(
         }
 
         sample_ctx.visual = visual;
+        sample_ctx.attach = attach;
         const DvzSceneQueryFamilyOps* ops = NULL;
         if (pending->navigation_depth)
             ops = _dvz_scene_query_family_ops_for_navigation_depth(
                 panel, visual, &pending->request);
         else if ((visual->query_capabilities & capability) != 0)
-            ops = _dvz_scene_query_family_ops_for_visual(panel, visual, &pending->request);
+            ops = _dvz_scene_query_family_ops_for_attach(
+                panel, visual, attach, &pending->request);
         if (ops != NULL && ops->build != NULL && ops->decode != NULL)
         {
             /* An eligible visual whose current coverage its family rejects (for instance a
@@ -291,7 +294,7 @@ static bool _identity_collect(
                     return false;
                 }
                 slots[count] = (DvzQueryIdentitySlot){
-                    .visual = visual, .ops = ops, .blocker = true,
+                    .visual = visual, .attach = attach, .ops = ops, .blocker = true,
                     .blocker_status = representation, .query_frame_geometry = true,
                     .target = DVZ_SCENE_TARGET_ITEM};
                 count++;
@@ -305,7 +308,8 @@ static bool _identity_collect(
                 return false;
             }
             slots[count] = (DvzQueryIdentitySlot){
-                .visual = visual, .ops = ops, .target = pending->request.target};
+                .visual = visual, .attach = attach, .ops = ops,
+                .target = pending->request.target};
             count++;
             selectable_count++;
             continue;
@@ -334,7 +338,8 @@ static bool _identity_collect(
             return false;
         }
         slots[count] = (DvzQueryIdentitySlot){
-            .visual = visual, .ops = type_ops, .blocker = true, .target = blocker_target};
+            .visual = visual, .attach = attach, .ops = type_ops, .blocker = true,
+            .target = blocker_target};
         count++;
     }
     *out_count = count;
@@ -353,10 +358,12 @@ static bool _identity_collect(
  * @param count slot count
  * @param token read-back token
  * @param out_result output result
+ * @param out_attach output attachment of the frontmost slot, may be NULL
  */
 static void _identity_decode(
     DvzFigure* figure, const DvzPendingQueryRequest* pending, DvzQueryIdentitySlot* slots,
-    uint32_t count, const uint32_t payload[2], uint32_t payload_size, DvzQueryResult* out_result)
+    uint32_t count, const uint32_t payload[2], uint32_t payload_size, DvzQueryResult* out_result,
+    const DvzPanelAttach** out_attach)
 {
     uint32_t token = payload[0];
     ANN(figure);
@@ -381,6 +388,8 @@ static void _identity_decode(
 
     out_result->visual_id = _scene_visual_public_id(figure->scene, slot->visual);
     out_result->visual_family = slot->ops->family;
+    if (out_attach != NULL)
+        *out_attach = slot->attach;
     if (slot->blocker)
     {
         /* Foreground content that cannot answer this target hides everything behind it. */
@@ -617,6 +626,7 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
             .figure = figure,
             .panel = pending->panel,
             .visual = slot->visual,
+            .attach = slot->attach,
             .executor = executor,
             .pending = &slot->pending,
             .caps = caps,
@@ -680,7 +690,7 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
     if (contributed == 0)
     {
         const uint32_t none[2] = {0, 0};
-        _dvz_scene_query_identity_finish(pass, none, pass->payload_size, out_result);
+        _dvz_scene_query_identity_finish(pass, none, pass->payload_size, out_result, NULL);
         return DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
     }
 
@@ -704,7 +714,7 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
                           (slot->blocker ? DVZ_SCENE_QUERY_TOKEN_BLOCKER_BIT : 0u);
         }
         _dvz_scene_query_apply_identity_state(
-            plan, pending->panel, slot->visual, slot->node_slot, request_ndc,
+            plan, pending->panel, slot->visual, slot->attach, slot->node_slot, request_ndc,
             !slot->query_frame_geometry,
             pass->target_width, pass->target_height, token_flags);
     }
@@ -731,10 +741,11 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
  * @param payload payload words, at least `pass->payload_size` bytes
  * @param payload_size payload byte size
  * @param out_result output result
+ * @param out_attach output attachment of the frontmost slot, may be NULL
  */
 void _dvz_scene_query_identity_finish(
     DvzSceneQueryIdentityPass* pass, const uint32_t* payload, uint32_t payload_size,
-    DvzQueryResult* out_result)
+    DvzQueryResult* out_result, const DvzPanelAttach** out_attach)
 {
     ANN(pass);
     ANN(payload);
@@ -742,7 +753,8 @@ void _dvz_scene_query_identity_finish(
     const uint32_t words[2] = {
         payload[0], payload_size >= 2 * sizeof(uint32_t) ? payload[1] : 0u};
     _identity_decode(
-        pass->figure, &pass->pending, pass->slots, pass->count, words, payload_size, out_result);
+        pass->figure, &pass->pending, pass->slots, pass->count, words, payload_size, out_result,
+        out_attach);
     _dvz_scene_query_identity_pass_destroy(pass);
 }
 
@@ -778,13 +790,14 @@ void _dvz_scene_query_identity_pass_destroy(DvzSceneQueryIdentityPass* pass)
  * @param profile selected query profile
  * @param layouts request-scoped panel layouts
  * @param out_result output result
+ * @param out_attach output attachment of the frontmost slot, may be NULL
  * @return false when the per-family route must answer
  */
 bool _dvz_scene_query_identity_process(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
     const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
     const vec2 request_ndc, DvzQueryProfile profile, DvzPathEnvelopeLayoutScope* layouts,
-    DvzQueryResult* out_result)
+    DvzQueryResult* out_result, const DvzPanelAttach** out_attach)
 {
     ANN(figure);
     ANN(executor);
@@ -838,7 +851,7 @@ bool _dvz_scene_query_identity_process(
     }
 
     uint64_t phase_start = executor->timing_enabled ? dvz_time_monotonic_ns() : 0;
-    _dvz_scene_query_identity_finish(&pass, payload, pass.payload_size, out_result);
+    _dvz_scene_query_identity_finish(&pass, payload, pass.payload_size, out_result, out_attach);
     if (executor->timing_enabled)
         executor->last_timing.decode_ns += dvz_time_monotonic_ns() - phase_start;
     return true;
