@@ -23,6 +23,7 @@
 #include "_assertions.h"
 #include "_compat.h"
 #include "_scene.h"
+#include "annotation/axes3d_internal.h"
 #include "annotation/text_internal.h"
 #include "annotation/text_visual_bridge.h"
 #include "axis_internal.h"
@@ -586,6 +587,83 @@ static void _axis_text_rotated_place(
 
 
 /**
+ * Mark the automatic tick labels of a partial secondary axis that overlap a label already kept.
+ *
+ * Labels are visited from the end where consecutive ticks are farther apart, so the crowded
+ * labels next to the singular point are the ones culled. Boxes are the unrotated label boxes along
+ * the axis; all labels share the cross-axis row or column.
+ *
+ * @param axis the secondary axis
+ * @param snapshot resolved panel frame
+ * @param plan tick label plan
+ * @param tick_positions visible tick positions in visual coordinates
+ * @param count number of visible ticks
+ * @param y_row X guides: visual y of the guide side
+ * @param x_col Y guides: visual x of the guide side
+ * @param tick_size tick label size
+ * @param spec_size atlas size used for measuring
+ * @param culled output: whether each visible tick label is culled
+ */
+static void _axis_text_cull_partial(
+    const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, const DvzAxisLabelPlan* plan,
+    const float* tick_positions, uint32_t count, float y_row, float x_col, float tick_size,
+    float spec_size, bool* culled)
+{
+    ANN(axis);
+    ANN(snapshot);
+    ANN(plan);
+    ANN(culled);
+    if (count < 2 || count > DVZ_SCENE_MAX_AXIS_TICKS)
+        return;
+    const float text_scale = _axis_text_user_scale(axis);
+    const float frac = _axis_text_anchor_fraction(axis->style.tick_label_anchor);
+    float lo[DVZ_SCENE_MAX_AXIS_TICKS] = {0}, hi[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+    float along[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+    for (uint32_t i = 0; i < count; i++)
+    {
+        DvzTextLineBox box = {0};
+        if (!_axis_text_label_box(axis, plan->tick_labels[i], tick_size, spec_size, &box))
+            return;
+        float px = 0.0f, py = 0.0f;
+        if (axis->dim == DVZ_DIM_X)
+        {
+            _axis_text_visual_to_pixels(snapshot, tick_positions[i], y_row, &px, &py);
+            lo[i] = px - frac * box.layout_width * text_scale;
+            hi[i] = lo[i] + box.layout_width * text_scale;
+            along[i] = px;
+        }
+        else
+        {
+            _axis_text_visual_to_pixels(snapshot, x_col, tick_positions[i], &px, &py);
+            lo[i] = py - 0.5f * box.ascent * text_scale;
+            hi[i] = py + (0.5f * box.ascent + box.descent) * text_scale;
+            along[i] = py;
+        }
+    }
+    // Start from the end whose first gap is wider.
+    const bool reverse =
+        fabsf(along[count - 1] - along[count - 2]) > fabsf(along[1] - along[0]);
+    float boxes[DVZ_SCENE_MAX_AXIS_TICKS][4] = {{0}};
+    bool candidate[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+    bool kept[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+    for (uint32_t k = 0; k < count; k++)
+    {
+        const uint32_t i = reverse ? count - 1 - k : k;
+        const bool x = axis->dim == DVZ_DIM_X;
+        boxes[k][0] = x ? lo[i] : 0.0f;
+        boxes[k][1] = x ? 0.0f : lo[i];
+        boxes[k][2] = x ? hi[i] : 1.0f;
+        boxes[k][3] = x ? 1.0f : hi[i];
+        candidate[k] = true;
+    }
+    (void)_axes3d_cull_boxes((const float(*)[4])boxes, candidate, count, kept);
+    for (uint32_t k = 0; k < count; k++)
+        culled[reverse ? count - 1 - k : k] = !kept[k];
+}
+
+
+
+/**
  * Rebuild the derived text visual for tick labels and the axis label.
  *
  * @param axis the axis
@@ -726,8 +804,22 @@ void _axis_update_text(
         _axis_text_visual_to_pixels(snapshot, x1, y0, &plot_hi_px, &unused);
     }
 
+    // A partial secondary axis (converter undefined on part of the parent range, such as 1/x
+    // across 0) crowds its automatic ticks toward the singular point. Cull the tick labels whose
+    // boxes overlap a label already kept, walking from the widest-spaced end, with the greedy
+    // label cull of the 3D axes. Tick marks, the spine, the axis label and explicit ticks stay.
+    bool culled[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+    if (text_ready && !rotated && visible_tick_count >= 2 &&
+        axis->role == DVZ_AXIS_ROLE_SECONDARY && axis->secondary_invalid &&
+        !axis->explicit_ticks_enabled)
+        _axis_text_cull_partial(
+            axis, snapshot, &label_plan, tick_positions, visible_tick_count, far ? y1 : y0,
+            far ? x1 : x0, tick_size, spec_size, culled);
+
     for (uint32_t i = 0; i < visible_tick_count; i++)
     {
+        if (culled[i])
+            continue;
         const char* label = label_plan.tick_labels[i];
         // The text item appended below labels this tick (skipped ticks never get one).
         if (count < DVZ_SCENE_MAX_AXIS_TEXTS)

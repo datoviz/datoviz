@@ -32,11 +32,13 @@
 
 #include "_alloc.h"
 #include "_assertions.h"
+#include "_compat.h"
 #include "_log.h"
 #include "_scene.h"
 #include "_visual_internal.h"
 #include "annotation/axis_internal.h"
 #include "annotation/prepare_internal.h"
+#include "annotation/text_internal.h"
 #include "core/axis_scale_internal.h"
 #include "datoviz/app.h"
 #include "datoviz/canvas.h"
@@ -1629,6 +1631,38 @@ static int test_axes2_secondary(TstContext* suite, const TstCase* item)
 }
 
 
+/* Number of overlapping pairs among the tick labels of a horizontal guide, measured with the
+ * text layout boxes the guide uses. */
+static uint32_t _ax2_label_overlaps(const DvzAxis* sec, uint32_t* out_labels)
+{
+    float lo[DVZ_SCENE_MAX_AXIS_TEXTS] = {0}, hi[DVZ_SCENE_MAX_AXIS_TEXTS] = {0};
+    float spec = 0.0f;
+    for (uint32_t i = 0; i < sec->text_count; i++)
+        spec = fmaxf(spec, sec->text_sizes[i]);
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < sec->text_count; i++)
+    {
+        if (!sec->text_tick_valid[i])
+            continue;
+        DvzTextLineBox box = {0};
+        if (!_text_visual_measure_line_box(
+                sec->panel->figure, sec->text_visual, sec->text_labels[i], sec->text_sizes[i],
+                spec, &box))
+            return UINT32_MAX;
+        lo[n] = sec->text_positions[i][0] - sec->text_anchors[i][0] * box.layout_width;
+        hi[n] = lo[n] + box.layout_width;
+        n++;
+    }
+    uint32_t overlaps = 0;
+    for (uint32_t i = 0; i < n; i++)
+        for (uint32_t j = i + 1; j < n; j++)
+            overlaps += lo[i] < hi[j] - 0.01f && lo[j] < hi[i] - 0.01f;
+    if (out_labels != NULL)
+        *out_labels = n;
+    return overlaps;
+}
+
+
 /* Converter undefined in view (1/x across 0, log10 at or below 0): the spine and axis label stay,
  * ticks cover only the widest valid piece at least 12 px from the singular point, at their parent
  * positions, and one warning marks each transition. With no valid piece, only the spine. */
@@ -1649,7 +1683,26 @@ static int _ax2_partial_check(DvzPanel* panel, DvzAxis* sec, const DvzAxisConver
         AT(isfinite(parent) && parent >= lo && parent <= hi);
         AT(fabs(parent - singular) * px_per_unit >= 12.0 - 1e-6);
     }
-    AT(_ax2_secondary_label_check(panel, sec, c) >= 3);
+    // Automatic labels crowded toward the singular point are culled where their boxes overlap;
+    // the tick marks stay.
+    uint32_t labels = 0;
+    const uint32_t overlaps = _ax2_label_overlaps(sec, &labels);
+    char kept[256] = {0};
+    for (uint32_t i = 0; i < sec->text_count; i++)
+        if (sec->text_tick_valid[i])
+        {
+            char one[48] = {0};
+            dvz_snprintf(
+                one, sizeof(one), " %s@%.1f", sec->text_labels[i],
+                (double)sec->text_positions[i][0]);
+            dvz_strlcpy(kept + strlen(kept), one, sizeof(kept) - strlen(kept));
+        }
+    log_info(
+        "axes2 partial secondary: %u ticks, %u labels, %u label overlaps:%s", sec->tick_count,
+        labels, overlaps, kept);
+    AT(overlaps == 0);
+    AT(labels >= 2 && labels <= sec->tick_count);
+    AT(_ax2_secondary_label_check(panel, sec, c) == labels);
     // The axis label is among the texts.
     bool label = false;
     for (uint32_t i = 0; i < sec->text_count; i++)
@@ -1719,6 +1772,34 @@ static int test_axes2_reciprocal_zero(TstContext* suite, const TstCase* item)
     AT(s2->secondary_invalid && s2->tick_count == 0 && s2->minor_tick_count == 0);
     AT(s2->visual != NULL && s2->visual->visible);
     AT(s2->text_count == 0);
+
+    // The paired GSP sizes (640 x 480): 1/x over [-2, 8] and log10 over [0, 100] keep all their
+    // tick marks and show no overlapping labels; the full-range case culls nothing.
+    const DvzAxisConvertDesc pc[2] = {inv, lg};
+    const double pr[2][2] = {{-2.0, 8.0}, {0.0, 100.0}};
+    for (uint32_t k = 0; k < 2; k++)
+    {
+        DvzFigure* fk = dvz_figure(scene, 640, 480, 0);
+        DvzPanel* pk = _ax2_axes_panel(fk, NULL);
+        AT(pk != NULL && _ax2_view_x(pk, pr[k][0], pr[k][1]) == 0);
+        DvzAxis* sk = _ax2_secondary(pk, DVZ_DIM_X, &pc[k]);
+        AT(sk != NULL && dvz_axis_set_label(sk, "secondary") == DVZ_OK);
+        AT_EXPECTED_LOG_STRICT(suite, LOG_WARN, _ax2_layout_ok(fk));
+        AT(_ax2_partial_check(pk, sk, &pc[k], 0.0, pr[k][0], pr[k][1]) == 0);
+        uint32_t labels = 0;
+        AT(_ax2_label_overlaps(sk, &labels) == 0);
+        AT(labels < sk->tick_count);
+        // Away from the singular point every tick keeps its label.
+        AT(_ax2_view_x(pk, k == 0 ? 1.0 : 1.0, k == 0 ? 5.0 : 100.0) == 0);
+        _ax2_layout(fk);
+        AT(!sk->secondary_invalid);
+        uint32_t full = 0;
+        (void)_ax2_label_overlaps(sk, &full);
+        uint32_t visible = 0;
+        for (uint32_t i = 0; i < sk->text_count; i++)
+            visible += sk->text_tick_valid[i];
+        AT(full == visible && _ax2_secondary_label_check(pk, sk, &pc[k]) >= 3);
+    }
     dvz_scene_destroy(scene);
     return 0;
 }
