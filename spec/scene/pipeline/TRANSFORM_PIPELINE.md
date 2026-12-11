@@ -157,7 +157,7 @@ Rules:
 | Family | On a panel with a nonlinear axis |
 |---|---|
 | point, pixel, marker, mesh, primitive, glyph, splat | positions are scaled |
-| text and text labels (DATA placement, clipped or `NO_PLOT_CLIP`) | anchor points are mapped; glyph offsets, size and rotation stay in logical pixels. Text has no query route yet (the text and glyph query families have no build or decode), so text hits and their Q1 values do not exist |
+| text and text labels (DATA placement, clipped or `NO_PLOT_CLIP`) | anchor points are mapped in the X and Y domains named by `DvzTextPlacement.domain_x` and `domain_y` (twin text binds the twin, on both routes); glyph offsets, size and rotation stay in logical pixels. Text has no query route yet (the text and glyph query families have no build or decode), so text hits and their Q1 values do not exist |
 | vector | straight: tail and head are derived in DATA, then both are mapped; curved: the path points are mapped and the stroke rebuilt; stroke width and caps stay in logical pixels |
 | path (stroked or thin) | positions are scaled and the stroke bundle is rebuilt; envelope and automatic modes draw stroked |
 | segment | endpoints are scaled |
@@ -239,11 +239,13 @@ navigation, but they do not own viewport aspect or rewrite panel domains.
 | `viewport_rect` | `DVZ_VISUAL_VIEWPORT_AUTO`, `DVZ_VISUAL_VIEWPORT_PANEL`, `DVZ_VISUAL_VIEWPORT_PLOT`, or `DVZ_VISUAL_VIEWPORT_TARGET` |
 | `coord_transform` / `transform_params` | future field: optional pre-normalization transform |
 | `controller_mode` | `DVZ_CONTROLLER_APPLY`, `DVZ_CONTROLLER_FIXED`, or `DVZ_CONTROLLER_APPLY_VIEW_PROJ` |
-| `domain_x`, `domain_y` | bound X and Y domain: `0` is the panel's primary domain (default). `1` (twin) is refused until twin domains exist; other values are refused |
+| `domain_x`, `domain_y` | bound X and Y domain: `0` is the panel's primary domain (default), `1` the panel's twin domain on that dimension, refused while the panel has no twin axis there; other values are refused |
 | `interpolation` | `DVZ_COORD_INTERPOLATION_CHORD` (default) or `DVZ_COORD_INTERPOLATION_DATA`; on Cartesian panels both draw the same; other values are refused |
 | `z_layer` | signed draw order; lower draws first; same layer uses insertion order |
 
 The fields after `viewport_rect` were appended: a `struct_size` of `DVZ_VISUAL_ATTACH_DESC_SIZE_V0` (28 bytes) is accepted and reads no byte past it, leaving the appended fields at their defaults. This covers descriptors the caller builds. `dvz_visual_attach_desc()` returns the current 40-byte struct by value, so code calling it must be built against matching headers, bindings and library; old binaries calling it against a newer library are not supported. A second attachment of the same visual on the same panel must bind the same `domain_x`, `domain_y` and `interpolation`; otherwise `dvz_panel_add_visual()` refuses it (`attach.domain_conflict`) and the panel is unchanged. `dvz_panel_add_composite()` applies the same rule to roles already on the panel: an identical re-add is a no-op, and another binding is refused before any role is attached.
+
+Retained DATA text names its domains in `DvzTextPlacement.domain_x` and `domain_y` (appended; a `struct_size` of `DVZ_TEXT_PLACEMENT_SIZE_V0`, 72 bytes, leaves both at `0`). `dvz_text_set_placement()` refuses a domain other than `0` or `1`, a nonzero domain without DATA placement, and domain `1` while the text's panel has no twin axis on that dimension; a refusal leaves the text and panel unchanged. Clipped DATA text attaches its glyphs with these domains; `NO_PLOT_CLIP` text projects its anchors on the CPU through the same domains, and its cache probe keys on their scales and mapping, so a twin-only domain change moves it. Annotations and scale bars are screen-space and refuse nonzero domains.
 
 Coordinate-space meanings:
 

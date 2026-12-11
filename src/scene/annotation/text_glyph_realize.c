@@ -104,12 +104,12 @@ static bool _text_data_no_plot_clip(const DvzText* text)
 
 
 /**
- * Project one panel DATA point to panel-local logical pixels.
+ * Project one DATA point in the text's placement domains to panel-local logical pixels.
  *
- * Uses the same DATA -> VIEW -> plot pixel mapping as the panel coordinate API, so it follows the
- * data domain, panzoom state and plot rectangle.
+ * Uses the same DATA -> VIEW -> plot pixel mapping as the panel coordinate API in the bound X and
+ * Y domains, so it follows those domains, their scales, panzoom state and the plot rectangle.
  *
- * @param panel owning panel
+ * @param text text object (panel and placement domains)
  * @param panel_rect current panel rectangle in figure pixels
  * @param x DATA x coordinate
  * @param y DATA y coordinate
@@ -118,16 +118,19 @@ static bool _text_data_no_plot_clip(const DvzText* text)
  * @return whether the projection is finite
  */
 static bool _text_data_panel_pixels(
-    DvzPanel* panel, const DvzRect* panel_rect, double x, double y, float* out_x, float* out_y)
+    const DvzText* text, const DvzRect* panel_rect, double x, double y, float* out_x,
+    float* out_y)
 {
-    ANN(panel);
+    ANN(text);
+    ANN(text->panel);
     ANN(panel_rect);
     ANN(out_x);
     ANN(out_y);
     const double data[2] = {x, y};
     double figure_px[2] = {0};
-    if (!dvz_panel_transform_point(
-            panel, DVZ_PANEL_COORD_DATA, DVZ_PANEL_COORD_FIGURE_PX, data, figure_px))
+    if (!_scene_panel_domains_to_position(
+            text->panel, text->placement.domain_x, text->placement.domain_y, data,
+            DVZ_PANEL_COORD_FIGURE_PX, figure_px))
         return false;
     *out_x = (float)(figure_px[0] - (double)panel_rect->x);
     *out_y = (float)(figure_px[1] - (double)panel_rect->y);
@@ -137,31 +140,37 @@ static bool _text_data_panel_pixels(
 
 
 /**
- * Probe the current DATA -> figure pixel mapping.
+ * Probe the current DATA -> figure pixel mapping of the text's placement domains.
  *
- * The mapping is a per-axis scale f followed by an affine map. The scale signature identifies f,
- * and the figure pixels of DATA points (1, 1) and (10, 10), which are valid on linear, log and
- * symlog axes and distinct after f, identify the affine map; any domain, scale, panzoom or layout
- * change alters the probe. (Probing DATA 0 is undefined on a log axis.)
+ * The mapping is a per-axis scale f followed by an affine map. The scale signature of the bound
+ * domains identifies f, and the figure pixels of DATA points (1, 1) and (10, 10), which are valid
+ * on linear, log and symlog axes and distinct after f, identify the affine map; any change to the
+ * bound domains, their scales, panzoom or layout alters the probe. (Probing DATA 0 is undefined
+ * on a log axis.)
  *
- * @param panel owning panel
+ * @param text text object (panel and placement domains)
  * @param out output: figure pixels of (1, 1) then (10, 10), then the signature halves
- * @return whether the panel has a resolvable DATA mapping
+ * @return whether the panel has a resolvable DATA mapping in the bound domains
  */
-static bool _text_data_probe(DvzPanel* panel, double out[DVZ_TEXT_DATA_PROBE_COUNT])
+static bool _text_data_probe(const DvzText* text, double out[DVZ_TEXT_DATA_PROBE_COUNT])
 {
+    ANN(text);
     ANN(out);
+    DvzPanel* panel = text->panel;
     if (panel == NULL)
         return false;
+    const uint32_t dx = text->placement.domain_x;
+    const uint32_t dy = text->placement.domain_y;
     const double one[2] = {1.0, 1.0};
     const double ten[2] = {10.0, 10.0};
-    const uint64_t signature = _panel_axis_scale_signature(panel);
+    const uint64_t signature = _axis_scale_pair_signature(
+        _panel_axis_scale_at(panel, DVZ_DIM_X, dx), _panel_axis_scale_at(panel, DVZ_DIM_Y, dy));
     out[4] = (double)(uint32_t)(signature >> 32);
     out[5] = (double)(uint32_t)(signature & UINT32_MAX);
-    return dvz_panel_transform_point(
-               panel, DVZ_PANEL_COORD_DATA, DVZ_PANEL_COORD_FIGURE_PX, one, &out[0]) &&
-           dvz_panel_transform_point(
-               panel, DVZ_PANEL_COORD_DATA, DVZ_PANEL_COORD_FIGURE_PX, ten, &out[2]);
+    return _scene_panel_domains_to_position(
+               panel, dx, dy, one, DVZ_PANEL_COORD_FIGURE_PX, &out[0]) &&
+           _scene_panel_domains_to_position(
+               panel, dx, dy, ten, DVZ_PANEL_COORD_FIGURE_PX, &out[2]);
 }
 
 
@@ -185,7 +194,7 @@ static bool _text_panel_rect_matches(const DvzText* text, const DvzRect* rect)
     if (_text_data_no_plot_clip(text))
     {
         double probe[DVZ_TEXT_DATA_PROBE_COUNT] = {0};
-        bool probe_set = _text_data_probe(text->panel, probe);
+        bool probe_set = _text_data_probe(text, probe);
         if (probe_set != text->visual_data_probe_set)
             return false;
         return !probe_set || memcmp(probe, text->visual_data_probe, sizeof(probe)) == 0;
@@ -211,7 +220,7 @@ static void _text_store_panel_rect(DvzText* text, const DvzRect* rect)
     text->visual_panel_rect = *rect;
     text->visual_plot_rect = _text_plot_rect(text->panel);
     text->visual_data_probe_set =
-        _text_data_no_plot_clip(text) && _text_data_probe(text->panel, text->visual_data_probe);
+        _text_data_no_plot_clip(text) && _text_data_probe(text, text->visual_data_probe);
     text->visual_panel_rect_set = true;
 }
 
@@ -410,7 +419,7 @@ static bool _text_prepare_batched_visual(DvzFigure* figure, DvzText* text)
     // Unclipped DATA text projects its anchors to panel pixels on the CPU and renders like screen
     // text, so the glyphs use the panel viewport and scissor instead of the plot ones.
     double data_probe[DVZ_TEXT_DATA_PROBE_COUNT] = {0};
-    const bool data_pixels = data_unclipped && _text_data_probe(text->panel, data_probe);
+    const bool data_pixels = data_unclipped && _text_data_probe(text, data_probe);
     DvzVisualAttachDesc attach = dvz_visual_attach_desc();
     attach.z_layer = INT32_MAX / 4;
     attach.controller_mode =
@@ -421,6 +430,12 @@ static bool _text_prepare_batched_visual(DvzFigure* figure, DvzText* text)
         attach.coord_space = DVZ_VISUAL_COORD_DATA;
     else
         attach.coord_space = DVZ_VISUAL_COORD_VIEW;
+    // DATA text binds its placement domains (twin text follows the twin range).
+    if (text->placement.mode == DVZ_TEXT_PLACEMENT_DATA)
+    {
+        attach.domain_x = text->placement.domain_x;
+        attach.domain_y = text->placement.domain_y;
+    }
 
     if (text->visual != NULL && text->visual->type != DVZ_VISUAL_TYPE_TEXT)
     {
@@ -468,7 +483,7 @@ static bool _text_prepare_batched_visual(DvzFigure* figure, DvzText* text)
         {
             // Anchors without a finite projection go far outside the panel and are clipped.
             if (!_text_data_panel_pixels(
-                    text->panel, &panel_rect, text->positions[i][0], text->positions[i][1],
+                    text, &panel_rect, text->positions[i][0], text->positions[i][1],
                     &positions[i][0], &positions[i][1]))
             {
                 positions[i][0] = -1e9f;
@@ -680,7 +695,7 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
     // Unclipped DATA text renders like screen text from a CPU-projected anchor (see the batched
     // path above).
     double data_probe[DVZ_TEXT_DATA_PROBE_COUNT] = {0};
-    const bool data_pixels = data_unclipped && _text_data_probe(text->panel, data_probe);
+    const bool data_pixels = data_unclipped && _text_data_probe(text, data_probe);
     DvzVisualAttachDesc attach = dvz_visual_attach_desc();
     attach.z_layer = INT32_MAX / 4;
     attach.controller_mode =
@@ -691,6 +706,12 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
         attach.coord_space = DVZ_VISUAL_COORD_DATA;
     else
         attach.coord_space = DVZ_VISUAL_COORD_VIEW;
+    // DATA text binds its placement domains (twin text follows the twin range).
+    if (text->placement.mode == DVZ_TEXT_PLACEMENT_DATA)
+    {
+        attach.domain_x = text->placement.domain_x;
+        attach.domain_y = text->placement.domain_y;
+    }
     uint32_t visible = 0;
     DvzSampledField* atlas = NULL;
     DvzTextAtlas* font_atlas = NULL;
@@ -816,7 +837,7 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
     else if (data_pixels)
     {
         if (!_text_data_panel_pixels(
-                text->panel, &panel_rect, text->placement.position[0], text->placement.position[1],
+                text, &panel_rect, text->placement.position[0], text->placement.position[1],
                 &anchor_position[0], &anchor_position[1]))
         {
             anchor_position[0] = -1e9f;

@@ -7877,7 +7877,10 @@ DvzTextPlacement._fields_ = [
     ('_ctypes_padding_0', (ctypes.c_uint8 * 3)),
     ('angle', ctypes.c_float),
     ('depth_test', ctypes.c_bool),
-    ('_ctypes_padding_1', (ctypes.c_uint8 * 7)),
+    ('_ctypes_padding_1', (ctypes.c_uint8 * 3)),
+    ('domain_x', ctypes.c_uint32),
+    ('domain_y', ctypes.c_uint32),
+    ('_ctypes_padding_2', (ctypes.c_uint8 * 4)),
 ]
 
 

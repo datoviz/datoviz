@@ -911,6 +911,9 @@ bool _scene_panel_domain_exists(const DvzPanel* panel, DvzDim dim, uint32_t inde
 DvzAxis* _scene_panel_twin_axis(const DvzPanel* panel, DvzDim dim);
 void _scene_panel_extra_axes_release(DvzPanel* panel);
 bool _scene_panel_refuse_projection(const DvzPanel* panel, const char* what);
+bool _scene_panel_domains_to_position(
+    DvzPanel* panel, uint32_t x_index, uint32_t y_index, const double data[2],
+    DvzPanelCoordSpace to, double out[2]);
 uint32_t _scene_panel_axis_list(DvzPanel* panel, DvzAxis** out);
 bool _scene_panel_attach_viewport_to_data(
     DvzPanel* panel, const DvzPanelAttach* attach, const double viewport[4],

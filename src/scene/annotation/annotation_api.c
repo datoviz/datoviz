@@ -200,11 +200,16 @@ DvzResult dvz_annotation_set_placement(
         return -1;
     if (annotation->kind == DVZ_ANNOTATION_PANEL_TITLE)
         return DVZ_ERROR;
-    if (placement != NULL && !_text_placement_validate(placement))
+    DvzTextPlacement resolved = {DVZ_STRUCT_INIT_FIELDS(DvzTextPlacement)};
+    if (placement != NULL && !_text_placement_resolve(placement, &resolved))
         return -1;
-    annotation->placement = placement != NULL ?
-                                *placement :
-                                (DvzTextPlacement){DVZ_STRUCT_INIT_FIELDS(DvzTextPlacement)};
+    // Annotations are laid out in screen space; DATA domains apply to dvz_text() only.
+    if (resolved.domain_x != 0 || resolved.domain_y != 0)
+    {
+        log_error("annotation placement does not take DATA domains");
+        return -1;
+    }
+    annotation->placement = resolved;
     annotation->dirty_flags |=
         DVZ_TEXT_DIRTY_PLACEMENT | DVZ_TEXT_DIRTY_LAYOUT | DVZ_TEXT_DIRTY_RENDER;
     annotation->version++;

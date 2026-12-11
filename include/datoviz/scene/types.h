@@ -1872,6 +1872,13 @@ struct DvzTextAtlasGlyph
 typedef struct DvzTextAtlasGlyph DvzTextAtlasGlyph;
 
 
+/* Retained text placement.
+ *
+ * DATA placement reads position in the X and Y domains named by domain_x and domain_y: 0 the
+ * primary domain (default), 1 the panel's twin domain on that dimension. Nonzero domains need DATA
+ * placement and an existing twin axis. A caller-built descriptor with struct_size
+ * DVZ_TEXT_PLACEMENT_SIZE_V0 is accepted and its appended domains take 0.
+ */
 struct DvzTextPlacement
 {
     uint32_t struct_size;
@@ -1884,8 +1891,14 @@ struct DvzTextPlacement
     bool has_text_anchor;
     float angle;
     bool depth_test;
+    /* Appended fields; a struct_size of DVZ_TEXT_PLACEMENT_SIZE_V0 leaves them at 0. */
+    uint32_t domain_x; /* DATA X domain: 0 primary (default), 1 the panel's X twin */
+    uint32_t domain_y; /* DATA Y domain: 0 primary (default), 1 the panel's Y twin */
 };
 typedef struct DvzTextPlacement DvzTextPlacement;
+
+/* Size of DvzTextPlacement before domain_x and domain_y were appended. */
+#define DVZ_TEXT_PLACEMENT_SIZE_V0 72u
 
 
 struct DvzTextItem

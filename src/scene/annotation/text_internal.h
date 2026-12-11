@@ -36,6 +36,9 @@ bool _text_style_validate(const DvzTextStyle* style);
 
 bool _text_placement_validate(const DvzTextPlacement* placement);
 
+/** Resolve a caller placement (current or V0 size) to a validated full-size placement. */
+bool _text_placement_resolve(const DvzTextPlacement* in, DvzTextPlacement* out);
+
 float _text_style_size_px(const DvzTextStyle* style, float fallback_size_px);
 
 DvzTextAtlasBackend _text_renderer_backend(

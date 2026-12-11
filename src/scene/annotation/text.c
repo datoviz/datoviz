@@ -15,6 +15,7 @@
 /*************************************************************************************************/
 
 #include <math.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -61,7 +62,8 @@ bool _text_placement_is_zero(const DvzTextPlacement* placement)
            placement->position[1] == 0.0 && placement->position[2] == 0.0 &&
            placement->offset[0] == 0.0f && placement->offset[1] == 0.0f &&
            placement->text_anchor[0] == 0.0f && placement->text_anchor[1] == 0.0f &&
-           !placement->has_text_anchor && placement->angle == 0.0f && !placement->depth_test;
+           !placement->has_text_anchor && placement->angle == 0.0f && !placement->depth_test &&
+           placement->domain_x == 0 && placement->domain_y == 0;
 }
 
 
@@ -94,6 +96,58 @@ bool _text_placement_validate(const DvzTextPlacement* placement)
         log_error("invalid non-finite plot-anchored text position");
         return false;
     }
+    if (placement->domain_x > 1 || placement->domain_y > 1)
+    {
+        log_error("invalid text placement domain: 0 primary or 1 twin");
+        return false;
+    }
+    if ((placement->domain_x != 0 || placement->domain_y != 0) &&
+        placement->mode != DVZ_TEXT_PLACEMENT_DATA)
+    {
+        log_error("text placement domains need DATA placement");
+        return false;
+    }
+    return true;
+}
+
+
+
+_Static_assert(
+    offsetof(DvzTextPlacement, domain_y) == DVZ_TEXT_PLACEMENT_SIZE_V0,
+    "DvzTextPlacement V0 ends where domain_y starts");
+
+/**
+ * Resolve a caller placement to a validated full-size placement.
+ *
+ * A V0 caller owns only DVZ_TEXT_PLACEMENT_SIZE_V0 bytes; domain_x sits in its tail padding, so
+ * both appended domains take 0.
+ *
+ * @param in caller placement
+ * @param out output full-size placement
+ * @return whether the placement is accepted
+ */
+bool _text_placement_resolve(const DvzTextPlacement* in, DvzTextPlacement* out)
+{
+    ANN(in);
+    ANN(out);
+    if (in->struct_size != sizeof(DvzTextPlacement) &&
+        in->struct_size != DVZ_TEXT_PLACEMENT_SIZE_V0)
+    {
+        log_error("invalid text placement ABI");
+        return false;
+    }
+    DvzTextPlacement resolved;
+    memset(&resolved, 0, sizeof(resolved));
+    memcpy(&resolved, in, in->struct_size);
+    if (in->struct_size == DVZ_TEXT_PLACEMENT_SIZE_V0)
+    {
+        resolved.domain_x = 0;
+        resolved.domain_y = 0;
+    }
+    resolved.struct_size = sizeof(DvzTextPlacement);
+    if (!_text_placement_validate(&resolved))
+        return false;
+    *out = resolved;
     return true;
 }
 
@@ -715,9 +769,19 @@ DvzResult dvz_text_set_style(DvzText* text, const DvzTextStyle* style)
 DvzResult dvz_text_set_placement(DvzText* text, const DvzTextPlacement* placement)
 {
     ANN(text);
-    if (placement != NULL && !_text_placement_validate(placement))
+    DvzTextPlacement resolved = _text_default_placement();
+    if (placement != NULL && !_text_placement_resolve(placement, &resolved))
         return -1;
-    text->placement = placement != NULL ? *placement : _text_default_placement();
+    // Twin domains must exist on the text's panel (the panel is left unchanged on refusal).
+    if (text->panel != NULL && (resolved.domain_x != 0 || resolved.domain_y != 0))
+    {
+        DvzVisualAttachDesc domains = dvz_visual_attach_desc();
+        domains.domain_x = resolved.domain_x;
+        domains.domain_y = resolved.domain_y;
+        if (!_panel_attach_domains_valid(text->panel, &domains))
+            return -1;
+    }
+    text->placement = resolved;
     if (text->item_count == 1 && text->positions != NULL)
     {
         text->positions[0][0] = text->placement.position[0];

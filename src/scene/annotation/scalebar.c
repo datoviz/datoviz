@@ -1123,11 +1123,16 @@ DvzResult dvz_scale_bar_set_placement(
     DvzAnnotation* annotation = (DvzAnnotation*)scalebar;
     if (annotation == NULL || annotation->kind != DVZ_ANNOTATION_SCALEBAR)
         return -1;
-    if (placement != NULL && !_text_placement_validate(placement))
+    DvzTextPlacement resolved = {DVZ_STRUCT_INIT_FIELDS(DvzTextPlacement)};
+    if (placement != NULL && !_text_placement_resolve(placement, &resolved))
         return -1;
-    annotation->placement = placement != NULL ?
-                                *placement :
-                                (DvzTextPlacement){DVZ_STRUCT_INIT_FIELDS(DvzTextPlacement)};
+    // Annotations are laid out in screen space; DATA domains apply to dvz_text() only.
+    if (resolved.domain_x != 0 || resolved.domain_y != 0)
+    {
+        log_error("annotation placement does not take DATA domains");
+        return -1;
+    }
+    annotation->placement = resolved;
     annotation->dirty_flags |=
         DVZ_TEXT_DIRTY_PLACEMENT | DVZ_TEXT_DIRTY_LAYOUT | DVZ_TEXT_DIRTY_RENDER;
     annotation->version++;

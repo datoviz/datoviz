@@ -19,7 +19,7 @@ _Static_assert(DVZ_SC_OBJ_FONT == 6, "scene-call object code font");
 _Static_assert(DVZ_SC_OBJ_TEXT == 7, "scene-call object code text");
 _Static_assert(DVZ_SC_OBJ_VISUAL == 8, "scene-call object code visual");
 
-const uint8_t _dvz_sc_schema_digest[32] = {0xf9, 0xef, 0x8c, 0xe1, 0x51, 0x54, 0xc3, 0xfa, 0x45, 0xe1, 0x24, 0x82, 0x6b, 0xab, 0x4a, 0xc7, 0x6e, 0x0a, 0x66, 0xd7, 0x4c, 0xbb, 0x48, 0xac, 0x8b, 0xb0, 0xd9, 0x44, 0x89, 0xe8, 0xcc, 0xc5};
+const uint8_t _dvz_sc_schema_digest[32] = {0xa8, 0x8a, 0x2a, 0x8c, 0x4f, 0x27, 0x86, 0x57, 0x1d, 0x4c, 0x0c, 0x53, 0x02, 0x64, 0xbf, 0x0c, 0x01, 0xd8, 0xa3, 0x2a, 0x1e, 0x6a, 0xd8, 0xdf, 0xf9, 0xdf, 0xff, 0xcc, 0xf5, 0x00, 0x78, 0xa7};
 
 static const int64_t _sc_enum_DvzAlphaMode[] = {0, 1, 2, 3, 4};
 static const int64_t _sc_enum_DvzAxisMinorLocator[] = {0, 1};
@@ -1319,7 +1319,7 @@ static void _sc_default_DvzTextPlacement(DvzTextPlacement* out)
 static bool _sc_dec_fields_DvzTextPlacement(DvzScReader* r, DvzTextPlacement* out)
 {
     uint32_t count = 0;
-    if (!_sc_rd_struct_begin(r, 9u, &count, "DvzTextPlacement")) return false;
+    if (!_sc_rd_struct_begin(r, 11u, &count, "DvzTextPlacement")) return false;
     if (count > 0u)
     {
         {
@@ -1377,13 +1377,29 @@ static bool _sc_dec_fields_DvzTextPlacement(DvzScReader* r, DvzTextPlacement* ou
     {
         if (!_sc_rd_bool(r, &out->depth_test, "DvzTextPlacement.depth_test")) return false;
     }
+    if (count > 9u)
+    {
+        {
+            uint64_t v = 0;
+            if (!_sc_rd_uint(r, 32, &v, "DvzTextPlacement.domain_x")) return false;
+            out->domain_x = (uint32_t)v;
+        }
+    }
+    if (count > 10u)
+    {
+        {
+            uint64_t v = 0;
+            if (!_sc_rd_uint(r, 32, &v, "DvzTextPlacement.domain_y")) return false;
+            out->domain_y = (uint32_t)v;
+        }
+    }
     out->struct_size = sizeof(DvzTextPlacement);
     return true;
 }
 
 static void _sc_enc_fields_DvzTextPlacement(DvzScWriter* w, const DvzTextPlacement* in)
 {
-    _sc_wr_u64(w, 9u);
+    _sc_wr_u64(w, 11u);
     _sc_wr_u64(w, (uint64_t)(in->flags));
     _sc_wr_i64(w, (int64_t)(in->mode));
     _sc_wr_i64(w, (int64_t)(in->anchor));
@@ -1396,6 +1412,8 @@ static void _sc_enc_fields_DvzTextPlacement(DvzScWriter* w, const DvzTextPlaceme
     _sc_wr_u64(w, (in->has_text_anchor) ? 1u : 0u);
     _sc_wr_f32(w, in->angle);
     _sc_wr_u64(w, (in->depth_test) ? 1u : 0u);
+    _sc_wr_u64(w, (uint64_t)(in->domain_x));
+    _sc_wr_u64(w, (uint64_t)(in->domain_y));
 }
 
 static void _sc_default_DvzTextStyle(DvzTextStyle* out)

@@ -1723,6 +1723,163 @@ static int test_axes2_aligned_grid(TstContext* suite, const TstCase* item)
 /*  GPU tests                                                                                    */
 /*************************************************************************************************/
 
+/* Panel-local pixels of the realized anchors of one DvzText. */
+static uint32_t _ax2_text_anchor_px(const DvzText* text, const float** out_pos)
+{
+    if (text->visual == NULL || !text->visual->visible)
+        return 0;
+    DvzVisualDataView pos = {0};
+    if (dvz_visual_data(text->visual, "position", &pos) != 0)
+        return 0;
+    *out_pos = (const float*)pos.data;
+    return pos.item_count;
+}
+
+
+/* Whether a figure pixel lies within 0.5 px of the pixel that the public inverse maps back to
+ * (x, y) in X domain 0 and Y domain 1: the target lies between the inverses of p - 0.5 and
+ * p + 0.5 on both axes. */
+static bool _ax2_px_maps_to_twin(DvzPanel* panel, const double p[2], double x, double y)
+{
+    double lo[2] = {0}, hi[2] = {0};
+    const double a[2] = {p[0] - 0.5, p[1] - 0.5};
+    const double b[2] = {p[0] + 0.5, p[1] + 0.5};
+    if (!dvz_panel_position_to_domains(panel, DVZ_PANEL_COORD_FIGURE_PX, a, 0, 1, lo) ||
+        !dvz_panel_position_to_domains(panel, DVZ_PANEL_COORD_FIGURE_PX, b, 0, 1, hi))
+        return false;
+    const bool in_x = (x - lo[0]) * (x - hi[0]) <= 0.0;
+    const bool in_y = (y - lo[1]) * (y - hi[1]) <= 0.0;
+    if (!in_x || !in_y)
+        log_error(
+            "twin text pixel (%.3f, %.3f) maps to [%g, %g] x [%g, %g], target (%g, %g)", p[0],
+            p[1], lo[0], hi[0], lo[1], hi[1], x, y);
+    return in_x && in_y;
+}
+
+
+/* AX2-01: DATA text reads its position in the placement's X/Y domains. Twin DATA text (clipped
+ * and unclipped) binds the twin; the unclipped anchor lands within 0.5 px of the public inverse
+ * and moves after a twin-only domain change. Domains need DATA placement and an existing twin;
+ * refusals leave the text and panel unchanged; a V0-size placement takes domain 0. */
+static int test_axes2_twin_text(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    AT(offsetof(DvzTextPlacement, domain_y) == DVZ_TEXT_PLACEMENT_SIZE_V0);
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, AX2_W, AX2_H, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    AT(dvz_panel_set_reserve(panel, &AX2_RESERVE) == DVZ_OK);
+    AT(_ax2_view(panel, 0.0) == 0);
+    DvzText* unclipped = dvz_text(panel, 0);
+    DvzText* clipped = dvz_text(panel, 0);
+    AT(unclipped != NULL && clipped != NULL);
+    AT(dvz_text_set_string(unclipped, "W") == DVZ_OK);
+    AT(dvz_text_set_string(clipped, "W") == DVZ_OK);
+
+    // Refusals before the twin exists: the stored placement and the panel stay unchanged.
+    DvzTextPlacement pl = dvz_text_placement();
+    pl.mode = DVZ_TEXT_PLACEMENT_DATA;
+    pl.flags = DVZ_TEXT_PLACEMENT_FLAGS_NO_PLOT_CLIP;
+    pl.position[0] = 4.0;
+    pl.position[1] = 100.0;
+    const DvzTextPlacement before = unclipped->placement;
+    const uint32_t visuals_before = panel->visual_count;
+    pl.domain_y = 1;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_text_set_placement(unclipped, &pl) != DVZ_OK);
+    AT(memcmp(&before, &unclipped->placement, sizeof(before)) == 0);
+    AT(panel->visual_count == visuals_before);
+    pl.domain_y = 2;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_text_set_placement(unclipped, &pl) != DVZ_OK);
+    pl.domain_y = 1;
+    pl.mode = DVZ_TEXT_PLACEMENT_SCREEN;
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_text_set_placement(unclipped, &pl) != DVZ_OK);
+    pl.mode = DVZ_TEXT_PLACEMENT_DATA;
+    AT(memcmp(&before, &unclipped->placement, sizeof(before)) == 0);
+    // A V0-size caller owns no domains: domain_x sits in its tail padding and is ignored.
+    {
+        DvzTextPlacement v0 = pl;
+        v0.struct_size = DVZ_TEXT_PLACEMENT_SIZE_V0;
+        v0.domain_x = 0xA5A5A5A5u;
+        AT(dvz_text_set_placement(unclipped, &v0) == DVZ_OK);
+        AT(unclipped->placement.struct_size == sizeof(DvzTextPlacement));
+        AT(unclipped->placement.domain_x == 0 && unclipped->placement.domain_y == 0);
+        v0.struct_size = DVZ_TEXT_PLACEMENT_SIZE_V0 + 4u;
+        AT_EXPECTED_ERROR_STRICT(suite, dvz_text_set_placement(unclipped, &v0) != DVZ_OK);
+    }
+    // Annotations are screen-space: they refuse DATA domains.
+    {
+        const DvzAnnotationDesc ad = dvz_annotation_desc();
+        DvzAnnotation* note = dvz_annotation(panel, &ad);
+        AT(note != NULL);
+        {
+            DvzTextPlacement ap = dvz_text_placement();
+            ap.domain_y = 1;
+            AT_EXPECTED_ERROR_STRICT(suite, dvz_annotation_set_placement(note, &ap) != DVZ_OK);
+        }
+    }
+
+    // Log twin Y on [1, 1e4] next to a linear [0, 10] primary.
+    AT(_ax2_twin(panel, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT) != NULL);
+    AT(dvz_panel_set_domain_at(panel, DVZ_DIM_Y, 1, 1.0, 1e4) == DVZ_OK);
+    DvzAxisScaleDesc lg = _ax2_log();
+    AT(dvz_panel_set_scale_at(panel, DVZ_DIM_Y, 1, &lg) == DVZ_OK);
+    AT(dvz_text_set_placement(unclipped, &pl) == DVZ_OK);
+    AT(unclipped->placement.domain_y == 1);
+    DvzTextPlacement cl = pl;
+    cl.flags = 0;
+    AT(dvz_text_set_placement(clipped, &cl) == DVZ_OK);
+
+    double first_y = 0;
+    for (uint32_t step = 0; step < 2; step++)
+    {
+        if (step == 1)
+        {
+            // A twin-only domain change moves the unclipped anchor.
+            AT(dvz_panel_set_domain_at(panel, DVZ_DIM_Y, 1, 1.0, 1e3) == DVZ_OK);
+        }
+        _ax2_layout(figure);
+        _scene_prepare_text_visuals(figure);
+        float px = 0, py = 0, pw = 0, ph = 0;
+        _scene_panel_pixel_rect(panel, &px, &py, &pw, &ph);
+        const float* pos = NULL;
+        AT(_ax2_text_anchor_px(unclipped, &pos) == 1);
+        const double fig[2] = {(double)pos[0] + px, (double)pos[1] + py};
+        AT(_ax2_px_maps_to_twin(panel, fig, 4.0, 100.0));
+        // The primary route would read y = 100 on [0, 10]: far above the plot.
+        double prim[2] = {0};
+        AT(dvz_panel_data_to_position(
+            panel, DVZ_PANEL_COORD_FIGURE_PX, (const double[2]){4.0, 100.0}, prim));
+        AT(fabs(prim[1] - fig[1]) > 50.0);
+        if (step == 0)
+            first_y = fig[1];
+        else
+            AT(fabs(fig[1] - first_y) > 10.0);
+
+        // Clipped DATA text binds the twin on the GPU route: DATA positions, Y domain 1.
+        uint32_t dom[2] = {9, 9};
+        AT(clipped->visual != NULL);
+        AT(dvz_panel_visual_domains(panel, clipped->visual, dom) && dom[0] == 0 && dom[1] == 1);
+        const DvzPanelAttach* at = _panel_visual_attach(panel, clipped->visual);
+        AT(at != NULL && at->coord_space == DVZ_VISUAL_COORD_DATA);
+        AT(_attach_scale_forward(panel, at, DVZ_DIM_Y, 100.0) == 2.0);
+        AT(dvz_panel_visual_domains(panel, unclipped->visual, dom) && dom[0] == 0 && dom[1] == 1);
+    }
+
+    // The panel frame emits with twin text.
+    DvzDiagnosticReport report = {0};
+    dvz_diagnostic_report_init(&report);
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.supports_color_blending = true;
+    DvzSceneFrameArtifact* artifact = dvz_figure_emit_frame(figure, &caps, &report, NULL);
+    for (uint32_t i = 0; artifact == NULL && i < report.count; i++)
+        log_error("emission diagnostic: %s", report.messages[i]);
+    AT(artifact != NULL);
+    dvz_scene_frame_artifact_destroy(artifact);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
 
 typedef struct
@@ -2356,6 +2513,96 @@ static int test_axes2_gpu_secondary(TstContext* suite, const TstCase* item)
 }
 
 
+/* AX2-01 render: twin DATA text (clipped blue, unclipped green) on a hidden log twin draws like
+ * the same text on a log primary, before and after a domain change of that twin alone. */
+static int test_axes2_gpu_twin_text(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    Ax2Gpu g = {0};
+    g.scene = dvz_scene();
+    g.figure = dvz_figure(g.scene, AX2_W, AX2_H, 0);
+    DvzPanel* left = dvz_panel(g.figure, &(DvzPanelDesc){0, 0, 0.5f, 1});
+    DvzPanel* right = dvz_panel(g.figure, &(DvzPanelDesc){0.5f, 0, 0.5f, 1});
+    DvzPanel* panels[2] = {left, right};
+    const DvzAxisScaleDesc lg = _ax2_log();
+    for (uint32_t p = 0; p < 2; p++)
+    {
+        AT(dvz_panel_set_reserve(panels[p], &(DvzPanelReserve){8, 8, 8, 8}) == DVZ_OK);
+        AT(dvz_panel_set_background_color(panels[p], dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+        AT(_ax2_view(panels[p], 0.0) == 0);
+    }
+    // Left: hidden log twin Y; right: log primary Y. Both span [1, 1e4].
+    DvzAxis* twin = _ax2_twin(left, DVZ_DIM_Y, DVZ_AXIS_SIDE_RIGHT);
+    AT(twin != NULL);
+    AT(dvz_axis_set_visible(twin, false) == DVZ_OK);
+    AT(dvz_panel_set_domain_at(left, DVZ_DIM_Y, 1, 1.0, 1e4) == DVZ_OK);
+    AT(dvz_panel_set_scale_at(left, DVZ_DIM_Y, 1, &lg) == DVZ_OK);
+    AT(dvz_panel_set_domain(right, DVZ_DIM_Y, 1.0, 1e4) == DVZ_OK);
+    AT(dvz_panel_set_scale(right, DVZ_DIM_Y, &lg) == DVZ_OK);
+    for (uint32_t p = 0; p < 2; p++)
+    {
+        for (uint32_t k = 0; k < 2; k++)
+        {
+            DvzText* text = dvz_text(panels[p], 0);
+            AT(text != NULL);
+            DvzTextStyle style = dvz_text_style();
+            style.size_px = 18.0f;
+            style.color[0] = 0;
+            style.color[1] = k == 1 ? 255 : 0;
+            style.color[2] = k == 0 ? 255 : 0;
+            AT(dvz_text_set_style(text, &style) == DVZ_OK);
+            AT(dvz_text_set_string(text, "W") == DVZ_OK);
+            DvzTextPlacement pl = dvz_text_placement();
+            pl.mode = DVZ_TEXT_PLACEMENT_DATA;
+            pl.flags = k == 1 ? DVZ_TEXT_PLACEMENT_FLAGS_NO_PLOT_CLIP : 0;
+            pl.position[0] = k == 0 ? 3.0 : 7.0;
+            pl.position[1] = k == 0 ? 100.0 : 1000.0;
+            pl.domain_y = p == 0 ? 1u : 0u;
+            AT(dvz_text_set_placement(text, &pl) == DVZ_OK);
+        }
+    }
+    int ready = _ax2_gpu_open(suite, &g, 1.0f);
+    if (ready <= 0)
+    {
+        _ax2_gpu_free(&g);
+        return ready < 0 ? -1 : 0;
+    }
+    for (uint32_t step = 0; step < 2; step++)
+    {
+        if (step == 1)
+        {
+            AT(dvz_panel_set_domain_at(left, DVZ_DIM_Y, 1, 1.0, 1e3) == DVZ_OK);
+            AT(dvz_panel_set_domain(right, DVZ_DIM_Y, 1.0, 1e3) == DVZ_OK);
+        }
+        AT(_ax2_gpu_frame(&g, step == 0 ? "axes2_twin_text.png" : "axes2_twin_text_zoom.png") ==
+           0);
+        const uint32_t half = g.fw / 2;
+        uint32_t lit[3] = {0}, bad = 0;
+        for (uint32_t y = 0; y < g.fh; y++)
+            for (uint32_t x = 0; x < half; x++)
+            {
+                const uint8_t* a = &g.rgba[4 * ((size_t)y * g.fw + x)];
+                const uint8_t* b = &g.rgba[4 * ((size_t)y * g.fw + x + half)];
+                for (uint32_t c = 1; c < 3; c++)
+                    lit[c] += a[c] > 100 ? 1u : 0u;
+                for (uint32_t c = 0; c < 3; c++)
+                    if (abs((int)a[c] - (int)b[c]) > 8)
+                    {
+                        bad++;
+                        break;
+                    }
+            }
+        log_info(
+            "axes2 twin text step %u: %u blue, %u green, %u differing pixels", step, lit[2],
+            lit[1], bad);
+        AT(lit[1] > 20 && lit[2] > 20);
+        AT(bad <= 4);
+    }
+    _ax2_gpu_free(&g);
+    return 0;
+}
+
+
 /* Twin z-order (Matplotlib twin_axes_zorder): a large red marker on the twin domain and a small
  * green marker on the primary domain at the same pixel. The attachment z layer decides which one
  * paints on top, whatever domain each binds. Returns the center color channel (0 red, 1 green). */
@@ -2467,13 +2714,16 @@ int test_scene_axes_twin(TstSuite* suite)
     TST_CASE(test_axes2_tick_label_values);
     TST_CASE(test_axes2_add_order);
     TST_CASE(test_axes2_guide_identity);
+    TST_CASE(test_axes2_twin_text);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
     const char* gpu_names[] = {
         "test_axes2_gpu_two_scales", "test_axes2_gpu_envelope", "test_axes2_gpu_sides",
-        "test_axes2_gpu_widths", "test_axes2_gpu_secondary", "test_axes2_gpu_zorder"};
+        "test_axes2_gpu_widths", "test_axes2_gpu_secondary", "test_axes2_gpu_zorder",
+        "test_axes2_gpu_twin_text"};
     TstFunction gpu_fns[] = {
         test_axes2_gpu_two_scales, test_axes2_gpu_envelope, test_axes2_gpu_sides,
-        test_axes2_gpu_widths, test_axes2_gpu_secondary, test_axes2_gpu_zorder};
+        test_axes2_gpu_widths, test_axes2_gpu_secondary, test_axes2_gpu_zorder,
+        test_axes2_gpu_twin_text};
     for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(gpu_fns); i++)
     {
         TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);

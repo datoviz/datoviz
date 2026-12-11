@@ -1214,6 +1214,54 @@ bool dvz_panel_position_to_domains(
 
 
 /**
+ * Convert a DATA point in chosen X and Y domains to a position in another panel coordinate space.
+ *
+ * The forward of dvz_panel_position_to_domains(): the chosen domains' scales and affine model map
+ * the point to VIEW, then the ordinary conversion takes VIEW to the destination. Both indices 0 is
+ * dvz_panel_transform_point() from DATA.
+ *
+ * @param panel the panel
+ * @param x_index X domain index
+ * @param y_index Y domain index
+ * @param data input DATA point in the chosen domains
+ * @param to destination coordinate space
+ * @param out output point
+ * @return whether the domains exist and the conversion is finite
+ */
+bool _scene_panel_domains_to_position(
+    DvzPanel* panel, uint32_t x_index, uint32_t y_index, const double data[2],
+    DvzPanelCoordSpace to, double out[2])
+{
+    if (panel == NULL || data == NULL || out == NULL)
+        return false;
+    if (x_index == 0 && y_index == 0)
+        return dvz_panel_transform_point(panel, DVZ_PANEL_COORD_DATA, to, data, out);
+    if (!_panel_coord_finite2(data) || !_scene_panel_domain_exists(panel, DVZ_DIM_X, x_index) ||
+        !_scene_panel_domain_exists(panel, DVZ_DIM_Y, y_index))
+        return false;
+    DvzPanelView2DResolved resolved = {0};
+    if (!_scene_panel_view2d_resolve_at(panel, x_index, y_index, &resolved))
+        return false;
+    const double scaled[2] = {
+        _axis_scale_forward(_panel_axis_scale_at(panel, DVZ_DIM_X, x_index), data[0]),
+        _axis_scale_forward(_panel_axis_scale_at(panel, DVZ_DIM_Y, y_index), data[1]),
+    };
+    if (!_panel_coord_finite2(scaled))
+        return false;
+    const double view[2] = {
+        (double)resolved.data_to_view[0][0] * scaled[0] + (double)resolved.data_to_view[3][0],
+        (double)resolved.data_to_view[1][1] * scaled[1] + (double)resolved.data_to_view[3][1],
+    };
+    if (!_panel_coord_finite2(view))
+        return false;
+    if (to == DVZ_PANEL_COORD_DATA)
+        return false;
+    return dvz_panel_transform_point(panel, DVZ_PANEL_COORD_VIEW, to, view, out);
+}
+
+
+
+/**
  * Convert a panel DATA point to a position in another panel coordinate space.
  *
  * @param panel the panel
