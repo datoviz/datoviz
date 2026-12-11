@@ -545,6 +545,311 @@ static int axg_pick(TstContext* suite)
 
 
 
+/** Whether a pixel within `radius` of (x, y) matches a color within `tol` per channel. */
+static bool axg_near(
+    const AxgFixture* fx, double x, double y, double radius, const uint8_t c[3], int tol,
+    double scale)
+{
+    for (double dy = -radius; dy <= radius; dy += 0.5)
+    {
+        for (double dx = -radius; dx <= radius; dx += 0.5)
+        {
+            const uint8_t* p = axg_px(fx, scale * (x + dx), scale * (y + dy));
+            if (abs((int)p[0] - c[0]) <= tol && abs((int)p[1] - c[1]) <= tol &&
+                abs((int)p[2] - c[2]) <= tol)
+                return true;
+        }
+    }
+    return false;
+}
+
+
+
+/* Four opaque item-queryable markers near box corners, off the panel centre. */
+static const double AXG_MARKERS[4][3] = {
+    {-2.4, -1.5, -0.7}, {2.4, -1.5, 1.1}, {2.4, 1.5, -0.7}, {-2.4, 1.5, 1.1}};
+static const DvzColor AXG_MARKER_COLORS[4] = {
+    {230, 30, 30, 255}, {30, 200, 30, 255}, {30, 30, 230, 255}, {220, 200, 20, 255}};
+#define AXG_MARKER_PX 16.0f
+
+
+/** Query each marker at its projected pixel (hit, right item) and beside it (miss). */
+static int axg_pick_markers(
+    TstContext* suite, AxgFixture* fx, DvzVisual* points, double scale, const char* label)
+{
+    DvzAppResources resources = _test_scientific_resources(suite);
+    ANN(resources.runtime);
+    for (uint32_t k = 0; k < 4; k++)
+    {
+        double px[2];
+        AT(axg_project(fx, AXG_MARKERS[k][0], AXG_MARKERS[k][1], AXG_MARKERS[k][2], px));
+        // Rendering agrees with the CPU projection: the marker color is drawn at its pixel.
+        const uint8_t want[3] = {
+            AXG_MARKER_COLORS[k].r, AXG_MARKER_COLORS[k].g, AXG_MARKER_COLORS[k].b};
+        const bool drawn = axg_near(fx, px[0], px[1], 1.0, want, 40, scale);
+        DvzQueryResult hit = {0}, miss = {0};
+        AT(dvz_panel_query_now_px(fx->panel, resources.runtime, px[0], px[1], NULL, &hit) ==
+           DVZ_OK);
+        // 6 px outside the marker disk, on the side away from the box centre.
+        double centre[2];
+        AT(axg_project(fx, 0.0, 0.0, 0.25, centre));
+        double dx = px[0] - centre[0], dy = px[1] - centre[1], n = hypot(dx, dy);
+        double off = 0.5 * AXG_MARKER_PX + 6.0;
+        double mx = px[0] + off * dx / n, my = px[1] + off * dy / n;
+        AT(dvz_panel_query_now_px(fx->panel, resources.runtime, mx, my, NULL, &miss) == DVZ_OK);
+        log_info(
+            "axes3d gpu pick %s marker %u at (%.1f, %.1f): drawn %d, hit %d item %u, beside "
+            "(%.1f, %.1f) hit %d",
+            label, k, px[0], px[1], drawn, hit.hit, hit.item_id, mx, my, miss.hit);
+        AT(drawn);
+        AT(hit.hit && hit.visual_id == dvz_visual_id(points) && hit.item_id == k);
+        AT(!miss.hit);
+    }
+    return 0;
+}
+
+
+/**
+ * Picking in a padded 3D panel: the DATA attachment draws in the plot rectangle inside an
+ * asymmetric padding; queries at the CPU-projected pixels of four corner markers hit the right
+ * item and miss beside them, unpadded, padded and padded at device scale 2.
+ */
+static int test_scene_axes3d_gpu_padded_pick(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzAppResources resources = _test_scientific_resources(suite);
+    if (resources.runtime == NULL)
+    {
+        tst_skip(suite, "shared native GPU runtime unavailable");
+        return 0;
+    }
+    for (uint32_t padded = 0; padded < 2; padded++)
+    {
+        AxgFixture fx = {0};
+        bool skipped = false;
+        AT(axg_fixture(suite, &fx, false, &skipped) == 0);
+        if (skipped)
+        {
+            axg_release(&fx);
+            return 0;
+        }
+        if (padded)
+        {
+            const DvzPanelReserve pad = {
+                .left_px = 40.0f, .right_px = 12.0f, .top_px = 80.0f, .bottom_px = 20.0f};
+            AT(dvz_panel_set_padding(fx.panel, &pad) == DVZ_OK);
+        }
+        DvzVisual* points = dvz_point(fx.scene, 0);
+        ANN(points);
+        vec3 pos[4];
+        float sizes[4];
+        for (uint32_t k = 0; k < 4; k++)
+        {
+            for (uint32_t d = 0; d < 3; d++)
+                pos[k][d] = (float)AXG_MARKERS[k][d];
+            sizes[k] = AXG_MARKER_PX;
+        }
+        AT(dvz_visual_set_data(points, "position", pos, 4) == 0);
+        AT(dvz_visual_set_data(points, "color", AXG_MARKER_COLORS, 4) == 0);
+        AT(dvz_visual_set_data(points, "diameter_px", sizes, 4) == 0);
+        DvzVisualAttachDesc attach = dvz_visual_attach_desc();
+        attach.coord_space = DVZ_VISUAL_COORD_DATA;
+        AT(dvz_panel_add_visual(fx.panel, points, &attach) == DVZ_OK);
+        AT(dvz_visual_set_query_capabilities(points, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+
+        AT(axg_frame(&fx, padded ? "pick_padded" : "pick_unpadded") == 0);
+        log_info(
+            "axes3d gpu pick: padded %u, plot offset (%.1f, %.1f), viewport %.0f x %.0f", padded,
+            fx.axes->plot_offset_px[0], fx.axes->plot_offset_px[1], fx.axes->input.viewport_px[0],
+            fx.axes->input.viewport_px[1]);
+        if (padded)
+            AT(fx.axes->plot_offset_px[0] == 40.0f && fx.axes->plot_offset_px[1] == 80.0f);
+        AT(axg_pick_markers(suite, &fx, points, 1.0, padded ? "padded" : "unpadded") == 0);
+
+        if (padded)
+        {
+            // Device scale 2: same framebuffer, half the logical size.
+            AT(dvz_view_resize_scaled(fx.view, AXG_W / 2, AXG_H / 2, 2.0f) == DVZ_OK);
+            AT(axg_frame(&fx, "pick_padded_dpr2") == 0);
+            AT(fx.axes->input.viewport_px[0] == (double)(AXG_W / 2) - 52.0);
+            AT(axg_pick_markers(suite, &fx, points, 2.0, "padded dpr2") == 0);
+        }
+        axg_release(&fx);
+    }
+    return 0;
+}
+
+
+
+/** Count pixels whose channels differ by more than `tol` between two captures. */
+static uint32_t axg_diff(const uint8_t* a, const uint8_t* b, int tol)
+{
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < AXG_W * AXG_H; i++)
+    {
+        for (uint32_t c = 0; c < 3; c++)
+        {
+            if (abs((int)a[4 * i + c] - (int)b[4 * i + c]) > tol)
+            {
+                n++;
+                break;
+            }
+        }
+    }
+    return n;
+}
+
+
+/**
+ * The user scale magnifies the 3D overlay text like every other length: user scale 2 with the
+ * default style renders the same frame as user scale 1 with a doubled style, in every
+ * orientation.
+ */
+static int test_scene_axes3d_gpu_user_scale(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    AxgFixture fx = {0};
+    bool skipped = false;
+    AT(axg_fixture(suite, &fx, false, &skipped) == 0);
+    if (skipped)
+    {
+        axg_release(&fx);
+        return 0;
+    }
+    DvzAxes3DStyle doubled = dvz_axes3d_style();
+    doubled.grid_width_px *= 2.0f;
+    doubled.axis_width_px *= 2.0f;
+    doubled.tick_length_px *= 2.0f;
+    doubled.tick_width_px *= 2.0f;
+    doubled.tick_label_size_px *= 2.0f;
+    doubled.tick_label_gap_px *= 2.0f;
+    doubled.axis_label_size_px *= 2.0f;
+    doubled.axis_label_gap_px *= 2.0f;
+    uint8_t* reference = NULL;
+    uint32_t worst = 0, overlay = 0;
+    for (uint32_t v = 0; v < 14; v++)
+    {
+        AT(axg_set_camera(fx.panel, AXG_VIEWS[v].az, AXG_VIEWS[v].el, AXG_DIST, false) == 0);
+        AT(dvz_view_set_user_scale(fx.view, 1.0f) == DVZ_OK);
+        AT(dvz_axes3d_set_style(fx.axes, &doubled) == DVZ_OK);
+        char shot[128];
+        dvz_snprintf(shot, sizeof(shot), "user1_doubled_%s", AXG_VIEWS[v].name);
+        AT(axg_frame(&fx, v < 2 ? shot : NULL) == 0);
+        uint32_t culled_b[3];
+        for (uint32_t d = 0; d < 3; d++)
+            culled_b[d] = fx.axes->selection[d].culled_labels;
+        dvz_free(reference);
+        reference = fx.rgba;
+        fx.rgba = NULL;
+
+        AT(dvz_axes3d_set_style(fx.axes, NULL) == DVZ_OK);
+        AT(dvz_view_set_user_scale(fx.view, 2.0f) == DVZ_OK);
+        dvz_snprintf(shot, sizeof(shot), "user2_default_%s", AXG_VIEWS[v].name);
+        AT(axg_frame(&fx, v < 2 ? shot : NULL) == 0);
+        AT(fx.axes->user_scale == 2.0f);
+        uint32_t panes = 0, dark = 0;
+        axg_count(&fx, &panes, &dark);
+        uint32_t diff = axg_diff(fx.rgba, reference, 24);
+        log_info(
+            "axes3d gpu user scale %s: %u px differ (dark px %u), culled %u/%u/%u vs %u/%u/%u",
+            AXG_VIEWS[v].name, diff, dark, fx.axes->selection[0].culled_labels,
+            fx.axes->selection[1].culled_labels, fx.axes->selection[2].culled_labels, culled_b[0],
+            culled_b[1], culled_b[2]);
+        for (uint32_t d = 0; d < 3; d++)
+            AT(fx.axes->selection[d].culled_labels == culled_b[d]);
+        worst = diff > worst ? diff : worst;
+        overlay = dark > overlay ? dark : overlay;
+    }
+    dvz_free(reference);
+    log_info("axes3d gpu user scale: worst %u differing px, max dark px %u", worst, overlay);
+    AT(overlay > 500);
+    AT(worst < 40);
+    axg_release(&fx);
+    return 0;
+}
+
+
+
+/**
+ * Offset DATA ranges (1e6 to 1e6 + 1 and 1e7 to 1e7 + 1 on x, a negative offset on y): every
+ * rendered grid line passes through its float64-projected midpoint and its tick-edge endpoint.
+ */
+static int test_scene_axes3d_gpu_offset_grid(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    const double offsets[2] = {1e6, 1e7};
+    const uint8_t red[3] = {200, 30, 30};
+    for (uint32_t o = 0; o < 2; o++)
+    {
+        AxgFixture fx = {0};
+        bool skipped = false;
+        AT(axg_fixture(suite, &fx, false, &skipped) == 0);
+        if (skipped)
+        {
+            axg_release(&fx);
+            return 0;
+        }
+        DvzPanelDataBox3D box = {.struct_size = sizeof(box)};
+        AT(dvz_panel_data_box3d(fx.panel, &box));
+        box.limits[0][0] = offsets[o];
+        box.limits[0][1] = offsets[o] + 1.0;
+        box.limits[1][0] = -offsets[o] - 1.0;
+        box.limits[1][1] = -offsets[o];
+        AT(dvz_panel_set_data_box3d(fx.panel, &box) == DVZ_OK);
+        DvzAxes3DStyle st = dvz_axes3d_style();
+        st.grid_color[0] = red[0];
+        st.grid_color[1] = red[1];
+        st.grid_color[2] = red[2];
+        st.grid_width_px = 2.0f;
+        AT(dvz_axes3d_set_style(fx.axes, &st) == DVZ_OK);
+        char shot[64];
+        dvz_snprintf(shot, sizeof(shot), "offset_grid_%.0e", offsets[o]);
+        AT(axg_frame(&fx, shot) == 0);
+        AT(fx.axes->selection[0].status == DVZ_AXES3D_STATUS_OK);
+
+        uint32_t checked = 0, found = 0;
+        DvzAxes3DRuleAxis rule[3] = {0};
+        AT(_axes3d_rule_select(&fx.axes->input, rule) == DVZ_AXES3D_STATUS_OK);
+        const double(*lim)[2] = (const double(*)[2])fx.axes->input.limits;
+        for (uint32_t k = 0; k < 2; k++)
+        {
+            // Grid lines of axis k on the far z pane, sampled at 1/4, 1/2 and 3/4 of their span.
+            for (uint32_t t = 0; t < fx.axes->ticks[k].count; t++)
+            {
+                // A tick on a limit draws its grid line on a box edge, under the axis line.
+                const double value = fx.axes->ticks[k].values[t];
+                if (value == lim[k][0] || value == lim[k][1])
+                    continue;
+                uint32_t other = 1 - k;
+                for (uint32_t q = 1; q <= 3; q++)
+                {
+                    double p[3];
+                    p[2] = lim[2][rule[2].far_side];
+                    p[k] = fx.axes->ticks[k].values[t];
+                    p[other] = lim[other][0] + 0.25 * q * (lim[other][1] - lim[other][0]);
+                    double px[2];
+                    AT(axg_project(&fx, p[0], p[1], p[2], px));
+                    checked++;
+                    if (axg_near(&fx, px[0], px[1], 1.0, red, 60, 1.0))
+                        found++;
+                }
+            }
+        }
+        log_info(
+            "axes3d gpu offset %.0e: %u/%u grid samples on their float64 positions (x ticks %u, "
+            "y ticks %u)",
+            offsets[o], found, checked, fx.axes->ticks[0].count, fx.axes->ticks[1].count);
+        AT(checked >= 18);
+        AT(found == checked);
+        axg_release(&fx);
+    }
+    return 0;
+}
+
+
 /*************************************************************************************************/
 /*  Case                                                                                         */
 /*************************************************************************************************/
@@ -581,6 +886,12 @@ void _test_axes3d_gpu_register(TstSuite* suite, const char* tags)
     ANN(suite);
 #if defined(DVZ_HAS_APP) && DVZ_HAS_APP && DVZ_DRP2_HAS_VKLITE
     _test_scientific_add_gpu_case(suite, "axes3d_gpu", test_scene_axes3d_gpu, tags);
+    _test_scientific_add_gpu_case(
+        suite, "axes3d_gpu_padded_pick", test_scene_axes3d_gpu_padded_pick, tags);
+    _test_scientific_add_gpu_case(
+        suite, "axes3d_gpu_user_scale", test_scene_axes3d_gpu_user_scale, tags);
+    _test_scientific_add_gpu_case(
+        suite, "axes3d_gpu_offset_grid", test_scene_axes3d_gpu_offset_grid, tags);
 #else
     (void)tags;
 #endif
