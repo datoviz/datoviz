@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Render a scene-call packet natively (Vulkan, offscreen) and pick items at figure pixels.
 
-This is the native reference for the browser player: same packet, same logical size, device
-scale 1, and the same click request as the WASM player (`_scene_calls_click`: item target,
-frontmost hit, panel-local pixels from the figure pixel).
+This is the native reference for the browser player: same packet, same logical size and
+recorded SessionInfo device scale (the PNG is logical size x device scale), and the same click
+request as the WASM player (`_scene_calls_click`: item target, frontmost hit, panel-local pixels
+from the figure pixel).
 
 Usage: scene_calls_native_render.py PACKET ARENA OUTDIR [--view PACKET ARENA]...
                                     [--click X Y]... [--click-data X Y]...
 Writes OUTDIR/native.png, OUTDIR/view<N>.png after each view packet, and OUTDIR/native_render.json.
 Picks run after every view packet: --click takes figure pixels, --click-data takes data
-coordinates of the first panel and reports the figure pixel where they are drawn.
+coordinates of the first panel and reports the figure pixel where they are drawn. Figure pixels
+are logical pixels at every device scale.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 
 import datoviz.raw as dvz  # noqa: E402
 from datoviz import scene_calls as sc  # noqa: E402
-from scene_calls_native import figure_id, logical_size  # noqa: E402
+from scene_calls_native import device_scale, figure_id, logical_size  # noqa: E402
 
 PICK_REQUEST_ID = 0x5343
 
@@ -93,10 +95,14 @@ def main():
     figure = ctypes.cast(session.figure(figure_id(packet)), ctypes.POINTER(dvz.DvzFigure))
     app = dvz.dvz_app(scene)
     view = dvz.dvz_view_offscreen(app, figure, width, height)
+    scale = device_scale(packet)
+    if scale != 1.0:
+        assert dvz.dvz_view_resize_scaled(view, width, height, scale) == 0
     dvz.dvz_app_run(app, 2)
     png = args.out / 'native.png'
     assert dvz.dvz_view_capture_png(view, str(png).encode()) == 0
-    report = {'logical_size': [width, height], 'png': str(png.name), 'picks': []}
+    report = {'logical_size': [width, height], 'device_scale': scale, 'png': str(png.name),
+              'picks': []}
     panel_list = panels(session)
     report['views'] = []
     for index, (vp, va) in enumerate(args.view):

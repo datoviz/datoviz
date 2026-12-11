@@ -24,20 +24,56 @@
   window.sceneCallsTest = {
     player: null,
     pending: Promise.resolve(),
-    async start(packetB64, arenaB64) {
+    async start(packetB64, arenaB64, options = {}) {
       const canvas = document.querySelector("#viewport");
       const packet = decode(packetB64);
       // The host sizes the canvas element; match the recorded logical size.
       const size = sceneCallsLogicalSize(packet);
       canvas.style.width = `${size.width}px`;
       canvas.style.height = `${size.height}px`;
-      const player = await DatovizWasmScene.createFromSceneCalls(canvas, packet, decode(arenaB64));
+      const player = await DatovizWasmScene.createFromSceneCalls(canvas, packet, decode(arenaB64), options);
       this.player = player;
       await player.renderInitial();
-      player.attachControllerInput(() => {
+      const render = () => {
         this.pending = this.pending.then(() => player.renderIncremental());
+      };
+      player.attachControllerInput(render);
+      // Display changes (CSS size, devicePixelRatio) re-assert the recorded presentation.
+      player.attachResizeObserver(() => {
+        player.resize();
+        render();
       });
       return { figure: player.figure, logical: player.logicalSize };
+    },
+    // Try to create a player and report the refusal message, if any.
+    async tryStart(packetB64, arenaB64, options = {}) {
+      try {
+        await this.start(packetB64, arenaB64, options);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: String(error?.message ?? error) };
+      }
+    },
+    select(figureId) {
+      this.player.sceneCallsFigure(figureId);
+      return this.player.figure;
+    },
+    setCss(width, height) {
+      const canvas = document.querySelector("#viewport");
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      return true;
+    },
+    presentation() {
+      const canvas = document.querySelector("#viewport");
+      const r = canvas.getBoundingClientRect();
+      return {
+        canvas: { width: canvas.width, height: canvas.height },
+        rect: { x: r.left, y: r.top, width: r.width, height: r.height },
+        devicePixelRatio: window.devicePixelRatio,
+        logical: this.player?.logicalSize ?? null,
+        recorded: this.player?._sceneCallsPresentation ?? null,
+      };
     },
     async settle() {
       await this.pending;

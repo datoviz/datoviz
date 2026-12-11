@@ -15,6 +15,7 @@ import {
   sceneCallsFigureId,
   sceneCallsFraming,
   sceneCallsLogicalSize,
+  sceneCallsPresentation,
 } from "./scene_calls.js";
 import { NetworkProgress, validateWasmAssetManifest, withTrackedFetch } from "./network.js";
 
@@ -498,14 +499,30 @@ export class DatovizWasmScene {
     return wrapper;
   }
 
-  // Create a player for a scene-call build packet (stage 1). The logical size follows the packet
-  // SessionInfo unless options.logicalWidth/logicalHeight are given.
+  // Create a player for a scene-call build packet (stage 1). The packet SessionInfo logical size
+  // and recorded device scale set the backing store and the input mapping; the display device
+  // pixel ratio does not. options.logicalWidth/logicalHeight, when given, must equal the recorded
+  // size, and options.colorPipeline is refused because the packet records the color pipeline.
   static async createFromSceneCalls(canvas, packet, arena, options = {}) {
     const size = sceneCallsLogicalSize(packet);
+    for (const [key, recorded] of [["logicalWidth", size.width], ["logicalHeight", size.height]]) {
+      if (options[key] !== undefined && options[key] !== recorded) {
+        throw new Error(
+          `options.${key}=${options[key]} conflicts with the recorded SessionInfo size ` +
+          `${size.width}x${size.height}; scene-call replay cannot resize a recorded scene`);
+      }
+    }
+    if (options.colorPipeline !== undefined) {
+      throw new Error(
+        "options.colorPipeline conflicts with the recorded scene; the build packet sets the " +
+        "figure color pipeline (dvz_figure_set_color_pipeline)");
+    }
+    // Reject a malformed presentation before any GPU or WASM allocation.
+    sceneCallsPresentation(packet, options.figureId ?? sceneCallsFigureId(packet));
     const wrapper = await DatovizWasmScene.create(canvas, {
+      ...options,
       logicalWidth: size.width,
       logicalHeight: size.height,
-      ...options,
       sceneCalls: true,
     });
     try {
@@ -618,6 +635,9 @@ export class DatovizWasmScene {
     this._cleanup = [];
     this._runtimeExecution = Promise.resolve();
     this._lastResize = null;
+    // Recorded presentation of the selected scene-call figure (see sceneCallsPresentation).
+    this._sceneCallsPacket = null;
+    this._sceneCallsPresentation = null;
   }
 
   destroy() {
@@ -655,11 +675,14 @@ export class DatovizWasmScene {
     if (sceneCallsFraming(packet).header.kind === DVZ_SCENE_CALLS_PACKET_BUILD) {
       checkSceneCallsPacketDigest(this._sceneCallsInfo, packet);
     }
+    const isBuild = sceneCallsFraming(packet).header.kind === DVZ_SCENE_CALLS_PACKET_BUILD;
     const status = applySceneCallBytes(this.Module, this.scene, packet, arena);
     if (status !== 0) {
       const kind = status === -2 ? "diverged" : "rejected";
       throw new Error(this._diagnosticMessage(`scene-call packet ${kind}`));
     }
+    // Keep the build packet: it carries the recorded presentation of every figure it creates.
+    if (isBuild) this._sceneCallsPacket = packet;
     return this.figure;
   }
 
@@ -670,14 +693,41 @@ export class DatovizWasmScene {
     return this._sceneCallsInfo;
   }
 
+  // Select the figure to present and apply its recorded presentation: logical size from
+  // SessionInfo, backing store = logical size x recorded device scale.
   sceneCallsFigure(objectId) {
     this._requireAlive();
+    requireOk(this._sceneCallsPacket !== null, "apply a scene-call build packet before selecting a figure");
+    const maxDimension = browserCapabilityArgs(this.gpu.capabilities).maxTextureDimension2d || Infinity;
+    const presentation = sceneCallsPresentation(this._sceneCallsPacket, objectId, maxDimension);
     const figure = this.Module._dvz_wasm_api_scene_calls_figure(this.scene, objectId);
     if (figure === 0) {
       throw new Error(this._diagnosticMessage(`no scene-call figure with id ${objectId}`));
     }
     this.figure = figure;
+    this._sceneCallsPresentation = presentation;
+    this.logicalSize = { width: presentation.logicalWidth, height: presentation.logicalHeight };
+    this._lastResize = null;
+    this.resize();
     return figure;
+  }
+
+  // Backing-store metrics for the current presentation. Scene-call replay uses the recorded
+  // device scale; other scenes follow the display (CSS size x devicePixelRatio).
+  _presentationMetrics() {
+    const logical = this.logicalSize ?? canvasLogicalSize(this.canvas);
+    const metrics = canvasMetrics(this.canvas, logical);
+    const p = this._sceneCallsPresentation;
+    if (!this.sceneCalls || p === null) return metrics;
+    return {
+      ...metrics,
+      logicalWidth: p.logicalWidth,
+      logicalHeight: p.logicalHeight,
+      framebufferWidth: p.framebufferWidth,
+      framebufferHeight: p.framebufferHeight,
+      scaleX: p.deviceScale,
+      scaleY: p.deviceScale,
+    };
   }
 
   // Return the view packet (visible domains changed by gestures) since the last poll, or null.
@@ -897,10 +947,13 @@ export class DatovizWasmScene {
     return new DatovizWasmAxisHandle(this.Module, this.scene, axis);
   }
 
+  // Reconcile the backing store with the presentation. For scene-call replay this re-asserts the
+  // recorded size and scale, so display changes (CSS size, devicePixelRatio) cannot desynchronise
+  // the rendered extent from the canvas; the browser scales the canvas to its CSS box instead.
   resize() {
     this._requireAlive();
-    const logical = this.logicalSize ?? canvasLogicalSize(this.canvas);
-    const metrics = canvasMetrics(this.canvas, logical);
+    if (this.sceneCalls && this._sceneCallsPresentation === null) return false;
+    const metrics = this._presentationMetrics();
     const resized = resizeWebGpuCanvas(
       this.canvas, this.gpu.device, this.gpu.context, this.gpu.format, metrics, {
         alphaMode: this.transparentOutput ? "premultiplied" : "opaque",
@@ -1199,10 +1252,9 @@ export class DatovizWasmScene {
         scale: Math.max(scaleX, scaleY, 1),
       };
     }
-    const logical = this.logicalSize ?? canvasLogicalSize(this.canvas);
-    const metrics = canvasMetrics(this.canvas, logical);
-    const logicalScaleX = rect.width > 0 ? logical.width / rect.width : 1;
-    const logicalScaleY = rect.height > 0 ? logical.height / rect.height : 1;
+    const metrics = this._presentationMetrics();
+    const logicalScaleX = rect.width > 0 ? metrics.logicalWidth / rect.width : 1;
+    const logicalScaleY = rect.height > 0 ? metrics.logicalHeight / rect.height : 1;
     return {
       x: x * logicalScaleX,
       y: y * logicalScaleY,

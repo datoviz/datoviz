@@ -4,6 +4,9 @@
 The emission mirrors the WASM bridge exactly (src/wasm/scene_api_packets.c `_wasm_emit_config`,
 src/wasm/scene_api_common.c `_wasm_capability_snapshot`, src/wasm/scene_api_calls.c panzoom
 binding), so native and WASM-under-Node output can be compared byte for byte. No GPU is used.
+Like the browser player, the figure is presented at the recorded SessionInfo logical size and
+device scale: the DRP2 target is the logical size times the device scale, and the input router
+receives the same resize event as `dvz_wasm_api_resize()`.
 
 Usage: scene_calls_native.py PACKET ARENA OUTDIR [--view PACKET ARENA]...
 Writes OUTDIR/drp2_{setup,update,frame}.{packet,arena} and OUTDIR/native.json.
@@ -98,6 +101,30 @@ def logical_size(packet):
     return struct.unpack_from('<QQ', packet, body + 32)
 
 
+def device_scale(packet):
+    """Return the recorded SessionInfo device scale (f32 in the low half of its slot)."""
+    body = sc.HEADER_SIZE + sc.RECORD_SIZE
+    return struct.unpack_from('<f', packet, body + 48)[0]
+
+
+def target_size(size, scale):
+    """Backing-store size of the recorded presentation (web/wasm/scene_calls.js)."""
+    return (int(round(size[0] * scale)), int(round(size[1] * scale)))
+
+
+def emit_router_resize(router, size, scale):
+    """Mirror of `_emit_resize()` (src/wasm/scene_api_common.c) for `dvz_wasm_api_resize()`."""
+    fb = target_size(size, scale)
+    resize = dvz.DvzInputResizeEvent()
+    resize.framebuffer_width = fb[0]
+    resize.framebuffer_height = fb[1]
+    resize.window_width = int(size[0])
+    resize.window_height = int(size[1])
+    resize.content_scale_x = scale
+    resize.content_scale_y = scale
+    dvz.dvz_input_emit_resize(router, ctypes.byref(resize))
+
+
 def bind_panzoom(scene, session, size, router):
     """Mirror of `_calls_bind_panzoom()` (src/wasm/scene_api_calls.c)."""
     lib = sc._lib()
@@ -119,17 +146,16 @@ def bind_panzoom(scene, session, size, router):
     return panels
 
 
-def emit(figure, size):
+def emit(figure, size, scale=1.0):
     cfg = dvz.dvz_frame_plan_emit_config()
     cfg.shader_format = dvz.DVZ_SCENE_SHADER_FORMAT_WGSL
     cfg.color_pipeline = dvz.dvz_figure_color_pipeline(figure)
     cfg.external_color_target = True
     cfg.color_target_id = 0
     cfg.color_target_format = dvz.DVZ_FORMAT_R8G8B8A8_UNORM
-    cfg.target_width = int(size[0])
-    cfg.target_height = int(size[1])
-    cfg.device_scale_x = 1.0
-    cfg.device_scale_y = 1.0
+    cfg.target_width, cfg.target_height = target_size(size, scale)
+    cfg.device_scale_x = scale
+    cfg.device_scale_y = scale
     caps = apply_page_capabilities(wasm_capability_snapshot())
     report = dvz.DvzDiagnosticReport()
     dvz.dvz_diagnostic_report_init(ctypes.byref(report))
@@ -196,18 +222,22 @@ def main():
     arena = args.arena.read_bytes()
     args.out.mkdir(parents=True, exist_ok=True)
     size = logical_size(packet)
+    scale = device_scale(packet)
     scene = dvz.dvz_scene()
     router = dvz.dvz_input_router()
     session = sc.NativeSession(scene)
     session.apply(packet, arena)
     figure = ctypes.cast(session.figure(figure_id(packet)), ctypes.POINTER(dvz.DvzFigure))
     panels = bind_panzoom(scene, session, size, router)
-    report = {'logical_size': list(size), 'packets': write(args.out, emit(figure, size)),
+    emit_router_resize(router, size, scale)
+    report = {'logical_size': list(size), 'device_scale': scale,
+              'target_size': list(target_size(size, scale)),
+              'packets': write(args.out, emit(figure, size, scale)),
               'domains': domains(panels), 'steps': []}
     for index, (vp, va) in enumerate(args.view):
         session.apply(vp.read_bytes(), va.read_bytes())
         report['steps'].append({
-            'kind': 'view', 'packets': write(args.out / f'step{index}', emit(figure, size)),
+            'kind': 'view', 'packets': write(args.out / f'step{index}', emit(figure, size, scale)),
             'domains': domains(panels)})
     (args.out / 'native.json').write_text(json.dumps(report, indent=1) + '\n')
     print(json.dumps(report, indent=1))

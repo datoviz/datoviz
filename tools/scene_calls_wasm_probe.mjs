@@ -10,7 +10,9 @@
 // after each view, drag or wheel step, DIR/view<N>.{packet,arena} for polled view packets, and
 // prints a JSON summary. `--select ID` makes another figure of the packet the displayed input
 // figure; later steps emit and route input through it. Each emission records its diagnostics with
-// their severity. Capabilities match tools/scene_calls_native.py PAGE_CAPS.
+// their severity. Capabilities match tools/scene_calls_native.py PAGE_CAPS. Like the browser
+// player, each selected figure is presented at the recorded SessionInfo logical size and device
+// scale (dvz_wasm_api_resize), and pointer input carries that device scale.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -27,6 +29,7 @@ import {
   sceneCallsFigureId,
   sceneCallsFraming,
   sceneCallsLogicalSize,
+  sceneCallsPresentation,
 } from "../web/wasm/scene_calls.js";
 import { DVZ_SCENE_CALL_NAMES, DVZ_SCENE_CALLS_SESSION_INFO_SLOTS } from "../web/wasm/scene_call_ids.js";
 
@@ -142,8 +145,20 @@ function viewPanels(packet) {
   return [...new Set(records.map((r) => Number(view.getBigUint64(r.body, true))))].sort((a, b) => a - b);
 }
 
+let deviceScale = 1;
+
 function pointer(scene, type, x, y, t) {
-  requireOk(Module._dvz_wasm_api_pointer(scene, type, x, y, BUTTON_LEFT, 0, 1, t) === 0, "pointer failed");
+  requireOk(Module._dvz_wasm_api_pointer(scene, type, x, y, BUTTON_LEFT, 0, deviceScale, t) === 0, "pointer failed");
+}
+
+// Present a selected figure as the browser player does (scene.js sceneCallsFigure).
+function present(scene, handle, figureId) {
+  const p = sceneCallsPresentation(packet, figureId, PAGE_CAPS[0]);
+  requireOk(Module._dvz_wasm_api_resize(scene, handle, p.logicalWidth, p.logicalHeight,
+    p.framebufferWidth, p.framebufferHeight, p.deviceScale, p.deviceScale) === 0,
+    `resize failed: ${diagnostics(scene).join("; ")}`);
+  deviceScale = p.deviceScale;
+  return p;
 }
 
 function negatives(packet, arena, size) {
@@ -200,8 +215,10 @@ let figure = Module._dvz_wasm_api_scene_calls_figure(scene, figureId);
 requireOk(figure !== 0, `figure ${figureId}: ${diagnostics(scene).join("; ")}`);
 requireOk(Module._dvz_wasm_api_scene_calls_figure(scene, figureId) === figure, "figure handle not stable");
 requireOk(applySceneCallBytes(Module, scene, packet, arena) === -1, "second build accepted");
+const presentation = present(scene, figure, figureId);
 
 const summary = {
+  presentation,
   module_sha256: sha(readFileSync(modulePath.replace(/\.mjs$/, ".wasm"))),
   runtime,
   logical_size: size, figure_id: figureId, initial: writePackets(args.out, scene, figure), steps: [],
@@ -223,13 +240,14 @@ args.steps.forEach((step, index) => {
     pointer(scene, POINTER.RELEASE, x1, y1, t += 16);
   } else if (step.kind === "wheel") {
     const [x, y, dy] = step.p;
-    requireOk(Module._dvz_wasm_api_wheel(scene, x, y, 0, dy, 0, 1, t += 16) === 0, "wheel failed");
+    requireOk(Module._dvz_wasm_api_wheel(scene, x, y, 0, dy, 0, deviceScale, t += 16) === 0, "wheel failed");
   } else if (step.kind === "select") {
     const handle = Module._dvz_wasm_api_scene_calls_figure(scene, step.id);
     requireOk(handle !== 0, `select figure ${step.id}: ${diagnostics(scene).join("; ")}`);
     entry.figure_id = step.id;
     entry.handle = handle;
     figure = handle;
+    entry.presentation = present(scene, figure, step.id);
   } else if (step.kind === "click") {
     const [x, y] = step.p;
     pointer(scene, POINTER.CLICK, x, y, t += 16);

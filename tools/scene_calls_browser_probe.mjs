@@ -4,18 +4,28 @@
 // Usage:
 //   node tools/scene_calls_browser_probe.mjs --packet P --arena A --out DIR
 //        [--gpu-backend=vulkan] [--dpr N] [--click X Y]... [--drag X0 Y0 X1 Y1]...
-//        [--view PACKET ARENA]...
-// Click and drag coordinates are CSS pixels, which equal figure logical pixels at any --dpr.
+//        [--view PACKET ARENA]... [--figure ID] [--options JSON]
+//        [--set-dpr N]... [--css W H]... [--select ID]...
+// Click and drag coordinates are CSS pixels relative to the canvas, at any --dpr. The viewport is
+// the packet SessionInfo logical size, and the canvas CSS box starts at that size (--css changes it).
 //
-// Writes DIR/browser.png (RGBA capture), DIR/browser.rgba, DIR/view<N>.{packet,arena} for view
-// packets polled after drags, and DIR/browser.json (adapter, picks, view packets, Chrome info).
-// Set VK_ICD_FILENAMES to a SwiftShader ICD to qualify the software Vulkan adapter.
+// Writes DIR/browser.png (RGBA capture of the render target), DIR/browser.rgba, DIR/screen.png
+// (Page.captureScreenshot: displayed pixels at the display device pixel ratio),
+// DIR/view<N>.{packet,arena} for view packets polled after drags, DIR/step<N>.png and
+// DIR/screen<N>.png after steps, and DIR/browser.json (adapter, presentation metrics, picks,
+// view packets, Chrome info). With --options the player is created through tryStart and a
+// refusal is recorded instead of thrown.
+// Set VK_ICD_FILENAMES to a SwiftShader ICD to qualify the software Vulkan adapter. Headless
+// Chrome leaves WebGPU canvases out of Page.captureScreenshot on some Linux hosts (the canvas box
+// comes back blank); pass --headed under a private virtual display (xvfb-run, DISPLAY unset) to
+// screenshot the composited page.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 
+import { sceneCallsLogicalSize } from "../web/wasm/scene_calls.js";
 import {
   createPage,
   removeWithRetry,
@@ -35,7 +45,12 @@ function parseArgs(argv) {
     else if (a === "--drag") args.steps.push({ kind: "drag", p: argv.slice(i + 1, i + 5).map(Number) }), i += 4;
     else if (a === "--dpr") args.dpr = Number(argv[++i]);
     else if (a === "--view") args.steps.push({ kind: "view", files: argv.slice(i + 1, i + 3) }), i += 2;
-    else if (a.startsWith("--gpu-backend=")) continue; // read by webgpu_browser_smoke.mjs
+    else if (a === "--figure") args.figure = Number(argv[++i]);
+    else if (a === "--options") args.options = JSON.parse(argv[++i]);
+    else if (a === "--set-dpr") args.steps.push({ kind: "set-dpr", p: [Number(argv[++i])] });
+    else if (a === "--css") args.steps.push({ kind: "css", p: argv.slice(i + 1, i + 3).map(Number) }), i += 2;
+    else if (a === "--select") args.steps.push({ kind: "select", p: [Number(argv[++i])] });
+    else if (a.startsWith("--gpu-backend=") || a === "--headed") continue; // read by webgpu_browser_smoke.mjs
     else throw new Error(`unknown argument ${a}`);
   }
   return args;
@@ -75,11 +90,14 @@ function png(width, height, rgba) {
   ]);
 }
 
+class RefusedStart extends Error {}
+
 const args = parseArgs(process.argv.slice(2));
 mkdirSync(args.out, { recursive: true });
 const packet = readFileSync(args.packet);
 const arena = readFileSync(args.arena);
 const sha = (b) => createHash("sha256").update(b).digest("hex");
+const logical = sceneCallsLogicalSize(new Uint8Array(packet.buffer, packet.byteOffset, packet.length));
 
 const { server, baseUrl } = await startStaticServer();
 const chrome = await startChrome();
@@ -87,8 +105,9 @@ let page;
 const report = { packet_sha256: sha(packet), arena_sha256: sha(arena), steps: [] };
 try {
   page = await createPage(chrome.debugPort);
-  await page.setDeviceMetrics(640, 480, args.dpr);
+  await page.setDeviceMetrics(logical.width, logical.height, args.dpr);
   report.dpr = args.dpr;
+  report.viewport = logical;
   await page.navigate(`${baseUrl}/testing/browser/scene_calls.html`);
   await page.waitFor("window.sceneCallsReady === true");
   report.adapter = await page.evaluate(`(async () => {
@@ -97,18 +116,38 @@ try {
     return { vendor: info.vendor, architecture: info.architecture, device: info.device,
       description: info.description, isFallbackAdapter: info.isFallbackAdapter ?? null };
   })()`);
-  report.start = await page.evaluate(
-    `window.sceneCallsTest.start(${JSON.stringify(packet.toString("base64"))}, ${JSON.stringify(arena.toString("base64"))})`);
+  const startOptions = { ...(args.options ?? {}), ...(args.figure !== undefined ? { figureId: args.figure } : {}) };
+  const startArgs = `${JSON.stringify(packet.toString("base64"))}, ${JSON.stringify(arena.toString("base64"))}, ${JSON.stringify(startOptions)}`;
+  if (args.options !== undefined) {
+    report.start = await page.evaluate(`window.sceneCallsTest.tryStart(${startArgs})`);
+    report.page_errors = page.errors;
+    report.console_errors = page.consoleErrors;
+    if (!report.start.ok) throw new RefusedStart();
+  } else {
+    report.start = await page.evaluate(`window.sceneCallsTest.start(${startArgs})`);
+  }
+  // Displayed pixels: the viewport equals the canvas CSS box at (0, 0).
+  const screenshot = async (name) => {
+    await page.evaluate("window.sceneCallsTest.settle()");
+    const shot = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+    const bytes = Buffer.from(shot.data, "base64");
+    writeFileSync(join(args.out, name), bytes);
+    return { file: name, png_sha256: sha(bytes) };
+  };
+  const presentation = () => page.evaluate("window.sceneCallsTest.presentation()");
+  report.presentation = await presentation();
+  report.screen = await screenshot("screen.png");
   const image = await page.evaluate("window.sceneCallsTest.capture()");
   const rgba = Buffer.from(image.data, "base64");
   writeFileSync(join(args.out, "browser.rgba"), rgba);
   writeFileSync(join(args.out, "browser.png"), png(image.width, image.height, rgba));
   report.capture = { width: image.width, height: image.height, rgba_sha256: sha(rgba) };
 
-  const rect = await page.evaluate(`(() => {
+  const canvasRect = () => page.evaluate(`(() => {
     const r = document.querySelector("#viewport").getBoundingClientRect();
     return { x: r.left, y: r.top };
   })()`);
+  let rect = await canvasRect();
   const mouse = (type, x, y, buttons = 0) => page.send("Input.dispatchMouseEvent", {
     type, x: rect.x + x, y: rect.y + y, button: type === "mouseMoved" && buttons === 0 ? "none" : "left",
     buttons, clickCount: type === "mouseMoved" ? 0 : 1,
@@ -142,6 +181,26 @@ try {
       const after = await page.evaluate("window.sceneCallsTest.capture()");
       const afterRgba = Buffer.from(after.data, "base64");
       writeFileSync(join(args.out, `step${index}.png`), png(after.width, after.height, afterRgba));
+      entry.screen = await screenshot(`screen${index}.png`);
+    }
+    if (step.kind === "set-dpr" || step.kind === "css" || step.kind === "select") {
+      if (step.kind === "set-dpr") {
+        await page.setDeviceMetrics(logical.width, logical.height, step.p[0]);
+      } else if (step.kind === "css") {
+        await page.evaluate(`window.sceneCallsTest.setCss(${step.p[0]}, ${step.p[1]})`);
+      } else {
+        entry.figure = await page.evaluate(`window.sceneCallsTest.select(${step.p[0]})`);
+      }
+      // Let ResizeObserver and the window resize listener run, then render.
+      await page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
+      await page.evaluate("window.sceneCallsTest.settle()");
+      rect = await canvasRect();
+      entry.presentation = await presentation();
+      entry.screen = await screenshot(`screen${index}.png`);
+      const after = await page.evaluate("window.sceneCallsTest.capture()");
+      const afterRgba = Buffer.from(after.data, "base64");
+      writeFileSync(join(args.out, `step${index}.png`), png(after.width, after.height, afterRgba));
+      entry.capture = { width: after.width, height: after.height, rgba_sha256: sha(afterRgba) };
     }
     if (step.kind === "view") {
       const [vp, va] = step.files.map((f) => readFileSync(f));
@@ -151,11 +210,14 @@ try {
       const afterRgba = Buffer.from(after.data, "base64");
       writeFileSync(join(args.out, `step${index}.png`), png(after.width, after.height, afterRgba));
       entry.capture = { rgba_sha256: sha(afterRgba) };
+      entry.screen = await screenshot(`screen${index}.png`);
     }
     report.steps.push(entry);
   }
   report.page_errors = page.errors;
   report.console_errors = page.consoleErrors;
+} catch (error) {
+  if (!(error instanceof RefusedStart)) throw error;
 } finally {
   page?.close();
   server.closeAllConnections?.();

@@ -2,8 +2,8 @@
 //
 // The page passes packet bytes to the WASM module and never decodes call bodies or struct
 // layouts: the C session validates and applies every call. These helpers only read the fixed
-// packet framing (56-byte header, 32-byte record prefixes) to find the figure id and the
-// SessionInfo logical size, and move bytes in and out of the WASM heap.
+// packet framing (56-byte header, 32-byte record prefixes) to find the figure id, the recorded
+// figure size and the SessionInfo presentation, and move bytes in and out of the WASM heap.
 
 import {
   DVZ_SCENE_CALL_NAMES,
@@ -96,6 +96,43 @@ function sessionInfoRecord(packet) {
 export function sceneCallsLogicalSize(packet) {
   const { info, view } = sessionInfoRecord(packet);
   return { width: u64(view, info.body + 32), height: u64(view, info.body + 40) };
+}
+
+// Return how one recorded figure is presented. The SessionInfo logical size and device scale are
+// authoritative: the backing store is the logical size times the recorded device scale, input
+// maps CSS pixels to logical pixels, and the display device pixel ratio only changes how the
+// browser scales the canvas on screen. Stage 1 has no resizable scenes, so a figure recorded at
+// another size than SessionInfo declares is refused rather than resized.
+export function sceneCallsPresentation(packet, figureId = sceneCallsFigureId(packet), maxDimension = Infinity) {
+  const { info, records, view } = sessionInfoRecord(packet);
+  if (info.bodySize < 56) throw new Error("SessionInfo has no device scale slot");
+  const logicalWidth = u64(view, info.body + 32);
+  const logicalHeight = u64(view, info.body + 40);
+  if (view.getUint32(info.body + 52, true) !== 0) {
+    throw new Error("SessionInfo device scale slot has a nonzero high half");
+  }
+  const deviceScale = view.getFloat32(info.body + 48, true);
+  if (logicalWidth === 0 || logicalHeight === 0 || !Number.isFinite(deviceScale) || deviceScale <= 0) {
+    throw new Error("SessionInfo needs a positive logical size and a positive finite device scale");
+  }
+  const figure = records.find((r) => r.callId === FIGURE_CALL_ID && r.bodySize >= 32 && u64(view, r.body) === figureId);
+  if (figure === undefined) throw new Error(`build packet creates no figure ${figureId}`);
+  const recordedWidth = u64(view, figure.body + 16);
+  const recordedHeight = u64(view, figure.body + 24);
+  if (recordedWidth !== logicalWidth || recordedHeight !== logicalHeight) {
+    throw new Error(
+      `figure ${figureId} was recorded at ${recordedWidth}x${recordedHeight} but SessionInfo declares ` +
+      `${logicalWidth}x${logicalHeight}; scene-call replay presents a figure only at the recorded session size`);
+  }
+  const framebufferWidth = Math.round(logicalWidth * deviceScale);
+  const framebufferHeight = Math.round(logicalHeight * deviceScale);
+  if (framebufferWidth < 1 || framebufferHeight < 1 ||
+      framebufferWidth > maxDimension || framebufferHeight > maxDimension) {
+    throw new Error(
+      `recorded backing store ${framebufferWidth}x${framebufferHeight} (logical ${logicalWidth}x${logicalHeight} ` +
+      `at device scale ${deviceScale}) is outside this device's 2D texture limit ${maxDimension}`);
+  }
+  return { figureId, logicalWidth, logicalHeight, deviceScale, framebufferWidth, framebufferHeight };
 }
 
 // Return the schema digest (hex) a build packet declares in SessionInfo.
