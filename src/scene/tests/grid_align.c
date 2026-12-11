@@ -1034,7 +1034,7 @@ static int test_grid_align_colorbar_band(TstContext* suite, const TstCase* item)
 
     AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
     _ga_frame(figure);
-    ANN(colorbar->text_visual);
+    AT(colorbar->text_visual != NULL);
     float measured_w = 0.0f, measured_h = 0.0f;
     // 12 px is the colour-bar tick text size used to draw and to reserve.
     AT(_text_visual_measure(
