@@ -443,7 +443,9 @@ bool _stroke_query_build(
             metadata.path_distance_id, path_distance_id, sizeof(metadata.path_distance_id));
     }
 
-    ok = ok && _dvz_scene_query_plan_close(ctx, plan, &metadata, target_width, target_height);
+    ok = ok && _dvz_scene_query_plan_close_frame(
+                   ctx, plan, &metadata, target_width, target_height, DVZ_FORMAT_R32_UINT,
+                   !desc->query_frame_geometry);
     if (!ok)
     {
         log_error(

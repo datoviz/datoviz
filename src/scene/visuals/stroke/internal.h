@@ -60,6 +60,9 @@ typedef struct
     const DvzSceneMaterialParams* material_params;
     // The geometry callback already built its rows from the attachment's scaled positions.
     bool scaled_geometry;
+    // The geometry callback already mapped its rows from the drawn viewport into the panel query
+    // frame (path envelope blockers), so the attachment frame must not be applied again.
+    bool query_frame_geometry;
 } DvzStrokeQueryDesc;
 
 bool _stroke_cap_valid(DvzSegmentCap cap);

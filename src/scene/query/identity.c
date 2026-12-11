@@ -51,6 +51,9 @@ struct DvzQueryIdentitySlot
     const DvzSceneQueryFamilyOps* ops;
     bool blocker;
     DvzQueryStatus blocker_status; /* reported when the blocker wins; UNSUPPORTED_TARGET if 0 */
+    /* The family builds its geometry already mapped from the drawn viewport into the panel
+     * query frame (path envelopes), so the attachment frame must not be applied again. */
+    bool query_frame_geometry;
     DvzSceneTargetKind target;
     bool contributed;
     uint32_t node_slot;
@@ -289,7 +292,8 @@ static bool _identity_collect(
                 }
                 slots[count] = (DvzQueryIdentitySlot){
                     .visual = visual, .ops = ops, .blocker = true,
-                    .blocker_status = representation, .target = DVZ_SCENE_TARGET_ITEM};
+                    .blocker_status = representation, .query_frame_geometry = true,
+                    .target = DVZ_SCENE_TARGET_ITEM};
                 count++;
                 continue;
             }
@@ -700,7 +704,8 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
                           (slot->blocker ? DVZ_SCENE_QUERY_TOKEN_BLOCKER_BIT : 0u);
         }
         _dvz_scene_query_apply_identity_state(
-            plan, pending->panel, slot->visual, slot->node_slot, request_ndc, true,
+            plan, pending->panel, slot->visual, slot->node_slot, request_ndc,
+            !slot->query_frame_geometry,
             pass->target_width, pass->target_height, token_flags);
     }
     ok = ok && _dvz_scene_query_plan_append_readback_format(

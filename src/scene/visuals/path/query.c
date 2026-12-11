@@ -119,6 +119,7 @@ static bool _path_query_build(const DvzSceneQueryBuildContext* ctx, DvzSceneQuer
             .path_stroke = true,
             .geometry_ctx = _path_envelope_query_geometry,
             .material_params = &material,
+            .query_frame_geometry = true,
         };
         if (!_stroke_query_build(ctx, &desc, out_plan))
         {

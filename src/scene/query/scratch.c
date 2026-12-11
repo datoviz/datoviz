@@ -281,6 +281,41 @@ static void _query_request_mvp(
 
 
 /**
+ * Apply the request-centered MVP and viewport, optionally skipping the attachment frame.
+ *
+ * @param plan frame plan
+ * @param panel panel receiving the query
+ * @param visual queried visual, or NULL for the panel MVP
+ * @param request_ndc request coordinate in panel-local NDC
+ * @param panel_frame whether to map the attachment viewport and clip into the panel frame
+ * @param target_width offscreen target width
+ * @param target_height offscreen target height
+ */
+static void _query_apply_render_state(
+    DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual, const vec2 request_ndc,
+    bool panel_frame, uint32_t target_width, uint32_t target_height)
+{
+    ANN(plan);
+    ANN(panel);
+    ANN(request_ndc);
+    DvzFramePlanNode* render = dvz_frame_plan_last_render_node(plan);
+    if (render == NULL || render->u.render.visual_count == 0)
+        return;
+
+    DvzMVP mvp = {0};
+    _query_request_mvp(
+        panel, visual, request_ndc, panel_frame, target_width, target_height, 0, &mvp);
+    render->u.render.has_mvp = true;
+    render->u.render.apply_mvp = mvp;
+    render->u.render.has_viewport = true;
+    render->u.render.viewport =
+        (DvzSceneViewportUniform){0.0f, 0.0f, (float)target_width, (float)target_height};
+    render->u.render.controller_modes[0] = DVZ_CONTROLLER_APPLY;
+}
+
+
+
+/**
  * Apply the request-centered MVP and viewport to a query render node.
  *
  * @param plan frame plan
@@ -294,21 +329,7 @@ void _dvz_scene_query_apply_render_state(
     DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual, const vec2 request_ndc,
     uint32_t target_width, uint32_t target_height)
 {
-    ANN(plan);
-    ANN(panel);
-    ANN(request_ndc);
-    DvzFramePlanNode* render = dvz_frame_plan_last_render_node(plan);
-    if (render == NULL || render->u.render.visual_count == 0)
-        return;
-
-    DvzMVP mvp = {0};
-    _query_request_mvp(panel, visual, request_ndc, true, target_width, target_height, 0, &mvp);
-    render->u.render.has_mvp = true;
-    render->u.render.apply_mvp = mvp;
-    render->u.render.has_viewport = true;
-    render->u.render.viewport =
-        (DvzSceneViewportUniform){0.0f, 0.0f, (float)target_width, (float)target_height};
-    render->u.render.controller_modes[0] = DVZ_CONTROLLER_APPLY;
+    _query_apply_render_state(plan, panel, visual, request_ndc, true, target_width, target_height);
 }
 
 
@@ -504,6 +525,34 @@ bool _dvz_scene_query_plan_close_format(
     const DvzFramePlanVisualMeta* metadata, uint32_t target_width, uint32_t target_height,
     uint32_t format)
 {
+    return _dvz_scene_query_plan_close_frame(
+        ctx, plan, metadata, target_width, target_height, format, true);
+}
+
+
+
+/**
+ * Finish one family query plan, choosing whether the attachment frame maps its geometry.
+ *
+ * Families whose geometry is already expressed in the panel query frame (path envelope
+ * blockers remap their endpoints from the drawn viewport) pass `panel_frame = false` so the
+ * attachment viewport and clip are not applied twice. In an identity pass the identity build
+ * applies the per-slot render state instead.
+ *
+ * @param ctx build context
+ * @param plan plan returned by _dvz_scene_query_plan_open()
+ * @param metadata render metadata of the family draw
+ * @param target_width query target width
+ * @param target_height query target height
+ * @param format readback payload format
+ * @param panel_frame whether to map the attachment viewport and clip into the panel frame
+ * @return whether the plan was finished
+ */
+bool _dvz_scene_query_plan_close_frame(
+    const DvzSceneQueryBuildContext* ctx, DvzFramePlan* plan,
+    const DvzFramePlanVisualMeta* metadata, uint32_t target_width, uint32_t target_height,
+    uint32_t format, bool panel_frame)
+{
     ANN(ctx);
     ANN(metadata);
     if (plan == NULL)
@@ -522,8 +571,9 @@ bool _dvz_scene_query_plan_close_format(
               dvz_frame_plan_render_visual(plan, "query0") &&
               dvz_frame_plan_render_visual_metadata(plan, metadata);
     if (ok)
-        _dvz_scene_query_apply_render_state(
-            plan, ctx->panel, ctx->visual, ctx->request_ndc, target_width, target_height);
+        _query_apply_render_state(
+            plan, ctx->panel, ctx->visual, ctx->request_ndc, panel_frame, target_width,
+            target_height);
     return ok && _dvz_scene_query_plan_append_readback_format(
                      plan, ctx->pending->request.request_id, format);
 }

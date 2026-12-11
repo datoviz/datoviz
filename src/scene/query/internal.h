@@ -406,6 +406,11 @@ bool _dvz_scene_query_plan_close_format(
     const DvzFramePlanVisualMeta* metadata, uint32_t target_width, uint32_t target_height,
     uint32_t format);
 
+bool _dvz_scene_query_plan_close_frame(
+    const DvzSceneQueryBuildContext* ctx, DvzFramePlan* plan,
+    const DvzFramePlanVisualMeta* metadata, uint32_t target_width, uint32_t target_height,
+    uint32_t format, bool panel_frame);
+
 bool _dvz_scene_query_encode_ids(
     const DvzSceneQueryBuildContext* ctx, uint32_t* ids, uint64_t count);
 
