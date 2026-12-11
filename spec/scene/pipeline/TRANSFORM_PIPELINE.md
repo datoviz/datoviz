@@ -131,7 +131,7 @@ Rules:
 
 ## Per-Axis Scales
 
-Status: normative for 2D panels. Each panel dimension has a `DvzAxisScaleDesc`, set with `dvz_panel_set_scale()`. The default is linear. Panels whose controllers are linked by pan, zoom or matching extent share the scale.
+Status: normative for 2D panels. Each panel dimension has a `DvzAxisScaleDesc`, set with `dvz_panel_set_scale()`. The default is linear. Panels whose controllers are linked by pan, zoom or matching extent share the scale. `dvz_controller_link()` refuses to link two panels whose scales differ on a dimension the link shares; set the same scale on both panels first.
 
 | Kind | `f(x)` | Nonpositive and invalid input |
 |---|---|---|
@@ -150,20 +150,20 @@ Rules:
 5. Domain endpoints stay in DATA units. On a log axis, `dvz_panel_set_domain()` rejects nonpositive endpoints; a domain stored before the switch to log resolves to `[1, 10]` until a positive domain is set.
 6. Source data, scale and local-transform changes rebuild scaled geometry. Scaled resources no longer used by any attachment are released at the end of the frame plan.
 7. A NaN from `MASK`, or from the source, breaks finite runs. Path drawing and dash arc length use the same scaled geometry and revision.
-8. `dvz_panel_data_to_position()`, `dvz_panel_position_to_data()`, visible domains, axis ticks, frame guides and screen-space bounds apply `f` or its inverse. Nonpositive values do not extend log screen-space bounds. Visual-space bounds stay in source values.
-9. Queries test the scaled geometry and return the original item ids. Image sample-value queries are declined on nonlinear axes.
+8. `dvz_panel_data_to_position()`, `dvz_panel_position_to_data()`, visible domains, axis ticks, frame guides and screen-space bounds apply `f` or its inverse. On a log axis, screen-space bounds whose minimum is nonpositive start at the smallest positive coordinate, like Matplotlib's `minpos`; they fail when no coordinate is positive. Visual-space bounds stay in source values.
+9. Queries test the scaled geometry and return the original item ids. Path queries build runs, joins and endpoint gaps from the same scaled positions as the render. An image item that is not drawn is not hit. Image sample-value queries are declined on nonlinear axes.
 
 | Family | On a panel with a nonlinear axis |
 |---|---|
 | point, pixel, marker, mesh, primitive, glyph, splat | positions are scaled |
 | path (stroked or thin) | positions are scaled and the stroke bundle is rebuilt; envelope and automatic modes draw stroked |
 | segment | endpoints are scaled |
-| image with generated quads | the quad uses scaled corners, and the fragment shader inverts `f` so texels stay uniform in DATA; an image whose extent reaches a nonpositive value on a log axis, or whose local transform is not axis-aligned, draws nothing |
+| image with generated quads | the quad uses scaled corners, and the fragment shader inverts `f` so texels stay uniform in DATA; an item whose extent reaches a nonpositive value on a log axis is neither drawn nor hit; an image whose local transform is not axis-aligned is not drawn and not queryable |
 | image with explicit vertices or pixel-space placement, sphere, volume, labels, vector, text | not drawn and not queryable; one warning per visual |
 
 Only vertices are transformed. Triangle edges stay straight in scaled space, so a producer that needs curved edges must tessellate in scaled space.
 
-Log ticks follow GSP `auto-log-v1`, a port of Matplotlib's `LogLocator`. Decade labels use Unicode superscripts, such as `10³` or `2⁻³`. Minor ticks have no labels. `DvzAxisTickPolicy.log_numticks` sets the tick density. Symlog ticks follow Matplotlib's `SymmetricalLogLocator`.
+Log ticks follow GSP `auto-log-v1`, a port of Matplotlib's `LogLocator`. Decade labels use Unicode superscripts, such as `10³` or `2⁻³`. Other ticks, such as explicit ticks at 2 or 50, get plain number labels. Minor ticks have no labels. `DvzAxisTickPolicy.log_numticks` sets the tick density. Symlog ticks follow Matplotlib's `SymmetricalLogLocator`. Like Matplotlib, a tick is kept when it lies within a relative tolerance of `1e-10` of the range in scaled space.
 
 Polar, 3D and custom nonlinear axes remain deferred; see [Coordinate Transform Stage](#coordinate-transform-stage).
 
