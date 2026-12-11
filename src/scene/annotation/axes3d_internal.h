@@ -159,6 +159,8 @@ bool _axes3d_project_px(const DvzAxes3DRuleInput* input, const double p[3], doub
 
 double _axes3d_depth(const DvzAxes3DRuleInput* input, const double p[3]);
 
+bool _axes3d_perspective_eye(const DvzAxes3DRuleInput* input, double out[3]);
+
 uint32_t _axes3d_rule_select(const DvzAxes3DRuleInput* input, DvzAxes3DRuleAxis out[3]);
 
 uint32_t

@@ -15,6 +15,7 @@
 /*************************************************************************************************/
 
 #include <math.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -222,6 +223,172 @@ int test_axes3d_rule_failure_status(TstContext* suite, const TstCase* item)
 
 
 
+/* Native off-centre fixture (not from the reference corpus): a look-at camera in float64. */
+static void
+_ar_camera(const double eye[3], const double target[3], bool ortho, DvzAxes3DRuleInput* out)
+{
+    memset(out, 0, sizeof(*out));
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        out->limits[i][0] = 0.0;
+        out->limits[i][1] = 1.0;
+    }
+    double f[3], s[3], u[3];
+    const double up[3] = {0.0, 0.0, 1.0};
+    double n = 0.0;
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        f[i] = target[i] - eye[i];
+        n += f[i] * f[i];
+    }
+    n = sqrt(n);
+    for (uint32_t i = 0; i < 3; i++)
+        f[i] /= n;
+    s[0] = f[1] * up[2] - f[2] * up[1];
+    s[1] = f[2] * up[0] - f[0] * up[2];
+    s[2] = f[0] * up[1] - f[1] * up[0];
+    n = sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+    for (uint32_t i = 0; i < 3; i++)
+        s[i] /= n;
+    u[0] = s[1] * f[2] - s[2] * f[1];
+    u[1] = s[2] * f[0] - s[0] * f[2];
+    u[2] = s[0] * f[1] - s[1] * f[0];
+    double view[4][4] = {{0}};
+    for (uint32_t c = 0; c < 3; c++)
+    {
+        view[c][0] = s[c];
+        view[c][1] = u[c];
+        view[c][2] = -f[c];
+    }
+    view[3][0] = -(s[0] * eye[0] + s[1] * eye[1] + s[2] * eye[2]);
+    view[3][1] = -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]);
+    view[3][2] = f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2];
+    view[3][3] = 1.0;
+    const double aspect = 4.0 / 3.0, near = 0.05, far = 100.0;
+    double proj[4][4] = {{0}};
+    if (ortho)
+    {
+        const double h = 3.0;
+        proj[0][0] = 2.0 / (h * aspect);
+        proj[1][1] = 2.0 / h;
+        proj[2][2] = -2.0 / (far - near);
+        proj[3][2] = -(far + near) / (far - near);
+        proj[3][3] = 1.0;
+    }
+    else
+    {
+        const double t = 1.0 / tan(0.45);
+        proj[0][0] = t / aspect;
+        proj[1][1] = t;
+        proj[2][2] = -(far + near) / (far - near);
+        proj[2][3] = -1.0;
+        proj[3][2] = -2.0 * far * near / (far - near);
+    }
+    for (uint32_t c = 0; c < 4; c++)
+        for (uint32_t r = 0; r < 4; r++)
+        {
+            double a = 0.0;
+            for (uint32_t k = 0; k < 4; k++)
+                a += proj[k][r] * view[c][k];
+            out->data_to_clip[c][r] = a;
+            out->data_to_eye[c][r] = view[c][r];
+        }
+    out->viewport_px[0] = 800.0;
+    out->viewport_px[1] = 600.0;
+}
+
+
+/* The reference forward-depth far side (axes3d_far_panes_v1 without the native amendment). */
+static uint32_t _ar_depth_far(const DvzAxes3DRuleInput* input, uint32_t i)
+{
+    double plo[3] = {0.5, 0.5, 0.5}, phi[3] = {0.5, 0.5, 0.5};
+    plo[i] = input->limits[i][0];
+    phi[i] = input->limits[i][1];
+    double dlo = _axes3d_depth(input, plo), dhi = _axes3d_depth(input, phi);
+    return dhi - dlo > 1e-9 * fmax(fabs(dlo), fabs(dhi)) ? 1u : 0u;
+}
+
+
+
+/**
+ * Native amendment: with a panned perspective target, a far pane is the box face on the other
+ * side from the eye whenever the eye is outside that axis slab; forward depth decides inside the
+ * slab and in orthographic projection, and centred targets are unchanged.
+ */
+int test_axes3d_rule_offcentre_perspective(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzAxes3DRuleAxis axes[3] = {0};
+
+    // The audit case: eye beyond x = 1, target panned to x = 2.3 (forward.x > 0).
+    const double eye[3] = {1.5, -4.0, 0.5}, target[3] = {2.3, 0.0, 0.5};
+    DvzAxes3DRuleInput input = {0};
+    _ar_camera(eye, target, false, &input);
+    AT(_ar_depth_far(&input, 0) == 1u); // forward depth alone picks the near face
+    AT(_axes3d_rule_select(&input, axes) == DVZ_AXES3D_STATUS_OK);
+    AT(axes[0].far_side == 0u && axes[1].far_side == 1u);
+    double e[3] = {0};
+    AT(_axes3d_perspective_eye(&input, e));
+    for (uint32_t k = 0; k < 3; k++)
+        AC(e[k], eye[k], 1e-9);
+
+    // Orthographic keeps forward depth (the view direction decides the back faces).
+    _ar_camera(eye, target, true, &input);
+    AT(!_axes3d_perspective_eye(&input, e));
+    AT(_axes3d_rule_select(&input, axes) == DVZ_AXES3D_STATUS_OK);
+    AT(axes[0].far_side == _ar_depth_far(&input, 0) && axes[0].far_side == 1u);
+
+    // Sweep eyes around the box with panned targets: geometric back faces outside the slab,
+    // forward depth inside; centred targets agree with forward depth everywhere.
+    uint32_t checked = 0, corrected = 0, inside = 0;
+    for (int az = 0; az < 360; az += 15)
+    {
+        for (int el = -60; el <= 60; el += 20)
+        {
+            const double a = az * 3.14159265358979323846 / 180.0;
+            const double b = el * 3.14159265358979323846 / 180.0;
+            const double ex[3] = {
+                0.5 + 3.2 * cos(b) * cos(a), 0.5 + 3.2 * cos(b) * sin(a), 0.5 + 3.2 * sin(b)};
+            for (int pan = 0; pan < 4; pan++)
+            {
+                const double off = pan == 0 ? 0.0 : 0.3 * pan;
+                const double tg[3] = {0.5 + off, 0.5 - 0.5 * off, 0.5 + 0.25 * off};
+                _ar_camera(ex, tg, false, &input);
+                if (_axes3d_rule_select(&input, axes) != DVZ_AXES3D_STATUS_OK)
+                    continue;
+                for (uint32_t i = 0; i < 3; i++)
+                {
+                    uint32_t want = _ar_depth_far(&input, i);
+                    if (ex[i] > 1.0)
+                        want = 0u;
+                    else if (ex[i] < 0.0)
+                        want = 1u;
+                    else
+                        inside++;
+                    if (pan == 0)
+                    {
+                        AT(axes[i].far_side == _ar_depth_far(&input, i));
+                    }
+                    else if (want != _ar_depth_far(&input, i))
+                    {
+                        corrected++;
+                    }
+                    AT(axes[i].far_side == want);
+                }
+                checked++;
+            }
+        }
+    }
+    log_info(
+        "axes3d off-centre perspective: %u views, %u axes corrected from forward depth, %u eye "
+        "coordinates inside the slab",
+        checked, corrected, inside);
+    AT(checked > 400 && corrected > 0 && inside > 0);
+    return 0;
+}
+
+
 /*************************************************************************************************/
 /*  Suite                                                                                        */
 /*************************************************************************************************/
@@ -236,5 +403,6 @@ int test_scene_axes3d_rule(TstSuite* suite)
     TST_CASE(test_axes3d_rule_label_fold_continuity);
     TST_CASE(test_axes3d_rule_helpers_match_reference);
     TST_CASE(test_axes3d_rule_failure_status);
+    TST_CASE(test_axes3d_rule_offcentre_perspective);
     return 0;
 }

@@ -192,6 +192,56 @@ double _axes3d_depth(const DvzAxes3DRuleInput* input, const double p[3])
 
 
 /**
+ * Return the perspective eye position in DATA coordinates.
+ *
+ * The eye is the eye-space origin. An orthographic projection (clip w independent of the point)
+ * has no finite eye position for this purpose, and a singular DATA-to-eye matrix has none either.
+ *
+ * @param input rule input
+ * @param out eye position in DATA coordinates
+ * @return whether the projection is perspective and the eye position is finite
+ */
+bool _axes3d_perspective_eye(const DvzAxes3DRuleInput* input, double out[3])
+{
+    ANN(input);
+    ANN(out);
+    const double(*m)[4] = input->data_to_eye;
+    const double(*c)[4] = input->data_to_clip;
+    double w_lin = fabs(c[0][3]) + fabs(c[1][3]) + fabs(c[2][3]);
+    double z_lin = fabs(m[0][2]) + fabs(m[1][2]) + fabs(m[2][2]);
+    if (!(w_lin > 1e-9 * z_lin))
+        return false;
+    // Solve A p = -t with A the linear part (column-major) and t the translation.
+    double a[3][3], t[3];
+    for (uint32_t r = 0; r < 3; r++)
+    {
+        for (uint32_t col = 0; col < 3; col++)
+            a[r][col] = m[col][r];
+        t[r] = -m[3][r];
+    }
+    double det = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) -
+                 a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) +
+                 a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+    if (!isfinite(det) || det == 0.0)
+        return false;
+    for (uint32_t k = 0; k < 3; k++)
+    {
+        double b[3][3];
+        memcpy(b, a, sizeof(b));
+        for (uint32_t r = 0; r < 3; r++)
+            b[r][k] = t[r];
+        double dk = b[0][0] * (b[1][1] * b[2][2] - b[1][2] * b[2][1]) -
+                    b[0][1] * (b[1][0] * b[2][2] - b[1][2] * b[2][0]) +
+                    b[0][2] * (b[1][0] * b[2][1] - b[1][1] * b[2][0]);
+        out[k] = dk / det;
+        if (!isfinite(out[k]))
+            return false;
+    }
+    return true;
+}
+
+
+/**
  * Run the axes3d_far_panes_v1 selection.
  *
  * @param input camera-side input
@@ -239,9 +289,27 @@ uint32_t _axes3d_rule_select(const DvzAxes3DRuleInput* input, DvzAxes3DRuleAxis 
             return DVZ_AXES3D_STATUS_DEGENERATE;
     }
 
+    // Perspective correction (native amendment of the reference rule): when the eye lies outside
+    // the slab lo <= x_i <= hi of an axis, the far pane is the geometric back face, the one on the
+    // other side of the box from the eye. Forward depth alone picks the face that faces the eye
+    // when the camera target is panned away from the box centre. With a centred target, the eye
+    // is outside the slab exactly when forward depth already picks that face, so centred views
+    // are unchanged. Inside the slab, and in orthographic projection, forward depth decides.
+    double eye[3] = {0};
+    const bool has_eye = _axes3d_perspective_eye(input, eye);
     uint32_t far[3] = {0};
     for (uint32_t i = 0; i < 3; i++)
     {
+        if (has_eye && eye[i] > input->limits[i][1])
+        {
+            far[i] = 0u;
+            continue;
+        }
+        if (has_eye && eye[i] < input->limits[i][0])
+        {
+            far[i] = 1u;
+            continue;
+        }
         int lo[3] = {-1, -1, -1};
         int hi[3] = {-1, -1, -1};
         lo[i] = 0;

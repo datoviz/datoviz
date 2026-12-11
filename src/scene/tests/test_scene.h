@@ -100,6 +100,8 @@ int test_axes3d_rule_helpers_match_reference(TstContext* suite, const TstCase* i
 
 int test_axes3d_rule_failure_status(TstContext* suite, const TstCase* item);
 
+int test_axes3d_rule_offcentre_perspective(TstContext* suite, const TstCase* item);
+
 int test_axes3d_data_box_desc_and_layout(TstContext* suite, const TstCase* item);
 
 int test_axes3d_data_box_set_get_clear(TstContext* suite, const TstCase* item);
