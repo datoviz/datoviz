@@ -24,6 +24,7 @@
 #include "_overflow.h"
 #include "_stream.h"
 #include "command_metadata.h"
+#include "packet_framing.h"
 #include "packet_wire.h"
 
 
@@ -40,75 +41,19 @@
 #define DVZ_DRP2_PACKET_VERSION_MINOR 0
 #define DVZ_DRP2_PACKET_NO_PAYLOAD UINT64_MAX
 
+/* DRP2 and scene-call packets share the framing; DRP2 wire bytes must not move. */
+_Static_assert(sizeof(DVZ_DRP2_PACKET_MAGIC) == DVZ_PACKET_FRAMING_MAGIC_SIZE, "DRP2 magic");
+_Static_assert(DVZ_DRP2_PACKET_HEADER_SIZE == DVZ_PACKET_FRAMING_HEADER_SIZE, "DRP2 header");
+_Static_assert(DVZ_DRP2_PACKET_RECORD_SIZE == DVZ_PACKET_FRAMING_RECORD_SIZE, "DRP2 record");
+_Static_assert(DVZ_DRP2_PACKET_NO_PAYLOAD == DVZ_PACKET_FRAMING_NO_PAYLOAD, "DRP2 no payload");
+
 
 
 /*************************************************************************************************/
 /*  Helpers                                                                                      */
 /*************************************************************************************************/
 
-static uint64_t _align8(uint64_t x)
-{
-    return (x + 7u) & ~UINT64_C(7);
-}
-
-
-
-static void _put_u16(uint8_t* dst, uint16_t x)
-{
-    ANN(dst);
-    dst[0] = (uint8_t)(x & 0xffu);
-    dst[1] = (uint8_t)((x >> 8) & 0xffu);
-}
-
-
-
-static void _put_u32(uint8_t* dst, uint32_t x)
-{
-    ANN(dst);
-    for (uint32_t i = 0; i < 4; i++)
-        dst[i] = (uint8_t)((x >> (8u * i)) & 0xffu);
-}
-
-
-
-static void _put_u64(uint8_t* dst, uint64_t x)
-{
-    ANN(dst);
-    for (uint32_t i = 0; i < 8; i++)
-        dst[i] = (uint8_t)((x >> (8u * i)) & 0xffu);
-}
-
-
-
-static uint16_t _get_u16(const uint8_t* src)
-{
-    ANN(src);
-    return (uint16_t)src[0] | (uint16_t)((uint16_t)src[1] << 8u);
-}
-
-
-
-static uint32_t _get_u32(const uint8_t* src)
-{
-    ANN(src);
-    uint32_t out = 0;
-    for (uint32_t i = 0; i < 4; i++)
-        out |= (uint32_t)src[i] << (8u * i);
-    return out;
-}
-
-
-
-static uint64_t _get_u64(const uint8_t* src)
-{
-    ANN(src);
-    uint64_t out = 0;
-    for (uint32_t i = 0; i < 8; i++)
-        out |= (uint64_t)src[i] << (8u * i);
-    return out;
-}
-
-
+#define _align8 dvz_packet_framing_align8
 
 
 
@@ -453,17 +398,18 @@ static bool _packet_encode_stream_filtered(
         }
     }
 
-    memcpy(bytes, DVZ_DRP2_PACKET_MAGIC, 7);
-    _put_u16(bytes + 8, DVZ_DRP2_PACKET_HEADER_SIZE);
-    _put_u16(bytes + 10, DVZ_DRP2_PACKET_VERSION_MAJOR);
-    _put_u16(bytes + 12, DVZ_DRP2_PACKET_VERSION_MINOR);
-    _put_u16(bytes + 14, (uint16_t)kind);
-    _put_u32(bytes + 16, 0);
-    _put_u32(bytes + 20, selected_count);
-    _put_u64(bytes + 24, command_bytes);
-    _put_u64(bytes + 32, payload_bytes);
-    _put_u64(bytes + 40, resource_version);
-    _put_u64(bytes + 48, frame_index);
+    const DvzPacketFramingHeader header = {
+        .version_major = DVZ_DRP2_PACKET_VERSION_MAJOR,
+        .version_minor = DVZ_DRP2_PACKET_VERSION_MINOR,
+        .kind = (uint16_t)kind,
+        .flags = 0,
+        .record_count = selected_count,
+        .record_bytes = command_bytes,
+        .arena_size = payload_bytes,
+        .slot40 = resource_version,
+        .slot48 = frame_index,
+    };
+    dvz_packet_framing_write_header(bytes, DVZ_DRP2_PACKET_MAGIC, &header);
 
     uint64_t rec = DVZ_DRP2_PACKET_HEADER_SIZE;
     uint64_t payload_offset = 0;
@@ -485,12 +431,13 @@ static bool _packet_encode_stream_filtered(
             payload_offset += payload_size;
         }
 
-        _put_u32(bytes + rec + 0, (uint32_t)command->type);
-        _put_u32(bytes + rec + 4, 0);
-        _put_u32(bytes + rec + 8, (uint32_t)body_size);
-        _put_u32(bytes + rec + 12, 0);
-        _put_u64(bytes + rec + 16, command_payload_offset);
-        _put_u64(bytes + rec + 24, payload_size);
+        const DvzPacketFramingRecord record = {
+            .type = (uint32_t)command->type,
+            .body_size = (uint32_t)body_size,
+            .payload_offset = command_payload_offset,
+            .payload_size = payload_size,
+        };
+        dvz_packet_framing_write_record(bytes + rec, &record);
 
         uint8_t scratch[sizeof(PacketShaderBody)] = {0};
         const void* body = _body_ptr(command, scratch);
@@ -543,18 +490,19 @@ DvzDrp2CommandStream* dvz_drp2_packet_decode_stream(
         return NULL;
 
     const uint8_t* bytes = (const uint8_t*)packet;
-    if (memcmp(bytes, DVZ_DRP2_PACKET_MAGIC, 7) != 0 || bytes[7] != 0)
+    DvzPacketFramingHeader header = {0};
+    if (!dvz_packet_framing_read_header(bytes, packet_size, DVZ_DRP2_PACKET_MAGIC, &header))
         return NULL;
-    if (_get_u16(bytes + 8) != DVZ_DRP2_PACKET_HEADER_SIZE ||
-        _get_u16(bytes + 10) != DVZ_DRP2_PACKET_VERSION_MAJOR || _get_u32(bytes + 16) != 0)
+    if (header.header_size != DVZ_DRP2_PACKET_HEADER_SIZE ||
+        header.version_major != DVZ_DRP2_PACKET_VERSION_MAJOR || header.flags != 0)
         return NULL;
 
-    const DvzDrp2PacketKind kind = (DvzDrp2PacketKind)_get_u16(bytes + 14);
+    const DvzDrp2PacketKind kind = (DvzDrp2PacketKind)header.kind;
     if (kind == DVZ_DRP2_PACKET_NONE || kind > DVZ_DRP2_PACKET_FRAME)
         return NULL;
-    const uint32_t command_count = _get_u32(bytes + 20);
-    const uint64_t command_bytes = _get_u64(bytes + 24);
-    const uint64_t packet_arena_size = _get_u64(bytes + 32);
+    const uint32_t command_count = header.record_count;
+    const uint64_t command_bytes = header.record_bytes;
+    const uint64_t packet_arena_size = header.arena_size;
     if (packet_arena_size > arena_size || (packet_arena_size > 0 && arena == NULL))
         return NULL;
     uint64_t expected_size = 0;
@@ -575,19 +523,18 @@ DvzDrp2CommandStream* dvz_drp2_packet_decode_stream(
     uint64_t rec = DVZ_DRP2_PACKET_HEADER_SIZE;
     for (uint32_t i = 0; i < command_count; i++)
     {
-        if (rec + DVZ_DRP2_PACKET_RECORD_SIZE > packet_size)
+        DvzPacketFramingRecord record = {0};
+        uint64_t body_padded = 0;
+        if (!dvz_packet_framing_read_record(bytes, rec, packet_size, &record, &body_padded))
         {
             dvz_drp2_stream_destroy(stream);
             return NULL;
         }
-        const DvzDrp2CommandType type = (DvzDrp2CommandType)_get_u32(bytes + rec + 0);
-        const uint32_t record_flags = _get_u32(bytes + rec + 4);
-        const uint32_t body_size = _get_u32(bytes + rec + 8);
-        const uint64_t payload_offset = _get_u64(bytes + rec + 16);
-        const uint64_t payload_size = _get_u64(bytes + rec + 24);
-        const uint64_t body_padded = _align8(body_size);
-        if (record_flags != 0 || body_size == 0 || rec + DVZ_DRP2_PACKET_RECORD_SIZE + body_padded >
-                                                   packet_size)
+        const DvzDrp2CommandType type = (DvzDrp2CommandType)record.type;
+        const uint32_t body_size = record.body_size;
+        const uint64_t payload_offset = record.payload_offset;
+        const uint64_t payload_size = record.payload_size;
+        if (record.flags != 0 || body_size == 0)
         {
             dvz_drp2_stream_destroy(stream);
             return NULL;
@@ -628,8 +575,8 @@ DvzDrp2CommandStream* dvz_drp2_packet_decode_stream(
         info->command_count = command_count;
         info->command_bytes = command_bytes;
         info->arena_size = packet_arena_size;
-        info->resource_version = _get_u64(bytes + 40);
-        info->frame_index = _get_u64(bytes + 48);
+        info->resource_version = header.slot40;
+        info->frame_index = header.slot48;
     }
     return stream;
 }
