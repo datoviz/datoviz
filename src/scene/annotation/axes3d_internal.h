@@ -118,9 +118,10 @@ struct DvzAxes3D
     float user_scale;
     float screen_scale;
     bool key_valid;
-    float key_user_scale;
     uint32_t key_far[3];
     double key_limits[3][2];
+    double key_aspect[3];
+    uint8_t key_pane[3][4];
     uint32_t key_tick_count[3];
     double key_ticks[3][DVZ_AXES3D_MAX_TICKS];
 

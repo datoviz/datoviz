@@ -29,6 +29,7 @@
 #include "datoviz/scene.h"
 #include "test_scene.h"
 #include "testing.h"
+#include "visuals/_visual_internal.h"
 #include "visuals/_visual_pipeline.h"
 #include "visuals/registry/registry.h"
 
@@ -329,7 +330,8 @@ int test_axes3d_guide_roles_route_to_phases(TstContext* suite, const TstCase* it
         if (i < 2)
         {
             AT(attach->z_layer < 0);
-            AT(attach->coord_space == DVZ_VISUAL_COORD_DATA);
+            // Box-world vertices mapped from DATA in float64: camera-only VIEW attachment.
+            AT(attach->coord_space == DVZ_VISUAL_COORD_VIEW);
             AT(attach->controller_mode == DVZ_CONTROLLER_APPLY);
             AT(caps.phase_participation != DVZ_SCENE_VISUAL_PHASE_OVERLAY);
             AT(caps.draws_in_opaque_pass);
@@ -582,19 +584,22 @@ int test_axes3d_guide_resize_and_scale(TstContext* suite, const TstCase* item)
     AC(b.outward_px[0], a.outward_px[0], 1e-4f);
     AT(axes->text_bounds[2] <= 1600.0f && axes->text_bounds[3] <= 1200.0f);
 
-    // The user scale rebuilds the overlay and the grid widths; DPR (screen scale) only the
-    // overlay; an unchanged frame nothing.
+    // The user scale and DPR (screen scale) rebuild the overlay only: grid widths are
+    // screen-space attributes scaled at upload; an unchanged frame rebuilds nothing.
     uint64_t overlay = axes->overlay_rebuilds;
     uint64_t geometry_resized = axes->geometry_rebuilds;
     AT(geometry_resized <= geometry + 1); // the resize changes the tick targets at most
     figure->user_scale = 2.0f;
     _scene_prepare_axes3d_visuals(figure);
     AT(axes->overlay_rebuilds == overlay + 1);
-    AT(axes->geometry_rebuilds == geometry_resized + 1);
+    AT(axes->geometry_rebuilds == geometry_resized);
+    const DvzVisualAttr* lw = _attr_get_or_create(axes->lines, "line_width", sizeof(float));
+    ANN(lw);
+    AT(lw->item_count > 0 && ((const float*)lw->data)[0] == dvz_axes3d_style().axis_width_px);
     figure->device_scale_x = figure->device_scale_y = 2.0f;
     _scene_prepare_axes3d_visuals(figure);
     AT(axes->overlay_rebuilds == overlay + 2);
-    AT(axes->geometry_rebuilds == geometry_resized + 1);
+    AT(axes->geometry_rebuilds == geometry_resized);
     _scene_prepare_axes3d_visuals(figure);
     AT(axes->overlay_rebuilds == overlay + 2);
 
@@ -713,6 +718,312 @@ int test_axes3d_guide_panel_destroy(TstContext* suite, const TstCase* item)
 
 
 
+/** Double every length and size of a style (the user scale 2 equivalent at user scale 1). */
+static DvzAxes3DStyle _ag_doubled_style(void)
+{
+    DvzAxes3DStyle st = dvz_axes3d_style();
+    st.grid_width_px *= 2.0f;
+    st.axis_width_px *= 2.0f;
+    st.tick_length_px *= 2.0f;
+    st.tick_width_px *= 2.0f;
+    st.tick_label_size_px *= 2.0f;
+    st.tick_label_gap_px *= 2.0f;
+    st.axis_label_size_px *= 2.0f;
+    st.axis_label_gap_px *= 2.0f;
+    return st;
+}
+
+
+
+/**
+ * The user scale magnifies the measured text like every other overlay length: user scale 2 with
+ * the default style culls and places labels exactly like user scale 1 with a doubled style.
+ */
+int test_axes3d_guide_user_scale_text(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    uint32_t total_culled = 0;
+    for (uint32_t ortho = 0; ortho < 2; ortho++)
+    {
+        for (uint32_t v = 0; v < 14; v++)
+        {
+            DvzScene* scene = dvz_scene();
+            DvzPanel* pa = _ag_panel(scene, 700, 520, ortho != 0, true);
+            DvzPanel* pb = _ag_panel(scene, 700, 520, ortho != 0, true);
+            ANN(pa);
+            ANN(pb);
+            AT(_ag_set_camera(pa, AG_VIEWS[v][0], AG_VIEWS[v][1], AG_DIST, ortho != 0) == 0);
+            AT(_ag_set_camera(pb, AG_VIEWS[v][0], AG_VIEWS[v][1], AG_DIST, ortho != 0) == 0);
+            DvzAxes3D* a = dvz_panel_axes3d(pa);
+            DvzAxes3D* b = dvz_panel_axes3d(pb);
+            ANN(a);
+            ANN(b);
+            const char* names[3] = {"x position", "y position", "z height"};
+            for (uint32_t d = 0; d < 3; d++)
+            {
+                AT(dvz_axes3d_set_label(a, (DvzDim)d, names[d]) == DVZ_OK);
+                AT(dvz_axes3d_set_label(b, (DvzDim)d, names[d]) == DVZ_OK);
+            }
+            DvzAxes3DStyle doubled = _ag_doubled_style();
+            AT(dvz_axes3d_set_style(b, &doubled) == DVZ_OK);
+            pa->figure->user_scale = 2.0f;
+            _scene_prepare_axes3d_visuals(pa->figure);
+            _scene_prepare_axes3d_visuals(pb->figure);
+            AT(a->has_text_bounds && b->has_text_bounds);
+            for (uint32_t d = 0; d < 3; d++)
+            {
+                AT(a->selection[d].status == DVZ_AXES3D_STATUS_OK);
+                AT(a->selection[d].culled_labels == b->selection[d].culled_labels);
+                AT(a->ticks[d].count == b->ticks[d].count);
+                total_culled += a->selection[d].culled_labels;
+            }
+            for (uint32_t k = 0; k < 4; k++)
+                AC(a->text_bounds[k], b->text_bounds[k], 0.05f);
+            dvz_scene_destroy(scene);
+        }
+    }
+    log_info(
+        "axes3d user scale text: %u labels culled at user scale 2 over 28 views", total_culled);
+    AT(total_culled > 0); // the comparison exercises the cull
+    return 0;
+}
+
+
+
+/** Project one float32 vertex through a float32 attachment MVP, as the GPU does (y down). */
+static bool
+_ag_gpu_px(const DvzMVP* mvp, const float pos[3], const double viewport[2], double out[2])
+{
+    vec4 p = {pos[0], pos[1], pos[2], 1.0f}, m = {0}, v = {0}, c = {0};
+    glm_mat4_mulv((vec4*)mvp->model, p, m);
+    glm_mat4_mulv((vec4*)mvp->view, m, v);
+    glm_mat4_mulv((vec4*)mvp->proj, v, c);
+    if (!(c[3] != 0.0f))
+        return false;
+    out[0] = ((double)c[0] / c[3] + 1.0) * 0.5 * viewport[0];
+    out[1] = (1.0 - (double)c[1] / c[3]) * 0.5 * viewport[1];
+    return isfinite(out[0]) && isfinite(out[1]);
+}
+
+
+
+/**
+ * Grid lines of an offset DATA range land on their float64 tick marks: every grid vertex, drawn
+ * through its float32 attachment, projects within 0.5 px of the float64 overlay projection, and
+ * grid endpoints that meet a tick mark in DATA meet it on screen.
+ */
+int test_axes3d_guide_offset_range_grids(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    const double offsets[3] = {0.0, 1e6, 1e7};
+    for (uint32_t o = 0; o < 3; o++)
+    {
+        for (uint32_t ortho = 0; ortho < 2; ortho++)
+        {
+            DvzScene* scene = dvz_scene();
+            DvzPanel* panel = _ag_panel(scene, 800, 600, ortho != 0, false);
+            ANN(panel);
+            DvzPanelDataBox3D box = _ag_box();
+            box.limits[0][0] = offsets[o];
+            box.limits[0][1] = offsets[o] + 1.0;
+            box.limits[1][0] = -offsets[o] - 1.0;
+            box.limits[1][1] = -offsets[o];
+            AT(dvz_panel_set_data_box3d(panel, &box) == DVZ_OK);
+            DvzAxes3D* axes = dvz_panel_axes3d(panel);
+            ANN(axes);
+            _scene_prepare_axes3d_visuals(panel->figure);
+            AT(axes->selection[0].status == DVZ_AXES3D_STATUS_OK);
+            AT(axes->ticks[0].count >= 2 && axes->ticks[1].count >= 2);
+
+            DvzPanelAttach* attach = _ag_attach(panel, axes->grid);
+            ANN(attach);
+            DvzMVP mvp = {0};
+            AT(_scene_panel_attachment_mvp(panel, axes->grid, attach, NULL, &mvp));
+            const DvzVisualAttr* attr = _attr_get_or_create(axes->grid, "position", sizeof(vec3));
+            ANN(attr);
+            const float(*pos)[3] = (const float(*)[3])attr->data;
+            ANN(pos);
+
+            DvzAxes3DRuleAxis rule[3] = {0};
+            AT(_axes3d_rule_select(&axes->input, rule) == DVZ_AXES3D_STATUS_OK);
+            double(*lim)[2] = axes->input.limits;
+            const double* vp = axes->input.viewport_px;
+            double max_err = 0.0, max_meet = 0.0;
+            uint32_t line = 0, meets = 0;
+            for (uint32_t k = 0; k < 3; k++)
+            {
+                for (uint32_t i = 0; i < 3; i++)
+                {
+                    if (i == k)
+                        continue;
+                    uint32_t other = 3 - i - k;
+                    for (uint32_t t = 0; t < axes->ticks[k].count; t++, line++)
+                    {
+                        AT(2 * line + 1 < attr->item_count);
+                        for (uint32_t end = 0; end < 2; end++)
+                        {
+                            double p[3];
+                            p[i] = lim[i][rule[i].far_side];
+                            p[k] = axes->ticks[k].values[t];
+                            p[other] = lim[other][end];
+                            double want[2], got[2];
+                            AT(_axes3d_project_px(&axes->input, p, want));
+                            AT(_ag_gpu_px(&mvp, pos[2 * line + end], vp, got));
+                            double err = hypot(got[0] - want[0], got[1] - want[1]);
+                            max_err = fmax(max_err, err);
+                            // The endpoint meets the tick mark of axis k when it lies on the
+                            // tick edge in DATA.
+                            uint32_t b = k == 0 ? 1u : 0u, c = k == 2 ? 1u : 2u;
+                            uint32_t side_b = b == i ? rule[i].far_side : (uint32_t)end;
+                            uint32_t side_c = c == i ? rule[i].far_side : (uint32_t)end;
+                            if (side_b == rule[k].edge_side[0] && side_c == rule[k].edge_side[1])
+                            {
+                                double q[3];
+                                q[k] = p[k];
+                                q[b] = lim[b][rule[k].edge_side[0]];
+                                q[c] = lim[c][rule[k].edge_side[1]];
+                                double tick[2];
+                                AT(_axes3d_project_px(&axes->input, q, tick));
+                                max_meet =
+                                    fmax(max_meet, hypot(got[0] - tick[0], got[1] - tick[1]));
+                                meets++;
+                            }
+                        }
+                    }
+                }
+            }
+            log_info(
+                "axes3d offset %g (%s): %u grid lines, max |grid - overlay| %.3g px, %u tick "
+                "endpoints, max %.3g px",
+                offsets[o], ortho ? "ortho" : "persp", line, max_err, meets, max_meet);
+            AT(line > 0 && meets > 0);
+            AT(max_err < 0.5);
+            AT(max_meet < 0.5);
+            dvz_scene_destroy(scene);
+        }
+    }
+    return 0;
+}
+
+
+
+/**
+ * A panned perspective target keeps each far pane on the far side from the eye (public API),
+ * and the panes follow it.
+ */
+int test_axes3d_guide_offcentre_target(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 800, 600, 0);
+    ANN(figure);
+    DvzPanel* panel = dvz_panel_full(figure);
+    ANN(panel);
+    DvzPanelView3DDesc desc = dvz_panel_view3d_desc();
+    const float eye[3] = {1.5f, -4.0f, 0.5f}, target[3] = {2.3f, 0.0f, 0.5f};
+    for (uint32_t k = 0; k < 3; k++)
+    {
+        desc.view.eye[k] = eye[k];
+        desc.view.target[k] = target[k];
+        desc.view.up[k] = k == 2 ? 1.0f : 0.0f;
+    }
+    desc.projection.type = DVZ_CAMERA_PERSPECTIVE;
+    desc.projection.fov_y = 0.9f;
+    desc.projection.near_clip = 0.05f;
+    desc.projection.far_clip = 100.0f;
+    AT(dvz_panel_set_view3d_desc(panel, &desc) == DVZ_OK);
+    DvzPanelDataBox3D box = dvz_panel_data_box3d_desc(); // [0, 1]^3, aspect 1: DATA = world
+    AT(dvz_panel_set_data_box3d(panel, &box) == DVZ_OK);
+    DvzAxes3D* axes = dvz_panel_axes3d(panel);
+    ANN(axes);
+    _scene_prepare_axes3d_visuals(figure);
+    AT(_ag_selection(axes, DVZ_DIM_X).status == DVZ_AXES3D_STATUS_OK);
+    // The eye is beyond x = 1 and before y = 0: the far panes are x = 0 and y = 1.
+    AT(_ag_selection(axes, DVZ_DIM_X).far_side == 0);
+    AT(_ag_selection(axes, DVZ_DIM_Y).far_side == 1);
+    double e[3] = {0};
+    AT(_axes3d_perspective_eye(&axes->input, e));
+    for (uint32_t k = 0; k < 3; k++)
+        AC(e[k], eye[k], 1e-4);
+    // The x pane lies on x = 0 (box-world = DATA here).
+    const DvzVisualAttr* attr = _attr_get_or_create(axes->pane, "position", sizeof(vec3));
+    ANN(attr);
+    AT(attr->item_count == 18);
+    const float(*pos)[3] = (const float(*)[3])attr->data;
+    for (uint32_t v = 0; v < 6; v++)
+        AT(pos[v][0] == 0.0f);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Panel-level guards and refreshes: SOURCE paint order is refused while 3D axes exist; a DATA box
+ * float32 cannot draw is refused; a background change re-blends translucent panes.
+ */
+int test_axes3d_guide_panel_guards(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzPanel* panel = _ag_panel(scene, 800, 600, false, true);
+    ANN(panel);
+    DvzAxes3D* axes = dvz_panel_axes3d(panel);
+    ANN(axes);
+
+    // SOURCE stays 2D only.
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_panel_set_paint_order(panel, DVZ_PANEL_PAINT_ORDER_SOURCE) == DVZ_ERROR);
+    AT(dvz_panel_paint_order(panel) == DVZ_PANEL_PAINT_ORDER_PHASED);
+    AT(dvz_panel_set_paint_order(panel, DVZ_PANEL_PAINT_ORDER_PHASED) == DVZ_OK);
+
+    // A scale that float32 flushes or overflows is refused and keeps the box.
+    DvzPanelDataBox3D tiny = _ag_box();
+    tiny.limits[0][0] = 0.0;
+    tiny.limits[0][1] = 1e-39;
+    DvzPanelDataBox3D huge = _ag_box();
+    huge.limits[2][0] = 0.0;
+    huge.limits[2][1] = 1e-8;
+    huge.box_aspect[2] = 1e35; // scale 1e43: finite in float64, infinite in float32
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_set_data_box3d(panel, &tiny) == DVZ_ERROR);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_set_data_box3d(panel, &huge) == DVZ_ERROR);
+    DvzPanelDataBox3D kept = {.struct_size = sizeof(kept)};
+    AT(dvz_panel_data_box3d(panel, &kept));
+    AT(kept.limits[0][0] == AG_LIMITS[0][0] && kept.limits[0][1] == AG_LIMITS[0][1]);
+    DvzPanelDataBox3D offset = _ag_box();
+    offset.limits[0][0] = 1e7;
+    offset.limits[0][1] = 1e7 + 1.0;
+    AT(dvz_panel_set_data_box3d(panel, &offset) == DVZ_OK);
+
+    // A translucent pane follows the panel background without any other change.
+    DvzAxes3DStyle style = dvz_axes3d_style();
+    style.pane_color[0][3] = 100;
+    AT(dvz_axes3d_set_style(axes, &style) == DVZ_OK);
+    AT(dvz_panel_set_background_color(panel, dvz_color_rgba(255, 255, 255, 255)) == DVZ_OK);
+    _scene_prepare_axes3d_visuals(panel->figure);
+    const DvzVisualAttr* col = _attr_get_or_create(axes->pane, "color", sizeof(DvzColor));
+    ANN(col);
+    AT(col->item_count > 0);
+    DvzColor before = ((const DvzColor*)col->data)[0];
+    uint64_t rebuilds = axes->geometry_rebuilds;
+    AT(dvz_panel_set_background_color(panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+    _scene_prepare_axes3d_visuals(panel->figure);
+    col = _attr_get_or_create(axes->pane, "color", sizeof(DvzColor));
+    DvzColor after = ((const DvzColor*)col->data)[0];
+    AT(axes->geometry_rebuilds == rebuilds + 1);
+    AT(after.r < before.r && after.g < before.g && after.b < before.b);
+    _scene_prepare_axes3d_visuals(panel->figure);
+    AT(axes->geometry_rebuilds == rebuilds + 1);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
 /*************************************************************************************************/
 /*  Suite                                                                                        */
 /*************************************************************************************************/
@@ -731,5 +1042,9 @@ int test_scene_axes3d_guide(TstSuite* suite)
     TST_CASE(test_axes3d_guide_resize_and_scale);
     TST_CASE(test_axes3d_guide_ticks_policy_style);
     TST_CASE(test_axes3d_guide_panel_destroy);
+    TST_CASE(test_axes3d_guide_user_scale_text);
+    TST_CASE(test_axes3d_guide_offset_range_grids);
+    TST_CASE(test_axes3d_guide_offcentre_target);
+    TST_CASE(test_axes3d_guide_panel_guards);
     return 0;
 }

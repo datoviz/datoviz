@@ -91,6 +91,14 @@ int test_axes3d_guide_ticks_policy_style(TstContext* suite, const TstCase* item)
 
 int test_axes3d_guide_panel_destroy(TstContext* suite, const TstCase* item);
 
+int test_axes3d_guide_user_scale_text(TstContext* suite, const TstCase* item);
+
+int test_axes3d_guide_offset_range_grids(TstContext* suite, const TstCase* item);
+
+int test_axes3d_guide_offcentre_target(TstContext* suite, const TstCase* item);
+
+int test_axes3d_guide_panel_guards(TstContext* suite, const TstCase* item);
+
 
 int test_axes3d_rule_reference_conformance(TstContext* suite, const TstCase* item);
 

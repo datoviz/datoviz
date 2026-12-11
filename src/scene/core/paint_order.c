@@ -158,6 +158,11 @@ DvzResult dvz_panel_set_paint_order(DvzPanel* panel, DvzPanelPaintOrder order)
     }
     if (panel->paint_order == order)
         return DVZ_OK;
+    if (order == DVZ_PANEL_PAINT_ORDER_SOURCE && panel->axes3d != NULL)
+    {
+        log_error("dvz_panel_set_paint_order: SOURCE order is 2D only; this panel has 3D axes");
+        return DVZ_ERROR;
+    }
     panel->paint_order = order;
     _scene_panel_refresh_paint_order(panel);
     _scene_notify_request_frame(panel->figure);

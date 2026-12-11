@@ -1538,7 +1538,7 @@ DVZ_EXPORT DvzResult dvz_panel_set_msaa(DvzPanel* panel, const DvzMsaaDesc* desc
  * colorbars and overlays stay above it. Participants must use opaque or blended source-over
  * alpha, no item-state bank, no depth cue and no lit material; emission reports other
  * combinations. The policy belongs to the panel: a visual attached to several panels follows
- * each panel's policy there.
+ * each panel's policy there. SOURCE is 2D only: it is refused on a panel with 3D axes.
  *
  * @param panel the panel
  * @param order the panel paint order
@@ -1763,7 +1763,11 @@ DVZ_EXPORT DvzPanelDataBox3D dvz_panel_data_box3d_desc(void);
  * DATA attachments of the panel then map into the box, `world_i = (x_i - lo_i) / (hi_i - lo_i) *
  * box_aspect_i`, before the camera; the retained data is not modified. Only panels with a 3D
  * camera accept a box. Non-finite or reversed limits (`lo >= hi`), a non-positive or non-finite
- * box aspect, an unknown flag or a wrong `struct_size` are refused and leave the panel unchanged.
+ * box aspect, a scale or offset that float32 cannot represent, an unknown flag or a wrong
+ * `struct_size` are refused and leave the panel unchanged. DATA visuals keep float32 positions
+ * and draw through a float32 box matrix, so a range that is small relative to its offset (for
+ * example 1e6 to 1e6 + 1) loses precision: producers should subtract an offset on the CPU before
+ * uploading such data and set the box limits in the same shifted coordinates.
  * Passing NULL clears the box: DATA is world again, as without a box, and the panel's 3D axes
  * stop drawing.
  *
@@ -1792,7 +1796,10 @@ DVZ_EXPORT bool dvz_panel_data_box3d(const DvzPanel* panel, DvzPanelDataBox3D* o
  * 3D axes need the PHASED paint order. Each frame, the axes choose the far panes and the tick
  * edges from the live camera (`axes3d_far_panes_v1`), draw the panes and grids below the data
  * with depth test off, and draw axis lines, ticks and labels in the overlay phase after the
- * data. A box corner behind a perspective camera draws no axes for that frame.
+ * data. With a perspective camera outside the slab of an axis (for example a panned target), the
+ * far pane of that axis is the box face on the other side from the eye. Panes and grids are mapped
+ * from DATA in float64, so they stay on their ticks for offset ranges. A box corner at or behind
+ * the camera eye plane, in either projection, draws no axes for that frame.
  *
  * @param panel the panel
  * @return the panel-owned 3D axes, or NULL when refused (the panel is unchanged)

@@ -469,6 +469,15 @@ static bool _panel_data_box3d_validate(const DvzPanelDataBox3D* box)
             log_error("3D data box scale is degenerate (axis %u)", i);
             return false;
         }
+        // The draw matrix is float32: its scale must stay a normal float and its translation
+        // finite, or DATA visuals would vanish while the float64 overlay still draws.
+        const float scale32 = (float)scale;
+        const float shift32 = (float)(-lo * scale);
+        if (fpclassify(scale32) != FP_NORMAL || !isfinite(shift32))
+        {
+            log_error("3D data box scale is not representable in float32 (axis %u)", i);
+            return false;
+        }
     }
     return true;
 }

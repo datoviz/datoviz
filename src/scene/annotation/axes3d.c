@@ -756,31 +756,45 @@ static bool _axes3d_pane_color(const DvzAxes3D* axes, uint32_t dim, uint8_t out[
 
 
 
+/** Map one DATA point to box-world in float64, then store it as a float32 vertex. */
+static void _axes3d_world_vertex(const DvzAxes3D* axes, const double p[3], vec3 out)
+{
+    double w[3] = {0};
+    _scene_data_box3d_to_world(&axes->panel->data_box3d, p, w);
+    for (uint32_t k = 0; k < 3; k++)
+        out[k] = (float)w[k];
+}
+
+
+
 /**
- * Rebuild the panes and grids in DATA space.
+ * Rebuild the panes and grids.
+ *
+ * Vertices are box-world positions computed in float64 from the DATA limits and tick values, so
+ * an offset DATA range (for example 1e6 to 1e6 + 1) keeps its grid lines on their ticks. They are
+ * attached in VIEW space (camera and arcball only, no DATA box matrix).
  *
  * @param axes the 3D axes
  * @param rule the selection
+ * @param pane_rgba resolved (pre-blended) pane colors
  */
-static void _axes3d_rebuild_geometry(DvzAxes3D* axes, const DvzAxes3DRuleAxis rule[3])
+static void _axes3d_rebuild_geometry(
+    DvzAxes3D* axes, const DvzAxes3DRuleAxis rule[3], const uint8_t pane_rgba[3][4])
 {
     ANN(axes);
     double(*lim)[2] = axes->input.limits;
-    const float us = axes->user_scale;
 
     // Panes: one quad on the far face of each axis.
     vec3 pane_pos[18];
     DvzColor pane_col[18];
     uint32_t pane_count = 0;
-    bool preblended = false;
     for (uint32_t i = 0; i < 3; i++)
     {
         if ((axes->parts[i] & DVZ_AXES3D_PART_PANE) == 0)
             continue;
         uint32_t b = (i + 1) % 3 < (i + 2) % 3 ? (i + 1) % 3 : (i + 2) % 3;
         uint32_t c = 3 - i - b;
-        uint8_t color[4];
-        preblended = _axes3d_pane_color(axes, i, color) || preblended;
+        const uint8_t* color = pane_rgba[i];
         const uint32_t sides[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
         const uint32_t order[6] = {0, 1, 2, 0, 2, 3};
         for (uint32_t v = 0; v < 6; v++)
@@ -789,16 +803,10 @@ static void _axes3d_rebuild_geometry(DvzAxes3D* axes, const DvzAxes3DRuleAxis ru
             p[i] = lim[i][rule[i].far_side];
             p[b] = lim[b][sides[order[v]][0]];
             p[c] = lim[c][sides[order[v]][1]];
-            for (uint32_t k = 0; k < 3; k++)
-                pane_pos[pane_count][k] = (float)p[k];
+            _axes3d_world_vertex(axes, p, pane_pos[pane_count]);
             pane_col[pane_count] = (DvzColor){color[0], color[1], color[2], color[3]};
             pane_count++;
         }
-    }
-    for (uint32_t i = 0; i < 3; i++)
-    {
-        if (preblended)
-            axes->selection[i].flags |= DVZ_AXES3D_SELECTION_PANE_PREBLENDED;
     }
     if (pane_count > 0)
     {
@@ -842,13 +850,12 @@ static void _axes3d_rebuild_geometry(DvzAxes3D* axes, const DvzAxes3DRuleAxis ru
                     p0[other] = lim[other][0];
                     p1[other] = lim[other][1];
                     uint32_t n = 2 * line_count;
-                    for (uint32_t q = 0; q < 3; q++)
-                    {
-                        pos[n][q] = (float)p0[q];
-                        pos[n + 1][q] = (float)p1[q];
-                    }
+                    _axes3d_world_vertex(axes, p0, pos[n]);
+                    _axes3d_world_vertex(axes, p1, pos[n + 1]);
                     col[n] = col[n + 1] = (DvzColor){gc[0], gc[1], gc[2], gc[3]};
-                    width[n] = width[n + 1] = axes->style.grid_width_px * us;
+                    // Line widths are screen-space attributes: the upload applies the device
+                    // and user scales, so the style width is passed unscaled.
+                    width[n] = width[n + 1] = axes->style.grid_width_px;
                     lengths[line_count++] = 2;
                 }
             }
@@ -875,16 +882,26 @@ static void _axes3d_rebuild_geometry(DvzAxes3D* axes, const DvzAxes3DRuleAxis ru
 
 
 
-/** Measure one text item in logical pixels, or estimate it when the text cannot be measured. */
+/**
+ * Measure one text item in panel pixels, or estimate it when the text cannot be measured.
+ *
+ * The text visual draws each item at `size * user_scale` panel pixels (the device scale only
+ * selects the raster resolution), so the unscaled measured box is multiplied by the user scale
+ * like every other overlay length.
+ */
 static void _axes3d_measure(
     const DvzAxes3D* axes, const char* text, float size, float spec_size, float* w, float* h)
 {
     ANN(axes);
-    if (_text_visual_measure(axes->panel->figure, axes->text, text, size, spec_size, w, h) &&
-        *w > 0.0f && *h > 0.0f)
-        return;
-    *w = DVZ_AXES3D_CHAR_WIDTH * size * (float)strlen(text);
-    *h = size;
+    const float us = axes->user_scale;
+    if (!_text_visual_measure(axes->panel->figure, axes->text, text, size, spec_size, w, h) ||
+        !(*w > 0.0f) || !(*h > 0.0f))
+    {
+        *w = DVZ_AXES3D_CHAR_WIDTH * size * (float)strlen(text);
+        *h = size;
+    }
+    *w *= us;
+    *h *= us;
 }
 
 
@@ -1010,7 +1027,7 @@ static void _axes3d_rebuild_overlay(DvzAxes3D* axes, const DvzAxes3DRuleAxis rul
             ends[seg][0] = (float)(e1[0] + ox);
             ends[seg][1] = (float)(e1[1] + oy);
             seg_col[seg] = axis_color;
-            seg_w[seg] = st->axis_width_px * us;
+            seg_w[seg] = st->axis_width_px; // screen-space: scaled at upload
             seg++;
         }
         uint32_t b = (i + 1) % 3 < (i + 2) % 3 ? (i + 1) % 3 : (i + 2) % 3;
@@ -1034,7 +1051,7 @@ static void _axes3d_rebuild_overlay(DvzAxes3D* axes, const DvzAxes3DRuleAxis rul
                 ends[seg][0] = (float)(q[0] + o[0] * tick_len);
                 ends[seg][1] = (float)(q[1] + o[1] * tick_len);
                 seg_col[seg] = axis_color;
-                seg_w[seg] = st->tick_width_px * us;
+                seg_w[seg] = st->tick_width_px;
                 seg++;
             }
             const char* text = axes->ticks[i].labels[t];
@@ -1046,6 +1063,7 @@ static void _axes3d_rebuild_overlay(DvzAxes3D* axes, const DvzAxes3DRuleAxis rul
             _axes3d_measure(axes, text, st->tick_label_size_px, spec_size, &w, &h);
             float x0 = (float)pos[0] - anchor[0] * w;
             float y0 = (float)pos[1] - anchor[1] * h;
+            // The cull margin is a fixed logical pad; the measured box carries the user scale.
             const float g = DVZ_AXES3D_LABEL_CULL_GROW_PX;
             boxes[tick_items][0] = x0 - g;
             boxes[tick_items][1] = y0 - g;
@@ -1079,8 +1097,7 @@ static void _axes3d_rebuild_overlay(DvzAxes3D* axes, const DvzAxes3DRuleAxis rul
         const float g = DVZ_AXES3D_LABEL_CULL_GROW_PX;
         _axes3d_bounds_add(
             axes, boxes[k][0] + g, boxes[k][1] + g, boxes[k][2] - g, boxes[k][3] - g);
-        max_w[i] =
-            fmaxf(max_w[i], boxes[k][2] - boxes[k][0] - 2.0f * DVZ_AXES3D_LABEL_CULL_GROW_PX);
+        max_w[i] = fmaxf(max_w[i], boxes[k][2] - boxes[k][0] - 2.0f * g);
     }
 
     // Pass 2: axis labels, mid-edge, beyond the tick labels, along the projected edge.
@@ -1108,8 +1125,8 @@ static void _axes3d_rebuild_overlay(DvzAxes3D* axes, const DvzAxes3DRuleAxis rul
         float lw = 0.0f, lh = 0.0f;
         _axes3d_measure(axes, label, st->axis_label_size_px, spec_size, &lw, &lh);
         double dist = _axes3d_axis_label_distance(
-            rule[i].outward_px, rule[i].label_angle_deg, lw, lh, max_w[i], st->tick_label_size_px,
-            tick_len, tick_gap, label_gap);
+            rule[i].outward_px, rule[i].label_angle_deg, lw, lh, max_w[i],
+            (double)(st->tick_label_size_px * us), tick_len, tick_gap, label_gap);
         double pos[2] = {
             q[0] + ox + rule[i].outward_px[0] * dist, q[1] + oy + rule[i].outward_px[1] * dist};
         const float center[2] = {0.5f, 0.5f};
@@ -1243,9 +1260,21 @@ static void _axes3d_prepare(DvzAxes3D* axes)
     bool viewport_ok = has_box && _axes3d_rule_input(panel, &input, offset);
     float us = _scene_scale_or_one(panel->figure->user_scale);
     float screen = _scene_screen_scale(panel->figure);
+
+    // Resolved pane colors: pre-blending reads the panel background, which has no dirty hook.
+    uint8_t pane_rgba[3][4] = {{0}};
+    bool preblended = false;
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        if ((axes->parts[i] & DVZ_AXES3D_PART_PANE) != 0)
+            preblended = _axes3d_pane_color(axes, i, pane_rgba[i]) || preblended;
+    }
+    const bool panes_same =
+        !axes->key_valid || memcmp(axes->key_pane, pane_rgba, sizeof(pane_rgba)) == 0;
+
     if (!axes->dirty && axes->input_valid && memcmp(&input, &axes->input, sizeof(input)) == 0 &&
         offset[0] == axes->plot_offset_px[0] && offset[1] == axes->plot_offset_px[1] &&
-        us == axes->user_scale && screen == axes->screen_scale)
+        us == axes->user_scale && screen == axes->screen_scale && panes_same)
         return; // nothing changed since the last prepared frame
     axes->screen_scale = screen;
 
@@ -1291,45 +1320,38 @@ static void _axes3d_prepare(DvzAxes3D* axes)
         s->labels_hidden = rule[i].labels_hidden;
     }
 
-    // Geometry key: far sides, limits, tick values and the user scale of the grid widths (the
-    // style and parts go through dirty).
-    bool key_same = axes->key_valid && !axes->dirty && axes->key_user_scale == us;
+    for (uint32_t i = 0; i < 3 && preblended; i++)
+        axes->selection[i].flags |= DVZ_AXES3D_SELECTION_PANE_PREBLENDED;
+
+    // Geometry key: far sides, the DATA box (limits and world aspect), tick values and resolved
+    // pane colors (the style and parts go through dirty; widths are scaled at upload).
+    const double* aspect = panel->data_box3d.box_aspect;
+    bool key_same = axes->key_valid && !axes->dirty && panes_same;
     for (uint32_t i = 0; i < 3 && key_same; i++)
     {
-        key_same = axes->key_far[i] == rule[i].far_side &&
-                   axes->key_limits[i][0] == input.limits[i][0] &&
-                   axes->key_limits[i][1] == input.limits[i][1] &&
-                   axes->key_tick_count[i] == axes->ticks[i].count &&
-                   memcmp(
-                       axes->key_ticks[i], axes->ticks[i].values,
-                       axes->ticks[i].count * sizeof(double)) == 0;
+        key_same =
+            axes->key_far[i] == rule[i].far_side && axes->key_limits[i][0] == input.limits[i][0] &&
+            axes->key_limits[i][1] == input.limits[i][1] && axes->key_aspect[i] == aspect[i] &&
+            axes->key_tick_count[i] == axes->ticks[i].count &&
+            memcmp(
+                axes->key_ticks[i], axes->ticks[i].values,
+                axes->ticks[i].count * sizeof(double)) == 0;
     }
     if (!key_same)
     {
-        _axes3d_rebuild_geometry(axes, rule);
+        _axes3d_rebuild_geometry(axes, rule, (const uint8_t(*)[4])pane_rgba);
+        memcpy(axes->key_pane, pane_rgba, sizeof(pane_rgba));
         for (uint32_t i = 0; i < 3; i++)
         {
             axes->key_far[i] = rule[i].far_side;
             axes->key_limits[i][0] = input.limits[i][0];
             axes->key_limits[i][1] = input.limits[i][1];
+            axes->key_aspect[i] = aspect[i];
             axes->key_tick_count[i] = axes->ticks[i].count;
             memcpy(
                 axes->key_ticks[i], axes->ticks[i].values, axes->ticks[i].count * sizeof(double));
         }
-        axes->key_user_scale = us;
         axes->key_valid = true;
-    }
-    else
-    {
-        bool preblended = false;
-        for (uint32_t i = 0; i < 3; i++)
-        {
-            uint8_t unused[4];
-            if ((axes->parts[i] & DVZ_AXES3D_PART_PANE) != 0)
-                preblended = _axes3d_pane_color(axes, i, unused) || preblended;
-        }
-        for (uint32_t i = 0; i < 3 && preblended; i++)
-            axes->selection[i].flags |= DVZ_AXES3D_SELECTION_PANE_PREBLENDED;
     }
     _axes3d_rebuild_overlay(axes, rule);
     axes->dirty = false;

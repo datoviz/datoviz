@@ -789,7 +789,9 @@ struct DvzPanelView3DState
     float orthographic_bounds[6]; /* left, right, bottom, top, near, far */
     /* Column-major like cglm. Plain float arrays (not mat4) so the record needs no 16-byte
      * alignment: same 64-bit offsets and size as before, reachable from every ctypes version.
-     * model_matrix includes the arcball rotation the panel draws with. */
+     * The record is only 8-byte aligned: copy a matrix into a `mat4` before passing it to cglm
+     * routines that may use aligned SIMD loads. model_matrix includes the arcball rotation the
+     * panel draws with. */
     float model_matrix[4][4];
     float view_matrix[4][4];
     float projection_matrix[4][4];
@@ -920,11 +922,11 @@ typedef struct DvzAxes3DStyle DvzAxes3DStyle;
 /**
  * Camera-side selection of one 3D axis for the last prepared frame.
  *
- * `status` is 0 (ok), 1 (a box corner is behind a perspective camera; no axes drawn), 2
- * (degenerate camera or viewport) or 3 (no data box). `far_side` is the far face of this axis (0
- * lo, 1 hi). `tick_edge` is the edge carrying the axis line, ticks and labels: bit 0 is the side
- * of the first other axis and bit 1 the side of the second one, in x, y, z order. `outward_px` is
- * the unit screen vector (y down) from the box towards the labels.
+ * `status` is 0 (ok), 1 (a box corner is at or behind the camera eye plane, in either projection;
+ * no axes drawn), 2 (degenerate camera or viewport) or 3 (no data box). `far_side` is the far face
+ * of this axis (0 lo, 1 hi). `tick_edge` is the edge carrying the axis line, ticks and labels: bit
+ * 0 is the side of the first other axis and bit 1 the side of the second one, in x, y, z order.
+ * `outward_px` is the unit screen vector (y down) from the box towards the labels.
  */
 struct DvzAxes3DSelection
 {

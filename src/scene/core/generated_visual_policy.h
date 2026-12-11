@@ -253,12 +253,14 @@ _scene_generated_visual_policy(DvzGeneratedVisualRole role)
             .alpha_mode = DVZ_ALPHA_BLENDED,
         };
     case DVZ_GENERATED_VISUAL_AXES3D_PANE:
-        // 3D panes and grids: opaque phase, below the data, depth test and write off.
+        // 3D panes and grids: opaque phase, below the data, depth test and write off. Their
+        // vertices are box-world positions mapped from DATA in float64 (camera-only VIEW
+        // attachment), so offset DATA ranges do not lose float32 precision.
         return (DvzGeneratedVisualPolicy){
             .role = role,
             .z_layer = -12,
             .controller_mode = DVZ_CONTROLLER_APPLY,
-            .coord_space = DVZ_VISUAL_COORD_DATA,
+            .coord_space = DVZ_VISUAL_COORD_VIEW,
             .clip_rect = DVZ_FRAME_PLAN_CLIP_RECT_PLOT,
             .viewport_rect = DVZ_FRAME_PLAN_VIEWPORT_PLOT,
             .depth_test = false,
@@ -269,7 +271,7 @@ _scene_generated_visual_policy(DvzGeneratedVisualRole role)
             .role = role,
             .z_layer = -11,
             .controller_mode = DVZ_CONTROLLER_APPLY,
-            .coord_space = DVZ_VISUAL_COORD_DATA,
+            .coord_space = DVZ_VISUAL_COORD_VIEW,
             .clip_rect = DVZ_FRAME_PLAN_CLIP_RECT_PLOT,
             .viewport_rect = DVZ_FRAME_PLAN_VIEWPORT_PLOT,
             .depth_test = false,
