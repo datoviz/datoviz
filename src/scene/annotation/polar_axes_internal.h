@@ -47,6 +47,13 @@
 #define DVZ_POLAR_RESERVE_ITERATIONS 6u
 #define DVZ_POLAR_RESERVE_TOL_PX     0.5f
 
+/*
+ * Outer clearance, logical pixels, added to each side of the reserve where guide ink (labels,
+ * tick marks, the spine stroke) extends past the plot box. Antialiased glyph and stroke edges
+ * then stay off the panel edge, and so off the outermost canvas pixels of an edge panel.
+ */
+#define DVZ_POLAR_OUTER_CLEARANCE_PX 2.0f
+
 
 
 /*************************************************************************************************/

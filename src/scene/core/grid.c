@@ -534,10 +534,7 @@ bool _scene_panel_set_desc_internal(DvzPanel* panel, DvzPanelDesc desc)
     panel->desc = render_desc;
     if (panel->camera != NULL)
     {
-        float panel_width = 0.0f;
-        float panel_height = 0.0f;
-        _scene_panel_pixel_size(panel, &panel_width, &panel_height);
-        dvz_camera_resize(panel->camera, panel_width, panel_height);
+        _scene_panel_sync_camera_viewport(panel);
     }
     (void)_scene_panel_refresh_border(panel);
     _panel_mark_layout_changed(panel);

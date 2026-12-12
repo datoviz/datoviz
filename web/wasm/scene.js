@@ -26,6 +26,7 @@ const DVZ_DIM_MASK_XY = 3;
 const DVZ_DIM_MASK_XYZ = 7;
 const DVZ_CONTROLLER_TYPE_PANZOOM = 1;
 const DVZ_CONTROLLER_TYPE_ARCBALL = 2;
+const DVZ_CONTROLLER_TYPE_TURNTABLE = 4;
 const DVZ_POINTER_EVENT_RELEASE = 0;
 const DVZ_POINTER_EVENT_PRESS = 1;
 const DVZ_POINTER_EVENT_MOVE = 2;
@@ -877,6 +878,26 @@ export class DatovizWasmScene {
     this._requireStatus(
       this.Module._dvz_wasm_api_arcball_initial(controller, initial[0], initial[1], initial[2]),
       "dvz_wasm_api_arcball_initial failed",
+    );
+    return controller;
+  }
+
+  attachTurntable(panel, options = {}) {
+    this._requireAlive();
+    let controller;
+    if (options.view === undefined) {
+      controller = this.Module._dvz_wasm_api_controller(this.scene, DVZ_CONTROLLER_TYPE_TURNTABLE);
+    } else {
+      const eye = options.view.eye ?? [0, 0, 3];
+      const target = options.view.target ?? [0, 0, 0];
+      const up = options.view.up ?? [0, 1, 0];
+      controller = this.Module._dvz_wasm_api_turntable(
+        this.scene, eye[0], eye[1], eye[2], target[0], target[1], target[2], up[0], up[1], up[2]);
+    }
+    this._requireHandle(controller, "dvz_wasm_api_controller(turntable) failed");
+    this._requireStatus(
+      this.Module._dvz_wasm_api_panel_bind_controller(panel, controller, DVZ_DIM_MASK_XYZ),
+      "dvz_wasm_api_panel_bind_controller(turntable) failed",
     );
     return controller;
   }

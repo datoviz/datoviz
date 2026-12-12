@@ -142,6 +142,16 @@ typedef struct
 } DvzWasmApiAxis;
 
 
+
+/* Borrowed panel-owned 3D axes; the panel destroys the native object with the scene. */
+typedef struct
+{
+    DvzWasmApiScene* owner;
+    DvzPanel* panel;
+    DvzAxes3D* axes;
+} DvzWasmApiAxes3D;
+
+
 struct DvzWasmApiScene
 {
     DvzScene* scene;
@@ -243,6 +253,13 @@ static inline DvzWasmApiController* _controller(uint32_t handle)
 
 
 static inline DvzWasmApiAxis* _axis(uint32_t handle) { return (DvzWasmApiAxis*)(uintptr_t)handle; }
+
+
+
+static inline DvzWasmApiAxes3D* _axes3d(uint32_t handle)
+{
+    return (DvzWasmApiAxes3D*)(uintptr_t)handle;
+}
 
 
 static inline uint32_t _handle(void* ptr) { return (uint32_t)(uintptr_t)ptr; }

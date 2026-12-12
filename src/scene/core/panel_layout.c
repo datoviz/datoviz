@@ -397,6 +397,8 @@ void _panel_mark_layout_changed(DvzPanel* panel)
         legend->dirty = true;
         legend->version = legend->version == UINT64_MAX ? 1 : legend->version + 1;
     }
+    // A 3D camera projects into the plot rectangle, so its aspect follows it.
+    _scene_panel_sync_camera_viewport(panel);
     _scene_notify_query_input_changed(panel->figure);
 }
 

@@ -1093,6 +1093,7 @@ static bool _scene_panel_dispatch_pointer_controller(
             glm_mat4_identity(camera_mvp.model);
             glm_mat4_identity(camera_mvp.view);
             glm_mat4_identity(camera_mvp.proj);
+            _scene_panel_sync_camera_viewport(panel);
             dvz_camera_mvp(panel->camera, &camera_mvp);
             _dvz_arcball_camera(arcball, camera_mvp.view, camera_mvp.proj);
         }
@@ -1331,10 +1332,7 @@ static void _scene_panel_input_callback(
         (void)_scene_panel_dispatch_keyboard(panel, &ev->content.keyboard);
     else if (ev->type == DVZ_INPUT_EVENT_RESIZE && panel->camera != NULL)
     {
-        float w = 0.0f;
-        float h = 0.0f;
-        _scene_panel_pixel_size(panel, &w, &h);
-        dvz_camera_resize(panel->camera, w, h);
+        _scene_panel_sync_camera_viewport(panel);
     }
 }
 
@@ -1777,10 +1775,7 @@ DvzResult dvz_panel_bind_controller(DvzPanel* panel, DvzController* controller, 
         panel->controllers[DVZ_DIM_Y] = controller;
         panel->controllers[DVZ_DIM_Z] = controller;
         panel->fly = fly;
-        float w = 0.0f;
-        float h = 0.0f;
-        _scene_panel_pixel_size(panel, &w, &h);
-        dvz_camera_resize(camera, w, h);
+        _scene_panel_sync_camera_viewport(panel);
         _scene_apply_controller_to_bound_panels(controller);
         break;
     }
@@ -1798,10 +1793,7 @@ DvzResult dvz_panel_bind_controller(DvzPanel* panel, DvzController* controller, 
         panel->controllers[DVZ_DIM_Y] = controller;
         panel->controllers[DVZ_DIM_Z] = controller;
         panel->turntable = turntable;
-        float w = 0.0f;
-        float h = 0.0f;
-        _scene_panel_pixel_size(panel, &w, &h);
-        dvz_camera_resize(camera, w, h);
+        _scene_panel_sync_camera_viewport(panel);
         _scene_apply_controller_to_bound_panels(controller);
         break;
     }
@@ -1880,10 +1872,7 @@ DvzResult dvz_panel_set_camera_desc(DvzPanel* panel, const DvzCameraDesc* desc)
         return -1;
 
     panel->active_view_kind = DVZ_PANEL_VIEW_KIND_3D;
-    float w = 0.0f;
-    float h = 0.0f;
-    _scene_panel_pixel_size(panel, &w, &h);
-    dvz_camera_resize(panel->camera, w, h);
+    _scene_panel_sync_camera_viewport(panel);
     DvzController* seen[3] = {0};
     uint32_t seen_count = 0;
     for (uint32_t dim = 0; dim < 3; dim++)

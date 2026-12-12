@@ -355,6 +355,9 @@ uint32_t dvz_wasm_api_controller(uint32_t scene_handle, uint32_t controller_type
     case DVZ_CONTROLLER_TYPE_ARCBALL:
         controller->controller = dvz_arcball(scene->scene, NULL);
         break;
+    case DVZ_CONTROLLER_TYPE_TURNTABLE:
+        controller->controller = dvz_turntable(scene->scene, NULL);
+        break;
     default:
         free(controller);
         return _fail_handle(scene, "unsupported WASM controller type");

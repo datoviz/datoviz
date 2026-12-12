@@ -336,6 +336,29 @@ void _scene_panel_panzoom_zoom(const DvzPanel* panel, double out[2])
 
 
 /**
+ * Size a panel's camera viewport from its plot rectangle.
+ *
+ * DATA visuals draw in the plot viewport, so the camera aspect must follow the plot rectangle,
+ * not the whole panel: a title, colorbar or legend reserve would otherwise stretch 3D content.
+ * Without reserves or padding the plot rectangle is the panel and nothing changes.
+ *
+ * @param panel the panel; its camera, if any, is updated
+ */
+void _scene_panel_sync_camera_viewport(const DvzPanel* panel)
+{
+    ANN(panel);
+    if (panel->camera == NULL)
+        return;
+    DvzRect plot = {0};
+    (void)dvz_panel_plot_rect_px(panel, &plot);
+    if (!(plot.width > 0.0f) || !(plot.height > 0.0f))
+        _scene_panel_pixel_size(panel, &plot.width, &plot.height);
+    dvz_camera_resize(panel->camera, plot.width, plot.height);
+}
+
+
+
+/**
  * Build the per-panel apply MVP from the active controller state.
  *
  * @param panel the panel
@@ -348,6 +371,7 @@ void _scene_panel_apply_mvp(const DvzPanel* panel, DvzMVP* out)
     _scene_panel_identity_mvp(out);
     if (panel->camera != NULL)
     {
+        _scene_panel_sync_camera_viewport(panel);
         dvz_camera_mvp(panel->camera, out);
     }
     else
@@ -403,6 +427,7 @@ static void _scene_panel_apply_panel_mvp(const DvzPanel* panel, DvzMVP* out)
     _scene_panel_identity_mvp(out);
     if (panel->camera != NULL)
     {
+        _scene_panel_sync_camera_viewport(panel);
         dvz_camera_mvp(panel->camera, out);
         return;
     }

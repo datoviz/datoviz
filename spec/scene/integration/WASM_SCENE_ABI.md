@@ -166,6 +166,35 @@ The JavaScript `observedQueryResult()` accessor exposes identities as decimal st
 
 Query scope ownership and latest-wins behavior follow [the GPU query contract](../interaction/GPU_QUERY_SYSTEM.md). Observation does not replace application polling or transfer resource ownership to the browser host.
 
+## 3D view wrappers
+
+Stage 3D-4 of the 3D axes plan adds direct object-ABI wrappers in `src/wasm/scene_api_view3d.c`. They are not scene calls: the scene-call allow-list and its digest are unchanged, so recorded traces cannot reach them.
+
+| Function | Native call | Output |
+| --- | --- | --- |
+| `dvz_wasm_api_controller(scene, DVZ_CONTROLLER_TYPE_TURNTABLE)` | `dvz_turntable(scene, NULL)` | controller handle |
+| `dvz_wasm_api_turntable(scene, eye xyz, target xyz, up xyz)` | `dvz_turntable()` with `initial_view` set | controller handle |
+| `dvz_wasm_api_panel_view3d_state(panel, float* out, count, uint32_t* revision)` | `dvz_panel_view3d_state()` | 62 floats, 1 with a 3D view, 0 without |
+| `dvz_wasm_api_panel_set_data_box3d(panel, 6 limits, 3 aspects)` | `dvz_panel_set_data_box3d()` | status |
+| `dvz_wasm_api_panel_clear_data_box3d(panel)` | `dvz_panel_set_data_box3d(panel, NULL)` | status |
+| `dvz_wasm_api_panel_data_box3d(panel, double* out, count)` | `dvz_panel_data_box3d()` | 9 doubles, 1 when set, 0 when not |
+| `dvz_wasm_api_panel_axes3d(panel)` | `dvz_panel_axes3d()` | borrowed axes handle |
+| `dvz_wasm_api_axes3d_set_visible`, `_set_parts`, `_set_label` | `dvz_axes3d_set_*()` | status |
+| `dvz_wasm_api_axes3d_selection(axes, dim, uint32_t* out, count)` | `dvz_axes3d_selection()` | 13 words, 1 after a frame, 0 before |
+| `dvz_wasm_api_axes3d_style(uint8_t* colors, count, float* values, count, uint32_t* words, count)` | `dvz_axes3d_style()` | flat default style, float count |
+| `dvz_wasm_api_axes3d_set_style(axes, colors, 20, values, 9 + dash count, dash count, dash cap)` | `dvz_axes3d_set_style()` | status |
+| `dvz_wasm_api_axes3d_reset_style(axes)` | `dvz_axes3d_set_style(axes, NULL)` | status |
+| `dvz_wasm_api_axes3d_set_tick_policy(axes, dim, target_count, min_pixel_spacing)` | `dvz_axes3d_set_tick_policy()` | status |
+| `dvz_wasm_api_axes3d_reset_tick_policy(axes, dim)` | `dvz_axes3d_set_tick_policy(axes, dim, NULL)` | status |
+| `dvz_wasm_api_axes3d_set_ticks(axes, dim, double* values, count, char** labels)` | `dvz_axes3d_set_ticks()` | status |
+| `dvz_wasm_api_axes3d_clear_ticks(axes, dim)` | `dvz_axes3d_set_ticks(axes, dim, NULL)` | status |
+
+The output layouts are documented next to each export. Bind a turntable with `DVZ_DIM_MASK_XYZ`; binding applies the turntable pose to the panel camera, as natively. Wrappers check handles as the other wrappers do and refuse non-finite numbers, invalid dimensions and unknown part bits before calling the engine. Engine refusals leave the panel unchanged and add a diagnostic. The axes handle borrows the panel-owned axes, which the scene destroys. The axes request MSDF text, and `dvz_wasm_api_text_atlases()` reports the realized backend.
+
+The style, tick-policy and tick wrappers build `DvzAxes3DStyle`, `DvzAxisTickPolicy` and `DvzAxisTicks` inside the module from the native factories. No native record crosses the boundary; `DvzAxisTicks` holds pointers, so its wasm32 layout cannot match the host one. The flat style is 20 RGBA8 bytes (x, y and z panes, grid, axis), then 8 lengths, the dash offset and the dash entries as floats, then the dash count and cap. Inputs must have exactly these counts. Tick labels are an array of `count` string pointers or NULL for formatted values; a NULL entry is an empty label, as natively. The wrappers refuse payloads of the wrong size, non-finite numbers, more than 16 dash entries, unknown caps and more than 64 ticks. The engine checks the rest. A refused call leaves the axes unchanged.
+
+`dvz_wasm_api_layout_probe()` and `dvz_wasm_api_layout_probe_name()` report the wasm32 size, alignment and field offsets of `DvzPanelDataBox3D`, `DvzAxes3DStyle`, `DvzAxes3DSelection`, `DvzStrokeDash` and `DvzPanelView3DState`. They are diagnostics, not a browser contract. `tools/check_wasm_view3d.py` compares them with the host C layout and the generated ctypes structures, and replays the cases of `tools/wasm_view3d_probe.mjs` on the native library. For the style and tick cases it also requires the emitted DRP2 frames to match native exactly.
+
 ## Migration Plan
 
 1. Done: add the generic ABI with scene/figure/panel/point support and a smoke test.

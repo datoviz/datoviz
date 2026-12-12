@@ -64,6 +64,8 @@ controllers attach to a panel. The plot rect is the default data viewport: data 
 mapped and clipped to it when layout reserve or margins are active. Adornments may use the whole
 panel rect so they can sit outside the axis spines without being clipped by the plot.
 
+A 3D camera projects into the plot rect, so its aspect ratio is the plot rect's width over height. A title, colorbar or legend reserve changes where 3D content is drawn, never its proportions. Draws, queries and the reported 3D view state use this same aspect.
+
 Panel view/framing resolution uses the plot rect, not the full panel rect. Equal-aspect 2D view
 policy, framing padding, fitted DATA domains, visible DATA domains, and the DATA-to-VIEW model are
 derived from the panel's source domains and current plot geometry. The source panel domains remain

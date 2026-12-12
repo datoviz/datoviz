@@ -72,6 +72,7 @@
  * tessellation then follows the projection between them. */
 #define POLAR_ARC_STEP (0.5 * POLAR_PI)
 #define POLAR_ARC_MAX  5u /* points of one arc: up to four quarter turns */
+#define POLAR_SPINE_SAMPLES 256u /* spine outline samples for the reserve bounds */
 
 /* Fallback advance / size when the drawing font cannot measure a label (flagged in the state). */
 #define POLAR_CHAR_WIDTH 0.58f
@@ -1181,6 +1182,38 @@ static void _polar_radius_overlay(
 
 
 /**
+ * Grow the overlay bounds by the spine stroke: half its width around the outline of the drawn
+ * region (the outer arc; on a sector also the inner arc, or the pole without a hole), sampled
+ * in DATA angle. The labels alone leave the stroke straddling the plot box edge.
+ */
+static void
+_polar_spine_bounds(DvzPolarAxes* axes, const DvzPolarFrame* frame, float us, DvzPolarOverlay* ov)
+{
+    const DvzAxisStyle* st = &axes->style[0];
+    if (!st->show_spine || !(st->spine_width > 0.0f))
+        return;
+    const double half = 0.5 * (double)(st->spine_width * us);
+    const double t0 = frame->theta[0];
+    const double span = _polar_span(frame);
+    const double radii[2] = {frame->r_view, frame->r_in};
+    // On a full circle the inner arc lies inside the outer one.
+    const uint32_t arcs = frame->full ? 1u : 2u;
+    for (uint32_t a = 0; a < arcs; a++)
+    {
+        for (uint32_t i = 0; i <= POLAR_SPINE_SAMPLES; i++)
+        {
+            double p[2] = {0};
+            const double theta = t0 + span * (double)i / (double)POLAR_SPINE_SAMPLES;
+            if (!_polar_data_px(frame, theta, radii[a], p))
+                continue;
+            _polar_bounds_add(ov, frame, p, p[0] - half, p[1] - half, p[0] + half, p[1] + half);
+        }
+    }
+}
+
+
+
+/**
  * Resolve the ticks and lay out the pixel overlay of one frame.
  */
 static void
@@ -1195,13 +1228,22 @@ _polar_layout(DvzPolarAxes* axes, const DvzPolarFrame* frame, float us, DvzPolar
     _polar_radius_ticks(axes, frame);
     _polar_theta_overlay(axes, frame, us, origin, ov);
     _polar_radius_overlay(axes, frame, us, origin, ov);
+    _polar_spine_bounds(axes, frame, us, ov);
+}
+
+
+
+/* Reserve band (logical pixels) for one side overflowing the plot box by `over` figure pixels. */
+static float _polar_band(double over, double s)
+{
+    return over > 0.0 ? (float)(over / s) + DVZ_POLAR_OUTER_CLEARANCE_PX : 0.0f;
 }
 
 
 
 /**
  * Return the reserve (logical pixels) that keeps the navigation-free overlay bounds around the
- * plot box.
+ * plot box, plus the outer clearance on each side the bounds overflow.
  */
 static DvzPanelReserve
 _polar_overflow_reserve(const DvzPolarFrame* frame, const DvzPolarOverlay* ov, float us)
@@ -1211,10 +1253,10 @@ _polar_overflow_reserve(const DvzPolarFrame* frame, const DvzPolarOverlay* ov, f
         return r;
     const DvzRect* p = &frame->plot;
     const double s = (double)us;
-    r.left_px = (float)(fmax(0.0, (double)p->x - ov->bounds[0]) / s);
-    r.top_px = (float)(fmax(0.0, (double)p->y - ov->bounds[1]) / s);
-    r.right_px = (float)(fmax(0.0, ov->bounds[2] - (double)(p->x + p->width)) / s);
-    r.bottom_px = (float)(fmax(0.0, ov->bounds[3] - (double)(p->y + p->height)) / s);
+    r.left_px = _polar_band((double)p->x - ov->bounds[0], s);
+    r.top_px = _polar_band((double)p->y - ov->bounds[1], s);
+    r.right_px = _polar_band(ov->bounds[2] - (double)(p->x + p->width), s);
+    r.bottom_px = _polar_band(ov->bounds[3] - (double)(p->y + p->height), s);
     return r;
 }
 

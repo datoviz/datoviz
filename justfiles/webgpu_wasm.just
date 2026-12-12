@@ -113,13 +113,23 @@ wasm-scene-smoke: wasm-scene-build webgpu-data-check webgpu-input-check
     @node tools/wasm_scene_smoke.mjs
     @node tools/wasm_query_packet_probe.mjs
     @node tools/wasm_color_text_probe.mjs
+    @node tools/wasm_view3d_probe.mjs --style-stream-out build-wasm-scene/wasm/view3d_probe_axes3d_style_ticks.json
     @python3 tools/webgpu_fixture_preflight.py build-wasm-scene/wasm/wasm_api_scene_point_pixel_marker_segment_path_primitive_image_mesh_panzoom.json
     @python3 tools/webgpu_fixture_preflight.py build-wasm-scene/wasm/wasm_api_scene_sphere_textured_mesh3d_arcball.json
     @python3 tools/webgpu_fixture_preflight.py build-wasm-scene/wasm/wasm_api_scenario_timer_animation.json
+    @python3 tools/webgpu_fixture_preflight.py build-wasm-scene/wasm/view3d_probe_axes3d_style_ticks.json
     @node tools/webgpu_runner_smoke.mjs --streams-only \
         build-wasm-scene/wasm/wasm_api_scene_point_pixel_marker_segment_path_primitive_image_mesh_panzoom.json \
         build-wasm-scene/wasm/wasm_api_scene_sphere_textured_mesh3d_arcball.json \
-        build-wasm-scene/wasm/wasm_api_scenario_timer_animation.json
+        build-wasm-scene/wasm/wasm_api_scenario_timer_animation.json \
+        build-wasm-scene/wasm/view3d_probe_axes3d_style_ticks.json
+#
+
+# Compare the 3D-4 WASM wrappers (turntable, 3D view state, DATA box, 3D axes with style and
+# ticks, emitted frames, layouts) with the native library in build/src. Needs `just build` and
+# `just wasm-scene-build`.
+wasm-view3d-check:
+    @python3 tools/check_wasm_view3d.py
 #
 
 shader-abi-check:

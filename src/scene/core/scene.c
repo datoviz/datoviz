@@ -657,10 +657,7 @@ DvzResult dvz_figure_resize(DvzFigure* figure, uint32_t width, uint32_t height)
         (void)_scene_panel_refresh_border(panel);
         if (panel->camera != NULL)
         {
-            float panel_width = 0.0f;
-            float panel_height = 0.0f;
-            _scene_panel_pixel_size(panel, &panel_width, &panel_height);
-            dvz_camera_resize(panel->camera, panel_width, panel_height);
+            _scene_panel_sync_camera_viewport(panel);
         }
     }
     _scene_notify_query_input_changed(figure);

@@ -407,6 +407,197 @@ int test_axes3d_view3d_state_includes_arcball(TstContext* suite, const TstCase* 
 
 
 
+/**
+ * Project one world point with the panel's drawn MVP into logical figure pixels (top-left).
+ */
+static void _axes3d_drawn_px(DvzPanel* panel, const vec3 world, float out[2])
+{
+    DvzMVP mvp = {0};
+    _scene_panel_apply_mvp(panel, &mvp);
+    mat4 vp = GLM_MAT4_IDENTITY_INIT;
+    mat4 mvp_mat = GLM_MAT4_IDENTITY_INIT;
+    glm_mat4_mul(mvp.proj, mvp.view, vp);
+    glm_mat4_mul(vp, mvp.model, mvp_mat);
+    vec4 clip = {0};
+    glm_mat4_mulv(mvp_mat, (vec4){world[0], world[1], world[2], 1.0f}, clip);
+    DvzRect plot = {0};
+    dvz_panel_plot_rect_px(panel, &plot);
+    // DATA visuals draw in the plot viewport (PANEL_LAYOUT plot viewport rule).
+    out[0] = plot.x + (clip[0] / clip[3] + 1.0f) * 0.5f * plot.width;
+    out[1] = plot.y + (1.0f - clip[1] / clip[3]) * 0.5f * plot.height;
+}
+
+
+
+/**
+ * Independent oracle: the camera's lookat and perspective with an explicit viewport aspect.
+ */
+static void _axes3d_oracle_px(
+    const DvzPanelView3DDesc* desc, const DvzRect* rect, float aspect, const vec3 world,
+    float out[2])
+{
+    mat4 view = GLM_MAT4_IDENTITY_INIT;
+    mat4 proj = GLM_MAT4_IDENTITY_INIT;
+    mat4 vp = GLM_MAT4_IDENTITY_INIT;
+    vec3 eye = {desc->view.eye[0], desc->view.eye[1], desc->view.eye[2]};
+    vec3 target = {desc->view.target[0], desc->view.target[1], desc->view.target[2]};
+    vec3 up = {desc->view.up[0], desc->view.up[1], desc->view.up[2]};
+    glm_lookat(eye, target, up, view);
+    glm_perspective(
+        desc->projection.fov_y, aspect, desc->projection.near_clip, desc->projection.far_clip,
+        proj);
+    glm_mat4_mul(proj, view, vp);
+    vec4 clip = {0};
+    glm_mat4_mulv(vp, (vec4){world[0], world[1], world[2], 1.0f}, clip);
+    out[0] = rect->x + (clip[0] / clip[3] + 1.0f) * 0.5f * rect->width;
+    out[1] = rect->y + (1.0f - clip[1] / clip[3]) * 0.5f * rect->height;
+}
+
+
+
+int test_axes3d_camera_aspect_follows_plot_rect(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+    ANN(figure);
+    // Offset, non-square panel.
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.08f, 0.06f, 0.62f, 0.84f});
+    ANN(panel);
+    DvzPanelView3DDesc desc = dvz_panel_view3d_desc();
+    desc.view.eye[0] = 2.2f;
+    desc.view.eye[1] = -2.4f;
+    desc.view.eye[2] = 2.1f;
+    desc.view.target[0] = 0.5f;
+    desc.view.target[1] = 0.5f;
+    desc.view.target[2] = 0.5f;
+    desc.view.up[2] = 1.0f;
+    desc.projection.type = DVZ_CAMERA_PERSPECTIVE;
+    desc.projection.fov_y = 0.6f;
+    desc.projection.near_clip = 0.05f;
+    desc.projection.far_clip = 20.0f;
+    AT(dvz_panel_set_view3d_desc(panel, &desc) == DVZ_OK);
+
+    const vec3 corners[4] = {{0, 0, 0}, {1, 0, 1}, {0, 1, 1}, {1, 1, 0}};
+    DvzRect panel_rect = {0};
+    DvzRect plot = {0};
+    _scene_panel_pixel_rect(
+        panel, &panel_rect.x, &panel_rect.y, &panel_rect.width, &panel_rect.height);
+    float got[2] = {0};
+    float want[2] = {0};
+
+    // Untitled: the plot rectangle is the panel, as before.
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    AC(plot.height, panel_rect.height, 1e-4f);
+    for (uint32_t i = 0; i < 4; i++)
+    {
+        _axes3d_drawn_px(panel, corners[i], got);
+        _axes3d_oracle_px(&desc, &plot, plot.width / plot.height, corners[i], want);
+        AC(got[0], want[0], 1e-3f);
+        AC(got[1], want[1], 1e-3f);
+    }
+
+    // A title shrinks the plot rectangle from the top; the camera aspect follows it.
+    DvzPanelTitleDesc tdesc = dvz_panel_title_desc();
+    tdesc.text = "View3D title";
+    DvzPanelTitle* title = dvz_panel_title(panel, &tdesc);
+    ANN(title);
+    float heights[3] = {0};
+    const char* texts[3] = {"View3D title", "two\nlines", "three\nstacked\nlines"};
+    for (uint32_t step = 0; step < 3; step++)
+    {
+        AT(dvz_panel_title_set_text(title, texts[step]) == DVZ_OK);
+        AT(dvz_panel_plot_rect_px(panel, &plot));
+        heights[step] = plot.height;
+        AT(plot.height < panel_rect.height - 1.0f);
+        AC(plot.y + plot.height, panel_rect.y + panel_rect.height, 1e-3f);
+        AC(plot.width, panel_rect.width, 1e-4f);
+        float max_old = 0.0f;
+        for (uint32_t i = 0; i < 4; i++)
+        {
+            _axes3d_drawn_px(panel, corners[i], got);
+            _axes3d_oracle_px(&desc, &plot, plot.width / plot.height, corners[i], want);
+            AC(got[0], want[0], 1e-3f);
+            AC(got[1], want[1], 1e-3f);
+            // Negative control: the old whole-panel aspect misses the oracle.
+            float old[2] = {0};
+            _axes3d_oracle_px(&desc, &plot, panel_rect.width / panel_rect.height, corners[i], old);
+            max_old = fmaxf(max_old, hypotf(old[0] - want[0], old[1] - want[1]));
+        }
+        AT(max_old > 1.0f);
+
+        // The reported 3D state uses the matrices the panel draws with.
+        DvzPanelView3DState state = {0};
+        AT(dvz_panel_view3d_state(panel, &state));
+        DvzMVP drawn = {0};
+        _scene_panel_apply_mvp(panel, &drawn);
+        for (uint32_t c = 0; c < 4; c++)
+            for (uint32_t r = 0; r < 4; r++)
+                AC(state.projection_matrix[c][r], drawn.proj[c][r], 1e-6f);
+        AC(drawn.proj[1][1] / drawn.proj[0][0], plot.width / plot.height, 1e-5f);
+    }
+    // Taller title bands give shorter plots.
+    AT(heights[1] < heights[0] - 1.0f);
+    AT(heights[2] < heights[1] - 1.0f);
+
+    // A figure resize keeps the camera on the new plot rectangle.
+    AT(dvz_figure_resize(figure, 900, 420) == DVZ_OK);
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    _axes3d_drawn_px(panel, corners[1], got);
+    _axes3d_oracle_px(&desc, &plot, plot.width / plot.height, corners[1], want);
+    AC(got[0], want[0], 1e-3f);
+    AC(got[1], want[1], 1e-3f);
+
+    // Removing the title restores the whole-panel plot and aspect.
+    dvz_panel_title_destroy(title);
+    _scene_panel_pixel_rect(
+        panel, &panel_rect.x, &panel_rect.y, &panel_rect.width, &panel_rect.height);
+    AT(dvz_panel_plot_rect_px(panel, &plot));
+    AC(plot.height, panel_rect.height, 1e-4f);
+    DvzMVP drawn = {0};
+    _scene_panel_apply_mvp(panel, &drawn);
+    AC(drawn.proj[1][1] / drawn.proj[0][0], panel_rect.width / panel_rect.height, 1e-5f);
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+int test_axes3d_ortho_bounds_ignore_title_aspect(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+
+    // Explicit orthographic bounds own the projection: a title moves the viewport, not the box.
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzPanel* panel = _axes3d_test_panel(scene, true);
+    ANN(panel);
+    DvzCamera* camera = dvz_panel_camera(panel);
+    ANN(camera);
+    AT(dvz_camera_set_orthographic_bounds(camera, -1.6f, 1.6f, -1.1f, 1.1f, 0.05f, 50.0f) ==
+       DVZ_OK);
+    DvzMVP before = {0};
+    _scene_panel_apply_mvp(panel, &before);
+    DvzPanelTitleDesc tdesc = dvz_panel_title_desc();
+    tdesc.text = "ortho";
+    DvzPanelTitle* title = dvz_panel_title(panel, &tdesc);
+    ANN(title);
+    DvzMVP after = {0};
+    _scene_panel_apply_mvp(panel, &after);
+    for (uint32_t c = 0; c < 4; c++)
+        for (uint32_t r = 0; r < 4; r++)
+            AC(after.proj[c][r], before.proj[c][r], 1e-7f);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
 /*************************************************************************************************/
 /*  Suite                                                                                        */
 /*************************************************************************************************/
@@ -423,5 +614,7 @@ int test_scene_axes3d(TstSuite* suite)
     TST_CASE(test_axes3d_data_box_matches_w3_transform);
     TST_CASE(test_axes3d_data_box_drives_attachment_mvp);
     TST_CASE(test_axes3d_view3d_state_includes_arcball);
+    TST_CASE(test_axes3d_camera_aspect_follows_plot_rect);
+    TST_CASE(test_axes3d_ortho_bounds_ignore_title_aspect);
     return 0;
 }

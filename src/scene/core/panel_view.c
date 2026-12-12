@@ -416,6 +416,8 @@ bool dvz_panel_view3d_state(DvzPanel* panel, DvzPanelView3DState* out)
     memcpy(state.projection_matrix, identity, sizeof(state.projection_matrix));
     if (panel->camera != NULL)
     {
+        // The reported projection uses the plot-rectangle aspect it draws with.
+        _scene_panel_sync_camera_viewport(panel);
         dvz_camera_get_view(panel->camera, &state.view);
         dvz_camera_get_projection(panel->camera, &state.projection);
         if (dvz_camera_get_orthographic_bounds(

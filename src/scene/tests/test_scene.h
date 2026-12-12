@@ -130,6 +130,8 @@ int test_axes3d_data_box_matches_w3_transform(TstContext* suite, const TstCase* 
 int test_axes3d_data_box_drives_attachment_mvp(TstContext* suite, const TstCase* item);
 
 int test_axes3d_view3d_state_includes_arcball(TstContext* suite, const TstCase* item);
+int test_axes3d_camera_aspect_follows_plot_rect(TstContext* suite, const TstCase* item);
+int test_axes3d_ortho_bounds_ignore_title_aspect(TstContext* suite, const TstCase* item);
 
 int test_fly_create_default(TstContext* suite, const TstCase* item);
 

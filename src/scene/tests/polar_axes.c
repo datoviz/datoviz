@@ -2348,6 +2348,133 @@ static int test_polar_nav_log_zoom(TstContext* suite, const TstCase* item)
 
 
 /*************************************************************************************************/
+/*  P2: outer clearance of the guide reserve                                                     */
+/*************************************************************************************************/
+
+typedef enum
+{
+    PA_EDGE_FULL,   /* compass full circle with labels */
+    PA_EDGE_SECTOR, /* 30..120 degree sector with labels */
+    PA_EDGE_SPINE,  /* full circle, spine only */
+    PA_EDGE_NONE,   /* full circle, no spine, no ticks, no labels */
+} PaEdgeCase;
+
+
+/* One 480 x 480 edge panel with its polar axes in one of the edge cases. */
+static DvzPolarAxes* _pa_edge_scene(DvzScene* scene, PaEdgeCase kind, DvzFigure** figure)
+{
+    *figure = dvz_figure(scene, 480, 480, 0);
+    DvzPanel* panel = dvz_panel_full(*figure);
+    if (kind == PA_EDGE_SECTOR)
+    {
+        if (_pa_view(panel, 30.0 * PA_PI / 180.0, 120.0 * PA_PI / 180.0, 0.0, 10.0) != 0)
+            return NULL;
+    }
+    else if (_pa_view(panel, 0.0, 2 * PA_PI, 1.0, 10.0) != 0)
+        return NULL;
+    DvzCoordTransformDesc polar =
+        kind == PA_EDGE_SECTOR ? _pa_polar(0.0, 1.0, 0.0) : _pa_polar(PA_PI / 2, -1.0, 0.0);
+    if (dvz_panel_set_coord_transform(panel, &polar) != DVZ_OK)
+        return NULL;
+    DvzPolarAxes* axes = dvz_panel_polar_axes(panel);
+    if (axes == NULL || kind == PA_EDGE_FULL || kind == PA_EDGE_SECTOR)
+        return axes;
+    for (uint32_t d = 0; d < 2; d++)
+    {
+        DvzAxisStyle st = axes->style[d];
+        st.show_tick_labels = false;
+        st.show_major_ticks = false;
+        st.show_minor_ticks = false;
+        if (kind == PA_EDGE_NONE)
+            st.show_spine = false;
+        if (dvz_polar_axes_set_style(axes, d == 0 ? DVZ_DIM_X : DVZ_DIM_Y, &st) != DVZ_OK)
+            return NULL;
+    }
+    return axes;
+}
+
+
+/*
+ * The reserve keeps the guide ink DVZ_POLAR_OUTER_CLEARANCE_PX inside the panel: the measured
+ * label boxes and the spine stroke, on every side they overflow the plot box. A spine-only guide
+ * reserves the stroke half width plus the clearance; a guide drawing nothing beyond the plot box
+ * reserves nothing.
+ */
+static int test_polar_guides_outer_clearance(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const double tol = (double)DVZ_POLAR_RESERVE_TOL_PX + 1e-6;
+    const double clear = (double)DVZ_POLAR_OUTER_CLEARANCE_PX;
+    const char* names[] = {"full", "sector", "spine", "none"};
+    for (uint32_t k = 0; k < 4; k++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = NULL;
+        DvzPolarAxes* axes = _pa_edge_scene(scene, (PaEdgeCase)k, &figure);
+        AT(axes != NULL);
+        AT(_pa_settle(figure, axes) == 0);
+        float x = 0, y = 0, w = 0, h = 0;
+        _scene_panel_pixel_rect(axes->panel, &x, &y, &w, &h);
+        DvzPolarFrame f = {0};
+        AT(_panel_polar_frame(axes->panel, &f));
+        const DvzPanelReserve* r = &axes->reserve;
+        log_info(
+            "polar outer clearance %s: reserve l %.2f t %.2f r %.2f b %.2f, plot %.1f %.1f %.1f "
+            "%.1f",
+            names[k], r->left_px, r->top_px, r->right_px, r->bottom_px, f.plot.x, f.plot.y,
+            f.plot.width, f.plot.height);
+
+        // Every drawn label box keeps the clearance from the panel edge.
+        uint32_t labels = 0;
+        for (uint32_t d = 0; d < 2; d++)
+            for (uint32_t i = 0; i < axes->ticks[d].count; i++)
+            {
+                const double* c = axes->label_center[d][i];
+                const double* s = axes->label_size[d][i];
+                if (!(s[0] > 0.0 && s[1] > 0.0))
+                    continue;
+                labels++;
+                AT(c[0] - 0.5 * s[0] >= x + clear - tol);
+                AT(c[1] - 0.5 * s[1] >= y + clear - tol);
+                AT(c[0] + 0.5 * s[0] <= x + w - clear + tol);
+                AT(c[1] + 0.5 * s[1] <= y + h - clear + tol);
+            }
+        AT((labels > 0) == (k == PA_EDGE_FULL || k == PA_EDGE_SECTOR));
+
+        // The spine stroke too: the plot box is inset by its half width plus the clearance.
+        const DvzAxisStyle* st = &axes->style[0];
+        const double half = st->show_spine ? 0.5 * (double)st->spine_width : 0.0;
+        if (st->show_spine)
+        {
+            AT(f.plot.x >= x + half + clear - tol);
+            AT(f.plot.y >= y + half + clear - tol);
+            AT(f.plot.x + f.plot.width <= x + w - half - clear + tol);
+            AT(f.plot.y + f.plot.height <= y + h - half - clear + tol);
+        }
+        if (k == PA_EDGE_SPINE)
+        {
+            // Spine only: exactly the stroke half width plus the clearance on every side.
+            const float want = (float)(half + clear);
+            AT(fabsf(r->left_px - want) <= DVZ_POLAR_RESERVE_TOL_PX);
+            AT(fabsf(r->top_px - want) <= DVZ_POLAR_RESERVE_TOL_PX);
+            AT(fabsf(r->right_px - want) <= DVZ_POLAR_RESERVE_TOL_PX);
+            AT(fabsf(r->bottom_px - want) <= DVZ_POLAR_RESERVE_TOL_PX);
+        }
+        if (k == PA_EDGE_NONE)
+        {
+            // Nothing beyond the plot box: no band, no clearance.
+            AT(r->left_px == 0.0f && r->top_px == 0.0f);
+            AT(r->right_px == 0.0f && r->bottom_px == 0.0f);
+        }
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/*************************************************************************************************/
 /*  GPU: polar clip per family, queries, DPR, no stale clip                                      */
 /*************************************************************************************************/
 
@@ -3973,6 +4100,66 @@ static int test_polar_gpu_gesture_dpr2(TstContext* suite, const TstCase* item)
     return 0;
 }
 
+/*
+ * The canvas border stays free of guide ink on an edge panel (the P6 qualification check: no
+ * pixel of the outermost row or column darker than 200 on any channel over white): full circle
+ * and sector with their labels, and a spine-only guide.
+ */
+static int test_polar_gpu_border_clear(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    const char* names[] = {"polar_border_full", "polar_border_sector", "polar_border_spine"};
+    uint32_t border_ink = 0;
+    for (uint32_t k = 0; k < 3; k++)
+    {
+        PgGpu g = {0};
+        g.scene = dvz_scene();
+        DvzPolarAxes* axes = _pa_edge_scene(g.scene, (PaEdgeCase)k, &g.figure);
+        AT(axes != NULL);
+        g.panel = axes->panel;
+        // Dark guide ink, as the P6 scene draws it (the default guide gray is lighter than 200).
+        for (uint32_t d = 0; d < 2; d++)
+        {
+            DvzAxisStyle st = axes->style[d];
+            const uint8_t black[4] = {0, 0, 0, 255};
+            memcpy(st.spine_color, black, sizeof(black));
+            memcpy(st.major_tick_color, black, sizeof(black));
+            AT(dvz_polar_axes_set_style(axes, d == 0 ? DVZ_DIM_X : DVZ_DIM_Y, &st) == DVZ_OK);
+        }
+        AT(dvz_panel_set_background_color(g.panel, dvz_color_rgba(255, 255, 255, 255)) == DVZ_OK);
+        g.app = dvz_app(g.scene);
+        if (g.app == NULL)
+        {
+            _pg_free(&g);
+            tst_skip(suite, "GPU app creation failed");
+            return 0;
+        }
+        g.view = dvz_view_offscreen(g.app, g.figure, 480, 480);
+        AT(g.view != NULL);
+        AT(_pg_frame(&g, names[k]) == 0);
+        uint32_t ink = 0, dark = 0;
+        for (uint32_t y = 0; y < g.fh; y++)
+            for (uint32_t x = 0; x < g.fw; x++)
+            {
+                const uint8_t* p = &g.rgba[4 * ((size_t)y * g.fw + x)];
+                const uint8_t lo =
+                    p[0] < p[1] ? (p[0] < p[2] ? p[0] : p[2]) : (p[1] < p[2] ? p[1] : p[2]);
+                const bool edge = x == 0 || y == 0 || x + 1 == g.fw || y + 1 == g.fh;
+                ink += edge && lo < 200;
+                dark += lo < 200;
+            }
+        log_info("%s: %u border ink pixels, %u ink pixels", names[k], ink, dark);
+        AT(dark > 100); // the guide is drawn
+        border_ink += ink;
+        _pg_free(&g);
+    }
+    // Checked after all three cases, so a failure reports each of them.
+    AT(border_ink == 0);
+    return 0;
+}
+
+
+
 #endif
 
 
@@ -4157,6 +4344,7 @@ int test_scene_polar_axes(TstSuite* suite)
     TST_CASE(test_polar_guides_sector);
     TST_CASE(test_polar_guides_log);
     TST_CASE(test_polar_guides_lifecycle);
+    TST_CASE(test_polar_guides_outer_clearance);
     TST_CASE(test_polar_lit_fill_emits);
     TST_CASE(test_polar_unsupported_fragments);
     TST_CASE(test_polar_scene_occlusion_emits);
@@ -4173,17 +4361,18 @@ int test_scene_polar_axes(TstSuite* suite)
     TST_CASE(test_polar_nav_log_zoom);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
     const char* gpu_names[] = {
-        "test_polar_gpu_clip_families", "test_polar_gpu_query_lifecycle",
-        "test_polar_gpu_image_sampling", "test_polar_gpu_fill_wedges",
-        "test_polar_gpu_dashed_rings", "test_polar_gpu_gesture_frames",
+        "test_polar_gpu_clip_families",       "test_polar_gpu_query_lifecycle",
+        "test_polar_gpu_image_sampling",      "test_polar_gpu_fill_wedges",
+        "test_polar_gpu_dashed_rings",        "test_polar_gpu_gesture_frames",
         "test_polar_gpu_budget_beside_drawn", "test_polar_gpu_gesture_dpr2",
-        "test_polar_gpu_scene_occlusion", "test_polar_gpu_aniso_zoom"};
-    TstFunction gpu_fns[] = {
-        test_polar_gpu_clip_families, test_polar_gpu_query_lifecycle,
-        test_polar_gpu_image_sampling, test_polar_gpu_fill_wedges,
-        test_polar_gpu_dashed_rings, test_polar_gpu_gesture_frames,
-        test_polar_gpu_budget_beside_drawn, test_polar_gpu_gesture_dpr2,
-        test_polar_gpu_scene_occlusion, test_polar_gpu_aniso_zoom};
+        "test_polar_gpu_scene_occlusion",     "test_polar_gpu_aniso_zoom",
+        "test_polar_gpu_border_clear"};
+    TstFunction gpu_fns[] = {test_polar_gpu_clip_families,       test_polar_gpu_query_lifecycle,
+                             test_polar_gpu_image_sampling,      test_polar_gpu_fill_wedges,
+                             test_polar_gpu_dashed_rings,        test_polar_gpu_gesture_frames,
+                             test_polar_gpu_budget_beside_drawn, test_polar_gpu_gesture_dpr2,
+                             test_polar_gpu_scene_occlusion,     test_polar_gpu_aniso_zoom,
+                             test_polar_gpu_border_clear};
     for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(gpu_fns); i++)
     {
         TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);

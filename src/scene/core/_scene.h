@@ -900,6 +900,7 @@ struct DvzAnimation
 
 
 /*************************************************************************************************/
+void _scene_panel_sync_camera_viewport(const DvzPanel* panel);
 void _scene_panel_apply_mvp(const DvzPanel* panel, DvzMVP* out);
 bool _scene_panel_data_model(const DvzPanel* panel, mat4 out);
 bool _scene_panel_has_active_data_box3d(const DvzPanel* panel);

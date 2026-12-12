@@ -792,10 +792,7 @@ static bool _orientation_gizmo_refresh_layout(DvzOrientationGizmo* gizmo)
 
     if (gizmo->panel->camera != NULL)
     {
-        float width = 0.0f;
-        float height = 0.0f;
-        _scene_panel_pixel_size(gizmo->panel, &width, &height);
-        dvz_camera_resize(gizmo->panel->camera, width, height);
+        _scene_panel_sync_camera_viewport(gizmo->panel);
     }
     return true;
 }

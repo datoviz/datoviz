@@ -11,9 +11,11 @@ add_executable(datoviz_wasm_scene
     scene_api_calls.c
     scene_api_common.c
     scene_api_input.c
+    scene_api_layout.c
     scene_api_packets.c
     scene_api_query.c
     scene_api_scenario.c
+    scene_api_view3d.c
     scene_api_wrappers.c
     ${PROJECT_SOURCE_DIR}/examples/c/runner/scenario_helpers.c
     ${PROJECT_SOURCE_DIR}/examples/c/example_common.c
@@ -160,6 +162,10 @@ target_link_options(datoviz_wasm_scene PRIVATE
 
 target_link_options(datoviz_wasm_scene PRIVATE
     "SHELL:-sEXPORTED_FUNCTIONS+=['_dvz_wasm_api_scenario_profile_version']")
+
+# Stage 3D-4 wrappers (turntable, 3D view state, DATA box, 3D axes) and the layout diagnostic.
+target_link_options(datoviz_wasm_scene PRIVATE
+    "SHELL:-sEXPORTED_FUNCTIONS+=['_dvz_wasm_api_turntable','_dvz_wasm_api_panel_view3d_state','_dvz_wasm_api_panel_set_data_box3d','_dvz_wasm_api_panel_clear_data_box3d','_dvz_wasm_api_panel_data_box3d','_dvz_wasm_api_panel_axes3d','_dvz_wasm_api_axes3d_set_visible','_dvz_wasm_api_axes3d_set_parts','_dvz_wasm_api_axes3d_set_label','_dvz_wasm_api_axes3d_selection','_dvz_wasm_api_axes3d_style','_dvz_wasm_api_axes3d_set_style','_dvz_wasm_api_axes3d_reset_style','_dvz_wasm_api_axes3d_set_tick_policy','_dvz_wasm_api_axes3d_reset_tick_policy','_dvz_wasm_api_axes3d_set_ticks','_dvz_wasm_api_axes3d_clear_ticks','_dvz_wasm_api_layout_probe','_dvz_wasm_api_layout_probe_name']")
 
 # Record resolved resources and make preloaded bytes actual linker dependencies.
 # Paths stay in the ignored build tree; public provenance contains hashes only.
