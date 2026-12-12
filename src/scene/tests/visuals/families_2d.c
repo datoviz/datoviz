@@ -2124,6 +2124,10 @@ int test_scene_marker_api_and_emit_glsl(TstContext* suite, const TstCase* item)
     AT(visual != NULL);
     AT(visual->type == DVZ_VISUAL_TYPE_MARKER);
     AT(DVZ_MARKER_SHAPE_ROUNDED_RECT == 20);
+    AT(DVZ_MARKER_SHAPE_THIN_DIAMOND == 21);
+    AT(dvz_symbol_builtin_supported(DVZ_SYMBOL_DISC));
+    AT(dvz_symbol_builtin_supported(DVZ_SYMBOL_THIN_DIAMOND));
+    AT(!dvz_symbol_builtin_supported((DvzSymbolBuiltin)DVZ_SYMBOL_ID_INVALID));
     AT((uint32_t)DVZ_SYMBOL_ROUNDED_RECT == (uint32_t)DVZ_MARKER_SHAPE_ROUNDED_RECT);
 
     DvzSymbolSet* symbol_set = dvz_symbol_set(scene, 0);
@@ -2149,6 +2153,8 @@ int test_scene_marker_api_and_emit_glsl(TstContext* suite, const TstCase* item)
     const DvzSymbolId sdf_symbol = dvz_symbol_sdf(symbol_set, "sdf", sdf, 2, 2, &symbol_desc);
     const DvzSymbolId msdf_symbol = dvz_symbol_msdf(symbol_set, "msdf", msdf, 2, 2, &symbol_desc);
     AT(bitmap_symbol != DVZ_SYMBOL_ID_INVALID);
+    AT(bitmap_symbol > (DvzSymbolId)DVZ_SYMBOL_THIN_DIAMOND);
+    AT(dvz_symbol_builtin(symbol_set, DVZ_SYMBOL_THIN_DIAMOND) == 21u);
     AT(sdf_symbol == bitmap_symbol + 1);
     AT(msdf_symbol == sdf_symbol + 1);
     AT(symbol_set->source_count == 3);
@@ -2187,7 +2193,7 @@ int test_scene_marker_api_and_emit_glsl(TstContext* suite, const TstCase* item)
         dvz_symbol_builtin(symbol_set, DVZ_SYMBOL_DIAMOND),
         dvz_symbol_builtin(symbol_set, DVZ_SYMBOL_ARROW),
         dvz_symbol_builtin(symbol_set, DVZ_SYMBOL_HEART),
-        dvz_symbol_builtin(symbol_set, DVZ_SYMBOL_ROUNDED_RECT),
+        dvz_symbol_builtin(symbol_set, DVZ_SYMBOL_THIN_DIAMOND),
     };
     for (uint32_t i = 0; i < 5; i++)
         AT(symbols[i] != DVZ_SYMBOL_ID_INVALID);
@@ -2202,6 +2208,8 @@ int test_scene_marker_api_and_emit_glsl(TstContext* suite, const TstCase* item)
     const uint32_t* stored_symbols = (const uint32_t*)visual->attrs[shape_idx].data;
     ANN(stored_symbols);
     AT(stored_symbols[2] == DVZ_SYMBOL_ARROW);
+    AT(stored_symbols[4] == DVZ_MARKER_SHAPE_THIN_DIAMOND);
+    AT(dvz_symbol_builtin(symbol_set, DVZ_SYMBOL_ROUNDED_RECT) == 20u);
     uint32_t unavailable_symbols[5] = {
         DVZ_SYMBOL_RING,
         DVZ_SYMBOL_RING,

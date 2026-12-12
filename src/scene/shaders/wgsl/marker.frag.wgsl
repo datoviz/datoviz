@@ -150,6 +150,9 @@ fn marker_distance(p: vec2f, shape: u32) -> f32 {
     if (shape == 19u) {
         return sd_box(p, vec2f(0.28, 1.0));
     }
+    if (shape == 21u) {
+        return (abs(p.x) + 0.6 * abs(p.y) - 0.6) / sqrt(1.36);
+    }
     if (shape == 20u) {
         return sd_round_box(p, vec2f(0.96, 0.68), 0.18);
     }

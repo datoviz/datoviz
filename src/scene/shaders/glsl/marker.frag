@@ -165,6 +165,8 @@ float markerDistance(vec2 p, uint shape)
     }
     if (shape == 19u)
         return sdBox(p, vec2(0.28, 1.0));
+    if (shape == 21u)
+        return (abs(p.x) + 0.6 * abs(p.y) - 0.6) / sqrt(1.36);
     if (shape == 20u)
         return sdRoundBox(p, vec2(0.96, 0.68), 0.18);
     return length(p) - 1.0;

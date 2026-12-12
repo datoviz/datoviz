@@ -16,7 +16,7 @@ boundary:
 
 | Capability | v0.4 target status | Notes |
 |---|---|---|
-| Built-in code-SDF symbols | supported | Includes the v0.3 shape vocabulary plus `target`. |
+| Built-in code-SDF symbols | supported | Includes the v0.3 shape vocabulary, `target` and `thin_diamond`. |
 | `shape` marker attribute | supported | Compatibility spelling for built-in symbol ids. |
 | `DvzSymbolSet` and `symbol` attribute | supported for built-ins and homogeneous texture-backed markers | Mixed built-in/texture-backed and mixed-encoding arrays are rejected for now. |
 | Bitmap symbols | supported for homogeneous bitmap marker visuals | RGBA8 payload is copied into scene-owned symbol atlas pages and lowered to an atlas texture plus per-item UV rectangles. |
@@ -26,6 +26,13 @@ boundary:
 | `mtsdf` | advanced/unstable or deferred | Preserve only if the implementation cost is small after MSDF lands. |
 | Exact symbol-mask picking | supported for code-SDF, target for texture-backed sources | Texture-backed markers render through alpha/distance coverage, but exact query semantics still need explicit coverage. |
 
+
+The centered thin diamond (built-in 21) has vertical diagonal equal to the marker diameter and
+horizontal diagonal equal to 0.6 times that diameter, before rotation. Existing built-in codes
+are unchanged. Texture-backed IDs are local to the symbol set and allocated after its built-ins.
+Use the ID returned by registration for each custom symbol. Clients can query
+`dvz_symbol_builtin_supported()` before allocating a symbol set or visual. A client using
+newer bindings with an older runtime must check that the query is available first.
 
 ## Purpose
 
@@ -162,7 +169,7 @@ The built-in vocabulary should restore useful v0.3 marker shapes and add probe-o
 
 | Symbol | Purpose |
 |---|---|
-| `disc`, `ring`, `square`, `diamond`, `triangle`, `cross` | Core scatter/categorical marks. |
+| `disc`, `ring`, `square`, `diamond`, `thin_diamond`, `triangle`, `cross` | Core scatter/categorical marks. |
 | `target` or `crosshair` | Cursor probes, measurement reticles, linked-panel inspectors. |
 | `arrow` | Vector heads, direction fields, flow indicators. |
 | `ellipse`, `hbar`, `vbar` | Statistical and anisotropic marks. |
@@ -194,7 +201,7 @@ The marker visual should evolve in stages:
 v0.3 marker exposed these capabilities directly on the marker visual:
 
 1. render modes: `code`, `bitmap`, `sdf`, `msdf`, `mtsdf`;
-2. built-in code shapes: `disc`, `asterisk`, `chevron`, `clover`, `club`, `cross`, `diamond`,
+2. built-in code shapes: `disc`, `asterisk`, `chevron`, `clover`, `club`, `cross`, `diamond`, `thin_diamond`,
    `arrow`, `ellipse`, `hbar`, `heart`, `infinity`, `pin`, `ring`, `spade`, `square`, `tag`,
    `triangle`, `vbar`, and `rounded_rect`;
 3. texture binding and `tex_scale` for bitmap/SDF/MSDF markers;

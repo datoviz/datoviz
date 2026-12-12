@@ -3771,6 +3771,15 @@ DVZ_EXPORT DvzSymbolSet* dvz_symbol_set(DvzScene* scene, uint32_t flags);
 
 
 /**
+ * Check whether this library supports a built-in marker symbol without allocating a symbol set.
+ *
+ * @param builtin the built-in symbol
+ * @return true if the code-SDF marker path supports the symbol
+ */
+DVZ_EXPORT bool dvz_symbol_builtin_supported(DvzSymbolBuiltin builtin);
+
+
+/**
  * Register or return a built-in symbol id in one symbol set.
  *
  * Built-in symbol ids are stable within the set and currently match the corresponding

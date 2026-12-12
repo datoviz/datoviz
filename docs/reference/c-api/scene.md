@@ -1348,7 +1348,7 @@ _Declared in `include/datoviz/scene/annotation.h`:173._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:1042._
+    _Declared in `include/datoviz/scene/enums.h`:1044._
 
 ## Arcball { #arcball }
 
@@ -1399,7 +1399,7 @@ _Declared in `include/datoviz/scene/arcball.h`:37._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:836._
+    _Declared in `include/datoviz/scene/enums.h`:838._
 
 <a id="type-dvzaxes3dselection"></a>
 
@@ -2253,7 +2253,7 @@ _Declared in `include/datoviz/scene.h`:2553._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:939._
+    _Declared in `include/datoviz/scene/enums.h`:941._
 
 <a id="type-dvzaxisconvertstep"></a>
 
@@ -2298,7 +2298,7 @@ _Declared in `include/datoviz/scene.h`:2553._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:864._
+    _Declared in `include/datoviz/scene/enums.h`:866._
 
 <a id="type-dvzaxisminorstatus"></a>
 
@@ -2311,7 +2311,7 @@ _Declared in `include/datoviz/scene.h`:2553._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:878._
+    _Declared in `include/datoviz/scene/enums.h`:880._
 
 <a id="type-dvzaxisminortickstate"></a>
 
@@ -2341,7 +2341,7 @@ _Declared in `include/datoviz/scene.h`:2553._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:954._
+    _Declared in `include/datoviz/scene/enums.h`:956._
 
 <a id="type-dvzaxisscaledesc"></a>
 
@@ -2373,7 +2373,7 @@ _Declared in `include/datoviz/scene.h`:2553._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:892._
+    _Declared in `include/datoviz/scene/enums.h`:894._
 
 <a id="type-dvzaxisscalenonpositive"></a>
 
@@ -2386,7 +2386,7 @@ _Declared in `include/datoviz/scene.h`:2553._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:905._
+    _Declared in `include/datoviz/scene/enums.h`:907._
 
 <a id="type-dvzaxisside"></a>
 
@@ -2402,7 +2402,7 @@ _Declared in `include/datoviz/scene.h`:2553._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:916._
+    _Declared in `include/datoviz/scene/enums.h`:918._
 
 <a id="type-dvzaxisstyle"></a>
 
@@ -2470,7 +2470,7 @@ _Declared in `include/datoviz/scene.h`:2553._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:827._
+    _Declared in `include/datoviz/scene/enums.h`:829._
 
 <a id="type-dvzaxisticklabelanchor"></a>
 
@@ -2484,7 +2484,7 @@ _Declared in `include/datoviz/scene.h`:2553._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:811._
+    _Declared in `include/datoviz/scene/enums.h`:813._
 
 <a id="type-dvzaxistickpolicy"></a>
 
@@ -2990,7 +2990,7 @@ _Declared in `include/datoviz/scene/scale.h`:501._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:757._
+    _Declared in `include/datoviz/scene/enums.h`:759._
 
 <a id="type-dvzcolorbarplacementmode"></a>
 
@@ -3003,7 +3003,7 @@ _Declared in `include/datoviz/scene/scale.h`:501._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:764._
+    _Declared in `include/datoviz/scene/enums.h`:766._
 
 <a id="type-dvzcolorbarticks"></a>
 
@@ -3242,7 +3242,7 @@ _Declared in `include/datoviz/scene/scale.h`:467._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:743._
+    _Declared in `include/datoviz/scene/enums.h`:745._
 
 <a id="type-dvzcolormap"></a>
 
@@ -3282,7 +3282,7 @@ _Declared in `include/datoviz/scene/scale.h`:467._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:735._
+    _Declared in `include/datoviz/scene/enums.h`:737._
 
 <a id="type-dvzcolormapstop"></a>
 
@@ -4893,7 +4893,7 @@ _Declared in `include/datoviz/scene.h`:424._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:929._
+    _Declared in `include/datoviz/scene/enums.h`:931._
 
 <a id="type-dvzguidelayout"></a>
 
@@ -5229,7 +5229,7 @@ _Declared in `include/datoviz/scene/plot.h`:115._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:787._
+    _Declared in `include/datoviz/scene/enums.h`:789._
 
 ## Hover { #hover }
 
@@ -5840,7 +5840,7 @@ _Declared in `include/datoviz/scene/interaction.h`:211._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:697._
+    _Declared in `include/datoviz/scene/enums.h`:699._
 
 <a id="type-dvzitemstatevisualflag"></a>
 
@@ -5855,7 +5855,7 @@ _Declared in `include/datoviz/scene/interaction.h`:211._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:709._
+    _Declared in `include/datoviz/scene/enums.h`:711._
 
 <a id="type-dvzitemstatevisualstyle"></a>
 
@@ -6173,7 +6173,7 @@ _Declared in `include/datoviz/scene/scale.h`:721._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:771._
+    _Declared in `include/datoviz/scene/enums.h`:773._
 
 ## Lighting { #lighting }
 
@@ -7867,7 +7867,7 @@ DvzResult dvz_panel_path_line_status(
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the path visual attached once to `panel` |
 | `out` | [`DvzPathLineStatus`](visuals.md#type-dvzpathlinestatus) * | output status, fully written on success |
 
-_Declared in `include/datoviz/scene.h`:4957._
+_Declared in `include/datoviz/scene.h`:4966._
 
 #### `dvz_panel_plot_background_color()` { #dvz_panel_plot_background_color .dvz-api-function }
 
@@ -9271,7 +9271,7 @@ _Declared in `include/datoviz/scene.h`:2519._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:1053._
+    _Declared in `include/datoviz/scene/enums.h`:1055._
 
 <a id="type-dvzpanelview2daspect"></a>
 
@@ -9595,7 +9595,7 @@ _Declared in `include/datoviz/scene.h`:1190._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:779._
+    _Declared in `include/datoviz/scene/enums.h`:781._
 
 ## Plot { #plot }
 
@@ -9662,7 +9662,7 @@ _Declared in `include/datoviz/scene.h`:1190._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:846._
+    _Declared in `include/datoviz/scene/enums.h`:848._
 
 ## Polar Axes { #polar-axes }
 
@@ -9872,7 +9872,7 @@ _Declared in `include/datoviz/scene/interaction.h`:442._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:1079._
+    _Declared in `include/datoviz/scene/enums.h`:1081._
 
 <a id="type-dvzqueryhitpolicy"></a>
 
@@ -9886,7 +9886,7 @@ _Declared in `include/datoviz/scene/interaction.h`:442._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:636._
+    _Declared in `include/datoviz/scene/enums.h`:638._
 
 <a id="type-dvzqueryprofile"></a>
 
@@ -9901,7 +9901,7 @@ _Declared in `include/datoviz/scene/interaction.h`:442._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:644._
+    _Declared in `include/datoviz/scene/enums.h`:646._
 
 <a id="type-dvzqueryrequest"></a>
 
@@ -10003,7 +10003,7 @@ _Declared in `include/datoviz/scene/interaction.h`:442._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:653._
+    _Declared in `include/datoviz/scene/enums.h`:655._
 
 <a id="type-dvzqueryvaluekind"></a>
 
@@ -10022,7 +10022,7 @@ _Declared in `include/datoviz/scene/interaction.h`:442._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:674._
+    _Declared in `include/datoviz/scene/enums.h`:676._
 
 ## Rect { #rect }
 
@@ -11042,7 +11042,7 @@ _Declared in `include/datoviz/scene/scale.h`:275._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:727._
+    _Declared in `include/datoviz/scene/enums.h`:729._
 
 ## Scale Bar { #scale-bar }
 
@@ -11271,7 +11271,7 @@ _Declared in `include/datoviz/scene/annotation.h`:228._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:1063._
+    _Declared in `include/datoviz/scene/enums.h`:1065._
 
 <a id="type-dvzscalebarreferencemode"></a>
 
@@ -11285,7 +11285,7 @@ _Declared in `include/datoviz/scene/annotation.h`:228._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:1070._
+    _Declared in `include/datoviz/scene/enums.h`:1072._
 
 ## Scene { #scene }
 
@@ -11985,7 +11985,7 @@ _Declared in `include/datoviz/scene/animation.h`:312._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:964._
+    _Declared in `include/datoviz/scene/enums.h`:966._
 
 <a id="type-dvzscenebuffer"></a>
 
@@ -12144,7 +12144,7 @@ _Declared in `include/datoviz/scene/animation.h`:312._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:594._
+    _Declared in `include/datoviz/scene/enums.h`:596._
 
 ## Select { #select }
 
@@ -12163,7 +12163,7 @@ _Declared in `include/datoviz/scene/animation.h`:312._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:688._
+    _Declared in `include/datoviz/scene/enums.h`:690._
 
 ## Selection { #selection }
 
@@ -12927,7 +12927,7 @@ _Declared in `include/datoviz/scene/text.h`:41._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:1033._
+    _Declared in `include/datoviz/scene/enums.h`:1035._
 
 <a id="type-dvztextextent"></a>
 
@@ -12995,7 +12995,7 @@ _Declared in `include/datoviz/scene/text.h`:41._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:1024._
+    _Declared in `include/datoviz/scene/enums.h`:1026._
 
 <a id="type-dvztextmarkupcheck"></a>
 
@@ -13049,7 +13049,7 @@ _Declared in `include/datoviz/scene/text.h`:41._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:1003._
+    _Declared in `include/datoviz/scene/enums.h`:1005._
 
 <a id="type-dvztextplacementmode"></a>
 
@@ -13063,7 +13063,7 @@ _Declared in `include/datoviz/scene/text.h`:41._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:993._
+    _Declared in `include/datoviz/scene/enums.h`:995._
 
 <a id="type-dvztextrenderer"></a>
 
@@ -13079,7 +13079,7 @@ _Declared in `include/datoviz/scene/text.h`:41._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:1012._
+    _Declared in `include/datoviz/scene/enums.h`:1014._
 
 <a id="type-dvztextstyle"></a>
 
@@ -14128,4 +14128,4 @@ _Declared in `include/datoviz/scene/scale.h`:115._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:796._
+    _Declared in `include/datoviz/scene/enums.h`:798._

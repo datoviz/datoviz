@@ -1404,7 +1404,7 @@ struct DvzSymbolSet
     uint32_t flags;
     bool active;
     uint32_t builtin_count;
-    bool builtins[DVZ_MARKER_SHAPE_ROUNDED_RECT + 1];
+    bool builtins[DVZ_MARKER_SHAPE_THIN_DIAMOND + 1];
     uint32_t source_count;
     DvzSymbolSource sources[DVZ_SCENE_MAX_SYMBOLS_PER_SET];
     DvzSymbolAtlasPage atlas_pages[DVZ_SYMBOL_SOURCE_MSDF + 1];

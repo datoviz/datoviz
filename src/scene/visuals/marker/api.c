@@ -36,7 +36,7 @@
 
 #define DVZ_MARKER_STYLE_KNOWN_FLAGS 0u
 #define DVZ_SYMBOL_IMAGE_DESC_KNOWN_FLAGS 0u
-#define DVZ_SYMBOL_CUSTOM_ID_BASE ((DvzSymbolId)DVZ_MARKER_SHAPE_ROUNDED_RECT + 1u)
+#define DVZ_SYMBOL_CUSTOM_ID_BASE ((DvzSymbolId)DVZ_MARKER_SHAPE_THIN_DIAMOND + 1u)
 #define DVZ_SYMBOL_ATLAS_GUTTER 1u
 
 /**
@@ -45,9 +45,9 @@
  * @param builtin the built-in symbol value
  * @return whether the value is supported
  */
-static bool _symbol_builtin_valid(DvzSymbolBuiltin builtin)
+bool dvz_symbol_builtin_supported(DvzSymbolBuiltin builtin)
 {
-    return builtin >= DVZ_SYMBOL_DISC && builtin <= DVZ_SYMBOL_ROUNDED_RECT;
+    return builtin >= DVZ_SYMBOL_DISC && builtin <= DVZ_SYMBOL_THIN_DIAMOND;
 }
 
 
@@ -62,8 +62,8 @@ static bool _symbol_builtin_valid(DvzSymbolBuiltin builtin)
 static bool _symbol_set_has_renderable_marker_id(const DvzSymbolSet* symbols, DvzSymbolId id)
 {
     if (symbols == NULL)
-        return id <= (DvzSymbolId)DVZ_SYMBOL_ROUNDED_RECT;
-    if (!symbols->active || id > (DvzSymbolId)DVZ_SYMBOL_ROUNDED_RECT)
+        return id <= (DvzSymbolId)DVZ_SYMBOL_THIN_DIAMOND;
+    if (!symbols->active || id > (DvzSymbolId)DVZ_SYMBOL_THIN_DIAMOND)
         return false;
     return symbols->builtins[id];
 }
@@ -575,7 +575,7 @@ DvzSymbolSet* dvz_symbol_set(DvzScene* scene, uint32_t flags)
  */
 DvzSymbolId dvz_symbol_builtin(DvzSymbolSet* symbols, DvzSymbolBuiltin builtin)
 {
-    if (symbols == NULL || !symbols->active || !_symbol_builtin_valid(builtin))
+    if (symbols == NULL || !symbols->active || !dvz_symbol_builtin_supported(builtin))
         return DVZ_SYMBOL_ID_INVALID;
 
     const DvzSymbolId id = (DvzSymbolId)builtin;
@@ -724,7 +724,7 @@ DvzResult dvz_marker_set_symbol(DvzVisual* visual, DvzSymbolBuiltin builtin)
         log_error("dvz_marker_set_symbol requires a marker visual");
         return -1;
     }
-    if (!_symbol_builtin_valid(builtin))
+    if (!dvz_symbol_builtin_supported(builtin))
     {
         log_error("invalid marker built-in symbol");
         return -1;
