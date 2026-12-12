@@ -226,7 +226,8 @@ def main() -> int:
             continue
         polar = wgsl_variant(wgsl, True)
         default = wgsl_variant(wgsl, False)
-        if "dvz_polar_inside(" not in polar or "discard" not in polar:
+        # The call, not the function definition the include brings in.
+        if "!dvz_polar_inside(" not in polar or "discard" not in polar:
             failures.append(f"{wgsl}: polar variant has no polar clip test")
         if "dvz_polar" in default or "polar_affine" in default:
             failures.append(f"{wgsl}: default variant contains polar code")

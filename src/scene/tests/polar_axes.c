@@ -932,7 +932,7 @@ static int test_polar_wgsl_variants(TstContext* suite, const TstCase* item)
             AT(_pa_count(text, "struct Viewport {") <= 1);
             if (polar)
             {
-                AT(strstr(text, "dvz_polar_inside(") != NULL);
+                AT(strstr(text, "!dvz_polar_inside(") != NULL); // the call, not the definition
                 AT(strstr(text, "polar_affine") != NULL);
             }
             else
