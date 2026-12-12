@@ -130,6 +130,25 @@ _grid_align_required(const DvzGrid* grid, const DvzGridPanel* attachment, DvzPan
 
 
 
+/** Pool edge bands across the tracks touched by a panel. */
+static void _grid_align_pool(
+    const DvzGridPanel* attachment, DvzPanelReserve need, DvzGridBands* out)
+{
+    const DvzGridCell cell = attachment->cell;
+    const uint32_t last_col = cell.col + cell.col_span - 1;
+    const uint32_t last_row = cell.row + cell.row_span - 1;
+    // A title strip has no plot edges to line up with its columns.
+    if (!_scene_panel_title_only(attachment->panel))
+    {
+        out->col_lo[cell.col] = fmaxf(out->col_lo[cell.col], need.left_px);
+        out->col_hi[last_col] = fmaxf(out->col_hi[last_col], need.right_px);
+    }
+    out->row_lo[cell.row] = fmaxf(out->row_lo[cell.row], need.top_px);
+    out->row_hi[last_row] = fmaxf(out->row_hi[last_row], need.bottom_px);
+}
+
+
+
 /**
  * Compute the bands the current measurements require.
  *
@@ -147,19 +166,9 @@ static void _grid_align_target(const DvzGrid* grid, DvzGridBands* out)
         const DvzGridPanel* attachment = &grid->panels[pi];
         if (!_grid_align_attached(grid, attachment))
             continue;
-        const DvzGridCell cell = attachment->cell;
         DvzPanelReserve need = {0};
         _grid_align_required(grid, attachment, &need);
-        const uint32_t last_col = cell.col + cell.col_span - 1;
-        const uint32_t last_row = cell.row + cell.row_span - 1;
-        // A title strip has no plot edges to line up with its columns.
-        if (!_scene_panel_title_only(attachment->panel))
-        {
-            out->col_lo[cell.col] = fmaxf(out->col_lo[cell.col], need.left_px);
-            out->col_hi[last_col] = fmaxf(out->col_hi[last_col], need.right_px);
-        }
-        out->row_lo[cell.row] = fmaxf(out->row_lo[cell.row], need.top_px);
-        out->row_hi[last_row] = fmaxf(out->row_hi[last_row], need.bottom_px);
+        _grid_align_pool(attachment, need, out);
     }
 }
 
@@ -290,6 +299,78 @@ static bool _grid_align_axis(
 /*************************************************************************************************/
 /*  Functions                                                                                    */
 /*************************************************************************************************/
+
+/**
+ * Check a title or minimum that exceeds the provisional panel. The grid allocates weighted
+ * plot space after pooling bands. Only explicit demands participate here. Measured guides
+ * remain compressible during layout, including on subsequent resizes.
+ */
+bool _scene_grid_reserve_fits(
+    const DvzPanel* panel, float title_px, const DvzPanelReserve* minimum)
+{
+    if (!_scene_panel_is_aligned(panel) || !isfinite(title_px) || title_px < 0 ||
+        !isfinite(minimum->left_px) || !isfinite(minimum->right_px) ||
+        !isfinite(minimum->top_px) || !isfinite(minimum->bottom_px) ||
+        minimum->left_px < 0 || minimum->right_px < 0 ||
+        minimum->top_px < 0 || minimum->bottom_px < 0)
+        return false;
+
+    const DvzGrid* grid = panel->grid;
+    const float scale = _grid_align_user_scale(grid);
+    DvzGridBands demand = {0};
+    DvzPanelReserve own = {0};
+    const DvzGridPanel* match = NULL;
+    for (uint32_t i = 0; i < grid->panel_count; i++)
+    {
+        const DvzGridPanel* attachment = &grid->panels[i];
+        if (!_grid_align_attached(grid, attachment))
+            continue;
+        const DvzPanel* other = attachment->panel;
+        if (other == panel)
+            match = attachment;
+        DvzPanelReserve need = other->base_reserve;
+        need.top_px += other == panel ? title_px : other->title_reserve.top_px;
+        _scene_panel_reserve_max(&need, other == panel ? minimum : &other->min_reserve);
+        const DvzPanelReserve padding = _grid_align_padding(other);
+        need.left_px = (padding.left_px + need.left_px) * scale;
+        need.right_px = (padding.right_px + need.right_px) * scale;
+        need.top_px = (padding.top_px + need.top_px) * scale;
+        need.bottom_px = (padding.bottom_px + need.bottom_px) * scale;
+        if (other == panel)
+            own = need;
+        _grid_align_pool(attachment, need, &demand);
+    }
+    if (match == NULL)
+        return false;
+
+    uint32_t width = 0, height = 0;
+    _scene_figure_content_size(grid->figure, &width, &height);
+    float x[DVZ_SCENE_MAX_GRID_COLS], w[DVZ_SCENE_MAX_GRID_COLS], sx[DVZ_SCENE_MAX_GRID_COLS];
+    float y[DVZ_SCENE_MAX_GRID_ROWS], h[DVZ_SCENE_MAX_GRID_ROWS], sy[DVZ_SCENE_MAX_GRID_ROWS];
+    if (!_grid_align_axis(
+            grid->col_sizes, grid->cols, (float)width, grid->margins.left_px,
+            grid->margins.right_px, grid->gutter_x_px, demand.col_lo, demand.col_hi, x, w, sx) ||
+        !_grid_align_axis(
+            grid->row_sizes, grid->rows, (float)height, grid->margins.top_px,
+            grid->margins.bottom_px, grid->gutter_y_px, demand.row_lo, demand.row_hi, y, h, sy))
+        return false;
+
+    const DvzGridCell cell = match->cell;
+    const uint32_t c = cell.col, r = cell.row;
+    const uint32_t last_c = c + cell.col_span - 1, last_r = r + cell.row_span - 1;
+    // A spanning panel cannot borrow unused space from the middle of its span for a
+    // compressed edge. A title strip owns its side bands independently of the columns.
+    const bool strip = _scene_panel_title_only(panel);
+    const float left = strip ? own.left_px : sx[c] * demand.col_lo[c];
+    const float right = strip ? own.right_px : sx[last_c] * demand.col_hi[last_c];
+    const float top = sy[r] * demand.row_lo[r];
+    const float bottom = sy[last_r] * demand.row_hi[last_r];
+    return left >= own.left_px && right >= own.right_px && top >= own.top_px &&
+           bottom >= own.bottom_px && x[last_c] + w[last_c] - x[c] > left + right &&
+           y[last_r] + h[last_r] - y[r] > top + bottom;
+}
+
+
 
 /**
  * Set how a grid resolves its cells and the reserves of its panels.

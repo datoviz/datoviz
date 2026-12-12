@@ -950,6 +950,8 @@ void _scene_panel_set_align_reserve(DvzPanel* panel, const DvzPanelReserve* rese
 bool _scene_panel_apply_plot_aspect(const DvzPanel* panel, DvzPanelReserve* reserve);
 bool _scene_panel_aspect_shrinks(const DvzPanel* panel);
 bool _scene_grid_is_aligned(const DvzGrid* grid);
+bool _scene_grid_reserve_fits(
+    const DvzPanel* panel, float title_px, const DvzPanelReserve* minimum);
 bool _scene_panel_is_aligned(const DvzPanel* panel);
 void _scene_grid_align_solve(DvzGrid* grid, bool allow_shrink, bool grow_only);
 bool _scene_grid_align_moving(DvzGrid* grid);

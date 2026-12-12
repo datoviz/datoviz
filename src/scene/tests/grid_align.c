@@ -765,6 +765,90 @@ static DvzScene* _ga_dense_titles(DvzGridAlign align, DvzPanel** panels, DvzPane
 
 
 /**
+ * A title in the first of several equal weighted rows needs more than a provisional row.
+ *
+ * @param rows number of panels without axes
+ * @return zero on success
+ */
+static int _ga_weighted_title_rows(uint32_t rows)
+{
+    DvzScene* scene = dvz_scene();
+    const uint32_t height = 22 * rows + 16;
+    DvzFigure* figure = dvz_figure(scene, 600, height, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, rows, 1);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panels[18] = {0};
+    AT(rows >= 2 && rows <= 18);
+    for (uint32_t i = 0; i < rows; i++)
+    {
+        AT(dvz_grid_set_row_size(grid, i, DVZ_GRID_SIZE_WEIGHT, 1.0f) == DVZ_OK);
+        panels[i] = dvz_grid_panel(grid, i, 0);
+        ANN(panels[i]);
+    }
+    _ga_frame(figure);
+    DvzPanel* first = panels[0];
+    const DvzPanelReserve minimum = {.top_px = 35.0f};
+    AT(_ga_outer(first).height < minimum.top_px);
+    AT(dvz_panel_set_min_reserve(first, &minimum) == DVZ_OK);
+    DvzPanelTitleDesc desc = dvz_panel_title_desc();
+    desc.text = "First row";
+    DvzPanelTitle* title = dvz_panel_title(first, &desc);
+    AT(title != NULL);
+    DvzTextStyle style = dvz_text_style();
+    style.size_px = 19.44f;
+    AT(dvz_panel_title_set_style(title, &style) == DVZ_OK);
+
+    // Even the whole grid cannot accommodate this band. Keep the accepted minimum and style.
+    const DvzPanelReserve impossible = {.top_px = (float)height + 1.0f};
+    AT(dvz_panel_set_min_reserve(first, &impossible) == DVZ_ERROR);
+    const DvzPanelReserve too_wide = {.left_px = 601.0f};
+    AT(dvz_panel_set_min_reserve(first, &too_wide) == DVZ_ERROR);
+    DvzPanelReserve got = {0};
+    AT(dvz_panel_get_min_reserve(first, &got));
+    AC(got.top_px, minimum.top_px, GA_EPS);
+    style.size_px = (float)height + 1.0f;
+    AT(dvz_panel_title_set_style(title, &style) == DVZ_ERROR);
+    AC(title->style.size_px, 19.44f, GA_EPS);
+
+    // Scale up, resize independently, then return to the original compact figure.
+    const uint32_t scales[] = {1, 2, 2, 1};
+    const uint32_t heights[] = {height, 2 * height, 3 * height, height};
+    for (uint32_t k = 0; k < 4; k++)
+    {
+        const float scale = (float)scales[k];
+        figure->user_scale = scale;
+        if (k > 0)
+            AT(dvz_figure_resize(figure, 600 * scales[k], heights[k]) == DVZ_OK);
+        _ga_frame(figure);
+        _ga_frame(figure);
+        DvzRect plot = _ga_plot(first);
+        float top = plot.y - _ga_outer(first).y;
+        AT(top >= minimum.top_px * scale - GA_EPS);
+        AT(title->visual != NULL);
+        double bottom = title->placement.position[1];
+        AT(bottom >= title->style.size_px * scale);
+        AT(fabs(bottom - (double)(top - title->title_gap_px * scale)) < 0.01);
+        float previous_end = 0.0f;
+        for (uint32_t i = 0; i < rows; i++)
+        {
+            DvzRect rect = _ga_plot(panels[i]);
+            uint32_t flags = dvz_panel_layout_flags(panels[i]);
+            AT((flags & DVZ_PANEL_LAYOUT_ALIGNED) != 0);
+            AT((flags & DVZ_PANEL_LAYOUT_BAND_COMPRESSED) == 0);
+            AT(rect.width > 1.0f && rect.height > 1.0f);
+            AT(_ga_eq(rect.height, plot.height));
+            AT(rect.y >= previous_end - GA_EPS);
+            previous_end = rect.y + rect.height;
+        }
+        AT(previous_end <= (float)heights[k] + GA_EPS);
+    }
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
  * Titles in a dense aligned grid are accepted although the summed per-panel guide reserves
  * overflow the provisional cell: the grid owns the bands and compresses them as for axes.
  */
@@ -841,6 +925,23 @@ static int test_grid_align_dense_titles(TstContext* suite, const TstCase* item)
         double expected = (double)(plot.y - outer.y) - titles[i]->title_gap_px;
         AT(fabs(titles[i]->placement.position[1] - expected) < 0.01);
     }
+    dvz_scene_destroy(scene);
+
+    AT(_ga_weighted_title_rows(2) == 0);
+    AT(_ga_weighted_title_rows(3) == 0);
+    AT(_ga_weighted_title_rows(5) == 0);
+    AT(_ga_weighted_title_rows(18) == 0);
+
+    // A span cannot use the fixed last row to enlarge a compressed leading band.
+    scene = dvz_scene();
+    figure = dvz_figure(scene, 600, 100, 0);
+    DvzGrid* mixed = dvz_figure_grid(figure, 5, 1);
+    AT(dvz_grid_set_align(mixed, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    AT(dvz_grid_set_row_size(mixed, 4, DVZ_GRID_SIZE_FIXED_PX, 20.0f) == DVZ_OK);
+    DvzPanel* span = dvz_grid_panel_span(mixed, 3, 0, 2, 1);
+    ANN(span);
+    const DvzPanelReserve compressed = {.top_px = 70.0f};
+    AT(dvz_panel_set_min_reserve(span, &compressed) == DVZ_ERROR);
     dvz_scene_destroy(scene);
     return 0;
 }

@@ -454,7 +454,8 @@ void _scene_panel_set_title_reserve(DvzPanel* panel, const DvzPanelReserve* rese
     if (panel == NULL)
         return;
     DvzPanelReserve next = reserve != NULL ? *reserve : (DvzPanelReserve){0};
-    if (!_panel_reserve_valid(panel, &next) && !_panel_reserve_equal(&next, &(DvzPanelReserve){0}))
+    if (!_scene_panel_is_aligned(panel) && !_panel_reserve_valid(panel, &next) &&
+        !_panel_reserve_equal(&next, &(DvzPanelReserve){0}))
         next = (DvzPanelReserve){0};
     if (_panel_reserve_equal(&panel->title_reserve, &next))
         return;
@@ -566,7 +567,8 @@ DvzResult dvz_panel_set_min_reserve(DvzPanel* panel, const DvzPanelReserve* min_
     if (panel == NULL)
         return DVZ_ERROR;
     DvzPanelReserve next = min_reserve != NULL ? *min_reserve : (DvzPanelReserve){0};
-    if (!_panel_reserve_valid(panel, &next))
+    if (!_panel_reserve_valid(panel, &next) &&
+        !_scene_grid_reserve_fits(panel, panel->title_reserve.top_px, &next))
         return DVZ_ERROR;
     if (_panel_reserve_equal(&panel->min_reserve, &next))
         return DVZ_OK;

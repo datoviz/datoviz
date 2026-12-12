@@ -194,7 +194,8 @@ static bool _title_reserve_valid(const DvzPanel* panel, const DvzPanelTitle* ski
     if (_scene_panel_is_aligned(panel))
     {
         total.top_px += title_px;
-        return _panel_reserve_valid(panel, &total);
+        return _panel_reserve_valid(panel, &total) ||
+               _scene_grid_reserve_fits(panel, title_px, &panel->min_reserve);
     }
     total.left_px += panel->axis_reserve.left_px + panel->colorbar_reserve.left_px +
                      panel->legend_reserve.left_px;
