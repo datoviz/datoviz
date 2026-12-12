@@ -2537,7 +2537,9 @@ static int test_text_formula_gpu_dpr(TstContext* suite, const TstCase* item)
 {
     (void)item;
     DvzFigure* figure = NULL;
-    DvzScene* scene = _tf_gpu_scene(&figure);
+    DvzVisual* visual = NULL;
+    DvzScene* scene =
+        _tf_gpu_scene_renderer(&figure, DVZ_TEXT_RENDERER_MSDF_ATLAS, &visual);
     uint8_t* rgba1 = (uint8_t*)dvz_calloc((DvzSize)TF_W * TF_H * 4, 1);
     uint8_t* rgba2 = (uint8_t*)dvz_calloc((DvzSize)TF_W * TF_H * 16, 1);
     int rc1 = _tf_render(suite, scene, figure, 1.0f, "text_formula_gpu_dpr1", rgba1);
@@ -2559,6 +2561,26 @@ static int test_text_formula_gpu_dpr(TstContext* suite, const TstCase* item)
     AT(n1 > 0);
     AT((float)n2 > 3.0f * (float)n1 && (float)n2 < 5.0f * (float)n1);
     AT(_math_scene_stats(scene).layouts == layouts);
+    // Item offsets are logical pixels, like the text size: at DPR 2, (-10, -5) moves
+    // every glyph twenty framebuffer pixels left and ten up without changing its ink.
+    float offsets[4][2] = {{-10, -5}, {-10, -5}, {-10, -5}, {-10, -5}};
+    AT(dvz_visual_set_data(visual, "offset", offsets, 4) == DVZ_OK);
+    uint8_t* shifted = (uint8_t*)dvz_calloc((DvzSize)TF_W * TF_H * 16, 1);
+    int rc3 = _tf_render(suite, scene, figure, 2.0f, "text_formula_gpu_dpr2_offset", shifted);
+    AT(rc3 == 1);
+    AT(_tf_count_green(shifted, 2 * TF_W, 2 * TF_H, 0, 2 * TF_W) == n2);
+    for (uint32_t y = 0; y < 2 * TF_H; y++)
+    {
+        for (uint32_t x = 0; x < 2 * TF_W; x++)
+        {
+            if (!_tf_green(&rgba2[4 * (y * 2 * TF_W + x)]))
+                continue;
+            AT(x >= 20 && y >= 10);
+            AT(_tf_green(&shifted[4 * ((y - 10) * 2 * TF_W + x - 20)]));
+        }
+    }
+    AT(_math_scene_stats(scene).layouts == layouts);
+    dvz_free(shifted);
     dvz_free(rgba1);
     dvz_free(rgba2);
     dvz_scene_destroy(scene);

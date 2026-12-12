@@ -622,8 +622,8 @@ bool _text_visual_prepare_formula(
         float align_y = anchors != NULL ? -anchors[i][1] * height : 0.0f;
         if (offsets != NULL)
         {
-            align_x += offsets[i][0];
-            align_y += offsets[i][1];
+            align_x += offsets[i][0] * screen_scale;
+            align_y += offsets[i][1] * screen_scale;
         }
         float baseline_y = align_y + box_ascent * size;
         float angle = angles != NULL ? angles[i] : 0.0f;
