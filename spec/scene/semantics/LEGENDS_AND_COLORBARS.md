@@ -61,6 +61,8 @@ The installed colorbar and legend APIs support two placement modes:
 2. detached explanatory objects do not reserve plot space and use explicit `DvzPlacement` anchored in panel
    or figure pixel space.
 
+A vertical colorbar title is rotated by +90 degrees and reads bottom-to-top on either side of the plot, as in Matplotlib. Horizontal colorbar titles are not rotated.
+
 Attached colorbars and legends use the same panel reserve aggregation path as axes. This keeps data
 visuals, axis geometry, and explanatory-object geometry aligned on one resolved plot rectangle while
 preserving separate retained objects and invalidation rules.

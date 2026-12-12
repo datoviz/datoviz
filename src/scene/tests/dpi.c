@@ -560,13 +560,15 @@ static int test_scene_dpi_user_scale_axis_text_gap(TstContext* suite, const TstC
         AT(found_label);
     }
 
-    // Default outward ticks push the label out by the major tick length.
+    // Default outward ticks start on the spine centre, at least half a spine width outside the
+    // plot, and push the label out by the major tick length past it. The drawn spine centre
+    // snaps to a pixel up to one pixel further out, and the label follows the drawn marks.
     AT(style.major_tick_direction == DVZ_AXIS_TICK_DIRECTION_OUT);
     AT(style.major_tick_length >= style.minor_tick_length);
-    const float expected = style.major_tick_length + style.tick_gap_px +
+    const float expected = 0.5f * style.spine_width + style.major_tick_length + style.tick_gap_px +
                            2.25f * style.tick_size_px + style.label_gap_px;
-    AC(offsets[0], expected, 1e-4f);
-    AC(offsets[1], 2.0f * expected, 1e-4f);
+    AT(offsets[0] >= expected - 1e-4f && offsets[0] <= expected + 1.0f + 1e-4f);
+    AT(offsets[1] >= 2.0f * expected - 1e-4f && offsets[1] <= 2.0f * expected + 1.0f + 1e-4f);
 
     dvz_scene_destroy(scene);
     return 0;

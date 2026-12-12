@@ -50,6 +50,12 @@ void _axis_tick_span(
 
 float _axis_tick_outward_px(const DvzAxis* axis);
 
+float _axis_mark_outward_px(const DvzAxis* axis);
+
+float _axis_mark_outward_drawn_px(
+    const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, float x0, float x1, float y0,
+    float y1);
+
 // Axis mark roles grouped by dash onto shared guide path visuals (see _axis_mark_groups()).
 typedef enum
 {

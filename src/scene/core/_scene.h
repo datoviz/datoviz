@@ -2378,6 +2378,8 @@ struct DvzAxis
     double tick_covered_min;
     double tick_covered_max;
     bool tick_cache_valid;
+    // The cached linear step was raised by the tick-space cap; it is not kept by hysteresis.
+    bool tick_step_capped;
     double explicit_ticks[DVZ_SCENE_MAX_AXIS_TICKS];
     char explicit_tick_labels[DVZ_SCENE_MAX_AXIS_TICKS][DVZ_SCENE_LABEL_SIZE];
     double ticks[DVZ_SCENE_MAX_AXIS_TICKS];

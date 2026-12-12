@@ -1035,6 +1035,54 @@ static float _gt_red_coverage(const uint8_t* p)
 
 
 /**
+ * Return the coverage of one blue-on-white pixel, 0 for anything that is not blue ink.
+ *
+ * @param p the pixel
+ * @return ink coverage in [0, 1]
+ */
+static float _gt_blue_coverage(const uint8_t* p)
+{
+    if (p[2] < 160 || (int)p[0] > (int)p[2] - 40)
+        return 0.0f;
+    return 1.0f - (float)p[0] / 255.0f;
+}
+
+
+
+/**
+ * Return the drawn X spine centre below one plot from captured pixels.
+ *
+ * Measured between the first two ticks, away from tick marks and labels.
+ *
+ * @param rgba the capture
+ * @param fw framebuffer width
+ * @param fh framebuffer height
+ * @param dev device scale
+ * @param plot plot rectangle in logical pixels
+ * @return spine centre in logical pixels, or the plot bottom without spine ink
+ */
+static float
+_gt_x_spine_center(const uint8_t* rgba, uint32_t fw, uint32_t fh, float dev, DvzRect plot)
+{
+    float bottom = plot.y + plot.height;
+    int x0 = (int)floorf((plot.x + 0.08f * plot.width) * dev);
+    int x1 = (int)ceilf((plot.x + 0.17f * plot.width) * dev);
+    int y0 = (int)floorf((bottom - 3.0f) * dev);
+    int y1 = (int)ceilf((bottom + 5.0f) * dev);
+    double sw = 0.0, sy = 0.0;
+    for (int y = y0 > 0 ? y0 : 0; y < y1 && y < (int)fh; y++)
+        for (int x = x0 > 0 ? x0 : 0; x < x1 && x < (int)fw; x++)
+        {
+            float c = _gt_blue_coverage(&rgba[4 * ((size_t)y * fw + (size_t)x)]);
+            sw += c;
+            sy += c * ((double)y + 0.5);
+        }
+    return sw > 0.0 ? (float)(sy / sw) / dev : bottom;
+}
+
+
+
+/**
  * Build one panel with red tick labels on a white background for tick-label alignment checks.
  *
  * @param figure the figure
@@ -1154,10 +1202,14 @@ static int test_guide_text_gpu_tick_label_alignment(TstContext* suite, const Tst
             AT(fabsf(offset) <= 0.11f);
         }
 
-        // X labels: ink in the label frame, relative to the tick-label point.
+        // X labels: ink in the label frame, relative to the tick-label point. Outward ticks
+        // start on the drawn spine centre and the tick gap follows them.
         float a = cases[k].angle * (float)M_PI / 180.0f;
         float dx = cosf(a), dy = -sinf(a), nx = sinf(a), ny = cosf(a);
-        float line_y = plot.y + plot.height + 2.0f * tick;
+        float spine_y = _gt_x_spine_center(rgba, fw, fh, dev, plot);
+        AT(spine_y >= plot.y + plot.height + 0.5f * user - 0.25f);
+        AT(spine_y <= plot.y + plot.height + 0.5f * user + 1.0f);
+        float line_y = spine_y + 2.0f * tick;
         float spacing = plot.width / 4.0f;
         float side = cases[k].anchor == DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT  ? -0.3f :
                      cases[k].anchor == DVZ_AXIS_TICK_LABEL_ANCHOR_LEFT ? 0.3f :

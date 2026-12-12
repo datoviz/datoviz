@@ -47,6 +47,7 @@
 
 int test_scene_mesh_visual_binds_texture_field(TstContext* suite, const TstCase* item);
 int test_scene_colorbar_left_title_uses_content_lane(TstContext* suite, const TstCase* item);
+int test_scene_colorbar_title_reading_direction(TstContext* suite, const TstCase* item);
 int test_scene_figure_reserve_resolves_content_layout(TstContext* suite, const TstCase* item);
 int test_scene_field_slot_sampling_state(TstContext* suite, const TstCase* item);
 int test_scene_large_r16_image_padded_upload(TstContext* suite, const TstCase* item);
@@ -915,7 +916,8 @@ int test_scene_colorbar_auto_reserve_and_visuals(TstContext* suite, const TstCas
     AT(colorbar->tick_count >= 2);
     AT(colorbar->text_count == colorbar->tick_count + 1);
     AT(strcmp(colorbar->text_labels[colorbar->text_count - 1], "Intensity") == 0);
-    AC(colorbar->text_angles[colorbar->text_count - 1], -1.57079632679f, 1e-6f);
+    // The right-hand vertical title reads bottom-to-top, as in Matplotlib.
+    AC(colorbar->text_angles[colorbar->text_count - 1], +1.57079632679f, 1e-6f);
 
     DvzVisualDataView pos_view = {0};
     DvzVisualDataView ramp_color_view = {0};
@@ -1220,6 +1222,81 @@ int test_scene_colorbar_left_title_uses_content_lane(TstContext* suite, const Ts
         AT(title_x + 8.0f < colorbar->text_positions[i][0]);
 
     dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+/**
+ * Verify vertical colorbar titles read bottom-to-top on both sides, as in Matplotlib.
+ *
+ * A vertical title is rotated by +90 degrees whether the colorbar is left or right of the plot,
+ * in the plain-text runtime; horizontal titles stay unrotated. The title stays in its own
+ * lane past the tick labels.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_scene_colorbar_title_reading_direction(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+
+    const DvzSceneAnchor anchors[4] = {
+        DVZ_SCENE_ANCHOR_PANEL_LEFT, DVZ_SCENE_ANCHOR_PANEL_RIGHT, DVZ_SCENE_ANCHOR_PANEL_TOP,
+        DVZ_SCENE_ANCHOR_PANEL_BOTTOM};
+    for (uint32_t a = 0; a < 4; a++)
+    {
+        DvzScene* scene = dvz_scene();
+        ANN(scene);
+        DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+        ANN(figure);
+        DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0, 0, 1, 1});
+        ANN(panel);
+        DvzScale* scale = dvz_scale(
+            scene, &(DvzScaleDesc){
+                       DVZ_STRUCT_INIT_FIELDS(DvzScaleDesc), .kind = DVZ_SCALE_CONTINUOUS});
+        ANN(scale);
+        dvz_scale_set_domain(scale, 0.0, 80.0);
+        DvzColormap* colormap = dvz_colormap_builtin(scene, DVZ_BUILTIN_COLORMAP_VIRIDIS);
+        ANN(colormap);
+        dvz_scale_set_colormap(scale, colormap);
+        const bool vertical = a < 2;
+        DvzColorbar* colorbar = dvz_colorbar(
+            panel, scale,
+            &(DvzColorbarDesc){
+                DVZ_STRUCT_INIT_FIELDS(DvzColorbarDesc),
+                .orientation = vertical ? DVZ_COLORBAR_ORIENTATION_VERTICAL
+                                        : DVZ_COLORBAR_ORIENTATION_HORIZONTAL,
+                .anchor = anchors[a],
+                .title = "Intensity",
+            });
+        ANN(colorbar);
+
+        _scene_prepare_colorbar_visuals(figure, NULL);
+        AT(colorbar->tick_count >= 2);
+        AT(colorbar->text_count == colorbar->tick_count + 1);
+        const uint32_t t = colorbar->text_count - 1;
+        AC(colorbar->text_angles[t], vertical ? +1.57079632679f : 0.0f, 1e-6f);
+        for (uint32_t i = 0; i < colorbar->tick_count; i++)
+        {
+            AC(colorbar->text_angles[i], 0.0f, 1e-6f);
+            // The title lane lies past the tick labels, away from the plot.
+            const float* title = colorbar->text_positions[t];
+            const float* tick = colorbar->text_positions[i];
+            bool in_lane = false;
+            if (anchors[a] == DVZ_SCENE_ANCHOR_PANEL_LEFT)
+                in_lane = title[0] < tick[0];
+            else if (anchors[a] == DVZ_SCENE_ANCHOR_PANEL_RIGHT)
+                in_lane = title[0] > tick[0];
+            else if (anchors[a] == DVZ_SCENE_ANCHOR_PANEL_TOP)
+                in_lane = title[1] < tick[1];
+            else
+                in_lane = title[1] > tick[1];
+            AT(in_lane);
+        }
+        dvz_scene_destroy(scene);
+    }
     return 0;
 }
 
@@ -5367,6 +5444,7 @@ int test_scene_fields(TstSuite* suite)
     TST_CASE(test_scene_colorbar_prepare_is_idempotent);
     TST_CASE(test_scene_colorbar_auto_reserve_tracks_resize);
     TST_CASE(test_scene_colorbar_left_title_uses_content_lane);
+    TST_CASE(test_scene_colorbar_title_reading_direction);
     TST_CASE(test_scene_colorbar_attached_respects_panel_padding);
     TST_CASE(test_scene_colorbar_detached_placement);
     TST_CASE(test_scene_colorbar_updates_retained_visuals);

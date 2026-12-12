@@ -154,6 +154,11 @@ static float _title_slots_reserve(const DvzPanel* panel, const DvzPanelTitle* sk
 /**
  * Validate the complete reserve with a candidate title contribution.
  *
+ * In an aligned grid the grid sizes each cell from its row and column bands and scales the bands
+ * down when they leave too little plot (DVZ_PANEL_LAYOUT_BAND_COMPRESSED), as it does for axis
+ * guides. The per-panel sum of the other guide reserves against the current cell is not the
+ * layout such a panel uses, so there the title only has to fit beside the manual reserve.
+ *
  * @param panel owning panel
  * @param skip title whose current contribution is replaced by the candidate, or NULL
  * @param title_px candidate title contribution
@@ -163,6 +168,11 @@ static bool _title_reserve_valid(const DvzPanel* panel, const DvzPanelTitle* ski
 {
     title_px = fmaxf(title_px, _title_slots_reserve(panel, skip));
     DvzPanelReserve total = panel->base_reserve;
+    if (_scene_panel_is_aligned(panel))
+    {
+        total.top_px += title_px;
+        return _panel_reserve_valid(panel, &total);
+    }
     total.left_px += panel->axis_reserve.left_px + panel->colorbar_reserve.left_px +
                      panel->legend_reserve.left_px;
     total.right_px += panel->axis_reserve.right_px + panel->colorbar_reserve.right_px +

@@ -116,6 +116,10 @@ into the fixed panel overlay interval.
 
 Tick labels are placed from Matplotlib's single-line text box: the advance width, with an ascent and descent equal to the label's glyph ink, raised to at least the ink of `"lp"` in the drawing font. This is Matplotlib's font-measurement rule; for its default DejaVu Sans it equals the typographic box, while the native Source Sans 3 has a 1 em ascender above 0.65 em digits. Y labels are right-aligned with the tick halfway between the baseline and the box top (`center_baseline`); unrotated X labels hang from the box top; rotated X labels put the top edge of their rotated box on the tick-label line and its `xtick` anchor edge on the tick, at the rendered (user-scaled) size. Bitmap text without font outlines uses its layout box.
 
+Automatic linear and datetime major ticks never use more intervals than Matplotlib's tick space: the solved plot length divided by three rendered tick-label sizes on X and two on Y. When this limit changes a linear step, the step comes from Matplotlib's `MaxNLocator` ladder (1, 2, 2.5, 5, 10) and at least two ticks stay in view. Otherwise the target from `target_count` and `min_pixel_spacing` applies unchanged. Explicit ticks, explicit labels and `log_numticks` are kept as set. A step set by this limit is recomputed when the plot length changes, so a resize regenerates the ticks in both directions.
+
+A shown spine lies just outside the plot. The outward part of a tick starts on the drawn spine centre, so its whole length lies outside the plot; the inward part starts on the plot edge. Without a spine, both parts start on the plot edge. Guide text and axis bands start past the spine and the outward ticks.
+
 Tick labels use the major tick color and the axis label the spine color, unless `has_tick_label_color` or `has_axis_label_color` selects an explicit color. The offset text follows an explicit tick-label color, as in Matplotlib, and otherwise keeps the spine color.
 
 Linear, log and symlog scales are implemented for 2D panels. Categorical, datetime, polar, geographic, and

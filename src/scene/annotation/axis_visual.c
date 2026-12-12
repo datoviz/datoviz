@@ -451,6 +451,81 @@ _axis_spine_center_hi(const DvzPanelFrameResolved* snapshot, DvzDim dim, float e
 
 
 /**
+ * Return the snapped centre of the spine of one axis, when that spine shows.
+ *
+ * @param axis the axis
+ * @param snapshot the panel frame snapshot
+ * @param plot plot rectangle in visual coordinates as x0, x1, y0, y1
+ * @param user_scale figure user scale
+ * @param out_edge output plot edge of the axis side in visual coordinates
+ * @param out_center output spine centre in visual coordinates
+ * @return whether a visible spine is drawn
+ */
+static bool _axis_spine_geometry(
+    const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, const float plot[4],
+    float user_scale, float* out_edge, float* out_center)
+{
+    ANN(axis);
+    ANN(snapshot);
+    ANN(plot);
+    ANN(out_edge);
+    ANN(out_center);
+    const bool far = _axis_far_side(axis);
+    const DvzDim across = axis->dim == DVZ_DIM_X ? DVZ_DIM_Y : DVZ_DIM_X;
+    if (axis->dim == DVZ_DIM_X)
+        *out_edge = far ? plot[3] : plot[2];
+    else
+        *out_edge = far ? plot[1] : plot[0];
+    *out_center = *out_edge;
+    if (!axis->style.show_spine)
+        return false;
+    float width = axis->style.spine_width * user_scale;
+    if (!(width > 0.0f) || !isfinite(width))
+        return false;
+    *out_center = far ? _axis_spine_center_hi(snapshot, across, *out_edge, width)
+                      : _axis_spine_center(snapshot, across, *out_edge, width);
+    return true;
+}
+
+
+
+/**
+ * Return how far the drawn spine and outward ticks of one axis reach past its plot edge.
+ *
+ * Outward ticks start on the snapped spine centre (see _axis_append_tick()), so this is the
+ * distance guide text keeps from the plot edge before its own gap.
+ *
+ * @param axis the axis
+ * @param snapshot the panel frame snapshot
+ * @param x0 plot left in visual coordinates
+ * @param x1 plot right in visual coordinates
+ * @param y0 plot bottom in visual coordinates
+ * @param y1 plot top in visual coordinates
+ * @return outward mark extent in scaled logical pixels
+ */
+float _axis_mark_outward_drawn_px(
+    const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, float x0, float x1, float y0,
+    float y1)
+{
+    ANN(axis);
+    ANN(snapshot);
+    const float user_scale = _axis_user_scale(axis);
+    const float ticks = _axis_tick_outward_px(axis) * user_scale;
+    const float plot[4] = {x0, x1, y0, y1};
+    float edge = 0.0f;
+    float center = 0.0f;
+    if (!_axis_spine_geometry(axis, snapshot, plot, user_scale, &edge, &center))
+        return ticks;
+    const DvzDim across = axis->dim == DVZ_DIM_X ? DVZ_DIM_Y : DVZ_DIM_X;
+    const float pixel = _axis_visual_pixel_size(snapshot, across);
+    const float offset = pixel > 0.0f ? fabsf(center - edge) / pixel : 0.0f;
+    const float width = axis->style.spine_width * user_scale;
+    return offset + fmaxf(0.5f * width, ticks);
+}
+
+
+
+/**
  * Return the outer edge of the spine of the Y axis drawn on one side, for the X spine corner.
  *
  * @param axis the X axis
@@ -486,14 +561,17 @@ static bool _axis_side_spine_outer(
 /**
  * Append one tick mark as a guide line.
  *
- * The tick starts on the low plot edge and extends outside, inside or across it.
+ * The outward part starts on the tick origin, the snapped spine centre when the spine shows, so
+ * it never reaches into the plot and keeps its whole length past the spine centre, as
+ * Matplotlib's ticks start on the axis line. The inward part starts on the plot edge. Without a
+ * spine the origin is the plot edge.
  *
  * @param axis the axis
  * @param snapshot the panel frame snapshot
  * @param lines the batch
  * @param p tick anchor in visual coordinates
- * @param x0 plot left
- * @param y0 plot bottom
+ * @param edge plot edge of the axis side in visual coordinates
+ * @param origin start of the outward part in visual coordinates
  * @param z visual z coordinate
  * @param length tick length in visual units
  * @param direction tick direction relative to the plot edge
@@ -502,34 +580,24 @@ static bool _axis_side_spine_outer(
  */
 static void _axis_append_tick(
     const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, AxisLines* lines, float p,
-    const float plot[4], float z, float length, DvzAxisTickDirection direction,
+    float edge, float origin, float z, float length, DvzAxisTickDirection direction,
     const uint8_t color[4], float width)
 {
     ANN(axis);
     ANN(snapshot);
-    ANN(plot);
     if (!(length > 0.0f))
         return;
     float outward = 0.0f;
     float inward = 0.0f;
     _axis_tick_span(direction, length, &outward, &inward);
     // Bottom and left guides go outward towards -1; top and right guides towards +1.
-    const bool far = _axis_far_side(axis);
-    const float sign = far ? -1.0f : +1.0f;
+    const float sign = _axis_far_side(axis) ? -1.0f : +1.0f;
+    const float outer = outward > 0.0f ? origin - sign * outward : edge;
+    const float inner = inward > 0.0f ? edge + sign * inward : origin;
     if (axis->dim == DVZ_DIM_X)
-    {
-        float edge = far ? plot[3] : plot[2];
-        _axis_append_line(
-            snapshot, lines, p, edge - sign * outward, p, edge + sign * inward, z, width, color,
-            true);
-    }
+        _axis_append_line(snapshot, lines, p, outer, p, inner, z, width, color, true);
     else
-    {
-        float edge = far ? plot[1] : plot[0];
-        _axis_append_line(
-            snapshot, lines, edge - sign * outward, p, edge + sign * inward, p, z, width, color,
-            true);
-    }
+        _axis_append_line(snapshot, lines, outer, p, inner, p, z, width, color, true);
 }
 
 
@@ -899,6 +967,11 @@ void _axis_update_visual(DvzAxis* axis)
     float plot_max = axis->dim == DVZ_DIM_X ? x1 : y1;
     const float plot[4] = {x0, x1, y0, y1};
     const float source_box[4] = {source_x0, source_x1, source_y0, source_y1};
+    // Outward ticks start on the snapped spine centre the spine below is drawn on.
+    float tick_edge = 0.0f;
+    float tick_origin = 0.0f;
+    const bool spine_drawn =
+        _axis_spine_geometry(axis, &snapshot, plot, user_scale, &tick_edge, &tick_origin);
     const float grid_width = axis->style.grid_width * user_scale;
     const float minor_grid_width = axis->style.minor_grid_width * user_scale;
     // Minor positions are walked for the minor ticks and for the minor grid; each draws only
@@ -933,8 +1006,9 @@ void _axis_update_visual(DvzAxis* axis)
             float len =
                 _axis_tick_length(axis, &snapshot, axis->style.major_tick_length * user_scale);
             _axis_append_tick(
-                axis, &snapshot, major, p, plot, z, len, axis->style.major_tick_direction,
-                axis->style.major_tick_color, axis->style.major_tick_width * user_scale);
+                axis, &snapshot, major, p, tick_edge, tick_origin, z, len,
+                axis->style.major_tick_direction, axis->style.major_tick_color,
+                axis->style.major_tick_width * user_scale);
         }
         // Resolved minor ticks are drawn below; otherwise linear axes subdivide.
         if (walk_minors && i + 1 < axis->tick_count &&
@@ -953,7 +1027,7 @@ void _axis_update_visual(DvzAxis* axis)
                     continue;
                 if (axis->style.show_minor_ticks)
                     _axis_append_tick(
-                        axis, &snapshot, minor, mp, plot, z, len,
+                        axis, &snapshot, minor, mp, tick_edge, tick_origin, z, len,
                         axis->style.minor_tick_direction, axis->style.minor_tick_color,
                         axis->style.minor_tick_width * user_scale);
                 if (show_minor_grid)
@@ -976,7 +1050,7 @@ void _axis_update_visual(DvzAxis* axis)
                 continue;
             if (axis->style.show_minor_ticks)
                 _axis_append_tick(
-                    axis, &snapshot, minor, mp, plot, z, len,
+                    axis, &snapshot, minor, mp, tick_edge, tick_origin, z, len,
                     axis->style.minor_tick_direction, axis->style.minor_tick_color,
                     axis->style.minor_tick_width * user_scale);
             if (show_minor_grid)
@@ -989,14 +1063,12 @@ void _axis_update_visual(DvzAxis* axis)
     // The spine lies just outside the plot rectangle, so data on an axis limit stays visible.
     // When X and Y spines show, the X spine extends under the Y spine of each side to close the
     // corners.
-    if (axis->style.show_spine)
+    if (spine_drawn)
     {
         float width = axis->style.spine_width * user_scale;
-        const bool far = _axis_far_side(axis);
         if (axis->dim == DVZ_DIM_X)
         {
-            float y = far ? _axis_spine_center_hi(&snapshot, DVZ_DIM_Y, y1, width)
-                          : _axis_spine_center(&snapshot, DVZ_DIM_Y, y0, width);
+            float y = tick_origin;
             float x_start = x0;
             float x_end = x1;
             (void)_axis_side_spine_outer(
@@ -1008,10 +1080,9 @@ void _axis_update_visual(DvzAxis* axis)
         }
         else
         {
-            float x = far ? _axis_spine_center_hi(&snapshot, DVZ_DIM_X, x1, width)
-                          : _axis_spine_center(&snapshot, DVZ_DIM_X, x0, width);
             _axis_append_line(
-                &snapshot, spine, x, y0, x, y1, z, width, axis->style.spine_color, false);
+                &snapshot, spine, tick_origin, y0, tick_origin, y1, z, width,
+                axis->style.spine_color, false);
         }
     }
 

@@ -10414,8 +10414,10 @@ else:
  * are accepted and get the default unrotated, centred labels.
  *
  * `major_tick_direction` and `minor_tick_direction` choose outward (default), inward or
- * in-and-out tick marks. Tick labels, an axis label without tick labels, and the axis band
- * move out by the outward part of the shown ticks. Styles built before these fields get
+ * in-and-out tick marks. The outward part starts on the spine centre, or on the plot edge when
+ * the spine is hidden, so it keeps its whole length outside the plot; the inward part starts on
+ * the plot edge. Tick labels, an axis label without tick labels, and the axis band start past
+ * the spine and the outward part of the shown ticks. Styles built before these fields get
  * outward ticks; an unknown direction is refused.
  *
  * Tick labels use `major_tick_color` and the axis label uses `spine_color` unless
@@ -10445,6 +10447,13 @@ except AttributeError:
 else:
     dvz_axis_set_tick_policy.__doc__ = """/**
  * Set the tick policy for one panel-owned axis.
+ *
+ * Automatic linear and datetime major ticks aim for `target_count` ticks, or for the panel
+ * length divided by `min_pixel_spacing` plus one when that is larger. They never use more
+ * intervals than the plot has room for: the plot length divided by three rendered tick-label
+ * sizes on X and two on Y, Matplotlib's tick space. A linear step limited this way comes from
+ * Matplotlib's 1, 2, 2.5, 5, 10 ladder and keeps at least two ticks in view. Explicit ticks and
+ * `log_numticks` are kept as set.
  *
  * `minor_locator` chooses the minor ticks (see DvzAxisMinorLocator). With
  * `DVZ_AXIS_MINOR_LOCATOR_AUTO`, linear axes place `minor_ndivs` divisions per major step (0 picks
@@ -26710,7 +26719,9 @@ else:
  * generator in degrees on a sector, thinned until the labels fit along the arc. Radius ticks: the
  * 2D generators (linear, log decades or symlog) over the radius drawn, regenerated after a zoom.
  * Label sizes are measured with the drawing font and reserve bands on the four sides of the plot,
- * which keeps an equal aspect and the bounding box of the projected sector.
+ * which keeps an equal aspect and the bounding box of the projected sector. The bands also cover
+ * the spine stroke and add 2 logical pixels on each side where labels, tick marks or the spine
+ * extend past the plot, so their antialiased edges do not touch the panel edge.
  *
  * Clearing the projection hides the polar axes and keeps their settings. The polar axes are owned
  * by the panel and destroyed with it.
@@ -28803,8 +28814,8 @@ else:
     dvz_polar_axes_set_tick_policy.__doc__ = """/**
  * Set the automatic tick policy of the angle or radius ticks.
  *
- * The tick target follows the 2D rule: the larger of `target_count` and the pixel length divided
- * by `min_pixel_spacing` plus one, at most 64. Angle (DVZ_DIM_X): the length is the outer arc; on
+ * The tick target is the larger of `target_count` and the pixel length divided by
+ * `min_pixel_spacing` plus one, at most 64. Angle (DVZ_DIM_X): the length is the outer arc; on
  * a sector the target drives the nice-step generator in degrees, and a full circle always uses
  * 45 degrees. Radius (DVZ_DIM_Y): the length is the drawn radius; `log_numticks` applies to log
  * radius scales. Labels that overlap are thinned on both. Other fields are ignored. Refused:

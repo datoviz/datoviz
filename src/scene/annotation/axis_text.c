@@ -361,15 +361,16 @@ static float _axis_text_tick_gap(const DvzAxis* axis)
 /**
  * Return the distance from the plot edge to the tick-label line, in scaled pixels.
  *
- * Tick labels sit the tick gap past the end of outward ticks, as in Matplotlib.
+ * Tick labels sit the tick gap past the drawn spine and outward ticks, as in Matplotlib.
  *
  * @param axis the axis
+ * @param marks drawn outward mark extent in scaled pixels (_axis_mark_outward_drawn_px())
  * @return tick-label offset in pixels
  */
-static float _axis_text_tick_offset(const DvzAxis* axis)
+static float _axis_text_tick_offset(const DvzAxis* axis, float marks)
 {
     ANN(axis);
-    return _axis_text_tick_gap(axis) + _axis_tick_outward_px(axis) * _axis_text_user_scale(axis);
+    return _axis_text_tick_gap(axis) + marks;
 }
 
 
@@ -418,14 +419,21 @@ static float _axis_text_y_label_anchor(const DvzAxis* axis)
 
 
 
-static float _axis_text_label_offset(const DvzAxis* axis)
+/**
+ * Return the distance from the plot edge to the axis label and offset text, in scaled pixels.
+ *
+ * @param axis the axis
+ * @param marks drawn outward mark extent in scaled pixels (_axis_mark_outward_drawn_px())
+ * @return label offset in pixels
+ */
+static float _axis_text_label_offset(const DvzAxis* axis, float marks)
 {
     ANN(axis);
     float label_gap = _axis_text_label_gap(axis);
     // Without tick labels, the axis label follows the outward ticks and spine directly.
     if (!axis->style.show_tick_labels)
-        return _axis_tick_outward_px(axis) * _axis_text_user_scale(axis) + label_gap;
-    float tick_gap = _axis_text_tick_offset(axis);
+        return marks + label_gap;
+    float tick_gap = _axis_text_tick_offset(axis, marks);
     float tick_size =
         _axis_text_size(axis->style.tick_size_px, AXIS_TEXT_TICK_SIZE) *
         _axis_text_user_scale(axis);
@@ -690,6 +698,8 @@ void _axis_update_text(
     }
 
     uint32_t count = 0;
+    // Guide text starts past the drawn spine and outward ticks.
+    const float marks = _axis_mark_outward_drawn_px(axis, snapshot, x0, x1, y0, y1);
     // Top and right guides mirror the bottom and left placement across the plot.
     const bool far = _axis_far_side(axis);
     const float out_sign = far ? -1.0f : +1.0f;
@@ -838,7 +848,7 @@ void _axis_update_text(
         if (axis->dim == DVZ_DIM_X)
         {
             _axis_text_visual_to_pixels(snapshot, tick_positions[i], far ? y1 : y0, &px, &py);
-            py += out_sign * _axis_text_tick_offset(axis);
+            py += out_sign * _axis_text_tick_offset(axis, marks);
             if (rotated && has_box && count < DVZ_SCENE_MAX_AXIS_TEXTS)
             {
                 float center[2] = {0};
@@ -885,7 +895,7 @@ void _axis_update_text(
         else
         {
             _axis_text_visual_to_pixels(snapshot, far ? x1 : x0, tick_positions[i], &px, &py);
-            px -= out_sign * _axis_text_tick_offset(axis);
+            px -= out_sign * _axis_text_tick_offset(axis, marks);
             // Y tick labels are aligned on the column side facing the plot (right-aligned on
             // the left, left-aligned on the right) and centred on the tick halfway between the
             // baseline and the text-box top (Matplotlib "center_baseline").
@@ -955,7 +965,7 @@ void _axis_update_text(
         if (axis->dim == DVZ_DIM_X)
         {
             _axis_text_visual_to_pixels(snapshot, x1, far ? y1 : y0, &px, &py);
-            py += out_sign * _axis_text_label_offset(axis);
+            py += out_sign * _axis_text_label_offset(axis, marks);
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles,
                 label_plan.offset_label, px, py, 1.0f, far ? 1.0f : 0.0f, offset_size,
@@ -964,7 +974,7 @@ void _axis_update_text(
         else
         {
             _axis_text_visual_to_pixels(snapshot, far ? x1 : x0, y1, &px, &py);
-            px -= out_sign * _axis_text_label_offset(axis);
+            px -= out_sign * _axis_text_label_offset(axis, marks);
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles,
                 label_plan.offset_label, px, py, 1.0f, _axis_text_y_label_anchor(axis),
@@ -979,7 +989,7 @@ void _axis_update_text(
         if (axis->dim == DVZ_DIM_X)
         {
             _axis_text_visual_to_pixels(snapshot, 0.5f * (x0 + x1), far ? y1 : y0, &px, &py);
-            py += out_sign * _axis_text_label_offset(axis);
+            py += out_sign * _axis_text_label_offset(axis, marks);
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles, axis->label,
                 px, py, 0.5f, far ? 1.0f : 0.0f,
@@ -989,7 +999,7 @@ void _axis_update_text(
         else
         {
             _axis_text_visual_to_pixels(snapshot, far ? x1 : x0, 0.5f * (y0 + y1), &px, &py);
-            px -= out_sign * _axis_text_label_offset(axis);
+            px -= out_sign * _axis_text_label_offset(axis, marks);
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles, axis->label,
                 px, py, 0.5f, _axis_text_y_label_anchor(axis),

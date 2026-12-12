@@ -369,6 +369,29 @@ float _axis_tick_outward_px(const DvzAxis* axis)
 
 
 /**
+ * Return how far the spine and the outward ticks of one axis reach past its plot edge.
+ *
+ * The spine lies just outside the plot and outward ticks start on its centre, so with a shown
+ * spine this is the larger of the spine width and half the spine width plus the outward tick
+ * extent. Pixel snapping can move the drawn spine up to one pixel further out; text placement
+ * uses _axis_mark_outward_drawn_px() for the drawn extent.
+ *
+ * @param axis the axis
+ * @return outward mark extent in unscaled logical pixels
+ */
+float _axis_mark_outward_px(const DvzAxis* axis)
+{
+    ANN(axis);
+    float ticks = _axis_tick_outward_px(axis);
+    float width = axis->style.spine_width;
+    if (!axis->style.show_spine || !(width > 0.0f) || !isfinite(width))
+        return ticks;
+    return 0.5f * width + fmaxf(0.5f * width, ticks);
+}
+
+
+
+/**
  * Return whether a dimension is supported by the first WIP 2D axis slice.
  *
  * @param dim the dimension

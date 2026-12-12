@@ -72,7 +72,7 @@
  * tessellation then follows the projection between them. */
 #define POLAR_ARC_STEP (0.5 * POLAR_PI)
 #define POLAR_ARC_MAX  5u /* points of one arc: up to four quarter turns */
-#define POLAR_SPINE_SAMPLES 256u /* spine outline samples for the reserve bounds */
+#define DVZ_POLAR_SPINE_SAMPLES 256u /* spine outline samples for the reserve bounds */
 
 /* Fallback advance / size when the drawing font cannot measure a label (flagged in the state). */
 #define POLAR_CHAR_WIDTH 0.58f
@@ -1185,6 +1185,11 @@ static void _polar_radius_overlay(
  * Grow the overlay bounds by the spine stroke: half its width around the outline of the drawn
  * region (the outer arc; on a sector also the inner arc, or the pole without a hole), sampled
  * in DATA angle. The labels alone leave the stroke straddling the plot box edge.
+ *
+ * @param axes polar axes and spine style
+ * @param frame resolved plot and polar bounds
+ * @param us figure user scale
+ * @param ov overlay whose bounds are extended
  */
 static void
 _polar_spine_bounds(DvzPolarAxes* axes, const DvzPolarFrame* frame, float us, DvzPolarOverlay* ov)
@@ -1200,10 +1205,10 @@ _polar_spine_bounds(DvzPolarAxes* axes, const DvzPolarFrame* frame, float us, Dv
     const uint32_t arcs = frame->full ? 1u : 2u;
     for (uint32_t a = 0; a < arcs; a++)
     {
-        for (uint32_t i = 0; i <= POLAR_SPINE_SAMPLES; i++)
+        for (uint32_t i = 0; i <= DVZ_POLAR_SPINE_SAMPLES; i++)
         {
             double p[2] = {0};
-            const double theta = t0 + span * (double)i / (double)POLAR_SPINE_SAMPLES;
+            const double theta = t0 + span * (double)i / (double)DVZ_POLAR_SPINE_SAMPLES;
             if (!_polar_data_px(frame, theta, radii[a], p))
                 continue;
             _polar_bounds_add(ov, frame, p, p[0] - half, p[1] - half, p[0] + half, p[1] + half);
@@ -1233,7 +1238,13 @@ _polar_layout(DvzPolarAxes* axes, const DvzPolarFrame* frame, float us, DvzPolar
 
 
 
-/* Reserve band (logical pixels) for one side overflowing the plot box by `over` figure pixels. */
+/**
+ * Return the logical-pixel reserve for one side of the plot box.
+ *
+ * @param over guide overflow in figure pixels
+ * @param s figure pixels per logical pixel
+ * @return overflow and outer clearance, or zero when no guide ink overflows
+ */
 static float _polar_band(double over, double s)
 {
     return over > 0.0 ? (float)(over / s) + DVZ_POLAR_OUTER_CLEARANCE_PX : 0.0f;

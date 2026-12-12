@@ -425,13 +425,14 @@ static int test_grid_align_zero_gap_shared_edges(TstContext* suite, const TstCas
     AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
     _ga_frame(figure);
     DvzRect rt = _ga_plot(top), rb = _ga_plot(bottom);
-    // Default outward x ticks on the shared edge: the band is the tick length, past the spine.
+    // Default outward x ticks on the shared edge start on the spine centre: the band is half
+    // the spine width plus the tick length.
     DvzAxis* top_x = dvz_panel_axis(top, DVZ_DIM_X);
     float spine_w = top_x->style.spine_width;
     float tick_out = top_x->style.major_tick_length;
     AT(spine_w > 0.0f);
     AT(tick_out > spine_w);
-    AT(_ga_eq(rb.y - (rt.y + rt.height), tick_out));
+    AT(_ga_eq(rb.y - (rt.y + rt.height), 0.5f * spine_w + tick_out));
 
     // Inward ticks, as ganged plots use: the upper panel's x spine sits just outside its plot,
     // so the plots are exactly one spine width apart, with no other inner band.
@@ -494,8 +495,9 @@ static int test_grid_align_zero_gap_shared_edges(TstContext* suite, const TstCas
 
 
 /**
- * Outward ticks take real room in the measured band; inward ticks take none. With text, the
- * band grows by exactly the outward tick length.
+ * Outward ticks take real room in the measured band; inward ticks take none. Outward ticks start
+ * on the spine centre, so the marks reach half a spine width plus the outward tick length past
+ * the plot, and at least the spine width. Text starts past the marks.
  */
 static int test_grid_align_tick_direction_bands(TstContext* suite, const TstCase* item)
 {
@@ -528,21 +530,23 @@ static int test_grid_align_tick_direction_bands(TstContext* suite, const TstCase
             "tick direction bands (text %u): out %.2f/%.2f in %.2f/%.2f inout %.2f/%.2f", text,
             band[0].bottom_px, band[0].left_px, band[1].bottom_px, band[1].left_px,
             band[2].bottom_px, band[2].left_px);
+        const float out_marks = 0.5f * spine + tick;
+        const float inout_marks = 0.5f * spine + 0.5f * tick;
         if (!text)
         {
-            AT(_ga_eq(band[0].bottom_px, tick));
-            AT(_ga_eq(band[0].left_px, tick));
+            AT(_ga_eq(band[0].bottom_px, out_marks));
+            AT(_ga_eq(band[0].left_px, out_marks));
             AT(_ga_eq(band[1].bottom_px, spine));
             AT(_ga_eq(band[1].left_px, spine));
-            AT(_ga_eq(band[2].bottom_px, 0.5f * tick));
-            AT(_ga_eq(band[2].left_px, 0.5f * tick));
+            AT(_ga_eq(band[2].bottom_px, inout_marks));
+            AT(_ga_eq(band[2].left_px, inout_marks));
         }
         else
         {
-            AT(_ga_eq(band[0].bottom_px - band[1].bottom_px, tick));
-            AT(_ga_eq(band[0].left_px - band[1].left_px, tick));
-            AT(_ga_eq(band[2].bottom_px - band[1].bottom_px, 0.5f * tick));
-            AT(_ga_eq(band[2].left_px - band[1].left_px, 0.5f * tick));
+            AT(_ga_eq(band[0].bottom_px - band[1].bottom_px, out_marks - spine));
+            AT(_ga_eq(band[0].left_px - band[1].left_px, out_marks - spine));
+            AT(_ga_eq(band[2].bottom_px - band[1].bottom_px, inout_marks - spine));
+            AT(_ga_eq(band[2].left_px - band[1].left_px, inout_marks - spine));
         }
         // The aligned row shares the largest band: every plot bottom clears the outward ticks.
         DvzRect plot = _ga_plot(panels[1]);
@@ -723,6 +727,116 @@ static int test_grid_align_small_panels(TstContext* suite, const TstCase* item)
     _ga_frame(figure);
     AT((dvz_panel_layout_flags(panels[4]) & DVZ_PANEL_LAYOUT_BAND_COMPRESSED) == 0);
 
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Build a 3x3 grid of labelled panels and title each one after its axes are measured.
+ *
+ * @param align grid alignment mode
+ * @param panels output panels
+ * @param titles output titles, NULL where Datoviz refused the title
+ * @return the scene
+ */
+static DvzScene* _ga_dense_titles(DvzGridAlign align, DvzPanel** panels, DvzPanelTitle** titles)
+{
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 600, 330, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 3, 3);
+    (void)dvz_grid_set_align(grid, align);
+    DvzPanelTitleDesc desc = dvz_panel_title_desc();
+    desc.text = "Title";
+    for (uint32_t i = 0; i < 9; i++)
+        panels[i] = _ga_panel(grid, i / 3, i % 3, -1000.0, 1000.0, "x label", "y label");
+    // Axes measure their reserves in a frame before the titles arrive, as in a built scene.
+    _ga_frame(figure);
+    for (uint32_t i = 0; i < 9; i++)
+        titles[i] = dvz_panel_title(panels[i], &desc);
+    return scene;
+}
+
+
+
+/**
+ * Titles in a dense aligned grid are accepted although the summed per-panel guide reserves
+ * overflow the provisional cell: the grid owns the bands and compresses them as for axes.
+ */
+static int test_grid_align_dense_titles(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzPanel* panels[9] = {0};
+    DvzPanelTitle* titles[9] = {0};
+
+    // Control: without alignment the summed reserves leave no plot, so the title is refused.
+    DvzScene* scene = _ga_dense_titles(DVZ_GRID_ALIGN_NONE, panels, titles);
+    for (uint32_t i = 0; i < 9; i++)
+    {
+        float w = 0, h = 0;
+        _scene_panel_pixel_size(panels[i], &w, &h);
+        const DvzPanelReserve* axis = &panels[i]->axis_reserve;
+        AT(axis->top_px + axis->bottom_px + 33.6f >= h);
+        AT(titles[i] == NULL);
+    }
+    dvz_scene_destroy(scene);
+
+    scene = _ga_dense_titles(DVZ_GRID_ALIGN_RESERVES, panels, titles);
+    DvzFigure* figure = panels[0]->figure;
+    for (uint32_t i = 0; i < 9; i++)
+    {
+        // The same summed reserves overflow the provisional aligned cell.
+        float w = 0, h = 0;
+        _scene_panel_pixel_size(panels[i], &w, &h);
+        const DvzPanelReserve* axis = &panels[i]->axis_reserve;
+        AT(axis->top_px + axis->bottom_px + 33.6f >= h);
+        AT(titles[i] != NULL);
+        AT(strcmp(titles[i]->text, "Title") == 0);
+        // The title keeps its own font size, and a title that cannot fit is still refused.
+        DvzTextStyle style = dvz_text_style();
+        style.size_px = 1000.0f;
+        AT(dvz_panel_title_set_style(titles[i], &style) == DVZ_ERROR);
+        style.size_px = 8.0f + 4.0f * (float)(i % 4);
+        AT(dvz_panel_title_set_style(titles[i], &style) == DVZ_OK);
+        AC(titles[i]->style.size_px, style.size_px, GA_EPS);
+    }
+    _ga_frame(figure);
+    _ga_frame(figure);
+    for (uint32_t i = 0; i < 9; i++)
+    {
+        DvzRect plot = _ga_plot(panels[i]);
+        DvzRect outer = _ga_outer(panels[i]);
+        AT(plot.width > 1.0f);
+        AT(plot.height > 1.0f);
+        AT(plot.y >= outer.y - GA_EPS);
+        AT(plot.y + plot.height <= outer.y + outer.height + GA_EPS);
+        AT((dvz_panel_layout_flags(panels[i]) & DVZ_PANEL_LAYOUT_ALIGNED) != 0);
+        AT((dvz_panel_layout_flags(panels[i]) & DVZ_PANEL_LAYOUT_BAND_COMPRESSED) != 0);
+        // The title bottom stays inside its panel, at or above the plot top.
+        double bottom = titles[i]->placement.position[1];
+        AT(isfinite(bottom));
+        AT(bottom > 0.0);
+        AT(bottom <= (double)outer.height + GA_EPS);
+        AT(titles[i]->visual != NULL);
+    }
+    // Compression scales bands per track, so plot edges still line up.
+    AT(_ga_eq(_ga_plot(panels[0]).y, _ga_plot(panels[2]).y));
+    AT(_ga_eq(_ga_plot(panels[0]).x, _ga_plot(panels[6]).x));
+
+    // A larger figure releases the compression and every title sits its gap above its plot.
+    AT(dvz_figure_resize(figure, 1280, 960) == DVZ_OK);
+    _ga_frame(figure);
+    _ga_frame(figure);
+    for (uint32_t i = 0; i < 9; i++)
+    {
+        AT((dvz_panel_layout_flags(panels[i]) & DVZ_PANEL_LAYOUT_BAND_COMPRESSED) == 0);
+        DvzRect plot = _ga_plot(panels[i]);
+        DvzRect outer = _ga_outer(panels[i]);
+        double expected = (double)(plot.y - outer.y) - titles[i]->title_gap_px;
+        AT(fabs(titles[i]->placement.position[1] - expected) < 0.01);
+    }
     dvz_scene_destroy(scene);
     return 0;
 }
@@ -1161,6 +1275,292 @@ static int test_grid_align_colorbar_band(TstContext* suite, const TstCase* item)
 /*************************************************************************************************/
 /*  GPU tests                                                                                    */
 /*************************************************************************************************/
+
+/**
+ * Return the visible major ticks of one axis and their smallest spacing in plot pixels.
+ *
+ * @param panel the panel
+ * @param axis the axis
+ * @param out_values output visible tick values, DVZ_SCENE_MAX_AXIS_TICKS entries, or NULL
+ * @param out_min_spacing output smallest spacing between neighbouring visible ticks in pixels
+ * @return the visible tick count
+ */
+static uint32_t
+_ga_visible_ticks(DvzPanel* panel, DvzAxis* axis, double* out_values, float* out_min_spacing)
+{
+    *out_min_spacing = INFINITY;
+    double vmin = 0.0, vmax = 0.0;
+    if (!dvz_panel_visible_domain(panel, axis->dim, &vmin, &vmax))
+        return 0;
+    double lo = fmin(vmin, vmax), hi = fmax(vmin, vmax);
+    DvzRect plot = _ga_plot(panel);
+    float length = axis->dim == DVZ_DIM_X ? plot.width : plot.height;
+    double eps = 1e-9 * (hi - lo);
+    uint32_t n = 0;
+    double prev = NAN;
+    for (uint32_t i = 0; i < axis->tick_count; i++)
+    {
+        double v = axis->ticks[i];
+        if (v < lo - eps || v > hi + eps)
+            continue;
+        if (!isnan(prev))
+            *out_min_spacing =
+                fminf(*out_min_spacing, (float)(fabs(v - prev) / (hi - lo)) * length);
+        prev = v;
+        if (out_values != NULL && n < DVZ_SCENE_MAX_AXIS_TICKS)
+            out_values[n] = v;
+        n++;
+    }
+    return n;
+}
+
+
+
+/**
+ * Return the visible ticks of the automatic linear rule before the tick-space cap.
+ *
+ * The target is the larger of `target_count` and the panel length over `min_pixel_spacing` plus
+ * one; the step is the nearest 1/2/5 step to the range over the target minus one.
+ *
+ * @param panel the panel
+ * @param axis the axis
+ * @param out_values output visible tick values, DVZ_SCENE_MAX_AXIS_TICKS entries
+ * @return the visible tick count
+ */
+static uint32_t _ga_reference_ticks(DvzPanel* panel, DvzAxis* axis, double* out_values)
+{
+    float px = 0, py = 0, pw = 0, ph = 0;
+    _scene_panel_pixel_rect(panel, &px, &py, &pw, &ph);
+    float span = axis->dim == DVZ_DIM_X ? pw : ph;
+    uint32_t target = axis->tick_policy.target_count;
+    uint32_t pixel_target = (uint32_t)floorf(span / axis->tick_policy.min_pixel_spacing) + 1;
+    target = pixel_target > target ? pixel_target : target;
+    double vmin = 0.0, vmax = 0.0;
+    if (!dvz_panel_visible_domain(panel, axis->dim, &vmin, &vmax))
+        return 0;
+    double lo = fmin(vmin, vmax), hi = fmax(vmin, vmax);
+    double raw = (hi - lo) / (double)(target - 1);
+    double exponent = floor(log10(raw));
+    double fraction = raw / pow(10.0, exponent);
+    double nice = fraction < 1.5 ? 1.0 : fraction < 3.0 ? 2.0 : fraction < 7.0 ? 5.0 : 10.0;
+    double step = nice * pow(10.0, exponent);
+    uint32_t n = 0;
+    double eps = 1e-9 * (hi - lo);
+    for (double k = ceil((lo - eps) / step); k * step <= hi + eps; k += 1.0)
+        if (n < DVZ_SCENE_MAX_AXIS_TICKS)
+            out_values[n++] = k * step;
+    return n;
+}
+
+
+
+/**
+ * Return the Matplotlib tick space of one axis on its current plot.
+ *
+ * @param panel the panel
+ * @param axis the axis
+ * @return plot length over three (X) or two (Y) tick-label font sizes, at least one
+ */
+static uint32_t _ga_tick_space(DvzPanel* panel, DvzAxis* axis)
+{
+    DvzRect plot = _ga_plot(panel);
+    float length = axis->dim == DVZ_DIM_X ? plot.width : plot.height;
+    float size = axis->style.tick_size_px * (axis->dim == DVZ_DIM_X ? 3.0f : 2.0f);
+    float space = floorf(length / size);
+    return space < 1.0f ? 1u : (uint32_t)space;
+}
+
+
+
+/**
+ * Short plots in an aligned column keep legible automatic ticks; normal plots are unchanged.
+ *
+ * A three-row constrained grid, as in a Matplotlib `subplots(3, 1)` figure: on short plots the
+ * automatic ticks span at most the Matplotlib tick space (plot length over two tick-label sizes on
+ * Y, three on X), so neighbouring labels have room; on normal plots the ticks equal the rule
+ * before the cap. The layout settles in the first frames and stays still; resizing regenerates
+ * the ticks both ways.
+ */
+static int test_grid_align_short_axis_tick_space(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 320, 300, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 3, 1);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panels[3] = {0};
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        panels[i] = _ga_panel(grid, i, 0, 0.0, 1.0, "x-label", "y-label");
+        (void)dvz_panel_set_domain(panels[i], DVZ_DIM_X, 1.0, 2.0);
+    }
+    const uint32_t heights[5] = {300, 1200, 220, 300, 1200};
+    double first_short[3][DVZ_SCENE_MAX_AXIS_TICKS] = {{0}};
+    uint32_t first_short_n[3] = {0};
+    for (uint32_t h = 0; h < 5; h++)
+    {
+        AT(dvz_figure_resize(figure, 320, heights[h]) == DVZ_OK);
+        DvzRect rects[3] = {{0}};
+        double ticks[3][2][DVZ_SCENE_MAX_AXIS_TICKS] = {{{0}}};
+        uint32_t counts[3][2] = {{0}};
+        for (uint32_t f = 0; f < 8; f++)
+        {
+            _ga_frame(figure);
+            for (uint32_t i = 0; i < 3; i++)
+            {
+                DvzRect r = _ga_plot(panels[i]);
+                for (uint32_t d = 0; d < 2; d++)
+                {
+                    DvzAxis* axis = dvz_panel_axis(panels[i], d == 0 ? DVZ_DIM_X : DVZ_DIM_Y);
+                    double values[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+                    float spacing = 0.0f;
+                    uint32_t n = _ga_visible_ticks(panels[i], axis, values, &spacing);
+                    // From the fourth frame on, the plots and ticks no longer change.
+                    if (f >= 3)
+                    {
+                        AT(_ga_rect_eq(r, rects[i]));
+                        AT(n == counts[i][d]);
+                        AT(memcmp(values, ticks[i][d], n * sizeof(double)) == 0);
+                    }
+                    counts[i][d] = n;
+                    memcpy(ticks[i][d], values, sizeof(values));
+                }
+                rects[i] = r;
+            }
+        }
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            // The plots never collapse: the bands do not grow with fewer ticks.
+            AT(rects[i].height > 5.0f && rects[i].width > 100.0f);
+            for (uint32_t d = 0; d < 2; d++)
+            {
+                DvzAxis* axis = dvz_panel_axis(panels[i], d == 0 ? DVZ_DIM_X : DVZ_DIM_Y);
+                float spacing = 0.0f;
+                uint32_t n = _ga_visible_ticks(panels[i], axis, NULL, &spacing);
+                uint32_t space = _ga_tick_space(panels[i], axis);
+                float label = axis->style.tick_size_px * (d == 0 ? 3.0f : 2.0f);
+                double reference[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+                uint32_t ref_n = _ga_reference_ticks(panels[i], axis, reference);
+                log_info(
+                    "short axes h %u panel %u %s: plot %.1f x %.1f, %u ticks (space %u, before "
+                    "the cap %u), spacing %.1f px",
+                    heights[h], i, d == 0 ? "x" : "y", rects[i].width, rects[i].height, n, space,
+                    ref_n, spacing);
+                // At least two ticks, at most the tick space plus one, a label size apart.
+                AT(n >= 2);
+                AT(n <= space + 1);
+                AT(spacing >= label - 1e-3f || n == 2);
+                // Where the cap cannot bind, the ticks are those of the rule before it.
+                if (space >= 2 * (axis->tick_policy.target_count + 1))
+                {
+                    AT(n == ref_n);
+                    for (uint32_t t = 0; t < n && t < ref_n; t++)
+                        AT(fabs(ticks[i][d][t] - reference[t]) <= 1e-9);
+                }
+            }
+        }
+        // 300 px tall: the short plots of the defect, with at most three Y ticks.
+        if (heights[h] == 300)
+        {
+            for (uint32_t i = 0; i < 3; i++)
+            {
+                AT(rects[i].height > 30.0f && rects[i].height < 60.0f);
+                AT(counts[i][1] <= 3);
+                if (first_short_n[i] == 0)
+                {
+                    first_short_n[i] = counts[i][1];
+                    memcpy(first_short[i], ticks[i][1], sizeof(first_short[i]));
+                }
+                else
+                {
+                    // Back to the short size after a large one: the same ticks again.
+                    AT(counts[i][1] == first_short_n[i]);
+                    AT(memcmp(ticks[i][1], first_short[i], counts[i][1] * sizeof(double)) == 0);
+                }
+            }
+        }
+        if (heights[h] == 1200)
+            for (uint32_t i = 0; i < 3; i++)
+                AT(counts[i][1] >= 5);
+    }
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Explicit ticks, explicit log tick counts and narrow X axes on short plots.
+ *
+ * Explicit ticks and labels are kept whatever the length; `log_numticks` keeps its requested
+ * count. A 50 px wide X axis keeps its automatic ticks three label sizes apart, and a user scale
+ * of 2 halves the tick space.
+ */
+static int test_grid_align_short_axis_explicit_ticks(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 480, 150, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 3);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panels[3] = {0};
+    for (uint32_t i = 0; i < 3; i++)
+        panels[i] = _ga_panel(grid, 0, i, 0.0, 1.0, NULL, NULL);
+    AT(dvz_grid_set_col_size(grid, 2, DVZ_GRID_SIZE_WEIGHT, 0.3f) == DVZ_OK);
+
+    // Panel 0: explicit Y ticks and labels.
+    static const double values[6] = {0.0, 0.2, 0.4, 0.6, 0.8, 1.0};
+    static const char* const labels[6] = {"0", "a", "b", "c", "d", "1"};
+    AT(_ga_ticks(dvz_panel_axis(panels[0], DVZ_DIM_Y), values, labels, 6));
+    // Panel 1: a log Y axis with an explicit tick count.
+    DvzAxisScaleDesc log_scale = dvz_axis_scale_desc();
+    log_scale.kind = DVZ_AXIS_SCALE_LOG;
+    AT(dvz_panel_set_domain(panels[1], DVZ_DIM_Y, 1.0, 1e6) == 0);
+    AT(dvz_panel_set_scale(panels[1], DVZ_DIM_Y, &log_scale) == DVZ_OK);
+    DvzAxis* log_axis = dvz_panel_axis(panels[1], DVZ_DIM_Y);
+    DvzAxisTickPolicy policy = log_axis->tick_policy;
+    policy.log_numticks = 7;
+    AT(dvz_axis_set_tick_policy(log_axis, &policy) == DVZ_OK);
+    for (uint32_t f = 0; f < 4; f++)
+        _ga_frame(figure);
+
+    DvzAxis* explicit_axis = dvz_panel_axis(panels[0], DVZ_DIM_Y);
+    float spacing = 0.0f;
+    AT(_ga_plot(panels[0]).height < 120.0f);
+    AT(_ga_visible_ticks(panels[0], explicit_axis, NULL, &spacing) == 6);
+    AT(explicit_axis->text_count >= 6);
+    AT(strcmp(explicit_axis->text_labels[1], "a") == 0);
+    // The seven decades of the requested count all show, as before.
+    AT(_ga_visible_ticks(panels[1], log_axis, NULL, &spacing) == 7);
+
+    // Panel 2: a narrow X axis.
+    DvzAxis* narrow = dvz_panel_axis(panels[2], DVZ_DIM_X);
+    DvzRect plot = _ga_plot(panels[2]);
+    uint32_t n = _ga_visible_ticks(panels[2], narrow, NULL, &spacing);
+    log_info("narrow x axis: plot width %.1f, %u ticks, spacing %.1f", plot.width, n, spacing);
+    AT(plot.width > 33.0f && plot.width < 70.0f);
+    AT(n >= 2 && n <= _ga_tick_space(panels[2], narrow) + 1);
+    AT(spacing >= 3.0f * narrow->style.tick_size_px - 1e-3f);
+
+    // User scale 2: labels twice as large, half the tick space on the same plot.
+    DvzAxis* y0 = dvz_panel_axis(panels[2], DVZ_DIM_Y);
+    uint32_t n1 = _ga_visible_ticks(panels[2], y0, NULL, &spacing);
+    figure->user_scale = 2.0f;
+    for (uint32_t f = 0; f < 4; f++)
+        _ga_frame(figure);
+    uint32_t n2 = _ga_visible_ticks(panels[2], y0, NULL, &spacing);
+    log_info("user scale: y ticks %u at scale 1, %u at scale 2", n1, n2);
+    AT(n2 >= 2 && n2 <= n1);
+    AT(spacing >= 2.0f * 2.0f * y0->style.tick_size_px - 1e-3f || n2 == 2);
+    figure->user_scale = 1.0f;
+
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
 
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
 
@@ -1718,6 +2118,77 @@ static int test_grid_align_gpu_tick_direction(TstContext* suite, const TstCase* 
     return 0;
 }
 
+/**
+ * Short plots render the same legible ticks at device scales 1 and 2.
+ *
+ * The layout and the tick choice are in logical pixels: the 3x1 short grid keeps the same plot
+ * rectangles and the same ticks at both device scales. Captures are written for inspection.
+ */
+static int test_grid_align_gpu_short_axis_dpr(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    static uint8_t rgba[320 * 300 * 4 * 4];
+    double ticks[2][3][DVZ_SCENE_MAX_AXIS_TICKS] = {{{0}}};
+    uint32_t counts[2][3] = {{0}};
+    DvzRect rects[2][3] = {{{0}}};
+    for (uint32_t k = 0; k < 2; k++)
+    {
+        float device = k == 0 ? 1.0f : 2.0f;
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 320, 300, 0);
+        DvzGrid* grid = dvz_figure_grid(figure, 3, 1);
+        AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+        DvzPanel* panels[3] = {0};
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            panels[i] = _ga_panel(grid, i, 0, 0.0, 1.0, "x-label", "y-label");
+            (void)dvz_panel_set_domain(panels[i], DVZ_DIM_X, 1.0, 2.0);
+        }
+        DvzApp* app = dvz_app(scene);
+        if (app == NULL)
+        {
+            dvz_scene_destroy(scene);
+            tst_skip(suite, "GPU app creation failed");
+            return 0;
+        }
+        DvzView* view = dvz_view_offscreen(app, figure, 320, 300);
+        uint32_t fw = (uint32_t)(320.0f * device), fh = (uint32_t)(300.0f * device);
+        bool ok = view != NULL &&
+                  (device == 1.0f || dvz_view_resize_scaled(view, 320, 300, device) == 0);
+        for (uint32_t f = 0; ok && f < 4; f++)
+            ok = dvz_view_render_once(view) == DVZ_CANVAS_FRAME_READY;
+        ok = ok && dvz_canvas_capture_rgba_into(
+                       dvz_view_canvas(view), fw, fh, rgba, (DvzSize)fw * fh * 4) == 0;
+        char name[64] = {0};
+        char path[TST_PATH_MAX] = {0};
+        (void)snprintf(name, sizeof(name), "grid_align_short_axis_dpr%u.png", k + 1);
+        if (ok && tst_tmp_path(name, path, sizeof(path)) == 0 &&
+            dvz_view_capture_png(view, path) == 0)
+            log_info("grid align capture: %s", path);
+        for (uint32_t i = 0; ok && i < 3; i++)
+        {
+            float spacing = 0.0f;
+            DvzAxis* axis = dvz_panel_axis(panels[i], DVZ_DIM_Y);
+            counts[k][i] = _ga_visible_ticks(panels[i], axis, ticks[k][i], &spacing);
+            rects[k][i] = _ga_plot(panels[i]);
+            AT(spacing >= 2.0f * axis->style.tick_size_px - 1e-3f);
+        }
+        dvz_app_destroy(app);
+        dvz_scene_destroy(scene);
+        AT(ok);
+    }
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        log_info(
+            "short axis dpr: panel %u plot h %.2f/%.2f, %u/%u y ticks", i, rects[0][i].height,
+            rects[1][i].height, counts[0][i], counts[1][i]);
+        AT(_ga_rect_eq(rects[0][i], rects[1][i]));
+        AT(counts[0][i] == counts[1][i] && counts[0][i] >= 2 && counts[0][i] <= 3);
+        AT(memcmp(ticks[0][i], ticks[1][i], counts[0][i] * sizeof(double)) == 0);
+    }
+    return 0;
+}
+
 #endif
 
 
@@ -1741,9 +2212,12 @@ int test_scene_grid_align(TstSuite* suite)
     TST_CASE(test_grid_align_explicit_reserves);
     TST_CASE(test_grid_align_plot_aspect);
     TST_CASE(test_grid_align_small_panels);
+    TST_CASE(test_grid_align_dense_titles);
     TST_CASE(test_grid_align_log_ticks);
     TST_CASE(test_grid_align_resize_stable);
     TST_CASE(test_grid_align_emit_consistency);
+    TST_CASE(test_grid_align_short_axis_tick_space);
+    TST_CASE(test_grid_align_short_axis_explicit_ticks);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
     TstCaseDesc desc = tst_case_desc(
         "test_grid_align_gpu_spines", "test_grid_align_gpu_spines", test_grid_align_gpu_spines);
@@ -1752,13 +2226,13 @@ int test_scene_grid_align(TstSuite* suite)
     desc.isolation = TST_ISOLATION_PROCESS;
     desc.run_flags = TST_RUN_CASE_ADAPTER_SUPPORTED;
     tst_suite_add_case(suite, desc);
-    const char* gpu_names[3] = {
+    const char* gpu_names[4] = {
         "test_grid_align_gpu_limit_line", "test_grid_align_gpu_edge_spines",
-        "test_grid_align_gpu_tick_direction"};
-    TstFunction gpu_fns[3] = {
+        "test_grid_align_gpu_tick_direction", "test_grid_align_gpu_short_axis_dpr"};
+    TstFunction gpu_fns[4] = {
         test_grid_align_gpu_limit_line, test_grid_align_gpu_edge_spines,
-        test_grid_align_gpu_tick_direction};
-    for (uint32_t i = 0; i < 3; i++)
+        test_grid_align_gpu_tick_direction, test_grid_align_gpu_short_axis_dpr};
+    for (uint32_t i = 0; i < 4; i++)
     {
         desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);
         desc.tags = "scene";

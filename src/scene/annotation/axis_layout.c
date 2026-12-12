@@ -99,8 +99,8 @@ static float _axis_reserve_px(const DvzAxis* axis)
     float minor_tick_length = _axis_style_size(axis->style.minor_tick_length, 0.0f);
     float tick_length = fmaxf(major_tick_length, minor_tick_length);
 
-    // Text starts past the outward part of the ticks; inward ticks keep the previous reserve.
-    float outward = _axis_tick_outward_px(axis);
+    // Text starts past the spine and the outward part of the ticks.
+    float outward = _axis_mark_outward_px(axis);
     float tick_extent = 0.0f;
     if (axis->style.show_major_ticks || axis->style.show_minor_ticks)
         tick_extent = tick_length;
@@ -190,10 +190,9 @@ static float _axis_overhang_reserve_px(const DvzAxis* axis)
  * Return one axis band from its measured guide text, in unscaled logical pixels.
  *
  * Unlike _axis_reserve_px(), this uses the measured tick-label column or row and axis-label
- * thickness, reserves only the outward part of the ticks, and adds no outer edge reserve: in an
- * aligned grid, grid margins are the outer padding. A shown spine lies just outside the plot, so
- * the band is at least the spine width. Without a measurement the text part falls back to the
- * estimate.
+ * thickness, reserves only the spine and the outward part of the ticks (_axis_mark_outward_px()),
+ * and adds no outer edge reserve: in an aligned grid, grid margins are the outer padding.
+ * Without a measurement the text part falls back to the estimate.
  *
  * @param axis the axis
  * @return band contribution in pixels
@@ -205,22 +204,20 @@ static float _axis_measured_reserve_px(const DvzAxis* axis)
         return 0.0f;
     if (_axis_has_explicit_reserve(axis))
         return _axis_reserve_px(axis);
-    // The spine and the outward part of the ticks sit just outside the plot.
-    float spine = axis->style.show_spine ? _axis_style_size(axis->style.spine_width, 0.0f) : 0.0f;
-    float outward = _axis_tick_outward_px(axis);
-    float marks = fmaxf(spine, outward);
+    // The spine and the outward part of the ticks, which start on the spine centre, sit just
+    // outside the plot.
+    float marks = _axis_mark_outward_px(axis);
     if (!_axis_has_text(axis))
         return marks;
     if (!axis->measure_valid)
         return fmaxf(marks, _axis_reserve_px(axis));
     float tick_gap = _axis_style_size(axis->style.tick_gap_px, AXIS_TEXT_TICK_GAP);
     float label_gap = _axis_style_size(axis->style.label_gap_px, AXIS_TEXT_LABEL_GAP);
-    // Matches the text placement: text starts past the outward ticks, tick labels tick_gap
-    // further out.
+    // Matches the text placement: text starts past the marks, tick labels tick_gap further out.
     float tick_extent =
         axis->style.show_tick_labels ? tick_gap + axis->measure_tick_label_px : 0.0f;
     float label_extent = axis->measure_label_px > 0.0f ? label_gap + axis->measure_label_px : 0.0f;
-    return fmaxf(marks, outward + tick_extent + label_extent + 4.0f);
+    return marks + tick_extent + label_extent + 4.0f;
 }
 
 

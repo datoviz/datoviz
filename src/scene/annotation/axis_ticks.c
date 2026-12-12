@@ -395,6 +395,111 @@ static uint32_t _axis_target_tick_count(const DvzAxis* axis, float* pixel_span)
 
 
 /**
+ * Return how many tick intervals fit along the solved plot length of one axis.
+ *
+ * This is Matplotlib's `Axis.get_tick_space()`: the plot length over three tick-label font sizes
+ * on X and two on Y, at the rendered (user-scaled) size, at least one. Automatic linear and
+ * datetime ticks never use more intervals than this, so tick labels stay legible on short axes.
+ *
+ * @param axis the axis
+ * @return tick space, or 0 when the plot length is not known
+ */
+static uint32_t _axis_tick_space(const DvzAxis* axis)
+{
+    ANN(axis);
+    DvzRect plot = {0};
+    if (axis->panel == NULL || !dvz_panel_plot_rect_px(axis->panel, &plot))
+        return 0;
+    float length = axis->dim == DVZ_DIM_X ? plot.width : plot.height;
+    float font = axis->style.tick_size_px > 0.0f && isfinite(axis->style.tick_size_px)
+                     ? axis->style.tick_size_px
+                     : AXIS_TEXT_TICK_SIZE;
+    float user_scale =
+        axis->panel->figure != NULL ? _scene_scale_or_one(axis->panel->figure->user_scale) : 1.0f;
+    double size = (double)font * (double)user_scale * (axis->dim == DVZ_DIM_X ? 3.0 : 2.0);
+    if (!(length > 0.0f) || !isfinite(length) || !(size > 0.0) || !isfinite(size))
+        return 0;
+    double space = floor((double)length / size);
+    if (space < 1.0)
+        return 1;
+    return space >= (double)DVZ_SCENE_MAX_AXIS_TICKS ? DVZ_SCENE_MAX_AXIS_TICKS : (uint32_t)space;
+}
+
+
+
+/**
+ * Return whether one linear step fits the tick space of its axis.
+ *
+ * @param range visible data range
+ * @param step tick step
+ * @param space tick space from _axis_tick_space(), 0 for no limit
+ * @return whether the step spans at most `space` intervals of the range
+ */
+static bool _axis_step_fits_space(double range, double step, uint32_t space)
+{
+    if (space == 0)
+        return true;
+    return step > 0.0 && range / step <= (double)space * (1.0 + 1e-9);
+}
+
+
+
+/**
+ * Return the number of multiples of one step inside a closed interval.
+ *
+ * @param min interval minimum
+ * @param max interval maximum
+ * @param step tick step
+ * @return visible tick count
+ */
+static double _axis_step_visible_count(double min, double max, double step)
+{
+    if (!(step > 0.0) || !isfinite(step))
+        return 0.0;
+    return floor(max / step + 1e-9) - ceil(min / step - 1e-9) + 1.0;
+}
+
+
+
+/**
+ * Return the linear step that fits the tick space, as Matplotlib's `MaxNLocator` picks it.
+ *
+ * The step is the smallest step of the AutoLocator ladder (1, 2, 2.5, 5, 10 times a power of
+ * ten) spanning at most `space` intervals of the range. When fewer than two ticks would show,
+ * smaller ladder steps are tried until two do (`min_n_ticks=2`).
+ *
+ * @param min visible data minimum
+ * @param max visible data maximum
+ * @param space tick space, at least 1
+ * @return capped tick step
+ */
+static double _axis_space_step(double min, double max, uint32_t space)
+{
+    static const double ladder[5] = {1.0, 2.0, 2.5, 5.0, 10.0};
+    double raw = (max - min) / (double)(space > 0 ? space : 1);
+    if (!(raw > 0.0) || !isfinite(raw))
+        return raw;
+    double unit = pow(10.0, floor(log10(raw)));
+    int32_t k = 0;
+    while (k < 4 && ladder[k] * unit < raw * (1.0 - 1e-9))
+        k++;
+    double step = ladder[k] * unit;
+    for (uint32_t i = 0; i < 8 && _axis_step_visible_count(min, max, step) < 2.0; i++)
+    {
+        if (k == 0)
+        {
+            unit /= 10.0;
+            k = 4;
+        }
+        k--;
+        step = ladder[k] * unit;
+    }
+    return step;
+}
+
+
+
+/**
  * Fill the visible tick values for the current tick step.
  *
  * @param axis the axis
@@ -986,8 +1091,12 @@ static void _axis_compute_major_ticks(DvzAxis* axis)
 
     float pixel_span = 0.0f;
     uint32_t target = _axis_target_tick_count(axis, &pixel_span);
+    // Automatic ticks never use more intervals than fit the solved plot length.
+    const uint32_t space = _axis_tick_space(axis);
     if (axis->datetime_format != NULL && axis->datetime_range_set)
     {
+        if (space > 0 && target > space + 1)
+            target = space + 1;
         _axis_compute_datetime_ticks(axis, min, max, target);
         return;
     }
@@ -1003,12 +1112,15 @@ static void _axis_compute_major_ticks(DvzAxis* axis)
         return;
     }
 
-    double current_density = axis->tick_lstep > 0.0 && isfinite(axis->tick_lstep)
-                                 ? (max - min) / axis->tick_lstep + 1.0
-                                 : 0.0;
-    if (!axis->dirty && axis->tick_cache_valid && min >= axis->tick_covered_min &&
-        max <= axis->tick_covered_max &&
-        current_density >= 0.5 * (double)target && current_density <= 1.5 * (double)target)
+    // A cached step is kept while its density stays near the target and it fits the tick
+    // space. A step raised by the tick space is recomputed instead, so it follows the plot length.
+    const bool keep_lstep = axis->tick_lstep > 0.0 && isfinite(axis->tick_lstep) &&
+                            !axis->tick_step_capped &&
+                            _axis_step_fits_space(max - min, axis->tick_lstep, space);
+    double current_density = keep_lstep ? (max - min) / axis->tick_lstep + 1.0 : 0.0;
+    if (!axis->dirty && axis->tick_cache_valid && keep_lstep && min >= axis->tick_covered_min &&
+        max <= axis->tick_covered_max && current_density >= 0.5 * (double)target &&
+        current_density <= 1.5 * (double)target)
     {
         _axis_fill_visible_ticks(axis, min, max, axis->tick_lstep);
         return;
@@ -1019,11 +1131,17 @@ static void _axis_compute_major_ticks(DvzAxis* axis)
         return;
     double raw_step = range / (double)(target - 1);
     double step = _axis_nice_number(raw_step, true);
-    if (axis->tick_lstep > 0.0 && isfinite(axis->tick_lstep))
+    if (keep_lstep)
     {
         current_density = range / axis->tick_lstep + 1.0;
         if (current_density >= 0.5 * (double)target && current_density <= 1.5 * (double)target)
             step = axis->tick_lstep;
+    }
+    bool capped = false;
+    if (!_axis_step_fits_space(range, step, space))
+    {
+        step = _axis_space_step(min, max, space);
+        capped = true;
     }
     if (!isfinite(step) || step <= AXIS_EPS)
         return;
@@ -1038,6 +1156,7 @@ static void _axis_compute_major_ticks(DvzAxis* axis)
     axis->tick_lmin = lmin;
     axis->tick_lmax = lmax;
     axis->tick_lstep = step;
+    axis->tick_step_capped = capped;
     axis->tick_covered_min = lmin;
     axis->tick_covered_max = lmax;
     axis->tick_cache_valid = true;

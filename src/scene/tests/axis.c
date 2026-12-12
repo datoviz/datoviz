@@ -952,18 +952,90 @@ static int test_axis_minor_ticks(TstContext* suite, const TstCase* item)
 /**
  * Return the expected outer and inner tick offsets from the plot edge, positive inside.
  *
+ * The outward part starts on the tick origin (the spine centre, or the plot edge without a
+ * spine); the inward part starts on the plot edge.
+ *
  * @param direction the tick direction
  * @param length tick length in pixels
+ * @param origin distance from the plot edge to the tick origin, outside, in pixels
  * @param out_lo output outer offset
  * @param out_hi output inner offset
  */
 static void _axis_test_expected_span(
-    DvzAxisTickDirection direction, float length, float* out_lo, float* out_hi)
+    DvzAxisTickDirection direction, float length, float origin, float* out_lo, float* out_hi)
 {
-    *out_lo = direction == DVZ_AXIS_TICK_DIRECTION_IN      ? 0.0f :
-              direction == DVZ_AXIS_TICK_DIRECTION_INOUT ? -0.5f * length :
-                                                           -length;
-    *out_hi = *out_lo + length;
+    switch (direction)
+    {
+    case DVZ_AXIS_TICK_DIRECTION_IN:
+        *out_lo = 0.0f;
+        *out_hi = length;
+        break;
+    case DVZ_AXIS_TICK_DIRECTION_INOUT:
+        *out_lo = -origin - 0.5f * length;
+        *out_hi = 0.5f * length;
+        break;
+    default:
+        *out_lo = -origin - length;
+        *out_hi = -origin;
+        break;
+    }
+}
+
+
+
+/**
+ * Return the distance from the low plot edge to the drawn spine centre of one axis.
+ *
+ * @param axis the axis
+ * @return spine centre offset outside the plot in panel pixels, or -1 without a spine segment
+ */
+static float _axis_test_spine_offset_px(DvzAxis* axis)
+{
+    ANN(axis);
+    DvzPanelFrameResolved snapshot = {0};
+    if (!_scene_panel_frame_snapshot(axis->panel, &snapshot))
+        return -1.0f;
+    DvzVisualDataView positions_view = {0};
+    DvzVisualDataView colors_view = {0};
+    if (dvz_visual_data(axis->visual, "position", &positions_view) != 0 ||
+        dvz_visual_data(axis->visual, "color", &colors_view) != 0)
+        return -1.0f;
+    const float* positions = (const float*)positions_view.data;
+    const uint8_t* colors = (const uint8_t*)colors_view.data;
+    bool x_axis = axis->dim == DVZ_DIM_X;
+    uint32_t across = x_axis ? 1u : 0u;
+    float edge = x_axis ? snapshot.plot_view[2] : snapshot.plot_view[0];
+    float half_span = 0.5f * (x_axis ? snapshot.panel_px.height : snapshot.panel_px.width);
+    // The spine runs along the axis: both ends share the across coordinate (ticks do not).
+    for (uint32_t i = 0; i + 1 < colors_view.item_count; i += 2)
+    {
+        if (memcmp(&colors[4 * i], axis->style.spine_color, 4) != 0 ||
+            positions[3 * i + across] != positions[3 * (i + 1) + across])
+            continue;
+        return (edge - positions[3 * i + across]) * half_span;
+    }
+    return -1.0f;
+}
+
+
+
+/**
+ * Return how far the drawn spine and outward ticks of one low-side axis reach past the plot.
+ *
+ * @param axis the bottom or left axis
+ * @return outward mark extent in scaled panel pixels
+ */
+static float _axis_test_marks_px(DvzAxis* axis)
+{
+    ANN(axis);
+    float scale = axis->panel != NULL && axis->panel->figure != NULL
+                      ? _scene_scale_or_one(axis->panel->figure->user_scale)
+                      : 1.0f;
+    float ticks = _axis_tick_outward_px(axis) * scale;
+    float origin = axis->style.show_spine ? _axis_test_spine_offset_px(axis) : -1.0f;
+    if (origin < 0.0f)
+        return ticks;
+    return origin + fmaxf(0.5f * axis->style.spine_width * scale, ticks);
 }
 
 
@@ -1018,40 +1090,68 @@ static int test_axis_tick_direction(TstContext* suite, const TstCase* item)
                 // The roles are independent: minor ticks use the next direction.
                 style.major_tick_direction = dirs[d];
                 style.minor_tick_direction = dirs[(d + 1) % 3];
-                AT(dvz_axis_set_style(axis, &style) == DVZ_OK);
-                (void)_scene_figure_resolve_layouts(figure);
-                _scene_prepare_axis_visuals(figure);
+                for (uint32_t sp = 0; sp < 2; sp++)
+                {
+                    // The spine lies just outside the plot; outward ticks start on its snapped
+                    // centre. Without a spine they start on the plot edge.
+                    style.show_spine = sp == 0;
+                    AT(dvz_axis_set_style(axis, &style) == DVZ_OK);
+                    (void)_scene_figure_resolve_layouts(figure);
+                    _scene_prepare_axis_visuals(figure);
+                    float origin = 0.0f;
+                    if (style.show_spine)
+                    {
+                        origin = _axis_test_spine_offset_px(axis);
+                        AT(origin >= 0.5f * style.spine_width * scale - 1e-3f);
+                        AT(origin <= 0.5f * style.spine_width * scale + 1.0f + 1e-3f);
+                    }
+                    else
+                        AT(_axis_test_spine_offset_px(axis) < 0.0f);
 
-                float lo = 0.0f, hi = 0.0f, exp_lo = 0.0f, exp_hi = 0.0f;
-                uint32_t n = _axis_test_tick_span_px(axis, major_color, &lo, &hi);
-                AT(n > 0 && n != UINT32_MAX);
-                _axis_test_expected_span(
-                    style.major_tick_direction, style.major_tick_length * scale, &exp_lo,
-                    &exp_hi);
-                AC(lo, exp_lo, 1e-2f);
-                AC(hi, exp_hi, 1e-2f);
-                n = _axis_test_tick_span_px(axis, minor_color, &lo, &hi);
-                AT(n > 0 && n != UINT32_MAX);
-                _axis_test_expected_span(
-                    style.minor_tick_direction, style.minor_tick_length * scale, &exp_lo,
-                    &exp_hi);
-                AC(lo, exp_lo, 1e-2f);
-                AC(hi, exp_hi, 1e-2f);
+                    float lo = 0.0f, hi = 0.0f, exp_lo = 0.0f, exp_hi = 0.0f;
+                    uint32_t n = _axis_test_tick_span_px(axis, major_color, &lo, &hi);
+                    AT(n > 0 && n != UINT32_MAX);
+                    _axis_test_expected_span(
+                        style.major_tick_direction, style.major_tick_length * scale, origin,
+                        &exp_lo, &exp_hi);
+                    AC(lo, exp_lo, 1e-2f);
+                    AC(hi, exp_hi, 1e-2f);
+                    // Outward ticks never reach into the plot with a spine; the old origin (the
+                    // plot edge) did.
+                    if (style.show_spine &&
+                        style.major_tick_direction == DVZ_AXIS_TICK_DIRECTION_OUT)
+                    {
+                        AT(hi <= -0.5f * style.spine_width * scale + 1e-3f);
+                        AC(hi - lo, style.major_tick_length * scale, 1e-2f);
+                    }
+                    n = _axis_test_tick_span_px(axis, minor_color, &lo, &hi);
+                    AT(n > 0 && n != UINT32_MAX);
+                    _axis_test_expected_span(
+                        style.minor_tick_direction, style.minor_tick_length * scale, origin,
+                        &exp_lo, &exp_hi);
+                    AC(lo, exp_lo, 1e-2f);
+                    AC(hi, exp_hi, 1e-2f);
 
-                // Tick labels sit the tick gap past the outward part of the shown ticks.
-                float major_lo = 0.0f, minor_lo = 0.0f, unused = 0.0f;
-                _axis_test_expected_span(
-                    style.major_tick_direction, style.major_tick_length, &major_lo, &unused);
-                _axis_test_expected_span(
-                    style.minor_tick_direction, style.minor_tick_length, &minor_lo, &unused);
-                float outward = fmaxf(0.0f, fmaxf(-major_lo, -minor_lo));
-                AC(_axis_tick_outward_px(axis), outward, 1e-6f);
-                DvzRect plot = {0};
-                AT(dvz_panel_plot_rect_px(panel, &plot));
-                AT(axis->text_count > 0);
-                float offset = a == 0 ? axis->text_positions[0][1] - (plot.y + plot.height) :
-                                        plot.x - axis->text_positions[0][0];
-                AC(offset, (outward + style.tick_gap_px) * scale, 1e-3f);
+                    // Tick labels sit the tick gap past the drawn spine and outward ticks.
+                    float major_lo = 0.0f, minor_lo = 0.0f, unused = 0.0f;
+                    _axis_test_expected_span(
+                        style.major_tick_direction, style.major_tick_length, 0.0f, &major_lo,
+                        &unused);
+                    _axis_test_expected_span(
+                        style.minor_tick_direction, style.minor_tick_length, 0.0f, &minor_lo,
+                        &unused);
+                    float outward = fmaxf(0.0f, fmaxf(-major_lo, -minor_lo));
+                    AC(_axis_tick_outward_px(axis), outward, 1e-6f);
+                    float marks = outward * scale;
+                    if (style.show_spine)
+                        marks = origin + fmaxf(0.5f * style.spine_width * scale, outward * scale);
+                    DvzRect plot = {0};
+                    AT(dvz_panel_plot_rect_px(panel, &plot));
+                    AT(axis->text_count > 0);
+                    float offset = a == 0 ? axis->text_positions[0][1] - (plot.y + plot.height)
+                                          : plot.x - axis->text_positions[0][0];
+                    AC(offset, marks + style.tick_gap_px * scale, 1e-3f);
+                }
             }
         }
     }
@@ -1078,8 +1178,10 @@ static int test_axis_tick_direction(TstContext* suite, const TstCase* item)
     AC(hi, style.minor_tick_length, 1e-2f);
     n = _axis_test_tick_span_px(axes[0], major_color, &lo, &hi);
     AT(n > 0 && n != UINT32_MAX);
-    AC(lo, -style.major_tick_length, 1e-2f);
-    AC(hi, 0.0f, 1e-2f);
+    float origin = _axis_test_spine_offset_px(axes[0]);
+    AT(origin >= 0.5f * style.spine_width - 1e-3f);
+    AC(lo, -origin - style.major_tick_length, 1e-2f);
+    AC(hi, -origin, 1e-2f);
     style.show_minor_ticks = false;
     AT(dvz_axis_set_style(axes[0], &style) == DVZ_OK);
     _scene_prepare_axis_visuals(figure);
@@ -1439,8 +1541,8 @@ static bool _axis_test_rotated_labels_match(
     if (!dvz_panel_plot_rect_px(panel, &plot) ||
         !dvz_panel_visible_domain(panel, DVZ_DIM_X, &x_min, &x_max))
         return false;
-    // The tick-label line sits the tick gap past the outward ticks.
-    float line_y = plot.y + plot.height + axis->style.tick_gap_px + _axis_tick_outward_px(axis);
+    // The tick-label line sits the tick gap past the drawn spine and outward ticks.
+    float line_y = plot.y + plot.height + axis->style.tick_gap_px + _axis_test_marks_px(axis);
     float max_height = 0.0f;
     if (axis->text_count < count)
         return false;
@@ -1600,6 +1702,8 @@ static int test_axis_rotated_tick_labels(TstContext* suite, const TstCase* item)
     DvzPanelReserve flat = {0};
     AT(dvz_panel_get_reserve(panel, &flat));
     float flat_label_y = x_axis->text_positions[n][1];
+    // Guide text follows the drawn marks, whose spine snaps per layout.
+    float flat_marks = _axis_test_marks_px(x_axis);
     DvzRect flat_plot = {0};
     AT(dvz_panel_plot_rect_px(panel, &flat_plot));
 
@@ -1626,8 +1730,10 @@ static int test_axis_rotated_tick_labels(TstContext* suite, const TstCase* item)
     DvzRect plot45 = {0};
     AT(dvz_panel_plot_rect_px(panel, &plot45));
     AT(plot45.height < flat_plot.height - 10.0f);
-    AC(x_axis->text_positions[n][1] - (plot45.y + plot45.height),
-       flat_label_y - (flat_plot.y + flat_plot.height) + height45 - style.tick_size_px, 1e-3f);
+    AC(x_axis->text_positions[n][1] - (plot45.y + plot45.height) - _axis_test_marks_px(x_axis),
+       flat_label_y - (flat_plot.y + flat_plot.height) - flat_marks + height45 -
+           style.tick_size_px,
+       1e-3f);
     // "January" at x = 0 extends left of the plot: the left reserve covers it.
     AT(x_axis->rotated_overhang_lo_px > 0.0f);
     AT(r45.left_px >= x_axis->rotated_overhang_lo_px);
@@ -2361,8 +2467,12 @@ static int test_axis_text_inset_panel_coordinates(TstContext* suite, const TstCa
     AC(x_positions[0], expected_x0, 1e-3f);
     // Default outward ticks push the tick labels out by the major tick length.
     AT(_axis_tick_outward_px(x_axis) == x_axis->style.major_tick_length);
-    AC(x_positions[1], expected_x_tick_y + tick_gap + _axis_tick_outward_px(x_axis), 1e-3f);
-    AC(y_positions[0], expected_left_x - tick_gap - _axis_tick_outward_px(y_axis), 1e-3f);
+    // Tick labels start the tick gap past the drawn spine and outward ticks.
+    const float x_marks = _axis_test_marks_px(x_axis);
+    const float y_marks = _axis_test_marks_px(y_axis);
+    AT(x_marks >= x_axis->style.major_tick_length + 0.5f * x_axis->style.spine_width - 1e-3f);
+    AC(x_positions[1], expected_x_tick_y + tick_gap + x_marks, 1e-3f);
+    AC(y_positions[0], expected_left_x - tick_gap - y_marks, 1e-3f);
     AC(y_positions[1], expected_y0, 1e-3f);
 
     _scene_prepare_text_visuals(figure);
@@ -2372,7 +2482,7 @@ static int test_axis_text_inset_panel_coordinates(TstContext* suite, const TstCa
            _visual_family_state(x_axis->text_visual)->text.glyph_visual, "position", &glyph_position_view) == 0);
     const float* glyph_positions = (const float*)glyph_position_view.data;
     AC(glyph_positions[0], expected_x0, 1e-3f);
-    AC(glyph_positions[1], expected_x_tick_y + tick_gap + _axis_tick_outward_px(x_axis), 1e-3f);
+    AC(glyph_positions[1], expected_x_tick_y + tick_gap + x_marks, 1e-3f);
 
     DvzVisual* y_glyph = _visual_family_state(y_axis->text_visual)->text.glyph_visual;
     ANN(y_glyph);

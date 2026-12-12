@@ -1163,12 +1163,10 @@ static void _colorbar_update_title(
                              0.5f * COLORBAR_TITLE_TEXT_SIZE_PX);
         }
         float y = 0.5f * (ramp_y0 + ramp_y1);
-        float angle = colorbar->anchor == DVZ_SCENE_ANCHOR_PANEL_LEFT ?
-                          COLORBAR_TITLE_VERTICAL_ANGLE :
-                          -COLORBAR_TITLE_VERTICAL_ANGLE;
+        // As in Matplotlib, a vertical title reads bottom-to-top on either side.
         _colorbar_append_text(
-            colorbar, colorbar->title, x, y, 0.5f, 0.5f, COLORBAR_TITLE_TEXT_SIZE_PX, angle,
-            foreground);
+            colorbar, colorbar->title, x, y, 0.5f, 0.5f, COLORBAR_TITLE_TEXT_SIZE_PX,
+            COLORBAR_TITLE_VERTICAL_ANGLE, foreground);
     }
     else
     {
