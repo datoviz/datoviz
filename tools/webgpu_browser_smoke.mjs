@@ -700,6 +700,16 @@ async function smokeWasmPage(
     return scene?.runtime?.stream?.name === "drp2_packet_set";
   })()`);
   requireOk(usesPacketRuntime, `${path}: WASM scene did not use DRP2 packet runtime`);
+  // Direct packet assertions need exclusive execution; the demo's timer uses the same device.
+  const resumeAnimation = await page.evaluate(`(async () => {
+    const session = window.__datovizWasmSession;
+    const active = session?.demo?.animate === true && session.animationFrame !== 0;
+    if (active) {
+      session.stopAnimationLoop();
+      await session.renderQueue;
+    }
+    return active;
+  })()`);
   const packetLifecycle = await page.evaluate(`(async () => {
     const scene = window.__datovizWasmScene;
     if (scene === undefined || scene === null || scene.scene === 0 || scene.runtime === null) {
@@ -745,6 +755,7 @@ async function smokeWasmPage(
       await scene.runtime.executePacketSet(first);
     } catch (error) {
       staleRejected = String(error.message).includes("stale DRP2 packet");
+      if (!staleRejected) throw error;
     }
     if (!staleRejected) {
       return "stale packet was accepted after newer emit";
@@ -762,6 +773,7 @@ async function smokeWasmPage(
         await scene.runtime.executePacketSet(resetPacket);
       } catch (error) {
         staleAfterResetRejected = String(error.message).includes("stale DRP2 packet");
+        if (!staleAfterResetRejected) throw error;
       }
       if (!staleAfterResetRejected) {
         return "stale packet was accepted after runtime reset";
@@ -776,6 +788,9 @@ async function smokeWasmPage(
     };
   })()`);
   requireOk(typeof packetLifecycle === 'object', `${path}: packet lifecycle failed: ${packetLifecycle}`);
+  if (resumeAnimation) {
+    await page.evaluate('window.__datovizWasmSession.startAnimationLoop()');
+  }
   const resizeLifecycle = await page.evaluate(`(async () => {
     const scene = window.__datovizWasmScene;
     const session = window.__datovizWasmSession;
@@ -950,7 +965,10 @@ async function smokeAnimatedWasmPage(
         const device = scene.gpu.device;
         const present = scene.runtime.state.browserPresent;
         const record = present.current;
-        const resources = present.resources;
+        const resources = present.resources.get(
+          scene.gpu.format + ":page:" + (scene.runtime.state.transparentOutput === true),
+        );
+        if (resources === undefined) throw new Error("completed frame has no presentation resources");
         const width = record.width, height = record.height;
         const bytesPerRow = Math.ceil(width * 4 / 256) * 256;
         const target = device.createTexture({size: [width, height], format: scene.gpu.format,
