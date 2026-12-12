@@ -275,7 +275,11 @@ Edge color for `aspect = stroke` or `aspect = outline`. Visual-wide.
 | Default | `0.0` |
 | Mutability | `dynamic` |
 
-Edge width for `aspect = stroke` or `aspect = outline`.
+Edge width for `aspect = stroke` or `aspect = outline`. For a built-in disc with fully opaque
+fill and edge, a positive outline width is inset within the silhouette, including widths below
+one pixel. Fill and edge share the silhouette coverage without a dip in opacity. At or beyond
+the radius the edge covers the entire disc. Other shapes, translucent paint, zero-width outlines
+and stroke-only markers retain the minimum hairline treatment.
 
 
 ### `arrow_style`

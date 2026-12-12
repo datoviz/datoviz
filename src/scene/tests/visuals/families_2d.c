@@ -208,6 +208,51 @@ int test_scene_sphere_analytic_shader_contract(TstContext* suite, const TstCase*
 
 
 
+/**
+ * Check opaque inset outlines against black in the point-family fixture's 64 x 64 frame.
+ *
+ * @param runtime Runtime that executed the frame.
+ * @param frame Executed command stream.
+ * @return True when the wide, subpixel and radius-sized disc outlines have the expected coverage.
+ */
+static bool _marker_outline_pixels(DvzDrp2Runtime* runtime, DvzDrp2CommandStream* frame)
+{
+    uint64_t target = 0;
+    for (uint32_t i = 0; i < dvz_drp2_stream_count(frame); i++)
+    {
+        const DvzDrp2Command* cmd = dvz_drp2_stream_get(frame, i);
+        if (cmd->type == DVZ_DRP2_COMMAND_BEGIN_RENDER_PASS)
+            target = cmd->u.begin_render_pass.texture_id;
+    }
+    uint8_t pixels[64 * 64 * 4] = {0};
+    DvzDrp2CommandStream* copy = dvz_drp2_stream();
+    if (copy == NULL)
+        return false;
+    bool ok = target != 0 &&
+              dvz_drp2_stream_create_buffer(
+                  copy, 9201, sizeof(pixels),
+                  DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_MAP_READ) &&
+              dvz_drp2_stream_begin_command_encoder(copy, 9202) &&
+              dvz_drp2_stream_copy_texture_to_buffer(
+                  copy, 9202, target, 9201, 0, 64, 64, 64 * 4, 64) &&
+              dvz_drp2_stream_finish_command_encoder(copy, 9202, 9203) &&
+              dvz_drp2_stream_queue_submit(copy, 9203, 9204) &&
+              dvz_drp2_runtime_execute(runtime, copy).ok &&
+              dvz_drp2_runtime_download_buffer(runtime, 9201, 0, sizeof(pixels), pixels);
+    dvz_drp2_stream_destroy(copy);
+
+    // Both paints carry full red. At radius 3.5 the wide edge mixes in green without a red dip.
+    // Half a pixel inside the second disc, a quarter-pixel yellow rim leaves mostly red fill.
+    const uint8_t* wide = &pixels[4 * (32 * 64 + 19)];
+    const uint8_t* thin = &pixels[4 * (32 * 64 + 53)];
+    // A radius-sized inset leaves pure yellow at the exact centre, with no red fill leak.
+    const uint8_t* saturated = &pixels[4 * (32 * 64 + 32)];
+    return ok && wide[0] > 240 && wide[1] > 70 && wide[1] < 210 && thin[0] > 160 &&
+           thin[1] > 5 && thin[1] < 110 && saturated[0] > 250 && saturated[1] > 250;
+}
+
+
+
 int test_scene_point_emit_glsl_executes(TstContext* suite, const TstCase* item)
 {
     ANN(suite);
@@ -248,12 +293,42 @@ int test_scene_point_emit_glsl_executes(TstContext* suite, const TstCase* item)
            }) == 0);
     AT(panel->visuals[0].controller_mode == DVZ_CONTROLLER_APPLY_ISOTROPIC_LOCAL);
 
+    // Centre the 5 px disc on the pixel at (32.5, 32.5) between the two larger discs.
+    vec3 centers[3] = {{-0.5f, 0, 0}, {0.5f, 0, 0}, {1.0f / 64, -1.0f / 64, 0}};
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        DvzVisual* marker = dvz_marker(scene, 0);
+        AT(marker != NULL);
+        DvzColor red = {255, 0, 0, 255};
+        float diameter = i == 2 ? 5.0f : 12.0f;
+        float angle = 0.0f;
+        uint32_t shape = DVZ_MARKER_SHAPE_DISC;
+        AT(dvz_visual_set_data(marker, "position", centers[i], 1) == 0);
+        AT(dvz_visual_set_data(marker, "color", &red, 1) == 0);
+        AT(dvz_visual_set_data(marker, "diameter_px", &diameter, 1) == 0);
+        AT(dvz_visual_set_data(marker, "angle", &angle, 1) == 0);
+        AT(dvz_visual_set_data(marker, "shape", &shape, 1) == 0);
+        DvzMarkerStyle style = dvz_marker_style();
+        style.aspect = DVZ_SHAPE_ASPECT_OUTLINE;
+        style.edge_color = (DvzColor){255, 255, 0, 255};
+        style.stroke_width_px = i == 1 ? 0.25f : 2.5f;
+        AT(dvz_marker_set_style(marker, &style) == 0);
+        AT(dvz_panel_add_visual(panel, marker, NULL) == 0);
+    }
+
     /* Emit with GLSL */
     DvzCapabilitySnapshot caps = dvz_capability_snapshot();
     DvzDiagnosticReport report;
     dvz_diagnostic_report_init(&report);
     DvzFramePlanEmitConfig emit_cfg = dvz_frame_plan_emit_config();
     emit_cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+
+    caps.supports_color_blending = true;
+    emit_cfg.target_width = emit_cfg.target_height = 64;
+    emit_cfg.color_target_format = DVZ_FORMAT_R8G8B8A8_UNORM;
+    emit_cfg.color_pipeline = DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND;
+    emit_cfg.clear_color[0] = emit_cfg.clear_color[1] = emit_cfg.clear_color[2] = 0.0f;
+    emit_cfg.clear_color[3] = 1.0f;
 
     DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &emit_cfg);
     AT(dvz_diagnostic_report_count(&report) == 0);
@@ -263,6 +338,7 @@ int test_scene_point_emit_glsl_executes(TstContext* suite, const TstCase* item)
     DvzDrp2ValidationResult result = dvz_drp2_runtime_execute(runtime, stream);
     AT(result.ok);
     AT(result.code == DVZ_DRP2_VALIDATION_OK);
+    AT(_marker_outline_pixels(runtime, stream));
     AT(dvz_gpu_ctx_error_count(ctx) == 0);
 
     _test_scene_stream_destroy(stream);
@@ -2125,6 +2201,9 @@ int test_scene_marker_api_and_emit_glsl(TstContext* suite, const TstCase* item)
     AT(visual->type == DVZ_VISUAL_TYPE_MARKER);
     AT(DVZ_MARKER_SHAPE_ROUNDED_RECT == 20);
     AT(DVZ_MARKER_SHAPE_THIN_DIAMOND == 21);
+    AT(dvz_marker_opaque_inset_supported(DVZ_MARKER_SHAPE_DISC));
+    AT(!dvz_marker_opaque_inset_supported(DVZ_MARKER_SHAPE_DIAMOND));
+    AT(!dvz_marker_opaque_inset_supported((DvzMarkerShape)UINT32_MAX));
     AT(dvz_symbol_builtin_supported(DVZ_SYMBOL_DISC));
     AT(dvz_symbol_builtin_supported(DVZ_SYMBOL_THIN_DIAMOND));
     AT(!dvz_symbol_builtin_supported((DvzSymbolBuiltin)DVZ_SYMBOL_ID_INVALID));

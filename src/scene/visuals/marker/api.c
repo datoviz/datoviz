@@ -52,6 +52,13 @@ bool dvz_symbol_builtin_supported(DvzSymbolBuiltin builtin)
 
 
 
+bool dvz_marker_opaque_inset_supported(DvzMarkerShape shape)
+{
+    return shape == DVZ_MARKER_SHAPE_DISC;
+}
+
+
+
 /**
  * Return whether a symbol id is supported by the current marker shader path.
  *

@@ -182,11 +182,19 @@ fn main(input: FragmentIn) -> @location(0) vec4f {
     let aspect = i32(material.params.y + 0.5);
     let filled = aspect == 0 || aspect == 2;
     let stroke = aspect == 1 || aspect == 2;
-    let stroke_width_px = select(0.0, max(2.0 * max(line_width, 1.0) / max(input.size, 1.0), aa), stroke);
-    let edge_mask = select(0.0, 1.0 - smoothstep(stroke_width_px - aa, stroke_width_px + aa, -dist), stroke);
-    let fill_mask = select(0.0, 1.0 - edge_mask, filled);
-    let stroke_mask = select(0.0, edge_mask, stroke);
-    let coverage = outer * max(fill_mask, stroke_mask);
+    var stroke_mask = 0.0;
+    var coverage = outer;
+    if (input.shape == 0u && filled && stroke && line_width > 0.0 &&
+        input.color.a == 1.0 && material.base_color_factor.a == 1.0) {
+        // Partition an opaque disc. At the radius there is no inner disc left to antialias.
+        let inset = 2.0 * line_width / max(input.size, 1.0);
+        let inner = select(1.0 - smoothstep(-aa, aa, dist + inset), 0.0, inset >= 1.0);
+        stroke_mask = clamp((outer - inner) / outer, 0.0, 1.0);
+    } else if (stroke) {
+        let width = max(2.0 * max(line_width, 1.0) / max(input.size, 1.0), aa);
+        stroke_mask = 1.0 - smoothstep(width - aa, width + aa, -dist);
+        coverage *= select(stroke_mask, max(1.0 - stroke_mask, stroke_mask), filled);
+    }
     if (coverage <= 0.0) {
         discard;
     }

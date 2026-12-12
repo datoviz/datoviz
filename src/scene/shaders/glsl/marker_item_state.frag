@@ -192,11 +192,22 @@ void main()
     int aspect = int(material.params.y + 0.5);
     bool filled = aspect == 0 || aspect == 2;
     bool stroke = aspect == 1 || aspect == 2;
-    float strokeWidth = stroke ? max(2.0 * max(lineWidth, 1.0) / max(fragSize, 1.0), aa) : 0.0;
-    float edgeMask = stroke ? 1.0 - smoothstep(strokeWidth - aa, strokeWidth + aa, -dist) : 0.0;
-    float fillMask = filled ? 1.0 - edgeMask : 0.0;
-    float strokeMask = stroke ? edgeMask : 0.0;
-    float coverage = outer * max(fillMask, strokeMask);
+    float strokeMask = 0.0;
+    float coverage = outer;
+    if (fragShape == 0u && filled && stroke && lineWidth > 0.0 &&
+        fragColor.a == 1.0 && material.baseColorFactor.a == 1.0)
+    {
+        // Partition an opaque disc. At the radius there is no inner disc left to antialias.
+        float inset = 2.0 * lineWidth / max(fragSize, 1.0);
+        float inner = inset >= 1.0 ? 0.0 : 1.0 - smoothstep(-aa, aa, dist + inset);
+        strokeMask = clamp((outer - inner) / outer, 0.0, 1.0);
+    }
+    else if (stroke)
+    {
+        float width = max(2.0 * max(lineWidth, 1.0) / max(fragSize, 1.0), aa);
+        strokeMask = 1.0 - smoothstep(width - aa, width + aa, -dist);
+        coverage *= filled ? max(1.0 - strokeMask, strokeMask) : strokeMask;
+    }
     if (coverage <= 0.0)
         discard;
 

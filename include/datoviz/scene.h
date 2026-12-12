@@ -3796,6 +3796,18 @@ DVZ_EXPORT bool dvz_symbol_builtin_supported(DvzSymbolBuiltin builtin);
 
 
 /**
+ * Return whether an opaque marker outline preserves full interior coverage for this shape.
+ *
+ * The stroke lies inside the marker diameter. Positive widths may be subpixel. An opaque
+ * edge reaching the inradius covers the entire opaque fill. Older libraries lack this query.
+ *
+ * @param shape the built-in marker shape
+ * @return true for a supported shape
+ */
+DVZ_EXPORT bool dvz_marker_opaque_inset_supported(DvzMarkerShape shape);
+
+
+/**
  * Register or return a built-in symbol id in one symbol set.
  *
  * Built-in symbol ids are stable within the set and currently match the corresponding
