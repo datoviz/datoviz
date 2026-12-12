@@ -129,10 +129,26 @@ static bool _gt_item_box(DvzAxis* axis, uint32_t index, float out_box[4])
     for (uint32_t i = 0; i < axis->text_count; i++)
         sizes_max = fmaxf(sizes_max, axis->text_sizes[i]);
     float w = 0.0f, h = 0.0f;
-    if (!_text_visual_measure(
-            figure, axis->text_visual, axis->text_labels[index], axis->text_sizes[index],
-            sizes_max, &w, &h))
+    if (!_text_visual_measure_markup(
+            figure, axis->text_visual, axis->text_labels[index],
+            strcmp(axis->text_labels[index], axis->label) == 0 ? axis->label_markup
+                                                               : DVZ_TEXT_MARKUP_PLAIN,
+            axis->text_sizes[index], sizes_max, &w, &h))
         return false;
+    bool endpoint_label = index == axis->text_count - 1 && axis->label[0] != '\0' &&
+                          axis->label_position != DVZ_GUIDE_LABEL_POSITION_CENTRE;
+    DvzTextLineBox endpoint_box = {0};
+    if (endpoint_label)
+    {
+        DvzTextLineBox box = {0};
+        if (!_text_visual_measure_line_box_markup(
+                figure, axis->text_visual, axis->text_labels[index], axis->label_markup,
+                axis->text_sizes[index], sizes_max, &box))
+            return false;
+        w = box.layout_width;
+        h = box.layout_height;
+        endpoint_box = box;
+    }
     float user = _scene_scale_or_one(figure->user_scale);
     w *= user;
     h *= user;
@@ -142,6 +158,11 @@ static bool _gt_item_box(DvzAxis* axis, uint32_t index, float out_box[4])
     float ax = axis->text_anchors[index][0], ay = axis->text_anchors[index][1];
     float lx[2] = {-ax * w, (1.0f - ax) * w};
     float ly[2] = {-ay * h, (1.0f - ay) * h};
+    if (endpoint_label)
+    {
+        ly[0] = (endpoint_box.baseline - endpoint_box.ascent) * user - ay * h;
+        ly[1] = (endpoint_box.baseline + endpoint_box.descent) * user - ay * h;
+    }
     out_box[0] = out_box[1] = +INFINITY;
     out_box[2] = out_box[3] = -INFINITY;
     for (uint32_t i = 0; i < 2; i++)
@@ -1826,6 +1847,403 @@ static int test_guide_text_gpu_colorbar_end_label(TstContext* suite, const TstCa
     return 0;
 }
 
+/**
+ * Capture a completed retained view without replacing its native window backend.
+ *
+ * @param view native offscreen view
+ * @param width framebuffer width
+ * @param height framebuffer height
+ * @param name saved PNG name
+ * @param rgba output buffer
+ * @return whether the frame was captured
+ */
+static bool _gt_capture_retained(
+    DvzView* view, uint32_t width, uint32_t height, const char* name, uint8_t* rgba)
+{
+    if (dvz_view_render_once(view) != DVZ_CANVAS_FRAME_READY ||
+        dvz_view_render_once(view) != DVZ_CANVAS_FRAME_READY ||
+        dvz_canvas_capture_rgba_into(
+            dvz_view_canvas(view), width, height, rgba, (DvzSize)width * height * 4) != DVZ_OK)
+        return false;
+    char path[TST_PATH_MAX] = {0};
+    if (tst_tmp_path(name, path, sizeof(path)) != 0 || dvz_view_capture_png(view, path) != DVZ_OK)
+        return false;
+    log_info("guide text capture: %s", path);
+    return true;
+}
+
+
+
+/**
+ * Endpoint updates reset exactly and survive native window-backend resize and scale events.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_guide_label_position_gpu_retained_resize(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    for (uint32_t math = 0; math < 2; math++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+        DvzGrid* grid = dvz_figure_grid(figure, 1, 1);
+        DvzColorbar* colorbar = NULL;
+        DvzPanel* panel = _gt_colorbar_panel(grid, true, false, &colorbar);
+        DvzAxis* axes[2] = {dvz_panel_axis(panel, DVZ_DIM_X), dvz_panel_axis(panel, DVZ_DIM_Y)};
+        for (uint32_t dim = 0; dim < 2; dim++)
+        {
+            AT(dvz_axis_set_label(axes[dim], math ? "$\\frac{x^2}{1+y}$" : "Axis label fjy") ==
+               DVZ_OK);
+            AT(dvz_axis_set_label_markup(
+                   axes[dim], math ? DVZ_TEXT_MARKUP_MATHTEXT : DVZ_TEXT_MARKUP_PLAIN) == DVZ_OK);
+        }
+        AT(dvz_colorbar_set_title(colorbar, math ? "$\\frac{x^2}{1+y}$" : "Colorbar fjy") ==
+           DVZ_OK);
+        AT(dvz_colorbar_set_title_markup(
+               colorbar, math ? DVZ_TEXT_MARKUP_MATHTEXT : DVZ_TEXT_MARKUP_PLAIN) == DVZ_OK);
+        DvzApp* app = dvz_app(scene);
+        if (app == NULL)
+        {
+            tst_skip(suite, "GPU app creation failed");
+            dvz_scene_destroy(scene);
+            return 0;
+        }
+        DvzView* view = dvz_view_offscreen(app, figure, 640, 480);
+        ANN(view);
+        size_t baseline_size = 640u * 480u * 4u;
+        uint8_t* baseline = (uint8_t*)dvz_calloc(baseline_size, 1);
+        uint8_t* current = (uint8_t*)dvz_calloc(1600u * 1200u * 4u, 1);
+        ANN(baseline);
+        ANN(current);
+        char name[128] = {0};
+        snprintf(name, sizeof(name), "guide_label_retained_m%u_default.png", math);
+        AT(_gt_capture_retained(view, 640, 480, name, baseline));
+        for (uint32_t dim = 0; dim < 2; dim++)
+            AT(dvz_axis_set_label_position(axes[dim], DVZ_GUIDE_LABEL_POSITION_END) == DVZ_OK);
+        AT(dvz_colorbar_set_title_position(colorbar, DVZ_GUIDE_LABEL_POSITION_END) == DVZ_OK);
+        snprintf(name, sizeof(name), "guide_label_retained_m%u_end.png", math);
+        AT(_gt_capture_retained(view, 640, 480, name, current));
+        AT(memcmp(baseline, current, baseline_size) != 0);
+        for (uint32_t dim = 0; dim < 2; dim++)
+            AT(dvz_axis_set_label_position(axes[dim], DVZ_GUIDE_LABEL_POSITION_CENTRE) == DVZ_OK);
+        AT(dvz_colorbar_set_title_position(colorbar, DVZ_GUIDE_LABEL_POSITION_CENTRE) == DVZ_OK);
+        snprintf(name, sizeof(name), "guide_label_retained_m%u_reset.png", math);
+        AT(_gt_capture_retained(view, 640, 480, name, current));
+        AT(memcmp(baseline, current, baseline_size) == 0);
+        for (uint32_t dim = 0; dim < 2; dim++)
+            AT(dvz_axis_set_label_position(axes[dim], DVZ_GUIDE_LABEL_POSITION_END) == DVZ_OK);
+        AT(dvz_colorbar_set_title_position(colorbar, DVZ_GUIDE_LABEL_POSITION_END) == DVZ_OK);
+        // This exercises native window-backend notification and request-frame invalidation,
+        // rather than changing a GSP frame configuration or creating a visible GUI window.
+        AT(dvz_view_emit_resize(view, 1600, 1200, 800, 600, 2, 2) == DVZ_OK);
+        snprintf(name, sizeof(name), "guide_label_retained_m%u_resize_dpr2.png", math);
+        AT(_gt_capture_retained(view, 1600, 1200, name, current));
+        AC(figure->device_scale_x, 2, 1e-6f);
+        DvzRect plot = _gt_plot(panel);
+        AC(axes[0]->text_positions[axes[0]->text_count - 1][0], plot.x + plot.width, GT_EPS);
+        AC(axes[1]->text_positions[axes[1]->text_count - 1][1], plot.y, GT_EPS);
+        AT(dvz_view_emit_resize(view, 640, 480, 640, 480, 1, 1) == DVZ_OK);
+        for (uint32_t dim = 0; dim < 2; dim++)
+            AT(dvz_axis_set_label_position(axes[dim], DVZ_GUIDE_LABEL_POSITION_CENTRE) == DVZ_OK);
+        AT(dvz_colorbar_set_title_position(colorbar, DVZ_GUIDE_LABEL_POSITION_CENTRE) == DVZ_OK);
+        snprintf(name, sizeof(name), "guide_label_retained_m%u_return.png", math);
+        AT(_gt_capture_retained(view, 640, 480, name, current));
+        AT(memcmp(baseline, current, baseline_size) == 0);
+        dvz_free(baseline);
+        dvz_free(current);
+        dvz_app_destroy(app);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Measure the rotated ink envelope of a colorbar title using its renderer's baseline.
+ *
+ * @param colorbar the colorbar
+ * @param out_box output rectangle in figure pixels
+ * @return whether the title was measured
+ */
+static bool _gt_colorbar_title_box(DvzColorbar* colorbar, float out_box[4])
+{
+    if (colorbar->text_count == 0)
+        return false;
+    uint32_t i = colorbar->text_count - 1;
+    DvzFigure* figure = colorbar->panel->figure;
+    float spec_size = 0;
+    for (uint32_t j = 0; j < colorbar->text_count; j++)
+        spec_size = fmaxf(spec_size, colorbar->text_sizes[j]);
+    DvzTextLineBox box = {0};
+    if (!_text_visual_measure_line_box_markup(
+            figure, colorbar->text_visual, colorbar->title, colorbar->title_markup,
+            colorbar->text_sizes[i], spec_size, &box))
+        return false;
+    float user = _scene_scale_or_one(figure->user_scale);
+    float ax = colorbar->text_anchors[i][0], ay = colorbar->text_anchors[i][1];
+    float lx[2] = {-ax * box.layout_width * user, (1 - ax) * box.layout_width * user};
+    float ly[2] = {
+        (box.baseline - box.ascent - ay * box.layout_height) * user,
+        (box.baseline + box.descent - ay * box.layout_height) * user};
+    float c = cosf(colorbar->text_angles[i]), sn = sinf(colorbar->text_angles[i]);
+    DvzRect outer = _gt_outer(colorbar->panel);
+    out_box[0] = out_box[1] = INFINITY;
+    out_box[2] = out_box[3] = -INFINITY;
+    for (uint32_t x = 0; x < 2; x++)
+        for (uint32_t y = 0; y < 2; y++)
+        {
+            float px = outer.x + colorbar->text_positions[i][0] + c * lx[x] + sn * ly[y];
+            float py = outer.y + colorbar->text_positions[i][1] - sn * lx[x] + c * ly[y];
+            out_box[0] = fminf(out_box[0], px);
+            out_box[1] = fminf(out_box[1], py);
+            out_box[2] = fmaxf(out_box[2], px);
+            out_box[3] = fmaxf(out_box[3], py);
+        }
+    return true;
+}
+
+
+
+/**
+ * Read neutral dark title ink in a bounded region, excluding the colored ramp.
+ *
+ * @param rgba captured pixels
+ * @param width framebuffer width
+ * @param height framebuffer height
+ * @param region search rectangle in physical pixels
+ * @param out output ink rectangle with exclusive upper ends
+ * @return whether visible neutral ink was found
+ */
+static bool _gt_neutral_ink(
+    const uint8_t* rgba, uint32_t width, uint32_t height, const int region[4], int out[4])
+{
+    out[0] = out[1] = INT32_MAX;
+    out[2] = out[3] = INT32_MIN;
+    for (int y = region[1] > 0 ? region[1] : 0; y < region[3] && y < (int)height; y++)
+        for (int x = region[0] > 0 ? region[0] : 0; x < region[2] && x < (int)width; x++)
+        {
+            const uint8_t* pixel = &rgba[4 * ((size_t)y * width + (size_t)x)];
+            if (pixel[0] > 240 || abs((int)pixel[0] - (int)pixel[1]) > 3 ||
+                abs((int)pixel[0] - (int)pixel[2]) > 3)
+                continue;
+            out[0] = x < out[0] ? x : out[0];
+            out[1] = y < out[1] ? y : out[1];
+            out[2] = x + 1 > out[2] ? x + 1 : out[2];
+            out[3] = y + 1 > out[3] ? y + 1 : out[3];
+        }
+    return out[0] != INT32_MAX;
+}
+
+
+
+/**
+ * Colorbar title ink fits measured reserves on all sides at DPR one and two.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_guide_label_position_gpu_colorbar_ink(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    const DvzSceneAnchor sides[4] = {
+        DVZ_SCENE_ANCHOR_PANEL_LEFT, DVZ_SCENE_ANCHOR_PANEL_RIGHT, DVZ_SCENE_ANCHOR_PANEL_TOP,
+        DVZ_SCENE_ANCHOR_PANEL_BOTTOM};
+    const DvzGuideLabelPosition positions[3] = {
+        DVZ_GUIDE_LABEL_POSITION_START, DVZ_GUIDE_LABEL_POSITION_CENTRE,
+        DVZ_GUIDE_LABEL_POSITION_END};
+    const char* labels[2] = {"Long colorbar fjy 0123456789", "$\\frac{x^2}{1+y}$"};
+    for (uint32_t side = 0; side < 4; side++)
+        for (uint32_t pos = 0; pos < 3; pos++)
+            for (uint32_t label = 0; label < 2; label++)
+                for (uint32_t dpi = 1; dpi <= 2; dpi++)
+                {
+                    uint32_t width = 640 * dpi, height = 480 * dpi;
+                    uint8_t* rgba = (uint8_t*)dvz_calloc((size_t)width * height, 4);
+                    ANN(rgba);
+                    DvzScene* scene = dvz_scene();
+                    DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+                    DvzGrid* grid = dvz_figure_grid(figure, 1, 1);
+                    DvzColorbar* colorbar = NULL;
+                    DvzPanel* panel = _gt_colorbar_panel(grid, false, false, &colorbar);
+                    AT(dvz_panel_set_background_color(panel, dvz_color_rgb(255, 255, 255)) ==
+                       DVZ_OK);
+                    AT(dvz_colorbar_set_anchor(colorbar, sides[side]) == DVZ_OK);
+                    AT(dvz_colorbar_set_title(colorbar, labels[label]) == DVZ_OK);
+                    AT(dvz_colorbar_set_title_markup(
+                           colorbar, label ? DVZ_TEXT_MARKUP_MATHTEXT : DVZ_TEXT_MARKUP_PLAIN) ==
+                       DVZ_OK);
+                    AT(dvz_colorbar_set_title_position(colorbar, positions[pos]) == DVZ_OK);
+                    char name[128] = {0};
+                    snprintf(
+                        name, sizeof(name), "guide_colorbar_endpoint_s%u_p%u_l%u_d%u.png", side,
+                        pos, label, dpi);
+                    int rc = _gt_render(suite, scene, figure, 640, 480, (float)dpi, 1, name, rgba);
+                    if (rc == 1)
+                    {
+                        AT(_visual_family_state(colorbar->text_visual)->text.formula_refused == 0);
+                        float box[4] = {0};
+                        AT(_gt_colorbar_title_box(colorbar, box));
+                        // The measured title lane must clear every tick, including tall math.
+                        for (uint32_t t = 0; t + 1 < colorbar->text_count; t++)
+                        {
+                            float tick[4] = {0};
+                            AT(_gt_colorbar_box(colorbar, t, tick));
+                            float gap = side == 0 ? tick[0] - box[2]
+                                        : side == 1 ? box[0] - tick[2]
+                                        : side == 2 ? tick[1] - box[3]
+                                                    : box[1] - tick[3];
+                            AT(gap >= -GT_EPS);
+                        }
+                        AT(box[0] >= -GT_EPS && box[1] >= -GT_EPS);
+                        AT(box[2] <= 640 + GT_EPS && box[3] <= 480 + GT_EPS);
+                        int region[4] = {
+                            (int)floorf(box[0] * dpi) - 2, (int)floorf(box[1] * dpi) - 2,
+                            (int)ceilf(box[2] * dpi) + 2, (int)ceilf(box[3] * dpi) + 2};
+                        int ink[4] = {0};
+                        AT(_gt_neutral_ink(rgba, width, height, region, ink));
+                        log_info(
+                            "colorbar ink %s: %d %d %d %d; box %.2f %.2f %.2f %.2f", name, ink[0],
+                            ink[1], ink[2], ink[3], box[0], box[1], box[2], box[3]);
+                        AT(((float)ink[0] + 0.5f) / dpi >= box[0] - GT_EPS);
+                        AT(((float)ink[1] + 0.5f) / dpi >= box[1] - GT_EPS);
+                        AT(((float)ink[2] - 0.5f) / dpi <= box[2] + GT_EPS);
+                        AT(((float)ink[3] - 0.5f) / dpi <= box[3] + GT_EPS);
+                    }
+                    dvz_free(rgba);
+                    dvz_scene_destroy(scene);
+                    if (rc == 0)
+                        return 0;
+                    AT(rc == 1);
+                }
+    return 0;
+}
+
+
+
+/**
+ * Detect visible antialiased ink of a known primary-color endpoint label.
+ *
+ * Thin fraction strokes may never reach the mostly-opaque threshold of _gt_primary().
+ * A channel difference of 12/255 detects about five percent coverage over white; neutral
+ * ticks, spines and background have equal channels and are excluded.
+ *
+ * @param rgba captured pixels
+ * @param width framebuffer width
+ * @param height framebuffer height
+ * @param channel authored primary color
+ * @param box output ink rectangle, exclusive upper bounds
+ * @return whether visible colored ink was found
+ */
+static bool _gt_endpoint_ink(
+    const uint8_t* rgba, uint32_t width, uint32_t height, uint32_t channel, int box[4])
+{
+    box[0] = box[1] = INT32_MAX;
+    box[2] = box[3] = INT32_MIN;
+    for (uint32_t y = 0; y < height; y++)
+        for (uint32_t x = 0; x < width; x++)
+        {
+            const uint8_t* pixel = &rgba[4 * ((size_t)y * width + x)];
+            uint32_t other0 = (channel + 1) % 3, other1 = (channel + 2) % 3;
+            if ((int)pixel[channel] - (int)pixel[other0] < 12 ||
+                (int)pixel[channel] - (int)pixel[other1] < 12)
+                continue;
+            box[0] = (int)x < box[0] ? (int)x : box[0];
+            box[1] = (int)y < box[1] ? (int)y : box[1];
+            box[2] = (int)x + 1 > box[2] ? (int)x + 1 : box[2];
+            box[3] = (int)y + 1 > box[3] ? (int)y + 1 : box[3];
+        }
+    return box[0] != INT32_MAX;
+}
+
+
+
+/**
+ * Actual endpoint label ink stays inside its measured box at DPR one and two on all axis sides.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_guide_label_position_gpu_axis_ink(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    const DvzAxisSide sides[2][2] = {
+        {DVZ_AXIS_SIDE_BOTTOM, DVZ_AXIS_SIDE_LEFT}, {DVZ_AXIS_SIDE_TOP, DVZ_AXIS_SIDE_RIGHT}};
+    const DvzGuideLabelPosition positions[2] = {
+        DVZ_GUIDE_LABEL_POSITION_START, DVZ_GUIDE_LABEL_POSITION_END};
+    const char* labels[2] = {"Long label fjy 0123456789 with units", "$\\frac{x^2}{1+y}$"};
+    for (uint32_t side = 0; side < 2; side++)
+        for (uint32_t endpoint = 0; endpoint < 2; endpoint++)
+            for (uint32_t label = 0; label < 2; label++)
+                for (uint32_t dpi = 1; dpi <= 2; dpi++)
+                {
+                    uint32_t width = 640 * dpi, height = 480 * dpi;
+                    uint8_t* rgba = (uint8_t*)dvz_calloc((size_t)width * height, 4);
+                    ANN(rgba);
+                    DvzScene* scene = dvz_scene();
+                    DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+                    DvzPanel* panel = dvz_panel_full(figure);
+                    AT(dvz_panel_set_background_color(panel, dvz_color_rgb(255, 255, 255)) ==
+                       DVZ_OK);
+                    for (uint32_t dim = 0; dim < 2; dim++)
+                    {
+                        AT(dvz_panel_set_domain(panel, (DvzDim)dim, 0.0, 10.0) == DVZ_OK);
+                        DvzAxis* axis = dvz_panel_axis(panel, (DvzDim)dim);
+                        AT(dvz_axis_set_side(axis, sides[side][dim]) == DVZ_OK);
+                        AT(dvz_axis_set_label(axis, labels[label]) == DVZ_OK);
+                        AT(dvz_axis_set_label_markup(
+                               axis, label ? DVZ_TEXT_MARKUP_MATHTEXT : DVZ_TEXT_MARKUP_PLAIN) ==
+                           DVZ_OK);
+                        AT(dvz_axis_set_label_position(axis, positions[endpoint]) == DVZ_OK);
+                        DvzAxisStyle style = axis->style;
+                        style.has_axis_label_color = true;
+                        const uint8_t color[4] = {dim == 1 ? 255 : 0, 0, dim == 0 ? 255 : 0, 255};
+                        dvz_memcpy(style.axis_label_color, 4, color, 4);
+                        style.show_grid = false;
+                        AT(dvz_axis_set_style(axis, &style) == DVZ_OK);
+                    }
+                    char name[128] = {0};
+                    snprintf(
+                        name, sizeof(name), "guide_label_endpoint_s%u_e%u_l%u_d%u.png", side,
+                        endpoint, label, dpi);
+                    int rc = _gt_render(suite, scene, figure, 640, 480, (float)dpi, 1, name, rgba);
+                    if (rc == 1)
+                        for (uint32_t dim = 0; dim < 2; dim++)
+                        {
+                            DvzAxis* axis = dvz_panel_axis(panel, (DvzDim)dim);
+                            AT(_visual_family_state(axis->text_visual)->text.formula_refused == 0);
+                            float measured[4] = {0};
+                            AT(_gt_item_box(axis, axis->text_count - 1, measured));
+                            int ink[4] = {0};
+                            AT(_gt_endpoint_ink(rgba, width, height, dim == 0 ? 2 : 0, ink));
+                            log_info(
+                                "endpoint ink %s dim%u: %d %d %d %d; box %.2f %.2f %.2f %.2f",
+                                name, dim, ink[0], ink[1], ink[2], ink[3], measured[0],
+                                measured[1], measured[2], measured[3]);
+                            AT(measured[0] >= -GT_EPS && measured[1] >= -GT_EPS);
+                            AT(measured[2] <= 640 + GT_EPS && measured[3] <= 480 + GT_EPS);
+                            // Ink indices have exclusive upper ends; compare pixel centres
+                            // with the existing logical-pixel quantization allowance.
+                            AT(((float)ink[0] + 0.5f) / (float)dpi >= measured[0] - GT_EPS);
+                            AT(((float)ink[1] + 0.5f) / (float)dpi >= measured[1] - GT_EPS);
+                            AT(((float)ink[2] - 0.5f) / (float)dpi <= measured[2] + GT_EPS);
+                            AT(((float)ink[3] - 0.5f) / (float)dpi <= measured[3] + GT_EPS);
+                        }
+                    dvz_free(rgba);
+                    dvz_scene_destroy(scene);
+                    if (rc == 0)
+                        return 0;
+                    AT(rc == 1);
+                }
+    return 0;
+}
+
+
+
 #endif
 
 
@@ -1834,11 +2252,370 @@ static int test_guide_text_gpu_colorbar_end_label(TstContext* suite, const TstCa
 /*  Entry point                                                                                  */
 /*************************************************************************************************/
 
+/**
+ * Guide position setters preserve defaults, reject invalid values and avoid needless invalidation.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_guide_label_position_state(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 1);
+    DvzColorbar* colorbar = NULL;
+    DvzPanel* panel = _gt_colorbar_panel(grid, true, false, &colorbar);
+    DvzAxis* axis = dvz_panel_axis(panel, DVZ_DIM_Y);
+    DvzGuideLabelPosition out = DVZ_GUIDE_LABEL_POSITION_END;
+    AT(dvz_axis_get_label_position(axis, &out) == DVZ_OK);
+    AT(out == DVZ_GUIDE_LABEL_POSITION_CENTRE);
+    AT(dvz_colorbar_get_title_position(colorbar, &out) == DVZ_OK);
+    AT(out == DVZ_GUIDE_LABEL_POSITION_CENTRE);
+    const DvzGuideLabelPosition values[3] = {
+        DVZ_GUIDE_LABEL_POSITION_START, DVZ_GUIDE_LABEL_POSITION_END,
+        DVZ_GUIDE_LABEL_POSITION_CENTRE};
+    for (uint32_t k = 0; k < 3; k++)
+    {
+        AT(dvz_axis_set_label_position(axis, values[k]) == DVZ_OK);
+        AT(dvz_colorbar_set_title_position(colorbar, values[k]) == DVZ_OK);
+        AT(dvz_axis_get_label_position(axis, &out) == DVZ_OK && out == values[k]);
+        AT(dvz_colorbar_get_title_position(colorbar, &out) == DVZ_OK && out == values[k]);
+        uint64_t axis_version = axis->version;
+        uint64_t colorbar_version = colorbar->version;
+        AT(dvz_axis_set_label_position(axis, values[k]) == DVZ_OK);
+        AT(dvz_colorbar_set_title_position(colorbar, values[k]) == DVZ_OK);
+        AT(axis->version == axis_version && colorbar->version == colorbar_version);
+        AT(dvz_axis_set_label_position(axis, (DvzGuideLabelPosition)-1) == DVZ_ERROR);
+        AT(dvz_colorbar_set_title_position(colorbar, (DvzGuideLabelPosition)3) == DVZ_ERROR);
+        AT(axis->version == axis_version && colorbar->version == colorbar_version);
+        AT(dvz_axis_set_label(axis, "YLabel") == DVZ_OK);
+        AT(dvz_colorbar_set_title(colorbar, "ZLabel") == DVZ_OK);
+        AT(dvz_axis_set_label_markup(axis, DVZ_TEXT_MARKUP_PLAIN) == DVZ_OK);
+        AT(dvz_colorbar_set_title_markup(colorbar, DVZ_TEXT_MARKUP_PLAIN) == DVZ_OK);
+        DvzAxisStyle style = axis->style;
+        style.label_gap_px += 2;
+        AT(dvz_axis_set_style(axis, &style) == DVZ_OK);
+        const double axis_values[2] = {0.25, 0.75};
+        DvzAxisTicks axis_ticks = {DVZ_STRUCT_INIT_FIELDS(DvzAxisTicks)};
+        axis_ticks.count = 2;
+        axis_ticks.values = axis_values;
+        AT(dvz_axis_set_ticks(axis, &axis_ticks) == DVZ_OK);
+        const double colorbar_values[2] = {1.25, 1.75};
+        DvzColorbarTicks colorbar_ticks = dvz_colorbar_ticks();
+        colorbar_ticks.count = 2;
+        colorbar_ticks.values = colorbar_values;
+        AT(dvz_colorbar_set_ticks(colorbar, &colorbar_ticks) == DVZ_OK);
+        DvzColorbarDesc layout = dvz_colorbar_desc();
+        AT(dvz_colorbar_set_layout(colorbar, &layout) == DVZ_OK);
+        AT(dvz_axis_set_label_markup(axis, DVZ_TEXT_MARKUP_MATHTEXT) == DVZ_OK);
+        AT(dvz_colorbar_set_title_markup(colorbar, DVZ_TEXT_MARKUP_MATHTEXT) == DVZ_OK);
+        AT(dvz_axis_get_label_position(axis, &out) == DVZ_OK && out == values[k]);
+        AT(dvz_colorbar_get_title_position(colorbar, &out) == DVZ_OK && out == values[k]);
+        AT(dvz_axis_set_label_markup(axis, DVZ_TEXT_MARKUP_PLAIN) == DVZ_OK);
+        AT(dvz_colorbar_set_title_markup(colorbar, DVZ_TEXT_MARKUP_PLAIN) == DVZ_OK);
+        AT(dvz_axis_set_visible(axis, false) == DVZ_OK);
+        AT(dvz_axis_set_visible(axis, true) == DVZ_OK);
+        AT(dvz_axis_get_label_position(axis, &out) == DVZ_OK && out == values[k]);
+        AT(dvz_colorbar_get_title_position(colorbar, &out) == DVZ_OK && out == values[k]);
+    }
+    out = DVZ_GUIDE_LABEL_POSITION_END;
+    AT(dvz_axis_get_label_position(NULL, &out) == DVZ_ERROR);
+    AT(out == DVZ_GUIDE_LABEL_POSITION_END);
+    AT(dvz_colorbar_get_title_position(NULL, &out) == DVZ_ERROR);
+    AT(out == DVZ_GUIDE_LABEL_POSITION_END);
+    AT(dvz_axis_get_label_position(axis, NULL) == DVZ_ERROR);
+    AT(dvz_colorbar_get_title_position(colorbar, NULL) == DVZ_ERROR);
+    AT(dvz_axis_set_label_position(NULL, DVZ_GUIDE_LABEL_POSITION_START) == DVZ_ERROR);
+    AT(dvz_colorbar_set_title_position(NULL, DVZ_GUIDE_LABEL_POSITION_START) == DVZ_ERROR);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Axis label anchors follow physical plot endpoints and reset exactly to the default layout.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_guide_label_position_axis_layout(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    DvzAxis* axes[2] = {dvz_panel_axis(panel, DVZ_DIM_X), dvz_panel_axis(panel, DVZ_DIM_Y)};
+    float original[2][3] = {{0}};
+    for (uint32_t dim = 0; dim < 2; dim++)
+    {
+        AT(dvz_panel_set_domain(panel, (DvzDim)dim, 0.0, 10.0) == DVZ_OK);
+        AT(dvz_axis_set_label(axes[dim], "Label") == DVZ_OK);
+    }
+    _gt_frame(figure);
+    for (uint32_t dim = 0; dim < 2; dim++)
+        dvz_memcpy(
+            original[dim], sizeof(original[dim]),
+            axes[dim]->text_positions[axes[dim]->text_count - 1], sizeof(original[dim]));
+    const DvzGuideLabelPosition endpoints[2] = {
+        DVZ_GUIDE_LABEL_POSITION_START, DVZ_GUIDE_LABEL_POSITION_END};
+    for (uint32_t k = 0; k < 2; k++)
+    {
+        for (uint32_t dim = 0; dim < 2; dim++)
+            AT(dvz_axis_set_label_position(axes[dim], endpoints[k]) == DVZ_OK);
+        _gt_frame(figure);
+        DvzRect plot = _gt_plot(panel);
+        for (uint32_t dim = 0; dim < 2; dim++)
+        {
+            DvzAxis* axis = axes[dim];
+            uint32_t label = axis->text_count - 1;
+            float expected = dim == 0 ? plot.x + (k == 0 ? 0.0f : plot.width)
+                                      : plot.y + (k == 0 ? plot.height : 0.0f);
+            AC(axis->text_positions[label][dim], expected, GT_EPS);
+            AC(axis->text_anchors[label][0], (float)k, 1e-6f);
+        }
+    }
+    for (uint32_t dim = 0; dim < 2; dim++)
+        AT(dvz_axis_set_label_position(axes[dim], DVZ_GUIDE_LABEL_POSITION_CENTRE) == DVZ_OK);
+    _gt_frame(figure);
+    for (uint32_t dim = 0; dim < 2; dim++)
+        AT(memcmp(
+               original[dim], axes[dim]->text_positions[axes[dim]->text_count - 1],
+               sizeof(original[dim])) == 0);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Colorbar titles follow the rendered ramp endpoints on every side and reset exactly.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_guide_label_position_colorbar_layout(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const DvzSceneAnchor sides[4] = {
+        DVZ_SCENE_ANCHOR_PANEL_LEFT, DVZ_SCENE_ANCHOR_PANEL_RIGHT, DVZ_SCENE_ANCHOR_PANEL_TOP,
+        DVZ_SCENE_ANCHOR_PANEL_BOTTOM};
+    const DvzGuideLabelPosition positions[2] = {
+        DVZ_GUIDE_LABEL_POSITION_START, DVZ_GUIDE_LABEL_POSITION_END};
+    for (uint32_t side = 0; side < 4; side++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+        DvzGrid* grid = dvz_figure_grid(figure, 1, 1);
+        DvzColorbar* colorbar = NULL;
+        (void)_gt_colorbar_panel(grid, true, false, &colorbar);
+        AT(dvz_colorbar_set_anchor(colorbar, sides[side]) == DVZ_OK);
+        AT(dvz_colorbar_set_title(colorbar, "ZLabel") == DVZ_OK);
+        _gt_frame_colorbar(figure);
+        float original[3] = {0};
+        dvz_memcpy(
+            original, sizeof(original), colorbar->text_positions[colorbar->text_count - 1],
+            sizeof(original));
+        for (uint32_t k = 0; k < 2; k++)
+        {
+            AT(dvz_colorbar_set_title_position(colorbar, positions[k]) == DVZ_OK);
+            _gt_frame_colorbar(figure);
+            DvzVisualDataView ramp = {0};
+            AT(dvz_visual_data(colorbar->ramp_visual, "position", &ramp) == DVZ_OK);
+            AT(ramp.item_count > 0);
+            const float* points = (const float*)ramp.data;
+            float lo = INFINITY, hi = -INFINITY;
+            bool vertical = side < 2;
+            for (uint64_t j = 0; j < ramp.item_count; j++)
+            {
+                float pixel =
+                    vertical ? 0.5f * (1.0f - points[3 * j + 1]) * colorbar->realized_panel_height
+                             : 0.5f * (1.0f + points[3 * j]) * colorbar->realized_panel_width;
+                lo = fminf(lo, pixel);
+                hi = fmaxf(hi, pixel);
+            }
+            uint32_t title = colorbar->text_count - 1;
+            float expected = vertical ? (k == 0 ? hi : lo) : (k == 0 ? lo : hi);
+            AC(colorbar->text_positions[title][vertical ? 1 : 0], expected, GT_EPS);
+            AC(colorbar->text_anchors[title][0], (float)k, 1e-6f);
+        }
+        AT(dvz_colorbar_set_title_position(colorbar, DVZ_GUIDE_LABEL_POSITION_CENTRE) == DVZ_OK);
+        _gt_frame_colorbar(figure);
+        AT(memcmp(
+               original, colorbar->text_positions[colorbar->text_count - 1], sizeof(original)) ==
+           0);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Endpoint labels keep their measured rotated boxes inside the panel on every axis side.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_guide_label_position_axis_boxes(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const char* labels[3] = {
+        "Label", "Long label fjy 0123456789 with units", "$\\frac{x^2}{1+y}$"};
+    const DvzAxisSide sides[2][2] = {
+        {DVZ_AXIS_SIDE_BOTTOM, DVZ_AXIS_SIDE_LEFT}, {DVZ_AXIS_SIDE_TOP, DVZ_AXIS_SIDE_RIGHT}};
+    const DvzGuideLabelPosition positions[2] = {
+        DVZ_GUIDE_LABEL_POSITION_START, DVZ_GUIDE_LABEL_POSITION_END};
+    for (uint32_t side = 0; side < 2; side++)
+        for (uint32_t label = 0; label < 3; label++)
+            for (uint32_t endpoint = 0; endpoint < 2; endpoint++)
+                for (uint32_t dpi = 1; dpi <= 2; dpi++)
+                {
+                    DvzScene* scene = dvz_scene();
+                    DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+                    DvzPanel* panel = dvz_panel_full(figure);
+                    for (uint32_t dim = 0; dim < 2; dim++)
+                    {
+                        AT(dvz_panel_set_domain(panel, (DvzDim)dim, 0.0, 10.0) == DVZ_OK);
+                        DvzAxis* axis = dvz_panel_axis(panel, (DvzDim)dim);
+                        AT(dvz_axis_set_side(axis, sides[side][dim]) == DVZ_OK);
+                        AT(dvz_axis_set_label(axis, labels[label]) == DVZ_OK);
+                        AT(dvz_axis_set_label_markup(
+                               axis, label == 2 ? DVZ_TEXT_MARKUP_MATHTEXT
+                                                : DVZ_TEXT_MARKUP_PLAIN) == DVZ_OK);
+                        AT(dvz_axis_set_label_position(axis, positions[endpoint]) == DVZ_OK);
+                    }
+                    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+                    caps.shader_format_glsl = true;
+                    caps.supports_color_blending = true;
+                    DvzDiagnosticReport report;
+                    dvz_diagnostic_report_init(&report);
+                    DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+                    cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+                    cfg.device_scale_x = (float)dpi;
+                    cfg.device_scale_y = (float)dpi;
+                    DvzDrp2CommandStream* stream =
+                        _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+                    ANN(stream);
+                    for (uint32_t dim = 0; dim < 2; dim++)
+                    {
+                        DvzAxis* axis = dvz_panel_axis(panel, (DvzDim)dim);
+                        float box[4] = {0};
+                        AT(_gt_item_box(axis, axis->text_count - 1, box));
+                        log_info(
+                            "endpoint box side%u label%u end%u dpi%u dim%u: %.2f %.2f %.2f %.2f",
+                            side, label, endpoint, dpi, dim, box[0], box[1], box[2], box[3]);
+                        AT(box[0] >= -GT_EPS && box[1] >= -GT_EPS);
+                        AT(box[2] <= 640.0f + GT_EPS && box[3] <= 480.0f + GT_EPS);
+                    }
+                    _test_scene_stream_destroy(stream);
+                    dvz_scene_destroy(scene);
+                }
+    return 0;
+}
+
+
+
+/**
+ * Oversized endpoint labels fail explicitly and a larger canvas recovers without font shrinking.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_guide_label_position_impossible_canvas(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const char* label = "This deliberately long label cannot fit the requested small panel span";
+    const DvzGuideLabelPosition positions[2] = {
+        DVZ_GUIDE_LABEL_POSITION_START, DVZ_GUIDE_LABEL_POSITION_END};
+    for (uint32_t family = 0; family < 4; family++)
+        for (uint32_t end = 0; end < 2; end++)
+        {
+            DvzScene* scene = dvz_scene();
+            DvzFigure* figure = dvz_figure(scene, 320, 240, 0);
+            DvzPanel* panel = dvz_panel_full(figure);
+            DvzAxis* axis = NULL;
+            DvzColorbar* colorbar = NULL;
+            if (family < 2)
+            {
+                AT(dvz_panel_set_domain(panel, (DvzDim)family, 0, 10) == DVZ_OK);
+                axis = dvz_panel_axis(panel, (DvzDim)family);
+                AT(dvz_axis_set_label(axis, label) == DVZ_OK);
+                AT(dvz_axis_set_label_position(axis, positions[end]) == DVZ_OK);
+            }
+            else
+            {
+                DvzScale* scale = dvz_scale(
+                    scene,
+                    &(DvzScaleDesc){
+                        DVZ_STRUCT_INIT_FIELDS(DvzScaleDesc), .kind = DVZ_SCALE_CONTINUOUS});
+                ANN(scale);
+                AT(dvz_scale_set_domain(scale, 0, 1) == DVZ_OK);
+                colorbar = dvz_colorbar(panel, scale, NULL);
+                ANN(colorbar);
+                if (family == 3)
+                    AT(dvz_colorbar_set_anchor(colorbar, DVZ_SCENE_ANCHOR_PANEL_TOP) == DVZ_OK);
+                AT(dvz_colorbar_set_title(colorbar, label) == DVZ_OK);
+                AT(dvz_colorbar_set_title_position(colorbar, positions[end]) == DVZ_OK);
+            }
+            float original_size = axis != NULL ? axis->style.label_size_px : 0;
+            DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+            caps.shader_format_glsl = true;
+            caps.supports_color_blending = true;
+            DvzDiagnosticReport report;
+            dvz_diagnostic_report_init(&report);
+            DvzDrp2CommandStream* stream = _test_scene_emit_stream(figure, &caps, &report);
+            AT(stream == NULL);
+            bool named = false;
+            for (uint32_t j = 0; j < dvz_diagnostic_report_count(&report); j++)
+            {
+                const char* message = dvz_diagnostic_report_get(&report, j);
+                if (strstr(message, "guide.label_position.outside_panel") != NULL)
+                {
+                    AT(dvz_diagnostic_report_get_severity(&report, j) ==
+                       DVZ_DIAGNOSTIC_SEVERITY_FATAL);
+                    named = true;
+                }
+            }
+            AT(named);
+            if (axis != NULL)
+                AC(axis->style.label_size_px, original_size, 1e-6f);
+            AT(dvz_figure_resize(figure, 1200, 1000) == DVZ_OK);
+            dvz_diagnostic_report_init(&report);
+            stream = _test_scene_emit_stream(figure, &caps, &report);
+            ANN(stream);
+            AT(dvz_diagnostic_report_count(&report) == 0);
+            if (axis != NULL)
+                AC(axis->style.label_size_px, original_size, 1e-6f);
+            _test_scene_stream_destroy(stream);
+            dvz_scene_destroy(scene);
+        }
+    return 0;
+}
+
+
+
 int test_scene_guide_text_placement(TstSuite* suite)
 {
     TST_MODULE(suite, "scene");
     TST_GROUP("guide-text");
     const char* tags = "scene";
+    TST_CASE(test_guide_label_position_state);
+    TST_CASE(test_guide_label_position_impossible_canvas);
+    TST_CASE(test_guide_label_position_axis_layout);
+    TST_CASE(test_guide_label_position_axis_boxes);
+    TST_CASE(test_guide_label_position_colorbar_layout);
     TST_CASE(test_guide_text_aligned_ylabel);
     TST_CASE(test_guide_text_aligned_offset_text);
     TST_CASE(test_guide_text_title_placement);
@@ -1848,17 +2625,23 @@ int test_scene_guide_text_placement(TstSuite* suite)
     TST_CASE(test_guide_text_nonaligned_ylabel);
     TST_CASE(test_guide_text_colorbar_end_labels);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
-    const char* gpu_names[7] = {
-        "test_guide_text_gpu_aligned_ylabel",     "test_guide_text_gpu_title",
-        "test_guide_text_gpu_figure_title",       "test_guide_text_gpu_tick_label_alignment",
-        "test_guide_text_gpu_nonaligned_ylabel", "test_guide_text_gpu_colorbar_end_label",
-        "test_guide_text_gpu_title_font_line_box"};
-    TstFunction gpu_fns[7] = {
-        test_guide_text_gpu_aligned_ylabel,    test_guide_text_gpu_title,
-        test_guide_text_gpu_figure_title,      test_guide_text_gpu_tick_label_alignment,
-        test_guide_text_gpu_nonaligned_ylabel, test_guide_text_gpu_colorbar_end_label,
-        test_guide_text_gpu_title_font_line_box};
-    for (uint32_t i = 0; i < 7; i++)
+    const char* gpu_names[10] = {"test_guide_text_gpu_aligned_ylabel",
+                                 "test_guide_text_gpu_title",
+                                 "test_guide_text_gpu_figure_title",
+                                 "test_guide_text_gpu_tick_label_alignment",
+                                 "test_guide_text_gpu_nonaligned_ylabel",
+                                 "test_guide_text_gpu_colorbar_end_label",
+                                 "test_guide_text_gpu_title_font_line_box",
+                                 "test_guide_label_position_gpu_axis_ink",
+                                 "test_guide_label_position_gpu_colorbar_ink",
+                                 "test_guide_label_position_gpu_retained_resize"};
+    TstFunction gpu_fns[10] = {
+        test_guide_text_gpu_aligned_ylabel,         test_guide_text_gpu_title,
+        test_guide_text_gpu_figure_title,           test_guide_text_gpu_tick_label_alignment,
+        test_guide_text_gpu_nonaligned_ylabel,      test_guide_text_gpu_colorbar_end_label,
+        test_guide_text_gpu_title_font_line_box,    test_guide_label_position_gpu_axis_ink,
+        test_guide_label_position_gpu_colorbar_ink, test_guide_label_position_gpu_retained_resize};
+    for (uint32_t i = 0; i < 10; i++)
     {
         TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);
         desc.tags = "scene";

@@ -1895,6 +1895,10 @@ static int test_axis_explicit_ticks_and_labels(TstContext* suite, const TstCase*
     _scene_prepare_axis_visuals(figure);
     AT(axis->tick_count == 0);
     AT(!axis->grid_visual->visible);
+    AT(dvz_axis_set_label(axis, "Time") == DVZ_OK);
+    _scene_prepare_axis_visuals(figure);
+    AT(axis->tick_count == 0 && axis->text_count == 1);
+    AT(strcmp(axis->text_labels[0], "Time") == 0);
 
     AT(dvz_axis_clear_ticks(axis) == DVZ_OK);
     _scene_prepare_axis_visuals(figure);
@@ -2042,6 +2046,18 @@ static int test_axis_numeric_offset_labels(TstContext* suite, const TstCase* ite
     AT(saw_offset);
     AT(saw_residual);
     AT(!saw_full_tick);
+
+    // The offset stays on its own row even when the axis title occupies the same endpoint.
+    AT(dvz_axis_set_label(axis, "Time") == DVZ_OK);
+    AT(dvz_axis_set_label_position(axis, DVZ_GUIDE_LABEL_POSITION_END) == DVZ_OK);
+    _scene_prepare_axis_visuals(figure);
+    AT(axis->text_count >= 2);
+    uint32_t last = axis->text_count - 1;
+    AT(strcmp(axis->text_labels[last], "Time") == 0);
+    AT(axis->text_positions[last][1] > axis->text_positions[last - 1][1] +
+        axis->text_sizes[last - 1]);
+    AT(dvz_axis_set_label_position(axis, DVZ_GUIDE_LABEL_POSITION_CENTRE) == DVZ_OK);
+    AT(dvz_axis_set_label(axis, "") == DVZ_OK);
 
     AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 0.0, 10.0) == 0);
     _scene_prepare_axis_visuals(figure);

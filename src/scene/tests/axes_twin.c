@@ -1665,7 +1665,7 @@ static uint32_t _ax2_label_overlaps(const DvzAxis* sec, uint32_t* out_labels)
 
 /* Converter undefined in view (1/x across 0, log10 at or below 0): the spine and axis label stay,
  * ticks cover only the widest valid piece at least 12 px from the singular point, at their parent
- * positions, and one warning marks each transition. With no valid piece, only the spine. */
+ * positions, and one warning marks each transition. With no valid piece, keep the spine and label. */
 static int _ax2_partial_check(DvzPanel* panel, DvzAxis* sec, const DvzAxisConvertDesc* c,
                               double singular, double lo, double hi)
 {
@@ -1765,13 +1765,18 @@ static int test_axes2_reciprocal_zero(TstContext* suite, const TstCase* item)
     AT(fabs(s2->measure_visible[0]) < 1e-12 && fabs(s2->measure_visible[1] - 2.0) < 1e-12);
     AT(_ax2_secondary_label_check(p2, s2, &lg) >= 3);
 
-    // log10 over negative values only: no valid piece, a spine without ticks. Like every guide
-    // without ticks, it draws no text, so the axis label is not shown in this case.
+    // With no valid log interval the guide keeps its label but has no ticks.
+    AT(dvz_axis_set_label_position(s2, DVZ_GUIDE_LABEL_POSITION_END) == DVZ_OK);
     AT(_ax2_view_x(p2, -5.0, -1.0) == 0);
     AT_EXPECTED_LOG_STRICT(suite, LOG_WARN, _ax2_layout_ok(f2));
     AT(s2->secondary_invalid && s2->tick_count == 0 && s2->minor_tick_count == 0);
     AT(s2->visual != NULL && s2->visual->visible);
-    AT(s2->text_count == 0);
+    AT(s2->text_count == 1 && s2->text_visual->visible);
+    AT(strcmp(s2->text_labels[0], "secondary") == 0);
+    AT(s2->text_anchors[0][0] == 1.0f);
+    AT(_ax2_view_x(p2, 1.0, 100.0) == 0);
+    _ax2_layout(f2);
+    AT(!s2->secondary_invalid && s2->tick_count > 0 && s2->text_count > 1);
 
     // The paired GSP sizes (640 x 480): 1/x over [-2, 8] and log10 over [0, 100] keep all their
     // tick marks and show no overlapping labels; the full-range case culls nothing.

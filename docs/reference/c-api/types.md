@@ -291,6 +291,7 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzGuiViewportFlags`](app.md#type-dvzguiviewportflags) | enum | App, Window, And I/O API | `include/datoviz/gui.h` |
 | [`DvzGuideHit`](scene.md#type-dvzguidehit) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzGuideKind`](scene.md#type-dvzguidekind) | enum | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzGuideLabelPosition`](scene.md#type-dvzguidelabelposition) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzGuideLayout`](scene.md#type-dvzguidelayout) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzGuideLine`](scene.md#type-dvzguideline) | typedef | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzGuideLineDesc`](scene.md#type-dvzguidelinedesc) | record | Scene API | `include/datoviz/scene/types.h` |

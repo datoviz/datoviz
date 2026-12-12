@@ -156,6 +156,8 @@ bool _scene_emit_visual_uploads(
     _scene_prepare_colorbar_visuals(figure, report);
     _scene_prepare_legend_visuals(figure, report);
     _scene_prepare_text_visuals(figure);
+    if (!_scene_validate_guide_label_bounds(figure, report))
+        return false;
     _scene_prepare_bounds_visuals(figure);
     bool emitted_buffers[DVZ_SCENE_MAX_BUFFERS] = {0};
     for (uint32_t pi = 0; pi < figure->panel_count; pi++)

@@ -430,7 +430,7 @@ static float _axis_text_label_offset(const DvzAxis* axis, float marks)
     ANN(axis);
     float label_gap = _axis_text_label_gap(axis);
     // Without tick labels, the axis label follows the outward ticks and spine directly.
-    if (!axis->style.show_tick_labels)
+    if (!axis->style.show_tick_labels || axis->tick_count == 0)
         return marks + label_gap;
     float tick_gap = _axis_text_tick_offset(axis, marks);
     float tick_size =
@@ -489,7 +489,28 @@ static bool _axis_text_measure(
 
 
 /**
- * Return the thickness of the axis label and offset text, which share one row or column.
+ * Reserve a separate lane when an endpoint label could cover an offset or exponent.
+ *
+ * @param axis owning axis
+ * @param offset_label formatted offset, or NULL
+ * @param spec_size atlas size
+ * @return displacement in logical pixels
+ */
+static float _axis_offset_lane(const DvzAxis* axis, const char* offset_label, float spec_size)
+{
+    if (axis->label_position == DVZ_GUIDE_LABEL_POSITION_CENTRE || axis->label[0] == '\0' ||
+        offset_label == NULL || offset_label[0] == '\0')
+        return 0.0f;
+    float size = _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE);
+    float w = 0.0f, h = 0.0f;
+    float height = _axis_text_measure(axis, offset_label, size, spec_size, &w, &h) ? h : size;
+    return height + _axis_text_label_gap(axis) / _axis_text_user_scale(axis);
+}
+
+
+
+/**
+ * Return the combined thickness of the axis label and offset text.
  *
  * @param axis the axis, with its text visual and renderer ready
  * @param offset_label offset text, or NULL
@@ -505,8 +526,21 @@ _axis_text_label_thickness(const DvzAxis* axis, const char* offset_label, float 
     float w = 0.0f;
     float h = 0.0f;
     if (axis->label[0] != '\0')
+    {
         thickness =
             _axis_text_measure(axis, axis->label, label_size, spec_size, &w, &h) ? h : label_size;
+        if (axis->label_position != DVZ_GUIDE_LABEL_POSITION_CENTRE)
+        {
+            DvzTextLineBox box = {0};
+            if (_text_visual_measure_line_box_markup(
+                    axis->panel->figure, axis->text_visual, axis->label, axis->label_markup,
+                    label_size, spec_size, &box))
+                thickness = fmaxf(thickness, box.ascent + box.descent);
+        }
+    }
+    float lane = _axis_offset_lane(axis, offset_label, spec_size);
+    if (lane > 0.0f)
+        return thickness + lane;
     if (offset_label != NULL && offset_label[0] != '\0')
         thickness = fmaxf(
             thickness, _axis_text_measure(axis, offset_label, label_size, spec_size, &w, &h)
@@ -728,7 +762,7 @@ void _axis_update_text(
     ANN(axis);
     ANN(snapshot);
     if (
-        !axis->enabled || axis->tick_count == 0 ||
+        !axis->enabled || (axis->tick_count == 0 && axis->label[0] == '\0') ||
         !isfinite(visible_min) || !isfinite(visible_max) ||
         fabs(visible_max - visible_min) <= AXIS_EPS)
     {
@@ -976,7 +1010,7 @@ void _axis_update_text(
     if (measure_ok)
     {
         // Rotated X labels use their rotated boxes; the label thickness covers the axis label
-        // and the offset text, which share one row or column outside the tick labels.
+        // and the offset text, including any separate endpoint lane.
         if (rotated)
         {
             measure_extent = rotated_measured ? rotated_height : measure_extent;
@@ -1029,26 +1063,72 @@ void _axis_update_text(
     {
         float px = 0.0f;
         float py = 0.0f;
+        float distance = _axis_text_label_offset(axis, marks) +
+                         text_scale * _axis_offset_lane(
+                             axis, label_plan.has_offset_label ? label_plan.offset_label : NULL,
+                             spec_size);
+        float fraction = axis->label_position == DVZ_GUIDE_LABEL_POSITION_START ? 0.0f
+                         : axis->label_position == DVZ_GUIDE_LABEL_POSITION_END ? 1.0f
+                                                                                : 0.5f;
+        DvzTextLineBox label_box = {0};
+        bool endpoint_box =
+            axis->label_position != DVZ_GUIDE_LABEL_POSITION_CENTRE &&
+            _text_visual_measure_line_box_markup(
+                axis->panel->figure, axis->text_visual, axis->label, axis->label_markup,
+                _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE), spec_size,
+                &label_box);
         if (axis->dim == DVZ_DIM_X)
         {
-            _axis_text_visual_to_pixels(snapshot, 0.5f * (x0 + x1), far ? y1 : y0, &px, &py);
-            py += out_sign * _axis_text_label_offset(axis, marks);
+            _axis_text_visual_to_pixels(
+                snapshot, fraction == 0.5f ? 0.5f * (x0 + x1) : x0 + fraction * (x1 - x0),
+                far ? y1 : y0, &px, &py);
+            py += out_sign * distance;
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles, axis->label,
-                px, py, 0.5f, far ? 1.0f : 0.0f,
+                px, py, fraction,
+                endpoint_box
+                    ? (label_box.baseline + (far ? label_box.descent : -label_box.ascent)) /
+                          label_box.layout_height
+                    : (far ? 1.0f : 0.0f),
                 _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE),
                 _axis_text_axis_label_color(axis), 0.0f);
         }
         else
         {
-            _axis_text_visual_to_pixels(snapshot, far ? x1 : x0, 0.5f * (y0 + y1), &px, &py);
-            px -= out_sign * _axis_text_label_offset(axis, marks);
+            _axis_text_visual_to_pixels(
+                snapshot, far ? x1 : x0,
+                fraction == 0.5f ? 0.5f * (y0 + y1) : y0 + fraction * (y1 - y0), &px, &py);
+            px -= out_sign * distance;
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles, axis->label,
-                px, py, 0.5f, _axis_text_y_label_anchor(axis),
+                px, py, fraction,
+                endpoint_box
+                    ? (label_box.baseline + (far ? -label_box.ascent : label_box.descent)) /
+                          label_box.layout_height
+                    : _axis_text_y_label_anchor(axis),
                 _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE),
                 _axis_text_axis_label_color(axis), AXIS_TEXT_Y_LABEL_ANGLE);
         }
+    }
+
+    if (axis->label[0] != '\0' && axis->label_position != DVZ_GUIDE_LABEL_POSITION_CENTRE &&
+        axis->measure_valid)
+    {
+        float label_w = 0.0f;
+        float label_h = 0.0f;
+        float label_size = _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE);
+        if (_axis_text_measure(axis, axis->label, label_size, spec_size, &label_w, &label_h))
+        {
+            float span =
+                axis->dim == DVZ_DIM_X ? plot_hi_px - plot_lo_px : plot_bottom_px - plot_top_px;
+            float excess = fmaxf(0.0f, label_w - span / text_scale);
+            if (axis->label_position == DVZ_GUIDE_LABEL_POSITION_START)
+                axis->measure_overhang_hi_px = fmaxf(axis->measure_overhang_hi_px, excess);
+            else
+                axis->measure_overhang_lo_px = fmaxf(axis->measure_overhang_lo_px, excess);
+        }
+        else
+            axis->measure_valid = false;
     }
 
     if (count == 0)

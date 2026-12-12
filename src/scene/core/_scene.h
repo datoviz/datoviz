@@ -1065,6 +1065,7 @@ struct DvzColorbar
     uint8_t text_markup[DVZ_SCENE_MAX_COLORBAR_TEXTS];
     // DvzTextMarkup of the title; tick labels are always plain.
     uint32_t title_markup;
+    DvzGuideLabelPosition title_position;
 };
 
 
@@ -2501,6 +2502,7 @@ struct DvzAxis
     // Visible data range of the last axis layout, used to detect moving views.
     bool measure_visible_valid;
     double measure_visible[2];
+    DvzGuideLabelPosition label_position;
 };
 
 

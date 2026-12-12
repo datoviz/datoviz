@@ -871,6 +871,43 @@ DvzResult dvz_axis_set_label_markup(DvzAxis* axis, DvzTextMarkup markup)
 
 
 
+/**
+ * Set the physical along-span position of one axis label.
+ *
+ * @param axis the axis
+ * @param position the requested position
+ * @return DVZ_OK on success, DVZ_ERROR for invalid arguments
+ */
+DvzResult dvz_axis_set_label_position(DvzAxis* axis, DvzGuideLabelPosition position)
+{
+    if (axis == NULL || (uint32_t)position > DVZ_GUIDE_LABEL_POSITION_END)
+        return DVZ_ERROR;
+    if (axis->label_position == position)
+        return DVZ_OK;
+    axis->label_position = position;
+    _axis_mark_dirty(axis);
+    return DVZ_OK;
+}
+
+
+
+/**
+ * Read the physical along-span position of one axis label.
+ *
+ * @param axis the axis
+ * @param out_position output position
+ * @return DVZ_OK on success, DVZ_ERROR for null arguments
+ */
+DvzResult dvz_axis_get_label_position(const DvzAxis* axis, DvzGuideLabelPosition* out_position)
+{
+    if (axis == NULL || out_position == NULL)
+        return DVZ_ERROR;
+    *out_position = axis->label_position;
+    return DVZ_OK;
+}
+
+
+
 DvzResult dvz_axis_set_tick_policy(DvzAxis* axis, const DvzAxisTickPolicy* policy)
 {
     if (axis == NULL)

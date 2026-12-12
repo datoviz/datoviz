@@ -427,6 +427,8 @@ void _scene_panel_refresh_colorbar_reserve(DvzPanel* panel)
     {
         DvzPanelReserve overhang = {0};
         _scene_panel_colorbar_overhang(panel, &overhang);
+        reserve.left_px += fmaxf(0.0f, overhang.left_px - existing.left_px - reserve.left_px);
+        reserve.right_px += fmaxf(0.0f, overhang.right_px - existing.right_px - reserve.right_px);
         reserve.top_px += fmaxf(0.0f, overhang.top_px - existing.top_px - reserve.top_px);
         reserve.bottom_px +=
             fmaxf(0.0f, overhang.bottom_px - existing.bottom_px - reserve.bottom_px);
@@ -751,6 +753,34 @@ static float _colorbar_tick_label_width_px(DvzColorbar* colorbar, double min, do
 
 
 /**
+ * Measure the title lane once per layout or placement pass with the same font metrics.
+ *
+ * @param colorbar colorbar
+ * @return title lane in logical pixels
+ */
+static float _colorbar_title_lane(DvzColorbar* colorbar)
+{
+    float title_lane = colorbar->title[0] != '\0' ? COLORBAR_TITLE_TEXT_SIZE_PX : 0.0f;
+    // A formula title takes its measured formula box height (tall fractions grow the lane).
+    if (colorbar->title[0] != '\0' && colorbar->title_markup == DVZ_TEXT_MARKUP_MATHTEXT &&
+        colorbar->panel != NULL &&
+        (colorbar->text_visual != NULL || _colorbar_ensure_visuals(colorbar)))
+    {
+        float width = 0.0f;
+        float height = 0.0f;
+        if (_text_visual_measure_markup(
+                colorbar->panel->figure, colorbar->text_visual, colorbar->title,
+                DVZ_TEXT_MARKUP_MATHTEXT, COLORBAR_TITLE_TEXT_SIZE_PX, COLORBAR_TITLE_TEXT_SIZE_PX,
+                &width, &height) &&
+            isfinite(height) && height > title_lane)
+            title_lane = height;
+    }
+    return title_lane;
+}
+
+
+
+/**
  * Return the content-aware attached reserve for one colorbar.
  *
  * @param colorbar colorbar
@@ -771,21 +801,7 @@ static float _colorbar_effective_reserve_px(DvzColorbar* colorbar)
     float label_lane = colorbar->scale->has_domain ?
                            _colorbar_tick_label_width_px(colorbar, min, max) :
                            0.0f;
-    float title_lane = colorbar->title[0] != '\0' ? COLORBAR_TITLE_TEXT_SIZE_PX : 0.0f;
-    // A formula title takes its measured formula box height (tall fractions grow the lane).
-    if (colorbar->title[0] != '\0' && colorbar->title_markup == DVZ_TEXT_MARKUP_MATHTEXT &&
-        colorbar->panel != NULL &&
-        (colorbar->text_visual != NULL || _colorbar_ensure_visuals(colorbar)))
-    {
-        float width = 0.0f;
-        float height = 0.0f;
-        if (_text_visual_measure_markup(
-                colorbar->panel->figure, colorbar->text_visual, colorbar->title,
-                DVZ_TEXT_MARKUP_MATHTEXT, COLORBAR_TITLE_TEXT_SIZE_PX, COLORBAR_TITLE_TEXT_SIZE_PX,
-                &width, &height) &&
-            isfinite(height) && height > title_lane)
-            title_lane = height;
-    }
+    float title_lane = _colorbar_title_lane(colorbar);
     float title_gap = colorbar->title[0] != '\0' ? COLORBAR_TITLE_GAP_PX : 0.0f;
     float required = colorbar->edge_offset_px + colorbar->plot_gap_px + colorbar->ramp_width_px +
                      colorbar->tick_length_px + colorbar->label_gap_px + label_lane + title_gap +
@@ -1031,13 +1047,47 @@ void _scene_panel_colorbar_overhang(DvzPanel* panel, DvzPanelReserve* out)
         if (colorbar == NULL || colorbar->panel != panel || colorbar->scale == NULL ||
             !colorbar->scale->has_domain ||
             colorbar->placement_mode != DVZ_COLORBAR_PLACEMENT_ATTACHED ||
-            !_colorbar_anchor_supported(colorbar->anchor) || !_colorbar_vertical(colorbar))
+            !_colorbar_anchor_supported(colorbar->anchor))
             continue;
         double min = colorbar->scale->has_view_range ? colorbar->scale->view_min :
                                                         colorbar->scale->domain_min;
         double max = colorbar->scale->has_view_range ? colorbar->scale->view_max :
                                                         colorbar->scale->domain_max;
         if (!isfinite(min) || !isfinite(max) || !(max > min))
+            continue;
+        // Position setters must not allocate derived visuals before the ordinary first-frame
+        // realization: doing so changes initial font measurement and centred layout after reset.
+        if (colorbar->title[0] != '\0' &&
+            colorbar->title_position != DVZ_GUIDE_LABEL_POSITION_CENTRE &&
+            colorbar->text_visual != NULL)
+        {
+            float title_w = 0.0f;
+            float title_h = 0.0f;
+            if (_text_visual_measure_markup(
+                    panel->figure, colorbar->text_visual, colorbar->title, colorbar->title_markup,
+                    COLORBAR_TITLE_TEXT_SIZE_PX, COLORBAR_TITLE_TEXT_SIZE_PX, &title_w, &title_h))
+            {
+                float span = _colorbar_vertical(colorbar) ? plot_height : plot_width;
+                float remaining = fmaxf(0.0f, span - colorbar->edge_offset_px) / scale;
+                float excess = fmaxf(0.0f, title_w - remaining);
+                bool at_start = colorbar->title_position == DVZ_GUIDE_LABEL_POSITION_START;
+                if (_colorbar_vertical(colorbar))
+                {
+                    if (at_start)
+                        out->top_px = fmaxf(out->top_px, excess);
+                    else
+                        out->bottom_px = fmaxf(out->bottom_px, excess);
+                }
+                else
+                {
+                    if (at_start)
+                        out->right_px = fmaxf(out->right_px, excess);
+                    else
+                        out->left_px = fmaxf(out->left_px, excess);
+                }
+            }
+        }
+        if (!_colorbar_vertical(colorbar))
             continue;
         _colorbar_resolve_ticks(colorbar, min, max);
         // The ramp spans the plot height inset by the edge offset (_colorbar_ramp_rect()).
@@ -1263,6 +1313,10 @@ static void _colorbar_update_title(
     if (colorbar->title[0] == '\0')
         return;
     bool vertical = _colorbar_vertical(colorbar);
+    float half_title = 0.5f * _colorbar_title_lane(colorbar);
+    float title_fraction = colorbar->title_position == DVZ_GUIDE_LABEL_POSITION_START ? 0.0f
+                           : colorbar->title_position == DVZ_GUIDE_LABEL_POSITION_END ? 1.0f
+                                                                                      : 0.5f;
     if (vertical)
     {
         float label_width = 0.0f;
@@ -1276,45 +1330,47 @@ static void _colorbar_update_title(
         if (colorbar->anchor == DVZ_SCENE_ANCHOR_PANEL_LEFT)
         {
             x = ramp_x0 - colorbar->tick_length_px - colorbar->label_gap_px - label_width -
-                COLORBAR_TITLE_GAP_PX - 0.5f * COLORBAR_TITLE_TEXT_SIZE_PX;
-            x = fmaxf(x, colorbar->edge_offset_px + 0.5f * COLORBAR_TITLE_TEXT_SIZE_PX);
+                COLORBAR_TITLE_GAP_PX - half_title;
+            x = fmaxf(x, colorbar->edge_offset_px + half_title);
         }
         else
         {
             x = ramp_x1 + colorbar->tick_length_px + colorbar->label_gap_px + label_width +
-                COLORBAR_TITLE_GAP_PX + 0.5f * COLORBAR_TITLE_TEXT_SIZE_PX;
+                COLORBAR_TITLE_GAP_PX + half_title;
             x = fminf(x, width - colorbar->edge_offset_px -
-                             0.5f * COLORBAR_TITLE_TEXT_SIZE_PX);
+                             half_title);
         }
-        float y = 0.5f * (ramp_y0 + ramp_y1);
+        float y = title_fraction == 0.5f ? 0.5f * (ramp_y0 + ramp_y1)
+                                         : ramp_y1 - title_fraction * (ramp_y1 - ramp_y0);
         // As in Matplotlib, a vertical title reads bottom-to-top on either side.
         _colorbar_append_text(
-            colorbar, colorbar->title, x, y, 0.5f, 0.5f, COLORBAR_TITLE_TEXT_SIZE_PX,
+            colorbar, colorbar->title, x, y, title_fraction, 0.5f, COLORBAR_TITLE_TEXT_SIZE_PX,
             COLORBAR_TITLE_VERTICAL_ANGLE, foreground);
     }
     else
     {
-        float x = 0.5f * (ramp_x0 + ramp_x1);
+        float x = title_fraction == 0.5f ? 0.5f * (ramp_x0 + ramp_x1)
+                                         : ramp_x0 + title_fraction * (ramp_x1 - ramp_x0);
         float y = 0.0f;
         float anchor_y = 0.5f;
         if (colorbar->anchor == DVZ_SCENE_ANCHOR_PANEL_TOP)
         {
             y = ramp_y0 - colorbar->tick_length_px - colorbar->label_gap_px -
                 COLORBAR_TICK_TEXT_SIZE_PX - COLORBAR_TITLE_GAP_PX -
-                0.5f * COLORBAR_TITLE_TEXT_SIZE_PX;
-            y = fmaxf(y, colorbar->edge_offset_px + 0.5f * COLORBAR_TITLE_TEXT_SIZE_PX);
+                half_title;
+            y = fmaxf(y, colorbar->edge_offset_px + half_title);
         }
         else
         {
             y = ramp_y1 + colorbar->tick_length_px + colorbar->label_gap_px +
                 COLORBAR_TICK_TEXT_SIZE_PX + COLORBAR_TITLE_GAP_PX +
-                0.5f * COLORBAR_TITLE_TEXT_SIZE_PX;
+                half_title;
             y = fminf(y, height - colorbar->edge_offset_px -
-                             0.5f * COLORBAR_TITLE_TEXT_SIZE_PX);
+                             half_title);
         }
         _colorbar_append_text(
-            colorbar, colorbar->title, x, y, 0.5f, anchor_y, COLORBAR_TITLE_TEXT_SIZE_PX, 0.0f,
-            foreground);
+            colorbar, colorbar->title, x, y, title_fraction, anchor_y, COLORBAR_TITLE_TEXT_SIZE_PX,
+            0.0f, foreground);
     }
 }
 
@@ -1969,6 +2025,44 @@ DvzResult dvz_colorbar_set_title_markup(DvzColorbar* colorbar, DvzTextMarkup mar
         return DVZ_OK;
     colorbar->title_markup = (uint32_t)markup;
     _scene_mark_colorbar_dirty(colorbar);
+    return DVZ_OK;
+}
+
+
+
+/**
+ * Set the physical along-span position of one colorbar title.
+ *
+ * @param colorbar the colorbar
+ * @param position the requested position
+ * @return DVZ_OK on success, DVZ_ERROR for invalid arguments
+ */
+DvzResult dvz_colorbar_set_title_position(DvzColorbar* colorbar, DvzGuideLabelPosition position)
+{
+    if (colorbar == NULL || (uint32_t)position > DVZ_GUIDE_LABEL_POSITION_END)
+        return DVZ_ERROR;
+    if (colorbar->title_position == position)
+        return DVZ_OK;
+    colorbar->title_position = position;
+    _scene_mark_colorbar_dirty(colorbar);
+    return DVZ_OK;
+}
+
+
+
+/**
+ * Read the physical along-span position of one colorbar title.
+ *
+ * @param colorbar the colorbar
+ * @param out_position output position
+ * @return DVZ_OK on success, DVZ_ERROR for null arguments
+ */
+DvzResult
+dvz_colorbar_get_title_position(const DvzColorbar* colorbar, DvzGuideLabelPosition* out_position)
+{
+    if (colorbar == NULL || out_position == NULL)
+        return DVZ_ERROR;
+    *out_position = colorbar->title_position;
     return DVZ_OK;
 }
 

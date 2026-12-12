@@ -2641,6 +2641,29 @@ DVZ_EXPORT DvzResult dvz_axis_set_label_markup(DvzAxis* axis, DvzTextMarkup mark
 
 
 /**
+ * Place a 2D axis label at the physical start, centre or end of its plot span.
+ *
+ * Start is left for X and bottom for Y, independently of numeric scale direction.
+ *
+ * @param axis the axis
+ * @param position the label position; centre is the default
+ * @return DVZ_OK on success, DVZ_ERROR for a null axis or invalid position
+ */
+DVZ_EXPORT DvzResult dvz_axis_set_label_position(DvzAxis* axis, DvzGuideLabelPosition position);
+
+
+/**
+ * Read a 2D axis label position without changing the guide.
+ *
+ * @param axis the axis
+ * @param out_position output position
+ * @return DVZ_OK on success, DVZ_ERROR for a null argument
+ */
+DVZ_EXPORT DvzResult
+dvz_axis_get_label_position(const DvzAxis* axis, DvzGuideLabelPosition* out_position);
+
+
+/**
  * Set the tick policy for one panel-owned axis.
  *
  * Automatic linear and datetime major ticks aim for `target_count` ticks, or for the panel

@@ -63,6 +63,8 @@ The installed colorbar and legend APIs support two placement modes:
 
 A vertical colorbar title is rotated by +90 degrees and reads bottom-to-top on either side of the plot, as in Matplotlib. Horizontal colorbar titles are not rotated.
 
+`dvz_colorbar_set_title_position()` and `dvz_colorbar_get_title_position()` use the shared [`DvzGuideLabelPosition` contract](AXES.md#axis-label-position) along the ramp. Start means left for horizontal ramps and bottom for vertical ramps. End means right or top. Centre remains the zero default. The position survives title, markup, tick and layout updates. Tall formula titles use their measured height for both reserve and drawing. Endpoint measurement, invalid values and impossible-panel diagnostics follow the same contract as axis labels.
+
 Attached colorbars and legends use the same panel reserve aggregation path as axes. This keeps data
 visuals, axis geometry, and explanatory-object geometry aligned on one resolved plot rectangle while
 preserving separate retained objects and invalidation rules.

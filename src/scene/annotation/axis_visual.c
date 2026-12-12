@@ -1134,7 +1134,7 @@ void _axis_update_visual(DvzAxis* axis)
             _axis_lines_upload(mg, &minor_grid, &axis->style.minor_grid_dash);
     }
 
-    if (mark_points == 0 && grid.count == 0 && minor_grid.count == 0)
+    if (mark_points == 0 && grid.count == 0 && minor_grid.count == 0 && axis->label[0] == '\0')
         _axis_hide_text(axis);
     else
         _axis_update_text(axis, &snapshot, x0, x1, y0, y1, visible_min, visible_max);

@@ -925,6 +925,16 @@ typedef enum
 
 
 
+/** Physical along-span position of a 2D axis label or colorbar title. */
+typedef enum
+{
+    DVZ_GUIDE_LABEL_POSITION_CENTRE = 0,
+    DVZ_GUIDE_LABEL_POSITION_START = 1,
+    DVZ_GUIDE_LABEL_POSITION_END = 2,
+} DvzGuideLabelPosition;
+
+
+
 /** Step of a secondary-axis converter chain (ARCH-AXES-2 tier-1D registry). */
 typedef enum
 {

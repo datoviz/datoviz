@@ -625,6 +625,30 @@ DVZ_EXPORT DvzResult dvz_colorbar_set_title(DvzColorbar* colorbar, const char* t
 DVZ_EXPORT DvzResult dvz_colorbar_set_title_markup(DvzColorbar* colorbar, DvzTextMarkup markup);
 
 
+/**
+ * Place a colorbar title at the physical start, centre or end of its ramp.
+ *
+ * Start is left for horizontal ramps and bottom for vertical ramps.
+ *
+ * @param colorbar the colorbar
+ * @param position the title position; centre is the default
+ * @return DVZ_OK on success, DVZ_ERROR for a null handle or invalid position
+ */
+DVZ_EXPORT DvzResult
+dvz_colorbar_set_title_position(DvzColorbar* colorbar, DvzGuideLabelPosition position);
+
+
+/**
+ * Read a colorbar title position without changing the guide.
+ *
+ * @param colorbar the colorbar
+ * @param out_position output position
+ * @return DVZ_OK on success, DVZ_ERROR for a null argument
+ */
+DVZ_EXPORT DvzResult
+dvz_colorbar_get_title_position(const DvzColorbar* colorbar, DvzGuideLabelPosition* out_position);
+
+
 
 /*************************************************************************************************/
 /*  Legends                                                                                      */

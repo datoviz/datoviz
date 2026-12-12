@@ -25,6 +25,8 @@ bool _scene_annotation_prepare_visual(DvzFigure* figure, DvzAnnotation* annotati
 
 void _scene_prepare_text_visuals(DvzFigure* figure);
 
+bool _scene_validate_guide_label_bounds(DvzFigure* figure, DvzDiagnosticReport* report);
+
 void _scene_prepare_guide_visuals(DvzFigure* figure);
 
 void _scene_prepare_pinned_readout_cards(DvzFigure* figure);

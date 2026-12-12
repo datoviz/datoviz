@@ -99,6 +99,23 @@ regeneration trigger. Dirty-scope details are canonical in
 [`../pipeline/INVALIDATION_AND_CACHING.md`](../pipeline/INVALIDATION_AND_CACHING.md).
 
 
+## Axis Label Position
+
+Use `dvz_axis_set_label_position()` and `dvz_axis_get_label_position()` for ordinary 2D axis labels.
+
+| Value | X label | Y label |
+|---|---|---|
+| `DVZ_GUIDE_LABEL_POSITION_CENTRE` (0, default) | plot midpoint | plot midpoint |
+| `DVZ_GUIDE_LABEL_POSITION_START` | left endpoint | bottom endpoint |
+| `DVZ_GUIDE_LABEL_POSITION_END` | right endpoint | top endpoint |
+
+Reversing the numeric domain preserves physical position. Axis side and label rotation remain independent. Text, markup, style, tick and visibility changes preserve the position. Repeating the current position leaves the guide unchanged. Invalid enum values and null handles return `DVZ_ERROR` without changing the guide. A failed read leaves its output intact.
+
+Endpoint placement and reserve measurement use the same resolved font or formula box, baseline, rotation and display scale. Long labels contribute endpoint overhang. Numeric and date offsets occupy a separate lane when the axis label sits at an endpoint. An enabled axis keeps its label even with zero ticks, including a secondary axis with no valid conversion interval.
+
+If the requested endpoint label cannot fit the panel, frame emission fails with `guide.label_position.outside_panel`. The caller can enlarge the panel or shorten the label. An unavailable measurement reports `guide.label_position.unmeasurable`. Tick labels, polar guides and 3D axes have separate placement rules.
+
+
 ## Tick And Label Rules
 
 Tick generation is deterministic for a given domain, panel state, scale type, target density, label
