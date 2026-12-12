@@ -60,6 +60,7 @@ bool _scene_visual_desc_finish_index(
 bool _scene_visual_has_dense_attr(const DvzVisual* visual, const char* name);
 
 bool _scene_visual_desc_is_primitive(DvzSceneVisualDescKind kind);
+bool _scene_visual_desc_has_polar_clip(DvzSceneVisualDescKind kind);
 
 bool _scene_visual_desc_is_textured_mesh(DvzSceneVisualDescKind kind);
 

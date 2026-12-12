@@ -214,6 +214,34 @@ bool _scene_visual_desc_is_primitive(DvzSceneVisualDescKind kind)
 
 
 /**
+ * Return whether the color fragments of a visual descriptor kind all have a polar clip variant.
+ *
+ * Keep this in sync with _scene_builtin_shader_polar_clip(): the 2D families below select only
+ * fragments from that list, in every color pass a POLAR panel can plan (PA1).
+ *
+ * @param kind the lowered visual descriptor kind
+ * @return whether the kind can draw clipped on a POLAR panel
+ */
+bool _scene_visual_desc_has_polar_clip(DvzSceneVisualDescKind kind)
+{
+    switch (kind)
+    {
+    case DVZ_SCENE_VISUAL_DESC_POINT:
+    case DVZ_SCENE_VISUAL_DESC_PIXEL:
+    case DVZ_SCENE_VISUAL_DESC_MARKER:
+    case DVZ_SCENE_VISUAL_DESC_SEGMENT:
+    case DVZ_SCENE_VISUAL_DESC_PATH:
+    case DVZ_SCENE_VISUAL_DESC_PRIMITIVE:
+    case DVZ_SCENE_VISUAL_DESC_IMAGE:
+    case DVZ_SCENE_VISUAL_DESC_GLYPH:
+        return true;
+    default:
+        return false;
+    }
+}
+
+
+/**
  * Return whether a visual descriptor uses the textured mesh pipeline family.
  *
  * @param kind the visual descriptor kind
