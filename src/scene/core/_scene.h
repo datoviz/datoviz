@@ -545,6 +545,8 @@ void _scene_panel_measure_natural(DvzPanel* panel);
 
 void _scene_panel_refresh_colorbar_reserve(DvzPanel* panel);
 
+void _scene_panel_colorbar_overhang(DvzPanel* panel, DvzPanelReserve* out);
+
 void _scene_panel_refresh_legend_reserve(DvzPanel* panel);
 
 int _scene_item_state_sync(DvzScene* scene, const char* reason);
@@ -2488,6 +2490,12 @@ struct DvzAxis
     float measure_label_px;
     float measure_overhang_lo_px;
     float measure_overhang_hi_px;
+    // Y tick-label column width and axis-label/offset-text thickness measured by the last text
+    // layout of an axis outside an aligned grid, in unscaled logical pixels. They keep the axis
+    // label clear of wide tick labels and widen the estimated reserve.
+    bool column_valid;
+    float column_tick_label_px;
+    float column_label_px;
     // Visible data range of the last axis layout, used to detect moving views.
     bool measure_visible_valid;
     double measure_visible[2];

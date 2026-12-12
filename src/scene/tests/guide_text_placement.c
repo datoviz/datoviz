@@ -52,6 +52,9 @@
 
 static const double GT_WIDE_VALUES[3] = {0.0, 0.5, 1.0};
 static const char* const GT_WIDE_LABELS[3] = {"-123456789.25", "-123456789.50", "-123456789.75"};
+static const char* const GT_SHORT_LABELS[3] = {"0", "1", "2"};
+static const double GT_MID_VALUES[5] = {0.0, 0.25, 0.5, 0.75, 1.0};
+static const char* const GT_MID_LABELS[5] = {"0", "5000", "10000", "15000", "20000"};
 
 
 
@@ -206,7 +209,6 @@ static int _gt_check_y_text(DvzPanel* panel, const char* text)
 }
 
 
-
 /**
  * Make one panel's Y axis show wide explicit tick labels.
  *
@@ -245,6 +247,147 @@ static DvzPanel* _gt_panel(DvzGrid* grid, uint32_t row, uint32_t col, const char
     (void)dvz_panel_set_axes_2d(panel, &desc);
     return panel;
 }
+
+
+
+/**
+ * Measure the clearance between one Y axis label and its tick-label column.
+ *
+ * @param axis the Y axis, laid out
+ * @param out_clear output gap between the label's inner edge and the tick-label column
+ * @param out_box output label box in figure logical pixels
+ * @param out_column output outer edge of the tick-label column
+ * @return 0 on success
+ */
+static int
+_gt_y_clearance(DvzAxis* axis, float* out_clear, float out_box[4], float* out_column)
+{
+    float tick_lo = +INFINITY, tick_hi = -INFINITY;
+    bool found = false;
+    for (uint32_t i = 0; i < axis->text_count; i++)
+    {
+        float b[4] = {0};
+        AT(_gt_item_box(axis, i, b));
+        if (axis->text_angles[i] != 0.0f && strcmp(axis->text_labels[i], axis->label) == 0)
+        {
+            dvz_memcpy(out_box, 4 * sizeof(float), b, sizeof(b));
+            found = true;
+        }
+        else if (axis->text_angles[i] == 0.0f)
+        {
+            tick_lo = fminf(tick_lo, b[0]);
+            tick_hi = fmaxf(tick_hi, b[2]);
+        }
+    }
+    AT(found);
+    AT(isfinite(tick_lo) && isfinite(tick_hi));
+    DvzRect plot = _gt_plot(axis->panel);
+    // A label left of the plot faces the left edge of the column, a right label its right edge.
+    bool right = 0.5f * (out_box[0] + out_box[2]) > plot.x + 0.5f * plot.width;
+    *out_clear = right ? out_box[0] - tick_hi : tick_lo - out_box[2];
+    *out_column = right ? tick_hi : tick_lo;
+    return 0;
+}
+
+
+
+/**
+ * Run the layout part of one frame twice, colour bars included.
+ *
+ * @param figure the figure
+ */
+static void _gt_frame_colorbar(DvzFigure* figure)
+{
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        (void)_scene_figure_resolve_layouts(figure);
+        _scene_prepare_axis_visuals(figure);
+        _scene_prepare_colorbar_visuals(figure, NULL);
+        _scene_prepare_text_visuals(figure);
+    }
+}
+
+
+
+/**
+ * Return the drawn box of one colour-bar text item in figure logical pixels.
+ *
+ * @param colorbar the colour bar, laid out
+ * @param index text item index
+ * @param out_box output box as x0, y0, x1, y1
+ * @return whether the item could be measured
+ */
+static bool _gt_colorbar_box(DvzColorbar* colorbar, uint32_t index, float out_box[4])
+{
+    if (index >= colorbar->text_count || colorbar->text_angles[index] != 0.0f)
+        return false;
+    DvzFigure* figure = colorbar->panel->figure;
+    float sizes_max = 0.0f;
+    for (uint32_t i = 0; i < colorbar->text_count; i++)
+        sizes_max = fmaxf(sizes_max, colorbar->text_sizes[i]);
+    float w = 0.0f, h = 0.0f;
+    if (!_text_visual_measure(
+            figure, colorbar->text_visual, colorbar->text_labels[index],
+            colorbar->text_sizes[index], sizes_max, &w, &h))
+        return false;
+    DvzRect outer = _gt_outer(colorbar->panel);
+    float x = outer.x + colorbar->text_positions[index][0];
+    float y = outer.y + colorbar->text_positions[index][1];
+    out_box[0] = x - colorbar->text_anchors[index][0] * w;
+    out_box[1] = y - colorbar->text_anchors[index][1] * h;
+    out_box[2] = out_box[0] + w;
+    out_box[3] = out_box[1] + h;
+    return true;
+}
+
+
+
+/**
+ * Create one panel with a right colour bar over the scale 1..2 (ticks 1.0 to 2.0 by default).
+ *
+ * @param grid the grid
+ * @param axes whether the panel shows 2D axes
+ * @param interior whether to use explicit ticks away from the ramp ends
+ * @param out_colorbar output colour bar
+ * @return the panel
+ */
+static DvzPanel*
+_gt_colorbar_panel(DvzGrid* grid, bool axes, bool interior, DvzColorbar** out_colorbar)
+{
+    static const double values[2] = {1.25, 1.75};
+    static const char* const labels[2] = {"1.25", "1.75"};
+    DvzPanel* panel = NULL;
+    if (axes)
+        panel = _gt_panel(grid, 0, 0, "YLabel");
+    else
+    {
+        panel = dvz_grid_panel(grid, 0, 0);
+        ANN(panel);
+        (void)dvz_panel_set_domain(panel, DVZ_DIM_X, 0.0, 10.0);
+    }
+    // Y end labels stay inside the plot: only the colour bar reaches the plot ends.
+    (void)dvz_panel_set_domain(panel, DVZ_DIM_Y, -0.05, 1.05);
+    DvzScene* scene = panel->figure->scene;
+    DvzScale* scale = dvz_scale(
+        scene,
+        &(DvzScaleDesc){DVZ_STRUCT_INIT_FIELDS(DvzScaleDesc), .kind = DVZ_SCALE_CONTINUOUS});
+    ANN(scale);
+    (void)dvz_scale_set_domain(scale, 1.0, 2.0);
+    DvzColorbar* colorbar = dvz_colorbar(panel, scale, NULL);
+    ANN(colorbar);
+    (void)dvz_colorbar_set_title(colorbar, "ZLabel");
+    if (interior)
+    {
+        DvzColorbarTicks ticks = dvz_colorbar_ticks();
+        ticks.count = 2;
+        ticks.values = values;
+        ticks.labels = labels;
+        (void)dvz_colorbar_set_ticks(colorbar, &ticks);
+    }
+    *out_colorbar = colorbar;
+    return panel;
+}
+
 
 
 
@@ -642,6 +785,152 @@ static int test_guide_text_title_glyph_scale(TstContext* suite, const TstCase* i
     AC(metric_h[2], 2.0f * metric_h[0], 0.05f * metric_h[0]);
     return 0;
 }
+
+
+/**
+ * Outside aligned grids, a Y label (primary left and twin right) keeps label_gap from a tick-label
+ * column wider than the estimate and stays inside the panel; short columns keep the estimate.
+ * Wide, 5-digit and short labels, two figure widths, user scale 1 and 2.
+ */
+static int test_guide_text_nonaligned_ylabel(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const double* values[3] = {GT_WIDE_VALUES, GT_MID_VALUES, GT_WIDE_VALUES};
+    const char* const* labels[3] = {GT_WIDE_LABELS, GT_MID_LABELS, GT_SHORT_LABELS};
+    const uint32_t counts[3] = {3, 5, 3};
+    const uint32_t widths[2] = {640, 900};
+    for (uint32_t set = 0; set < 3; set++)
+        for (uint32_t wi = 0; wi < 2; wi++)
+            for (uint32_t si = 0; si < 2; si++)
+            {
+                DvzScene* scene = dvz_scene();
+                DvzFigure* figure = dvz_figure(scene, widths[wi], 480, 0);
+                figure->user_scale = si == 0 ? 1.0f : 2.0f;
+                DvzGrid* grid = dvz_figure_grid(figure, 1, 1);
+                AT(dvz_grid_get_align(grid) == DVZ_GRID_ALIGN_NONE);
+                DvzPanel* panel = _gt_panel(grid, 0, 0, "exp");
+                DvzAxisTicks ticks = {
+                    .struct_size = sizeof(DvzAxisTicks),
+                    .count = counts[set],
+                    .values = values[set],
+                    .labels = labels[set]};
+                AT(dvz_axis_set_ticks(dvz_panel_axis(panel, DVZ_DIM_Y), &ticks) == DVZ_OK);
+                DvzAxisDesc desc = dvz_axis_desc();
+                desc.dim = DVZ_DIM_Y;
+                desc.role = DVZ_AXIS_ROLE_TWIN;
+                desc.side = DVZ_AXIS_SIDE_RIGHT;
+                DvzAxis* twin = dvz_panel_add_axis(panel, &desc);
+                AT(twin != NULL && dvz_axis_set_label(twin, "sin") == DVZ_OK);
+                AT(dvz_panel_set_domain_at(panel, DVZ_DIM_Y, 1, -1.0, 1.0) == DVZ_OK);
+                _gt_frame(figure);
+
+                DvzRect outer = _gt_outer(panel);
+                float user = figure->user_scale;
+                DvzAxis* axes[2] = {dvz_panel_axis(panel, DVZ_DIM_Y), twin};
+                float clear[2] = {0};
+                for (uint32_t a = 0; a < 2; a++)
+                {
+                    float box[4] = {0}, column = 0.0f;
+                    AT(!axes[a]->measure_valid);
+                    AT(_gt_y_clearance(axes[a], &clear[a], box, &column) == 0);
+                    float gap = axes[a]->style.label_gap_px * user;
+                    log_info(
+                        "non-aligned y label set %u width %u user %.0f axis %u: clearance %.2f "
+                        "(gap %.2f), label x [%.2f, %.2f], panel x [%.2f, %.2f]",
+                        set, widths[wi], user, a, clear[a], gap, box[0], box[2], outer.x,
+                        outer.x + outer.width);
+                    AT(clear[a] >= gap - GT_EPS);
+                    AT(box[0] >= outer.x - GT_EPS);
+                    AT(box[2] <= outer.x + outer.width + GT_EPS);
+                    AT(column >= outer.x - GT_EPS && column <= outer.x + outer.width + GT_EPS);
+                }
+                float gap = axes[0]->style.label_gap_px * user;
+                if (set == 2)
+                {
+                    // Control: a short column keeps the estimated, wider placement.
+                    AT(clear[0] > gap + 1.0f);
+                }
+                else
+                {
+                    AC(clear[0], gap, GT_EPS);
+                }
+                dvz_scene_destroy(scene);
+            }
+    return 0;
+}
+
+
+
+/**
+ * Colour-bar end tick labels centred on the ramp ends stay inside the panel, aligned or not,
+ * with or without axes. Control: interior ticks add no overhang.
+ */
+static int test_guide_text_colorbar_end_labels(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t align = 0; align < 2; align++)
+        for (uint32_t axes = 0; axes < 2; axes++)
+            for (uint32_t interior = 0; interior < 2; interior++)
+            {
+                DvzScene* scene = dvz_scene();
+                DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+                DvzGrid* grid = dvz_figure_grid(figure, 1, 1);
+                if (align)
+                    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+                DvzColorbar* colorbar = NULL;
+                DvzPanel* panel = _gt_colorbar_panel(grid, axes != 0, interior != 0, &colorbar);
+                _gt_frame_colorbar(figure);
+
+                DvzRect plot = _gt_plot(panel);
+                DvzRect outer = _gt_outer(panel);
+                DvzPanelReserve overhang = {0};
+                _scene_panel_colorbar_overhang(panel, &overhang);
+                float top = +INFINITY, bottom = -INFINITY;
+                uint32_t labels = 0;
+                for (uint32_t i = 0; i < colorbar->text_count; i++)
+                {
+                    float b[4] = {0};
+                    if (!_gt_colorbar_box(colorbar, i, b))
+                        continue;
+                    labels++;
+                    top = fminf(top, b[1]);
+                    bottom = fmaxf(bottom, b[3]);
+                }
+                log_info(
+                    "colorbar end labels align %u axes %u interior %u: label y [%.2f, %.2f], "
+                    "plot y [%.2f, %.2f], panel y [%.2f, %.2f], overhang top %.2f bottom %.2f",
+                    align, axes, interior, top, bottom, plot.y, plot.y + plot.height, outer.y,
+                    outer.y + outer.height, overhang.top_px, overhang.bottom_px);
+                AT(labels >= 2);
+                // Independent oracle: every tick-label box is inside the panel.
+                AT(top >= outer.y - GT_EPS);
+                AT(bottom <= outer.y + outer.height + GT_EPS);
+                if (interior)
+                {
+                    AT(overhang.top_px == 0.0f);
+                    AT(overhang.bottom_px == 0.0f);
+                }
+                else
+                {
+                    // End labels pass the plot ends by half their height.
+                    AT(top < plot.y - 2.0f);
+                    AC(overhang.top_px, plot.y - top, GT_EPS);
+                    AT(overhang.bottom_px > 2.0f);
+                }
+                if (align)
+                {
+                    DvzPanelReserve band = {0}, natural = {0};
+                    AT(dvz_panel_natural_reserve(panel, &band, &natural));
+                    AT(natural.top_px >= overhang.top_px - GT_EPS);
+                    AT(natural.bottom_px >= overhang.bottom_px - GT_EPS);
+                }
+                dvz_scene_destroy(scene);
+            }
+    return 0;
+}
+
 
 
 
@@ -1259,6 +1548,137 @@ static int test_guide_text_gpu_tick_label_alignment(TstContext* suite, const Tst
     return 0;
 }
 
+
+
+
+#define GT_NA_W 640
+#define GT_NA_H 480
+
+/**
+ * Rendered non-aligned Y label (blue) keeps label_gap from 5-digit tick labels (red) and stays
+ * inside the panel, at device scale 1 and 2.
+ */
+static int test_guide_text_gpu_nonaligned_ylabel(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    static uint8_t rgba[GT_NA_W * GT_NA_H * 4 * 4];
+    for (uint32_t di = 0; di < 2; di++)
+    {
+        float device = di == 0 ? 1.0f : 2.0f;
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, GT_NA_W, GT_NA_H, 0);
+        DvzGrid* grid = dvz_figure_grid(figure, 1, 1);
+        DvzPanel* panel = _gt_panel(grid, 0, 0, "exp");
+        DvzAxis* axis = dvz_panel_axis(panel, DVZ_DIM_Y);
+        DvzAxisTicks ticks = {
+            .struct_size = sizeof(DvzAxisTicks),
+            .count = 5,
+            .values = GT_MID_VALUES,
+            .labels = GT_MID_LABELS};
+        AT(dvz_axis_set_ticks(axis, &ticks) == DVZ_OK);
+        DvzAxisStyle style = axis->style;
+        const uint8_t red[4] = {255, 0, 0, 255};
+        const uint8_t blue[4] = {0, 0, 255, 255};
+        dvz_memcpy(style.major_tick_color, 4, red, 4);
+        dvz_memcpy(style.spine_color, 4, blue, 4);
+        style.show_grid = false;
+        AT(dvz_axis_set_style(axis, &style) == DVZ_OK);
+        int rc = _gt_render(
+            suite, scene, figure, GT_NA_W, GT_NA_H, device, 1.0f,
+            di == 0 ? "guide_text_nonaligned_ylabel_dpr1.png" :
+                      "guide_text_nonaligned_ylabel_dpr2.png",
+            rgba);
+        DvzRect plot = _gt_plot(panel), outer = _gt_outer(panel);
+        float gap = axis->style.label_gap_px;
+        float out = axis->style.major_tick_length;
+        dvz_scene_destroy(scene);
+        if (rc == 0)
+            return 0;
+        AT(rc == 1);
+        uint32_t fw = (uint32_t)lroundf(GT_NA_W * device);
+        int x0 = (int)floorf(outer.x * device), x1 = (int)floorf((plot.x - out) * device) - 2;
+        int y0 = (int)ceilf(plot.y * device);
+        int y1 = (int)floorf((plot.y + plot.height) * device);
+        int label[4] = {0}, column[4] = {0};
+        AT(_gt_ink(rgba, fw, x0, y0, x1, y1, 2, label));
+        AT(_gt_ink(rgba, fw, x0, y0, x1, y1, 0, column));
+        float clear = (float)(column[0] - label[2]) / device;
+        log_info(
+            "non-aligned y label dpr %.0f: label ink x [%d, %d), tick-label ink x [%d, %d), "
+            "clearance %.2f logical px (gap %.2f), panel x %.1f",
+            device, label[0], label[2], column[0], column[2], clear, gap, outer.x);
+        // Ink clearance: about label_gap, less side bearings and antialiasing.
+        AT(clear >= gap - 4.0f);
+        AT((float)label[0] >= outer.x * device);
+    }
+    return 0;
+}
+
+
+
+/**
+ * The rendered top colour-bar label "2.0" of an aligned panel keeps its upper half: its ink
+ * starts below the panel top edge, at device scale 1 and 2.
+ */
+static int test_guide_text_gpu_colorbar_end_label(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    static uint8_t rgba[GT_NA_W * GT_NA_H * 4 * 4];
+    for (uint32_t di = 0; di < 2; di++)
+    {
+        float device = di == 0 ? 1.0f : 2.0f;
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, GT_NA_W, GT_NA_H, 0);
+        DvzGrid* grid = dvz_figure_grid(figure, 1, 1);
+        AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+        DvzColorbar* colorbar = NULL;
+        DvzPanel* panel = _gt_colorbar_panel(grid, true, false, &colorbar);
+        int rc = _gt_render(
+            suite, scene, figure, GT_NA_W, GT_NA_H, device, 1.0f,
+            di == 0 ? "guide_text_colorbar_end_label_dpr1.png" :
+                      "guide_text_colorbar_end_label_dpr2.png",
+            rgba);
+        DvzRect plot = _gt_plot(panel), outer = _gt_outer(panel);
+        dvz_scene_destroy(scene);
+        if (rc == 0)
+            return 0;
+        AT(rc == 1);
+        uint32_t fw = (uint32_t)lroundf(GT_NA_W * device);
+        // Right of the plot and above it: only the upper part of the top tick label.
+        int x0 = (int)ceilf((plot.x + plot.width + 4.0f) * device);
+        int x1 = (int)floorf((outer.x + outer.width) * device);
+        int y_top = (int)floorf(outer.y * device);
+        int y_plot = (int)floorf(plot.y * device);
+        // Background: the empty gap between the plot and the ramp, at mid-height.
+        int y_mid = (int)floorf((plot.y + 0.5f * plot.height) * device);
+        const uint8_t* bg = &rgba[4 * ((size_t)y_mid * fw + (size_t)x0)];
+        int ink_top = INT32_MAX, rows = 0;
+        for (int y = y_top; y < y_plot; y++)
+        {
+            bool row = false;
+            for (int x = x0; x < x1 && !row; x++)
+            {
+                const uint8_t* p = &rgba[4 * ((size_t)y * fw + (size_t)x)];
+                row = abs((int)p[0] - (int)bg[0]) + abs((int)p[1] - (int)bg[1]) +
+                          abs((int)p[2] - (int)bg[2]) >
+                      48;
+            }
+            if (row)
+            {
+                ink_top = y < ink_top ? y : ink_top;
+                rows++;
+            }
+        }
+        log_info(
+            "colorbar end label dpr %.0f: ink rows above the plot %d, first at %d, panel top "
+            "%d, plot top %d",
+            device, rows, ink_top, y_top, y_plot);
+        AT(rows >= 2);
+        AT(ink_top > y_top);
+    }
+    return 0;
+}
+
 #endif
 
 
@@ -1277,14 +1697,18 @@ int test_scene_guide_text_placement(TstSuite* suite)
     TST_CASE(test_guide_text_title_placement);
     TST_CASE(test_guide_text_title_glyph_scale);
     TST_CASE(test_guide_text_title_band_collapse);
+    TST_CASE(test_guide_text_nonaligned_ylabel);
+    TST_CASE(test_guide_text_colorbar_end_labels);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
-    const char* gpu_names[4] = {
-        "test_guide_text_gpu_aligned_ylabel", "test_guide_text_gpu_title",
-        "test_guide_text_gpu_figure_title", "test_guide_text_gpu_tick_label_alignment"};
-    TstFunction gpu_fns[4] = {
-        test_guide_text_gpu_aligned_ylabel, test_guide_text_gpu_title,
-        test_guide_text_gpu_figure_title, test_guide_text_gpu_tick_label_alignment};
-    for (uint32_t i = 0; i < 4; i++)
+    const char* gpu_names[6] = {
+        "test_guide_text_gpu_aligned_ylabel",     "test_guide_text_gpu_title",
+        "test_guide_text_gpu_figure_title",       "test_guide_text_gpu_tick_label_alignment",
+        "test_guide_text_gpu_nonaligned_ylabel", "test_guide_text_gpu_colorbar_end_label"};
+    TstFunction gpu_fns[6] = {
+        test_guide_text_gpu_aligned_ylabel,    test_guide_text_gpu_title,
+        test_guide_text_gpu_figure_title,      test_guide_text_gpu_tick_label_alignment,
+        test_guide_text_gpu_nonaligned_ylabel, test_guide_text_gpu_colorbar_end_label};
+    for (uint32_t i = 0; i < 6; i++)
     {
         TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);
         desc.tags = "scene";

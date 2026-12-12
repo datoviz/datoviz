@@ -239,12 +239,17 @@ static int test_grid_align_label_widths(TstContext* suite, const TstCase* item)
     DvzPanel* p11 = _ga_panel(grid, 1, 1, 0.0, 1.0, "time (s)", NULL);
     AT(_ga_ticks(dvz_panel_axis(p10, DVZ_DIM_Y), GA_WIDE_VALUES, GA_WIDE_LABELS, 3));
 
-    // Control: the non-aligned grid keeps the per-panel estimate, too narrow for the wide labels.
+    // Control: the non-aligned grid keeps per-panel reserves, widened to the measured wide
+    // tick-label column, and measures no aligned band.
     _ga_frame(figure);
     DvzPanelReserve legacy = {0};
     AT(dvz_panel_get_reserve(p10, &legacy));
     AT(!dvz_panel_natural_reserve(p10, NULL, NULL));
     AT(dvz_panel_layout_flags(p10) == 0);
+    DvzAxis* y10_legacy = dvz_panel_axis(p10, DVZ_DIM_Y);
+    AT(!y10_legacy->measure_valid);
+    AT(y10_legacy->column_valid);
+    AT(legacy.left_px > y10_legacy->column_tick_label_px);
 
     AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
     AT(dvz_grid_get_align(grid) == DVZ_GRID_ALIGN_RESERVES);
@@ -253,9 +258,8 @@ static int test_grid_align_label_widths(TstContext* suite, const TstCase* item)
     DvzPanelReserve narrow = {0}, wide = {0};
     AT(dvz_panel_natural_reserve(p00, &narrow, NULL));
     AT(dvz_panel_natural_reserve(p10, &wide, NULL));
-    // The wide labels need much more than the narrow ones, and more than the old estimate.
+    // The wide labels need much more than the narrow ones.
     AT(wide.left_px > narrow.left_px + 30.0f);
-    AT(wide.left_px > legacy.left_px);
 
     DvzRect r00 = _ga_plot(p00), r01 = _ga_plot(p01), r10 = _ga_plot(p10), r11 = _ga_plot(p11);
     // Columns share left and right data edges; rows share top and bottom data edges.
@@ -1750,14 +1754,15 @@ static int test_grid_align_gpu_spines(TstContext* suite, const TstCase* item)
     AT(lbottom_x >= 0);
     AT(abs(ltop_x - lbottom_x) > 4);
 
-    // Wide labels are clipped by their panel: the non-aligned panel cuts them at its left edge,
-    // the aligned band keeps a clear pad between the panel edge and the labels.
+    // Both layouts keep wide labels inside their panels: the aligned band keeps a clear pad
+    // between the panel edge and the labels, and the non-aligned reserve fits the measured
+    // tick-label column.
     const uint8_t* bg = &aligned[4 * (2 * GA_W + GA_W / 2)];
     uint32_t ax = (uint32_t)ceilf(oa[2].x), lx = (uint32_t)ceilf(ol[2].x);
     uint32_t y0 = (uint32_t)pa[2].y, y1 = (uint32_t)(pa[2].y + pa[2].height);
     AT(!_ga_has_ink(aligned, ax, ax + 3, y0, y1, bg));
     AT(_ga_has_ink(aligned, ax + 3, (uint32_t)pa[2].x, y0, y1, bg));
-    AT(_ga_has_ink(legacy, lx, lx + 2, (uint32_t)pl[2].y, (uint32_t)(pl[2].y + pl[2].height), bg));
+    AT(!_ga_has_ink(legacy, lx, lx + 2, (uint32_t)pl[2].y, (uint32_t)(pl[2].y + pl[2].height), bg));
     return 0;
 }
 

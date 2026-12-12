@@ -182,6 +182,7 @@ void _axis_hide_text(DvzAxis* axis)
     memset(axis->text_tick_valid, 0, sizeof(axis->text_tick_valid));
     axis->rotated_extent_valid = false;
     axis->measure_valid = false;
+    axis->column_valid = false;
     if (axis->text_visual != NULL)
     {
         if (axis->text_visual->visible)
@@ -445,7 +446,16 @@ static float _axis_text_label_offset(const DvzAxis* axis, float marks)
             tick_size = axis->rotated_label_height_px * _axis_text_user_scale(axis);
         return tick_gap + tick_size + label_gap;
     }
-    return tick_gap + 2.25f * tick_size + label_gap;
+    // Other Y labels are centred on the estimate, moved out when the measured tick-label column
+    // is wider so the label's inner edge stays label_gap outside the column.
+    float offset = tick_gap + 2.25f * tick_size + label_gap;
+    if (axis->column_valid)
+        offset = fmaxf(
+            offset, tick_gap +
+                        (axis->column_tick_label_px + 0.5f * axis->column_label_px) *
+                            _axis_text_user_scale(axis) +
+                        label_gap);
+    return offset;
 }
 
 
@@ -476,6 +486,35 @@ static bool _axis_text_measure(
     return _text_visual_measure_markup(
         axis->panel->figure, axis->text_visual, text, markup, size, spec_size, out_w, out_h);
 }
+
+
+/**
+ * Return the thickness of the axis label and offset text, which share one row or column.
+ *
+ * @param axis the axis, with its text visual and renderer ready
+ * @param offset_label offset text, or NULL
+ * @param spec_size atlas size the text visual selects
+ * @return thickness in unscaled logical pixels, 0 without label or offset text
+ */
+static float
+_axis_text_label_thickness(const DvzAxis* axis, const char* offset_label, float spec_size)
+{
+    ANN(axis);
+    float label_size = _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE);
+    float thickness = 0.0f;
+    float w = 0.0f;
+    float h = 0.0f;
+    if (axis->label[0] != '\0')
+        thickness =
+            _axis_text_measure(axis, axis->label, label_size, spec_size, &w, &h) ? h : label_size;
+    if (offset_label != NULL && offset_label[0] != '\0')
+        thickness = fmaxf(
+            thickness, _axis_text_measure(axis, offset_label, label_size, spec_size, &w, &h)
+                           ? h
+                           : label_size);
+    return thickness;
+}
+
 
 
 /**
@@ -795,6 +834,10 @@ void _axis_update_text(
     float plot_top_px = 0.0f;
     float plot_bottom_px = 0.0f;
     axis->measure_valid = false;
+    // Outside aligned grids, the Y tick-label column keeps the axis label clear of wide labels.
+    bool column_ok = !measure && axis->dim == DVZ_DIM_Y;
+    float column_extent = 0.0f;
+    axis->column_valid = false;
     // Tick labels are placed from their measured text boxes.
     const bool text_ready = visible_tick_count > 0 && _axis_ensure_text_visual(axis) &&
                             _axis_apply_text_renderer(axis);
@@ -904,6 +947,10 @@ void _axis_update_text(
             anchor[1] = 0.5f;
             if (has_box)
                 _axis_text_box_anchor(&box, column, -0.5f * box.ascent, anchor);
+            if (has_box)
+                column_extent = fmaxf(column_extent, box_w);
+            else
+                column_ok = false;
             if (measure_ok && has_box)
             {
                 float above = 0.5f * box.ascent * text_scale;
@@ -936,25 +983,21 @@ void _axis_update_text(
             measure_lo = fmaxf(measure_lo, overhang_lo);
             measure_hi = fmaxf(measure_hi, overhang_hi);
         }
-        float label_size = _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE);
-        float thickness = 0.0f;
-        float w = 0.0f;
-        float h = 0.0f;
-        if (axis->label[0] != '\0')
-            thickness = _axis_text_measure(axis, axis->label, label_size, spec_size, &w, &h)
-                            ? h
-                            : label_size;
-        if (label_plan.has_offset_label)
-            thickness = fmaxf(
-                thickness,
-                _axis_text_measure(axis, label_plan.offset_label, label_size, spec_size, &w, &h)
-                    ? h
-                    : label_size);
+        float thickness = _axis_text_label_thickness(
+            axis, label_plan.has_offset_label ? label_plan.offset_label : NULL, spec_size);
         axis->measure_valid = true;
         axis->measure_tick_label_px = measure_extent;
         axis->measure_label_px = thickness;
         axis->measure_overhang_lo_px = fmaxf(0.0f, measure_lo);
         axis->measure_overhang_hi_px = fmaxf(0.0f, measure_hi);
+    }
+
+    if (column_ok && column_extent > 0.0f)
+    {
+        axis->column_valid = true;
+        axis->column_tick_label_px = column_extent;
+        axis->column_label_px = _axis_text_label_thickness(
+            axis, label_plan.has_offset_label ? label_plan.offset_label : NULL, spec_size);
     }
 
     if (label_plan.has_offset_label)

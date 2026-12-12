@@ -115,7 +115,13 @@ static float _axis_reserve_px(const DvzAxis* axis)
             tick_extent = fmaxf(tick_extent, outward + tick_gap + label_height);
         }
         else
-            tick_extent = fmaxf(tick_extent, outward + tick_gap + 2.25f * tick_size);
+        {
+            // A measured tick-label column wider than the estimate widens the reserve.
+            float column = 2.25f * tick_size;
+            if (axis->column_valid)
+                column = fmaxf(column, axis->column_tick_label_px);
+            tick_extent = fmaxf(tick_extent, outward + tick_gap + column);
+        }
     }
 
     float label_extent = 0.0f;
@@ -273,7 +279,8 @@ float _axis_side_band_px(const DvzAxis* axis)
  * Measure one aligned panel's natural guide bands and end-label overhang.
  *
  * The band sums the measured axis bands with the manual base, colorbar, legend and title
- * reserves. The overhang records how far end tick labels pass each plot end; the grid solver
+ * reserves. The overhang records how far end tick labels (axes and colour bars) pass each plot
+ * end; the grid solver
  * reserves it on every edge, interior ones included, because guide text is clipped to the panel.
  *
  * @param panel the panel
@@ -320,6 +327,10 @@ void _scene_panel_measure_natural(DvzPanel* panel)
             overhang.top_px = fmaxf(overhang.top_px, axis->measure_overhang_hi_px);
         }
     }
+    // Colour-bar end tick labels pass the plot ends too.
+    DvzPanelReserve colorbar_overhang = {0};
+    _scene_panel_colorbar_overhang(panel, &colorbar_overhang);
+    _scene_panel_reserve_max(&overhang, &colorbar_overhang);
     // Polar axes: the measured label bands of the last prepared frame.
     (void)_scene_panel_polar_reserve_add(panel, &band);
     panel->natural_band = band;

@@ -421,6 +421,16 @@ void _scene_panel_refresh_colorbar_reserve(DvzPanel* panel)
     reserve.right_px += outer_margin.right_px;
     reserve.top_px += outer_margin.top_px;
     reserve.bottom_px += outer_margin.bottom_px;
+    // End tick labels need the room the other reserves leave above and below the plot. Aligned
+    // grids reserve them through the natural overhang instead (_scene_panel_measure_natural()).
+    if (!_scene_panel_is_aligned(panel))
+    {
+        DvzPanelReserve overhang = {0};
+        _scene_panel_colorbar_overhang(panel, &overhang);
+        reserve.top_px += fmaxf(0.0f, overhang.top_px - existing.top_px - reserve.top_px);
+        reserve.bottom_px +=
+            fmaxf(0.0f, overhang.bottom_px - existing.bottom_px - reserve.bottom_px);
+    }
     _scene_panel_set_colorbar_reserve(panel, &reserve);
 }
 
@@ -652,20 +662,27 @@ static float _colorbar_text_width_px(const char* text, float size)
 
 
 /**
- * Return one tick-label width in pixels.
+ * Return one tick-label box in pixels.
  *
  * Colour bars in aligned grids measure the label with their own text visual and font, so the
- * shared band matches the drawn text; other colour bars keep the character-count estimate.
+ * shared band matches the drawn text; other colour bars keep the character-count width and the
+ * text size as height.
  *
  * @param colorbar colorbar
  * @param label tick label
- * @return label width in pixels
+ * @param out_w output label width in pixels
+ * @param out_h output label height in pixels
  */
-static float _colorbar_label_width_px(DvzColorbar* colorbar, const char* label)
+static void
+_colorbar_label_box_px(DvzColorbar* colorbar, const char* label, float* out_w, float* out_h)
 {
     ANN(colorbar);
+    ANN(out_w);
+    ANN(out_h);
+    *out_w = 0.0f;
+    *out_h = 0.0f;
     if (label == NULL || label[0] == '\0')
-        return 0.0f;
+        return;
     DvzPanel* panel = colorbar->panel;
     if (panel != NULL && _scene_panel_is_aligned(panel) &&
         (colorbar->text_visual != NULL || _colorbar_ensure_visuals(colorbar)))
@@ -677,10 +694,32 @@ static float _colorbar_label_width_px(DvzColorbar* colorbar, const char* label)
         if (_text_visual_measure(
                 panel->figure, colorbar->text_visual, label, COLORBAR_TICK_TEXT_SIZE_PX, spec_size,
                 &width, &height) &&
-            isfinite(width) && width >= 0.0f)
-            return width;
+            isfinite(width) && width >= 0.0f && isfinite(height) && height >= 0.0f)
+        {
+            *out_w = width;
+            *out_h = height;
+            return;
+        }
     }
-    return _colorbar_text_width_px(label, COLORBAR_TICK_TEXT_SIZE_PX);
+    *out_w = _colorbar_text_width_px(label, COLORBAR_TICK_TEXT_SIZE_PX);
+    *out_h = COLORBAR_TICK_TEXT_SIZE_PX;
+}
+
+
+
+/**
+ * Return one tick-label width in pixels.
+ *
+ * @param colorbar colorbar
+ * @param label tick label
+ * @return label width in pixels (_colorbar_label_box_px())
+ */
+static float _colorbar_label_width_px(DvzColorbar* colorbar, const char* label)
+{
+    float width = 0.0f;
+    float height = 0.0f;
+    _colorbar_label_box_px(colorbar, label, &width, &height);
+    return width;
 }
 
 
@@ -958,6 +997,68 @@ static double _colorbar_value_t(double value, double min, double max)
     if (t > 1.0)
         t = 1.0;
     return t;
+}
+
+
+
+/**
+ * Return how far the end tick labels of a panel's attached vertical colour bars pass the plot.
+ *
+ * Tick labels are centred on their ticks, so a tick within half a label height of a ramp end
+ * puts its label past the plot top or bottom; the panel must reserve that overhang because
+ * guide text is clipped to the panel. Positions come from the current plot rectangle, like the
+ * measured axis overhang.
+ *
+ * @param panel the panel
+ * @param out output overhang in unscaled logical pixels (top and bottom only)
+ */
+void _scene_panel_colorbar_overhang(DvzPanel* panel, DvzPanelReserve* out)
+{
+    ANN(out);
+    *out = (DvzPanelReserve){0};
+    if (panel == NULL)
+        return;
+    const float scale =
+        _scene_scale_or_one(panel->figure != NULL ? panel->figure->user_scale : 1.0f);
+    float plot_x = 0.0f;
+    float plot_y = 0.0f;
+    float plot_width = 0.0f;
+    float plot_height = 0.0f;
+    _scene_panel_plot_pixel_rect(panel, &plot_x, &plot_y, &plot_width, &plot_height);
+    for (uint32_t i = 0; i < panel->colorbar_count; i++)
+    {
+        DvzColorbar* colorbar = panel->colorbars[i];
+        if (colorbar == NULL || colorbar->panel != panel || colorbar->scale == NULL ||
+            !colorbar->scale->has_domain ||
+            colorbar->placement_mode != DVZ_COLORBAR_PLACEMENT_ATTACHED ||
+            !_colorbar_anchor_supported(colorbar->anchor) || !_colorbar_vertical(colorbar))
+            continue;
+        double min = colorbar->scale->has_view_range ? colorbar->scale->view_min :
+                                                        colorbar->scale->domain_min;
+        double max = colorbar->scale->has_view_range ? colorbar->scale->view_max :
+                                                        colorbar->scale->domain_max;
+        if (!isfinite(min) || !isfinite(max) || !(max > min))
+            continue;
+        _colorbar_resolve_ticks(colorbar, min, max);
+        // The ramp spans the plot height inset by the edge offset (_colorbar_ramp_rect()).
+        float ramp = fmaxf(0.0f, plot_height - 2.0f * colorbar->edge_offset_px);
+        for (uint32_t k = 0; k < colorbar->tick_count && k < DVZ_SCENE_MAX_COLORBAR_TICKS; k++)
+        {
+            char label[DVZ_SCENE_LABEL_SIZE] = {0};
+            _colorbar_tick_label(colorbar, k, colorbar->ticks[k], label, sizeof(label));
+            float width = 0.0f;
+            float height = 0.0f;
+            _colorbar_label_box_px(colorbar, label, &width, &height);
+            if (!(height > 0.0f))
+                continue;
+            float t = (float)_colorbar_value_t(colorbar->ticks[k], min, max);
+            // Tick distances to the plot top and bottom, in unscaled pixels.
+            float to_top = (colorbar->edge_offset_px + (1.0f - t) * ramp) / scale;
+            float to_bottom = (colorbar->edge_offset_px + t * ramp) / scale;
+            out->top_px = fmaxf(out->top_px, 0.5f * height - to_top);
+            out->bottom_px = fmaxf(out->bottom_px, 0.5f * height - to_bottom);
+        }
+    }
 }
 
 
