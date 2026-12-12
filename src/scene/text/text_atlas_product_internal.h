@@ -204,4 +204,18 @@ bool _text_atlas_product_validate(
  */
 void _text_atlas_product_destroy(DvzTextAtlasProduct* product);
 
+/* Glyph-index MTSDF rasterizer (msdfgen by glyph number; unavailable without DVZ_HAS_MSDF_ATLAS).
+ * _text_glyph_mtsdf returns true with *out_rgba NULL for an outline-free glyph, and false on
+ * failure. The bitmap is w*h RGBA8, top row first; xoff/yoff are the left/top pixel offsets from
+ * the pen origin (y down), and the field spans range_px pixels across the edge. */
+typedef struct DvzGlyphMtsdfFont DvzGlyphMtsdfFont;
+bool _text_glyph_mtsdf_available(void);
+DvzGlyphMtsdfFont* _text_glyph_mtsdf_open(const void* bytes, uint64_t size);
+void _text_glyph_mtsdf_close(DvzGlyphMtsdfFont* font);
+bool _text_glyph_mtsdf(
+    DvzGlyphMtsdfFont* font, uint32_t glyph_id, float em_px, float range_px, uint8_t** out_rgba,
+    int* out_w, int* out_h, int* out_xoff, int* out_yoff);
+
+
+
 EXTERN_C_OFF

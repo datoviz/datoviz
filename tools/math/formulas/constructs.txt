@@ -1,0 +1,163 @@
+$\acute{ab}$
+$\grave{ab}$
+$\breve{ab}$
+$\dddot{ab}$
+$\ddddot{ab}$
+$\mathring{ab}$
+$\overrightarrow{ab}$
+$\overleftarrow{ab}$
+$\hat{ab}$
+$\tilde{ab}$
+$\bar{ab}$
+$\vec{ab}$
+$\dot{ab}$
+$\ddot{ab}$
+$\check{ab}$
+$\widehat{ab}$
+$\widetilde{ab}$
+$\widebar{ab}$
+$\ae\ \ss\ \AA\ \oe$
+$\arccos x$
+$\arccos_{n} x^2$
+$\arcsin x$
+$\arcsin_{n} x^2$
+$\arctan x$
+$\arctan_{n} x^2$
+$\arg x$
+$\arg_{n} x^2$
+$\cos x$
+$\cos_{n} x^2$
+$\cosh x$
+$\cosh_{n} x^2$
+$\cot x$
+$\cot_{n} x^2$
+$\coth x$
+$\coth_{n} x^2$
+$\csc x$
+$\csc_{n} x^2$
+$\deg x$
+$\deg_{n} x^2$
+$\det x$
+$\det_{n} x^2$
+$\dim x$
+$\dim_{n} x^2$
+$\exp x$
+$\exp_{n} x^2$
+$\gcd x$
+$\gcd_{n} x^2$
+$\hom x$
+$\hom_{n} x^2$
+$\inf x$
+$\inf_{n} x^2$
+$\ker x$
+$\ker_{n} x^2$
+$\lg x$
+$\lg_{n} x^2$
+$\lim x$
+$\lim_{n} x^2$
+$\liminf x$
+$\liminf_{n} x^2$
+$\limsup x$
+$\limsup_{n} x^2$
+$\ln x$
+$\ln_{n} x^2$
+$\log x$
+$\log_{n} x^2$
+$\max x$
+$\max_{n} x^2$
+$\min x$
+$\min_{n} x^2$
+$\Pr x$
+$\Pr_{n} x^2$
+$\sec x$
+$\sec_{n} x^2$
+$\sin x$
+$\sin_{n} x^2$
+$\sinh x$
+$\sinh_{n} x^2$
+$\sup x$
+$\sup_{n} x^2$
+$\tan x$
+$\tan_{n} x^2$
+$\tanh x$
+$\tanh_{n} x^2$
+$\sum_{i=0}^{n} x_i$
+$\prod_{i=0}^{n} x_i$
+$\coprod_{i=0}^{n} x_i$
+$\bigcap_{i=0}^{n} x_i$
+$\bigcup_{i=0}^{n} x_i$
+$\bigsqcup_{i=0}^{n} x_i$
+$\bigvee_{i=0}^{n} x_i$
+$\bigwedge_{i=0}^{n} x_i$
+$\bigodot_{i=0}^{n} x_i$
+$\bigotimes_{i=0}^{n} x_i$
+$\bigoplus_{i=0}^{n} x_i$
+$\biguplus_{i=0}^{n} x_i$
+$\int_{i=0}^{n} x_i$
+$\oint_{i=0}^{n} x_i$
+$\iint_{i=0}^{n} x_i$
+$\oiint_{i=0}^{n} x_i$
+$\iiint_{i=0}^{n} x_i$
+$\oiiint_{i=0}^{n} x_i$
+$\iiiint_{i=0}^{n} x_i$
+$\binom{n}{k}$
+$\dfrac{a}{b}$
+$\frac{a}{b}$
+$\genfrac{(}{)}{0}{1}{a}{b}$
+$\genfrac{[}{]}{1.5}{0}{a}{b}$
+$a\hspace{1}b$
+$a\hspace{0.5}b$
+$\left( \frac{a}{b} \right)$
+$\left\{ x \right.$
+$\left| x \middle| y \right|$
+$\llap{x}y$
+$x\rlap{y}$
+$\operatorname{sgn}(x)$
+$\overline{xy}$
+$\overset{a}{b}$
+$\underset{a}{b}$
+$\phantom{x}y$
+$a \pmod{n}$
+$a\qquad b\quad c\enspace d\thinspace e\,f\:g\;h\!i$
+$\scriptstyle x$
+$\displaystyle x$
+$\textstyle x$
+$\sin\theta$
+$\sqrt[n]{x}$
+$\sqrt[3]{x+1}$
+$\substack{a \\ b}$
+$\textbf{x}$
+$\text{if } x$
+$\textit{x}$
+$\underbrace{abc}$
+$\underline{x}$
+$\overbrace{abc}$
+$\boldsymbol{x}$
+$\begin{matrix}a\end{matrix}$
+$\newcommand{\x}{y}$
+$\mathbb{Ab1}$
+$\mathbfit{Ab1}$
+$\mathbf{Ab1}$
+$\mathcal{Ab1}$
+$\mathdefault{Ab1}$
+$\mathfrak{Ab1}$
+$\mathit{Ab1}$
+$\mathnormal{Ab1}$
+$\mathregular{Ab1}$
+$\mathrm{Ab1}$
+$\mathscr{Ab1}$
+$\mathsf{Ab1}$
+$\mathtt{Ab1}$
+${\rm Ab1}$
+${\it Ab1}$
+${\bf Ab1}$
+${\bfit Ab1}$
+${\sf Ab1}$
+${\tt Ab1}$
+${\cal Ab1}$
+${\bb Ab1}$
+${\frak Ab1}$
+${\scr Ab1}$
+${\default Ab1}$
+${\regular Ab1}$
+${\normal Ab1}$

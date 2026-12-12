@@ -15,6 +15,7 @@ layout(set = 1, binding = 2) uniform GlyphParams
 
 layout(location = 0) in vec2 fragUV;
 layout(location = 1) in vec4 fragColor;
+layout(location = 2) flat in vec4 fragRule;
 layout(location = 0) out vec4 outColor;
 
 #define GLYPH_ENCODING_SDF_ALPHA    1
@@ -41,8 +42,17 @@ float distanceOpacity(float sd)
 
 #include "polar_clip.glsl"
 
+/* Box-filter coverage of [0, size] by a pixel footprint of width fw centred on p. */
+float ruleCoverage1(float p, float size, float fw)
+{
+    float lo = max(p - 0.5 * fw, 0.0);
+    float hi = min(p + 0.5 * fw, size);
+    return clamp((hi - lo) / fw, 0.0, 1.0);
+}
+
 void main()
 {
+    vec2 fw = max(fwidth(fragUV), vec2(1e-6));
     vec4 texel = texture(sampler2D(tex, samp), fragUV);
     float opacity = texel.a;
     int encoding = int(glyph.params.y + 0.5);
@@ -60,6 +70,8 @@ void main()
     {
         opacity = distanceOpacity(texel.a);
     }
+    if (fragRule.x > 0.5)
+        opacity = ruleCoverage1(fragUV.x, fragRule.y, fw.x) * ruleCoverage1(fragUV.y, fragRule.z, fw.y);
     vec4 linearColor = semanticColorToLinear(fragColor);
     outColor = vec4(linearColor.rgb, sceneOpaqueAlpha(linearColor.a) * opacity);
 #ifdef DVZ_SCENE_OCCLUSION

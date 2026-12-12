@@ -19,7 +19,7 @@ _Static_assert(DVZ_SC_OBJ_FONT == 6, "scene-call object code font");
 _Static_assert(DVZ_SC_OBJ_TEXT == 7, "scene-call object code text");
 _Static_assert(DVZ_SC_OBJ_VISUAL == 8, "scene-call object code visual");
 
-const uint8_t _dvz_sc_schema_digest[32] = {0xa8, 0x8a, 0x2a, 0x8c, 0x4f, 0x27, 0x86, 0x57, 0x1d, 0x4c, 0x0c, 0x53, 0x02, 0x64, 0xbf, 0x0c, 0x01, 0xd8, 0xa3, 0x2a, 0x1e, 0x6a, 0xd8, 0xdf, 0xf9, 0xdf, 0xff, 0xcc, 0xf5, 0x00, 0x78, 0xa7};
+const uint8_t _dvz_sc_schema_digest[32] = {0x50, 0x9e, 0x84, 0x41, 0x0d, 0xa3, 0x87, 0xd5, 0x59, 0x24, 0x8c, 0x27, 0x83, 0xef, 0xb0, 0x72, 0xe8, 0x09, 0xae, 0x5d, 0x4e, 0x4f, 0xdf, 0x95, 0x33, 0xc4, 0xde, 0xb5, 0xe6, 0x91, 0x66, 0x97};
 
 static const int64_t _sc_enum_DvzAlphaMode[] = {0, 1, 2, 3, 4};
 static const int64_t _sc_enum_DvzAxisMinorLocator[] = {0, 1};
@@ -1425,7 +1425,7 @@ static void _sc_default_DvzTextStyle(DvzTextStyle* out)
 static bool _sc_dec_fields_DvzTextStyle(DvzScReader* r, DvzTextStyle* out)
 {
     uint32_t count = 0;
-    if (!_sc_rd_struct_begin(r, 9u, &count, "DvzTextStyle")) return false;
+    if (!_sc_rd_struct_begin(r, 11u, &count, "DvzTextStyle")) return false;
     if (count > 0u)
     {
         {
@@ -1486,13 +1486,29 @@ static bool _sc_dec_fields_DvzTextStyle(DvzScReader* r, DvzTextStyle* out)
     {
         if (!_sc_rd_bool(r, &out->underline, "DvzTextStyle.underline")) return false;
     }
+    if (count > 9u)
+    {
+        {
+            uint64_t v = 0;
+            if (!_sc_rd_uint(r, 32, &v, "DvzTextStyle.markup")) return false;
+            out->markup = (uint32_t)v;
+        }
+    }
+    if (count > 10u)
+    {
+        {
+            uint64_t v = 0;
+            if (!_sc_rd_uint(r, 32, &v, "DvzTextStyle.reserved0")) return false;
+            out->reserved0 = (uint32_t)v;
+        }
+    }
     out->struct_size = sizeof(DvzTextStyle);
     return true;
 }
 
 static void _sc_enc_fields_DvzTextStyle(DvzScWriter* w, const DvzTextStyle* in)
 {
-    _sc_wr_u64(w, 9u);
+    _sc_wr_u64(w, 11u);
     _sc_wr_u64(w, (uint64_t)(in->flags));
     _sc_wr_object(w, in->font);
     _sc_wr_f32(w, in->size_px);
@@ -1503,6 +1519,8 @@ static void _sc_enc_fields_DvzTextStyle(DvzScWriter* w, const DvzTextStyle* in)
     _sc_wr_u64(w, (in->bold) ? 1u : 0u);
     _sc_wr_u64(w, (in->italic) ? 1u : 0u);
     _sc_wr_u64(w, (in->underline) ? 1u : 0u);
+    _sc_wr_u64(w, (uint64_t)(in->markup));
+    _sc_wr_u64(w, (uint64_t)(in->reserved0));
 }
 
 static void _sc_default_DvzVisualAttachDesc(DvzVisualAttachDesc* out)

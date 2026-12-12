@@ -4,6 +4,7 @@
 assets/runtime/fonts/LICENSES/NotoSansMath-OFL-1.1.txt
 assets/runtime/fonts/LICENSES/SourceCodePro-OFL-1.1.md
 assets/runtime/fonts/LICENSES/SourceSans3-OFL-1.1.md
+licenses/MATPLOTLIB-LICENSE.txt
 external/cglm/LICENSE
 external/cimgui/LICENSE
 external/cimgui/imgui/LICENSE.txt

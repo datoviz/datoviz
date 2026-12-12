@@ -1918,8 +1918,65 @@ struct DvzTextStyle
     bool bold;
     bool italic;
     bool underline;
+    /* DvzTextMarkup; appended in v0.4 RC4 (dvz_text_style() sets DVZ_TEXT_MARKUP_PLAIN). */
+    uint32_t markup;
+    /* Must be zero. Keeps `struct_size` distinct from DVZ_TEXT_STYLE_SIZE_V0 on 64-bit targets. */
+    uint32_t reserved0;
 };
 typedef struct DvzTextStyle DvzTextStyle;
+
+/*
+ * Size of DvzTextStyle before `markup` and `reserved0` were appended: 40 bytes on 64-bit targets,
+ * 32 on 32-bit targets such as wasm32. Style setters and dvz_text_measure() also accept a style
+ * whose `struct_size` is this value: they read only these bytes, ignore the trailing padding and
+ * use plain markup. This covers styles that callers build themselves. dvz_text_style() returns
+ * the current size by value, so code that calls it needs matching headers and library.
+ */
+#define DVZ_TEXT_STYLE_SIZE_V0 ((uint32_t)(sizeof(void*) == 8 ? 40u : 32u))
+
+
+
+/* Result of `dvz_text_markup_check()`. */
+struct DvzTextMarkupCheck
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    /* DVZ_OK when the string is supported, DVZ_ERROR when it is refused. */
+    DvzResult status;
+    /* Stable machine code, e.g. "text.mathtext.unsupported" ("" when supported). */
+    char code[64];
+    /* Refused construct, e.g. "matrix", "newcommand", "unknown_command". */
+    char construct[32];
+    /* Byte offset where the refusal starts in the string. */
+    uint32_t byte_offset;
+    char message[128];
+};
+typedef struct DvzTextMarkupCheck DvzTextMarkupCheck;
+
+
+
+/* Result of `dvz_text_measure()`, in logical pixels. */
+struct DvzTextExtent
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    float width_px;
+    /* Above the baseline. */
+    float ascent_px;
+    /* Below the baseline, positive. */
+    float descent_px;
+    /* Line box above the baseline, as reserved when drawn; appended in v0.4 RC4. */
+    float box_ascent_px;
+    /* Line box below the baseline, positive, as reserved when drawn; appended in v0.4 RC4. */
+    float box_descent_px;
+};
+typedef struct DvzTextExtent DvzTextExtent;
+
+/*
+ * Size of DvzTextExtent before `box_ascent_px` and `box_descent_px` were appended (20 bytes on all
+ * targets). dvz_text_measure() accepts it and then writes only the first three fields.
+ */
+#define DVZ_TEXT_EXTENT_SIZE_V0 ((uint32_t)20u)
 
 
 struct DvzTextAtlasSpec

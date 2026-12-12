@@ -21,6 +21,7 @@ file(GLOB SCENE_RUNTIME_SRC "${CMAKE_CURRENT_SOURCE_DIR}/runtime/*.c*")
 file(GLOB SCENE_SCENE_EMIT_SRC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/scene_emit/*.c*")
 file(GLOB SCENE_TECHNIQUE_SRC "${CMAKE_CURRENT_SOURCE_DIR}/techniques/*.c*")
 file(GLOB SCENE_TEXT_SRC "${CMAKE_CURRENT_SOURCE_DIR}/text/*.c*")
+file(GLOB SCENE_TEXT_MATH_SRC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/text/math/*.c")
 
 find_package(Python COMPONENTS Interpreter REQUIRED)
 
@@ -65,7 +66,8 @@ list(
     ${SCENE_RUNTIME_SRC}
     ${SCENE_SCENE_EMIT_SRC}
     ${SCENE_TECHNIQUE_SRC}
-    ${SCENE_TEXT_SRC})
+    ${SCENE_TEXT_SRC}
+    ${SCENE_TEXT_MATH_SRC})
 
 # Always include the SPIR-V resource registry so the public lookup symbol remains available. The
 # registry is empty when glslc was not found.

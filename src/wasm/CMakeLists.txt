@@ -15,6 +15,7 @@ add_executable(datoviz_wasm_scene
     scene_api_packets.c
     scene_api_query.c
     scene_api_scenario.c
+    scene_api_text.c
     scene_api_view3d.c
     scene_api_wrappers.c
     ${PROJECT_SOURCE_DIR}/examples/c/runner/scenario_helpers.c
@@ -166,6 +167,11 @@ target_link_options(datoviz_wasm_scene PRIVATE
 # Stage 3D-4 wrappers (turntable, 3D view state, DATA box, 3D axes) and the layout diagnostic.
 target_link_options(datoviz_wasm_scene PRIVATE
     "SHELL:-sEXPORTED_FUNCTIONS+=['_dvz_wasm_api_turntable','_dvz_wasm_api_panel_view3d_state','_dvz_wasm_api_panel_set_data_box3d','_dvz_wasm_api_panel_clear_data_box3d','_dvz_wasm_api_panel_data_box3d','_dvz_wasm_api_panel_axes3d','_dvz_wasm_api_axes3d_set_visible','_dvz_wasm_api_axes3d_set_parts','_dvz_wasm_api_axes3d_set_label','_dvz_wasm_api_axes3d_selection','_dvz_wasm_api_axes3d_style','_dvz_wasm_api_axes3d_set_style','_dvz_wasm_api_axes3d_reset_style','_dvz_wasm_api_axes3d_set_tick_policy','_dvz_wasm_api_axes3d_reset_tick_policy','_dvz_wasm_api_axes3d_set_ticks','_dvz_wasm_api_axes3d_clear_ticks','_dvz_wasm_api_layout_probe','_dvz_wasm_api_layout_probe_name']")
+
+# Text markup wrappers (scene_api_text.c): check, measure, text visual markup and renderer, and
+# the wasm32 layout probe of the markup structs.
+target_link_options(datoviz_wasm_scene PRIVATE
+    "SHELL:-sEXPORTED_FUNCTIONS+=['_dvz_wasm_api_text_markup_check','_dvz_wasm_api_text_measure','_dvz_wasm_api_text_measure_box','_dvz_wasm_api_visual_set_markup','_dvz_wasm_api_visual_set_text_renderer','_dvz_wasm_api_text_style_layout']")
 
 # Record resolved resources and make preloaded bytes actual linker dependencies.
 # Paths stay in the ignored build tree; public provenance contains hashes only.

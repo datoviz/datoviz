@@ -470,6 +470,7 @@ void dvz_scene_destroy(DvzScene* scene)
         dvz_scale_destroy(&scene->scales[i]);
     for (uint32_t i = 0; i < scene->colormap_count; i++)
         dvz_colormap_destroy(&scene->colormaps[i]);
+    _math_scene_destroy(scene);
     for (uint32_t i = 0; i < scene->font_count; i++)
         _scene_font_release(&scene->fonts[i]);
     for (uint32_t i = 0; i < scene->symbol_set_count; i++)

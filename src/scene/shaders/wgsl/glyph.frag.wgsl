@@ -1,6 +1,7 @@
 struct FragmentIn {
     @location(0) uv: vec2f,
     @location(1) color: vec4f,
+    @location(2) @interpolate(flat) rule: vec4f,
 //#polar     @builtin(position) dvz_polar_position: vec4f,
 }
 
@@ -31,8 +32,16 @@ fn distanceOpacity(uv: vec2f, sd: f32) -> f32 {
 }
 
 //#polar-include "polar_clip.wgsl"
+
+// Box-filter coverage of [0, size] by a pixel footprint of width fw centred on p.
+fn ruleCoverage1(p: f32, size: f32, fw: f32) -> f32 {
+    let lo = max(p - 0.5 * fw, 0.0);
+    let hi = min(p + 0.5 * fw, size);
+    return clamp((hi - lo) / fw, 0.0, 1.0);
+}
 @fragment
 fn main(input: FragmentIn) -> @location(0) vec4f {
+    let fw = max(fwidth(input.uv), vec2f(1e-6));
     let texel = textureSample(tex, samp, input.uv);
     var opacity = texel.a;
     let encoding = i32(glyph.y + 0.5);
@@ -47,6 +56,9 @@ fn main(input: FragmentIn) -> @location(0) vec4f {
         opacity = distanceOpacity(input.uv, sd);
     } else if (encoding == GLYPH_ENCODING_SDF_ALPHA) {
         opacity = distanceOpacity(input.uv, texel.a);
+    }
+    if (input.rule.x > 0.5) {
+        opacity = ruleCoverage1(input.uv.x, input.rule.y, fw.x) * ruleCoverage1(input.uv.y, input.rule.z, fw.y);
     }
     let color = semantic_color_to_linear(input.color);
 //#polar     if (!dvz_polar_inside(input.dvz_polar_position.xy)) {

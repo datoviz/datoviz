@@ -555,6 +555,10 @@ void _scene_visual_reset(DvzVisual* visual, bool release_owned_resources)
     {
         dvz_free(state->text.spans);
         state->text.spans = NULL;
+        dvz_free(state->text.item_markup);
+        state->text.item_markup = NULL;
+        dvz_free(state->text.formula_spans);
+        state->text.formula_spans = NULL;
         dvz_free(state);
         visual->family_state = NULL;
     }
@@ -669,6 +673,8 @@ void _scene_text_visual_reset_state(DvzVisual* visual)
     DvzVisualFamilyState* state = _visual_family_state(visual);
     if (state != NULL && state->text.glyph_visual != NULL)
         dvz_visual_set_visible(state->text.glyph_visual, false);
+    if (state != NULL && state->text.formula_visual != NULL)
+        dvz_visual_set_visible(state->text.formula_visual, false);
 }
 
 

@@ -186,9 +186,7 @@ void _axis_hide_text(DvzAxis* axis)
     {
         if (axis->text_visual->visible)
             dvz_visual_set_visible(axis->text_visual, false);
-        if (_visual_family_state(axis->text_visual)->text.glyph_visual != NULL &&
-            _visual_family_state(axis->text_visual)->text.glyph_visual->visible)
-            dvz_visual_set_visible(_visual_family_state(axis->text_visual)->text.glyph_visual, false);
+        _text_visual_hide_glyphs(axis->text_visual);
     }
 }
 
@@ -473,8 +471,10 @@ static bool _axis_text_measure(
     *out_h = 0.0f;
     if (text == NULL || text[0] == '\0' || axis->text_visual == NULL)
         return false;
-    return _text_visual_measure(
-        axis->panel->figure, axis->text_visual, text, size, spec_size, out_w, out_h);
+    // Only the axis label itself carries the label markup; tick and offset labels stay plain.
+    uint32_t markup = text == axis->label ? axis->label_markup : DVZ_TEXT_MARKUP_PLAIN;
+    return _text_visual_measure_markup(
+        axis->panel->figure, axis->text_visual, text, markup, size, spec_size, out_w, out_h);
 }
 
 
@@ -1017,6 +1017,21 @@ void _axis_update_text(
         goto cleanup;
     if (!_axis_apply_text_renderer(axis))
         goto cleanup;
+    {
+        // The axis label is the last item when present; every other item is plain.
+        uint8_t* markup = (uint8_t*)dvz_calloc(count, sizeof(uint8_t));
+        if (markup == NULL)
+            goto cleanup;
+        if (axis->label[0] != '\0')
+            markup[count - 1] = (uint8_t)axis->label_markup;
+        int markup_rc = _scene_text_visual_set_markup(
+            axis->text_visual, DVZ_TEXT_MARKUP_PLAIN,
+            axis->label_markup != DVZ_TEXT_MARKUP_PLAIN ? markup : NULL,
+            axis->label_markup != DVZ_TEXT_MARKUP_PLAIN ? count : 0);
+        dvz_free(markup);
+        if (markup_rc != 0)
+            goto cleanup;
+    }
     memcpy(axis->text_box_valid, box_valid, sizeof(box_valid));
     memcpy(axis->text_boxes, boxes, sizeof(boxes));
     memcpy(axis->text_tick_valid, tick_valid, sizeof(tick_valid));

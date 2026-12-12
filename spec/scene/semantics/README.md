@@ -28,6 +28,7 @@ transparency, clipping, transforms, or geometry utilities.
 16. [NONLINEAR_TRANSFORMS.md](NONLINEAR_TRANSFORMS.md): non-linear coordinate transforms.
 17. [GEOMETRY_UTILITIES.md](GEOMETRY_UTILITIES.md): CPU-side geometry utility layer.
 18. [POLYGON_PAINT.md](POLYGON_PAINT.md): normative polygon paint contract, implemented RC3 rendering boundary, and RC4 picking allocation.
+19. [MATH_TEXT.md](MATH_TEXT.md): mathtext markup, formula layout sources, check and measure, and refusals.
 
 
 ## Active Proposal Inputs

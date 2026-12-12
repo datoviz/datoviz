@@ -1,0 +1,40 @@
+$x^2$
+$x_i$
+$x_i^2$
+$f'(x)$
+$f''$
+$\frac{1}{2}$
+$\dfrac{a}{b}$
+$\sqrt{x}$
+$\sqrt[3]{x}$
+$\alpha\beta\gamma\Omega$
+$\mathrm{d}x$
+$\mathit{abc}$
+$\mathbf{F} = m\mathbf{a}$
+$\mathsf{ABC}$
+$\mathtt{code}$
+$\mathcal{L}$
+$\hat{x}\bar{x}\dot{x}$
+$\ddot{x} + \tilde{y}$
+$\vec{v}$
+$\overline{AB}$
+$\left( \frac{a}{b} \right)$
+$\left[ x \right]$
+$\sum_{i=1}^{n} x_i^2$
+$\prod_{k=0}^{N} a_k$
+$\int_0^\infty e^{-x}\,dx$
+$a\,b\:c\;d\quad e\!f$
+$\text{if } x > 0$
+$\mathdefault{10^{-3}}$
+$E = \frac{1}{2} m v^2$
+$\sin^2\theta + \cos^2\theta = 1$
+$\log_{10} x$
+$\lim_{x \to 0} \frac{\sin x}{x}$
+$\binom{n}{k}$
+$\overset{!}{=}$
+$\left( \frac{\frac{a}{b}}{\frac{c}{d}} \right)$
+$\sqrt{\frac{a}{b}}$
+$\mu\mathrm{m}$
+$\partial_t u = \nabla^2 u$
+$\left( \sum_{i=1}^{n} \frac{x_i^2}{\sigma_i^2} \right)^{1/2}$
+Phase $\phi$ (rad)

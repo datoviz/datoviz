@@ -1267,8 +1267,8 @@ static void _scene_card_hide(DvzSceneCard* card)
     if (card->text_visual != NULL)
     {
         dvz_visual_set_visible(card->text_visual, false);
-        if (_visual_family_state(card->text_visual)->text.glyph_visual != NULL)
-            dvz_visual_set_visible(_visual_family_state(card->text_visual)->text.glyph_visual, false);
+        // Hides both generated visuals: plain glyphs and formula glyphs.
+        _text_visual_hide_glyphs(card->text_visual);
     }
 }
 
@@ -1319,9 +1319,13 @@ static int _scene_card_move_to_panel(DvzSceneCard* card, DvzPanel* panel)
     DvzVisual* glyph_visual = card->text_visual != NULL
                                   ? _visual_family_state(card->text_visual)->text.glyph_visual
                                   : NULL;
+    DvzVisual* formula_visual = card->text_visual != NULL
+                                    ? _visual_family_state(card->text_visual)->text.formula_visual
+                                    : NULL;
     _scene_card_panel_detach_visual(previous, card->background_visual);
     _scene_card_panel_detach_visual(previous, card->text_visual);
     _scene_card_panel_detach_visual(previous, glyph_visual);
+    _scene_card_panel_detach_visual(previous, formula_visual);
     if (previous != NULL && previous->figure != NULL)
         _scene_notify_request_frame(previous->figure);
 
@@ -1406,8 +1410,7 @@ static bool _scene_card_realize(DvzFigure* figure, DvzSceneCard* card)
     if (card->content == DVZ_SCENE_CARD_CONTENT_IMAGE && card->text_visual != NULL)
     {
         dvz_visual_set_visible(card->text_visual, false);
-        if (_visual_family_state(card->text_visual)->text.glyph_visual != NULL)
-            dvz_visual_set_visible(_visual_family_state(card->text_visual)->text.glyph_visual, false);
+        _text_visual_hide_glyphs(card->text_visual);
     }
 
     bool size_changed =

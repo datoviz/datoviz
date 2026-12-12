@@ -741,6 +741,48 @@ static float _text_atlas_sdf_range_px(float em_px)
 
 
 /**
+ * Name the embedded resource and source-tree path of one built-in font.
+ *
+ * @param source_id built-in font source identity
+ * @param resource output embedded resource name
+ * @param path output source-tree path
+ */
+static void _text_builtin_font_names(uint32_t source_id, const char** resource, const char** path)
+{
+    switch (source_id)
+    {
+    case DVZ_FONT_SOURCE_SOURCE_SANS_3_BOLD:
+        *resource = "SourceSans3_Bold";
+        *path = "assets/runtime/fonts/SourceSans3-Bold.ttf";
+        break;
+    case DVZ_FONT_SOURCE_SOURCE_SANS_3_ITALIC:
+        *resource = "SourceSans3_It";
+        *path = "assets/runtime/fonts/SourceSans3-It.ttf";
+        break;
+    case DVZ_FONT_SOURCE_SOURCE_SANS_3_BOLD_ITALIC:
+        *resource = "SourceSans3_BoldIt";
+        *path = "assets/runtime/fonts/SourceSans3-BoldIt.ttf";
+        break;
+    case DVZ_FONT_SOURCE_SOURCE_CODE_PRO_REGULAR:
+        *resource = "SourceCodePro_Regular";
+        *path = "assets/runtime/fonts/SourceCodePro-Regular.ttf";
+        break;
+    case DVZ_FONT_SOURCE_NOTO_SANS_MATH_REGULAR:
+        *resource = "NotoSansMath_Regular";
+        *path = "assets/runtime/fonts/NotoSansMath-Regular.ttf";
+        break;
+    case DVZ_FONT_SOURCE_SOURCE_SANS_3_REGULAR:
+    case DVZ_FONT_SOURCE_NONE:
+    default:
+        *resource = "SourceSans3_Regular";
+        *path = "assets/runtime/fonts/SourceSans3-Regular.ttf";
+        break;
+    }
+}
+
+
+
+/**
  * Load one admitted built-in font from embedded resources or the source tree.
  *
  * @param font requested scene font identity
@@ -753,35 +795,7 @@ static void* _text_sdf_load_builtin_font(const DvzFont* font, DvzSize* out_size)
     ANN(out_size);
     const char* resource = NULL;
     const char* path = NULL;
-    switch (font->source_id)
-    {
-    case DVZ_FONT_SOURCE_SOURCE_SANS_3_BOLD:
-        resource = "SourceSans3_Bold";
-        path = "assets/runtime/fonts/SourceSans3-Bold.ttf";
-        break;
-    case DVZ_FONT_SOURCE_SOURCE_SANS_3_ITALIC:
-        resource = "SourceSans3_It";
-        path = "assets/runtime/fonts/SourceSans3-It.ttf";
-        break;
-    case DVZ_FONT_SOURCE_SOURCE_SANS_3_BOLD_ITALIC:
-        resource = "SourceSans3_BoldIt";
-        path = "assets/runtime/fonts/SourceSans3-BoldIt.ttf";
-        break;
-    case DVZ_FONT_SOURCE_SOURCE_CODE_PRO_REGULAR:
-        resource = "SourceCodePro_Regular";
-        path = "assets/runtime/fonts/SourceCodePro-Regular.ttf";
-        break;
-    case DVZ_FONT_SOURCE_NOTO_SANS_MATH_REGULAR:
-        resource = "NotoSansMath_Regular";
-        path = "assets/runtime/fonts/NotoSansMath-Regular.ttf";
-        break;
-    case DVZ_FONT_SOURCE_SOURCE_SANS_3_REGULAR:
-    case DVZ_FONT_SOURCE_NONE:
-    default:
-        resource = "SourceSans3_Regular";
-        path = "assets/runtime/fonts/SourceSans3-Regular.ttf";
-        break;
-    }
+    _text_builtin_font_names(font->source_id, &resource, &path);
 
 #if defined(DVZ_HAS_EMBEDDED_FONTS) && DVZ_HAS_EMBEDDED_FONTS
     DvzSize embedded_size = 0;
@@ -2331,6 +2345,38 @@ bool _scene_font_ensure_bytes(DvzFont* font)
 
 
 
+const void* _scene_builtin_font_view(uint32_t source_id, DvzSize* out_size, void** out_owned)
+{
+    ANN(out_size);
+    ANN(out_owned);
+    *out_size = 0;
+    *out_owned = NULL;
+    const char* resource = NULL;
+    const char* path = NULL;
+    _text_builtin_font_names(source_id, &resource, &path);
+#if defined(DVZ_HAS_EMBEDDED_FONTS) && DVZ_HAS_EMBEDDED_FONTS
+    DvzSize embedded_size = 0;
+    const unsigned char* embedded = dvz_resource_font(resource, &embedded_size);
+    if (embedded != NULL && embedded_size > 0)
+    {
+        *out_size = embedded_size;
+        return embedded;
+    }
+#endif
+    DvzSize size = 0;
+    void* bytes = dvz_read_file(path, &size);
+    if (bytes == NULL || size == 0)
+    {
+        dvz_free(bytes);
+        return NULL;
+    }
+    *out_size = size;
+    *out_owned = bytes;
+    return bytes;
+}
+
+
+
 /**
  * Add the outline box of one glyph to a running vertical ink extent, in font units.
  *
@@ -2406,6 +2452,114 @@ bool _scene_font_line_extent_em(DvzFont* font, const char* string, float out_ext
     out_extent[0] = ascent * em;
     out_extent[1] = descent * em;
     return out_extent[0] + out_extent[1] > 0.0f;
+}
+
+
+
+/**
+ * Return the line ascent and descent a plain-text atlas of this font and spec reports.
+ *
+ * Each backend keeps its own line metrics, and plain text lays out and measures with them:
+ * STB SDF scales the hhea ascent and descent to the pixel height (ascent - descent = em_px),
+ * FreeType bitmaps use FreeType's size metrics at the integer pixel size, and MSDF atlases use the
+ * face ascender and descender per em. The values equal `atlas->ascent / atlas->em_px` and
+ * `-atlas->descent / atlas->em_px` of the atlas the backend would build, without building it.
+ *
+ * @param font the font
+ * @param spec atlas spec (backend and em size), as from _scene_text_atlas_spec()
+ * @param out_extent output ascent and descent, in em of the text size, both positive
+ * @return whether the font metrics are available
+ */
+bool _scene_text_atlas_line_metrics_em(
+    DvzFont* font, const DvzTextAtlasSpec* spec, float out_extent[2])
+{
+    ANN(font);
+    ANN(spec);
+    ANN(out_extent);
+    out_extent[0] = 0.0f;
+    out_extent[1] = 0.0f;
+    DvzTextAtlasBackend backend = spec->backend;
+    if (backend == DVZ_TEXT_ATLAS_BACKEND_BUILTIN_BITMAP)
+        backend = DVZ_TEXT_ATLAS_BACKEND_STB_SDF;
+    float em_px = spec->em_px > 0.0f ? spec->em_px : DVZ_TEXT_ATLAS_DEFAULT_EM_PX;
+    // FreeType size metrics depend on the integer pixel size; the other backends scale linearly.
+    float key_em = backend == DVZ_TEXT_ATLAS_BACKEND_FREETYPE_BITMAP ? em_px : 0.0f;
+    for (uint32_t i = 0; i < font->line_metrics_count; i++)
+    {
+        const DvzFontLineMetrics* m = &font->line_metrics[i];
+        if (m->backend == backend && m->em_px == key_em)
+        {
+            out_extent[0] = m->ascent;
+            out_extent[1] = m->descent;
+            return true;
+        }
+    }
+    if (!_text_sdf_font_bytes(font))
+        return false;
+
+    float ascent = 0.0f;
+    float descent = 0.0f;
+    bool ok = false;
+#if defined(DVZ_HAS_FREETYPE) && DVZ_HAS_FREETYPE
+    if (backend == DVZ_TEXT_ATLAS_BACKEND_FREETYPE_BITMAP ||
+        backend == DVZ_TEXT_ATLAS_BACKEND_MSDF)
+    {
+        FT_Library library = NULL;
+        FT_Face face = NULL;
+        if (FT_Init_FreeType(&library) == 0)
+        {
+            if (FT_New_Memory_Face(
+                    library, (const FT_Byte*)font->ttf_bytes, (FT_Long)font->ttf_size,
+                    (FT_Long)font->face_index, &face) == 0)
+            {
+                if (backend == DVZ_TEXT_ATLAS_BACKEND_MSDF && face->units_per_EM > 0)
+                {
+                    // msdfgen reads the face ascender and descender, normalized per em.
+                    ascent = (float)face->ascender / (float)face->units_per_EM;
+                    descent = -(float)face->descender / (float)face->units_per_EM;
+                    ok = true;
+                }
+                else if (
+                    backend == DVZ_TEXT_ATLAS_BACKEND_FREETYPE_BITMAP &&
+                    FT_Set_Pixel_Sizes(face, 0, (FT_UInt)em_px) == 0 && face->size != NULL)
+                {
+                    ascent = (float)face->size->metrics.ascender / 64.0f / em_px;
+                    descent = -(float)face->size->metrics.descender / 64.0f / em_px;
+                    ok = true;
+                }
+                FT_Done_Face(face);
+            }
+            FT_Done_FreeType(library);
+        }
+    }
+#endif
+    if (!ok)
+    {
+        // STB SDF, and the per-em hhea metrics when FreeType is unavailable.
+        stbtt_fontinfo info = {};
+        if (!_text_sdf_init_font(font, &info))
+            return false;
+        int a = 0, d = 0, gap = 0;
+        stbtt_GetFontVMetrics(&info, &a, &d, &gap);
+        float scale = backend == DVZ_TEXT_ATLAS_BACKEND_STB_SDF ?
+                          stbtt_ScaleForPixelHeight(&info, em_px) / em_px :
+                          stbtt_ScaleForMappingEmToPixels(&info, 1.0f);
+        ascent = (float)a * scale;
+        descent = -(float)d * scale;
+    }
+    if (!(ascent + descent > 0.0f) || !isfinite(ascent) || !isfinite(descent))
+        return false;
+    if (font->line_metrics_count < DVZ_SCENE_FONT_LINE_METRICS_CACHE)
+    {
+        DvzFontLineMetrics* m = &font->line_metrics[font->line_metrics_count++];
+        m->backend = backend;
+        m->em_px = key_em;
+        m->ascent = ascent;
+        m->descent = descent;
+    }
+    out_extent[0] = ascent;
+    out_extent[1] = descent;
+    return true;
 }
 
 
@@ -2549,6 +2703,8 @@ void _scene_font_release(DvzFont* font)
 {
     if (font == NULL)
         return;
+    if (font->scene != NULL)
+        _math_scene_forget_font(font->scene, font);
     for (uint32_t i = 0; i < font->atlas_count && i < DVZ_SCENE_MAX_TEXT_ATLASES_PER_FONT; i++)
     {
         DvzTextAtlasCacheEntry* entry = &font->atlas_entries[i];

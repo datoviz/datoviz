@@ -105,24 +105,33 @@ static bool _title_slot_from_flags(uint32_t title_flags, uint32_t* out_slot)
  * Resolve a title's top reserve from its line count, font size and gaps.
  *
  * Each line takes DVZ_PANEL_TITLE_LINE_SPACING times the font size, matching the realized line
- * advance, so extra lines grow the band upward from the plot edge.
+ * advance, so extra lines grow the band upward from the plot edge. A mathtext formula title takes
+ * at least its measured formula box.
  *
+ * @param panel owning panel, used to measure formula titles (may be NULL)
  * @param style text style
  * @param text title string, or NULL
  * @param reserve_px explicit reserve lower bound
  * @param gap_px logical-pixel gap above and below text
  * @return required logical-pixel reserve, or 0 for an empty title
  */
-static float
-_title_reserve(const DvzTextStyle* style, const char* text, float reserve_px, float gap_px)
+static float _title_reserve(
+    const DvzPanel* panel, const DvzTextStyle* style, const char* text, float reserve_px,
+    float gap_px)
 {
     uint32_t lines = _title_line_count(text);
     if (lines == 0)
         return 0.0f;
-    return fmaxf(
-        reserve_px,
-        DVZ_PANEL_TITLE_LINE_SPACING * _text_style_size_px(style, 18.0f) * (float)lines +
-            2.0f * gap_px);
+    float size_px = _text_style_size_px(style, 18.0f);
+    float text_px = DVZ_PANEL_TITLE_LINE_SPACING * size_px * (float)lines;
+    DvzTextFormulaExtent extent = {0};
+    if (panel != NULL && panel->figure != NULL && style != NULL &&
+        _text_markup_is_formula(text, style->markup) &&
+        _text_formula_extent(
+            panel->figure->scene, style->font, style->renderer, text,
+            size_px * _scene_screen_scale(panel->figure), &extent, NULL))
+        text_px = fmaxf(text_px, (extent.box_ascent + extent.box_descent) * size_px);
+    return fmaxf(reserve_px, text_px + 2.0f * gap_px);
 }
 
 
@@ -145,7 +154,8 @@ static float _title_slots_reserve(const DvzPanel* panel, const DvzPanelTitle* sk
         reserve = fmaxf(
             reserve,
             _title_reserve(
-                &title->style, title->text, title->title_reserve_px, title->title_gap_px));
+                panel, &title->style, title->text, title->title_reserve_px,
+                title->title_gap_px));
     }
     return reserve;
 }
@@ -199,7 +209,9 @@ bool _scene_panel_title_style_valid(const DvzAnnotation* title, const DvzTextSty
     return _title_active(title) &&
            _title_reserve_valid(
                title->panel, title,
-               _title_reserve(style, title->text, title->title_reserve_px, title->title_gap_px));
+               _title_reserve(
+                   title->panel, style, title->text, title->title_reserve_px,
+                   title->title_gap_px));
 }
 
 
@@ -422,7 +434,8 @@ DvzPanelTitle* dvz_panel_title(DvzPanel* panel, const DvzPanelTitleDesc* desc)
         return NULL;
     DvzTextStyle style = dvz_text_style();
     style.size_px = 18.0f;
-    float required = _title_reserve(&style, resolved.text, resolved.reserve_px, resolved.gap_px);
+    float required =
+        _title_reserve(panel, &style, resolved.text, resolved.reserve_px, resolved.gap_px);
     if (!_title_reserve_valid(panel, NULL, required))
         return NULL;
     DvzAnnotationDesc annotation_desc = dvz_annotation_desc();
@@ -482,7 +495,8 @@ DvzResult dvz_panel_title_set_text(DvzPanelTitle* title, const char* text)
     if (!_title_active(title) || !_title_text_valid(text))
         return DVZ_ERROR;
     float required =
-        _title_reserve(&title->style, text, title->title_reserve_px, title->title_gap_px);
+        _title_reserve(
+            title->panel, &title->style, text, title->title_reserve_px, title->title_gap_px);
     if (required > 0.0f && !_title_reserve_valid(title->panel, title, required))
         return DVZ_ERROR;
     dvz_strlcpy(title->text, text != NULL ? text : "", sizeof(title->text));
@@ -503,9 +517,11 @@ DvzResult dvz_panel_title_set_style(DvzPanelTitle* title, const DvzTextStyle* st
 {
     if (!_title_active(title))
         return DVZ_ERROR;
-    DvzTextStyle resolved = style != NULL ? *style : dvz_text_style();
+    DvzTextStyle resolved = dvz_text_style();
     if (style == NULL)
         resolved.size_px = 18.0f;
+    else if (!_text_style_read(style, &resolved))
+        return DVZ_ERROR;
     DvzResult result = dvz_annotation_set_style(title, &resolved);
     if (result == DVZ_OK)
         _panel_mark_layout_changed(title->panel);
@@ -527,7 +543,8 @@ DvzResult dvz_panel_title_set_layout(DvzPanelTitle* title, float reserve_px, flo
     if (!_title_active(title) || !isfinite(reserve_px) || reserve_px < 0.0f || !isfinite(gap_px) ||
         gap_px < 0.0f ||
         !_title_reserve_valid(
-            title->panel, title, _title_reserve(&title->style, title->text, reserve_px, gap_px)))
+            title->panel, title,
+            _title_reserve(title->panel, &title->style, title->text, reserve_px, gap_px)))
         return DVZ_ERROR;
     title->title_reserve_px = reserve_px;
     title->title_gap_px = gap_px;

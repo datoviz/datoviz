@@ -1403,7 +1403,9 @@ def generate(
             lines.append(f"    _MISSING_FUNCTIONS.append('{name}')\n")
             lines.append('else:\n')
             if function.get('doc'):
-                doc = function['doc'].replace('"""', "'''")
+                # Escape backslashes so header text such as `\genfrac` stays literal instead of
+                # becoming an invalid escape (SyntaxWarning) or a control character (`\f`).
+                doc = function['doc'].replace('\\', '\\\\').replace('"""', "'''")
                 lines.append(f'    {raw_name}.__doc__ = """{doc}"""\n')
             lines.append(f'    {raw_name}.argtypes = [{", ".join(argtypes)}]\n')
             lines.append(f'    {raw_name}.restype = {result}\n')

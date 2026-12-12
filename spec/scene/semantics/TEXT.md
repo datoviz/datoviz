@@ -19,6 +19,8 @@ outline rendering.
 The first implementation-ready rendering packet is
 [../slices/TEXT_RENDERING_SLICE.md](../slices/TEXT_RENDERING_SLICE.md).
 
+Mathtext formulas in labels, titles, legends and text visuals follow [MATH_TEXT.md](MATH_TEXT.md).
+
 Implementation-facing details for shaping, layout, glyph atlas resources, cache keys, and DRP2
 emission live in [../implementation/TEXT_SHAPING_ATLAS.md](../implementation/TEXT_SHAPING_ATLAS.md).
 Implementation-facing details for CPU-rasterized rich text blocks and bitmap math fallback live in

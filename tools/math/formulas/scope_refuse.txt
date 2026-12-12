@@ -1,0 +1,36 @@
+$\begin{matrix}1\end{matrix}$
+$\begin{cases} a \\ b \end{cases}$
+$\displaystyle\sum_i x_i$
+$\sum\limits_{i=1}^n x_i$
+$\tfrac{1}{2}$
+$\widehat{xyz}$
+$\substack{a\\b}$
+$\newcommand{\x}{y}$
+$a \\ b$
+$x$ and $y
+$x^{2$
+$x}$
+$\right)$
+$\left( x$
+$\left( x \middle| y$
+$\middle|$
+$x_1_2$
+$x^1^2$
+$\frac{1}$
+$\sqrt{}$
+$\foo$
+$a"b$
+$$
+$\hspace{100}$
+$\left\foo x \right)$
+$\begin{array}{c} 1 \end{array}$
+$\begin{aligned} a \end{aligned}$
+$\mathbf x$
+$x^$
+$\textrm{a}$
+$\mbox{a}$
+$\stackrel{a}{b}$
+$\overbrace{ab}$
+$\bmod$
+$\nolimits$
+$\textstyle x$

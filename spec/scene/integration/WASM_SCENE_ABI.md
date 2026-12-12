@@ -92,6 +92,14 @@ uint32_t dvz_wasm_api_frame_index(uint32_t scene);
 uint32_t dvz_wasm_api_diagnostic_count(uint32_t scene);
 uint32_t dvz_wasm_api_diagnostic(uint32_t scene, uint32_t index);
 void dvz_wasm_api_scene_destroy(uint32_t scene);
+// Text markup (src/wasm/scene_api_text.c): check, measure, text visual markup and renderer, and
+// the wasm32 layout of the markup structs.
+int dvz_wasm_api_text_markup_check(const char* string, uint32_t markup, DvzTextMarkupCheck* out);
+int dvz_wasm_api_text_measure(uint32_t scene, const char* string, uint32_t markup, float size_px, float* out);
+int dvz_wasm_api_text_measure_box(uint32_t scene, const char* string, uint32_t markup, float size_px, float* out, DvzTextMarkupCheck* check);
+int dvz_wasm_api_visual_set_markup(uint32_t visual, uint32_t markup);
+int dvz_wasm_api_visual_set_text_renderer(uint32_t visual, uint32_t renderer);
+uint32_t dvz_wasm_api_text_style_layout(uint32_t* out, uint32_t capacity);
 ```
 
 ## Data Upload Rules

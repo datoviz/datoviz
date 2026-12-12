@@ -10,6 +10,8 @@ layout(location = 4) in float inAngle;
 
 layout(location = 0) out vec2 fragUV;
 layout(location = 1) out vec4 fragColor;
+// Formula rules (fraction bars, radical overbars): x = 1, yz = rule size in pixels.
+layout(location = 2) flat out vec4 fragRule;
 
 vec2 corner(uint vertex_index)
 {
@@ -40,5 +42,15 @@ void main()
     gl_Position = transform(inAnchor);
     gl_Position.xy += local_pixel_delta(local) * gl_Position.w;
     fragUV = uv;
+    fragRule = vec4(0.0);
+    // A negative first UV bound marks an analytic rule quad: the bounds hold the rule padded by
+    // inUVBounds.y pixels on each side and fragUV carries pixels from the rule's top-left corner.
+    if (inUVBounds.x < 0.0)
+    {
+        float pad = inUVBounds.y;
+        vec2 size = max(inBounds.zw - inBounds.xy - vec2(2.0 * pad), vec2(0.0));
+        fragUV = local - inBounds.xy - vec2(pad);
+        fragRule = vec4(1.0, size, 0.0);
+    }
     fragColor = inColor;
 }

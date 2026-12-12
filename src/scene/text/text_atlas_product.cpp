@@ -39,6 +39,7 @@
 #endif
 #include <msdf-atlas-gen/msdf-atlas-gen.h>
 #include <msdf-atlas-gen/types.h>
+#include <core/ShapeDistanceFinder.h>
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
@@ -819,6 +820,183 @@ bool _text_atlas_product_build_msdf(
     *out_product = staged;
     return true;
 #else
+    return false;
+#endif
+}
+
+
+
+/*************************************************************************************************/
+/*  Glyph-index MTSDF                                                                            */
+/*************************************************************************************************/
+
+#if defined(DVZ_HAS_MSDF_ATLAS) && DVZ_HAS_MSDF_ATLAS
+struct DvzGlyphMtsdfFont
+{
+    FT_Library library;
+    FT_Face face;
+    msdfgen::FontHandle* handle;
+};
+#else
+struct DvzGlyphMtsdfFont
+{
+    int unused;
+};
+#endif
+
+
+
+bool _text_glyph_mtsdf_available(void)
+{
+#if defined(DVZ_HAS_MSDF_ATLAS) && DVZ_HAS_MSDF_ATLAS
+    return true;
+#else
+    return false;
+#endif
+}
+
+
+
+void _text_glyph_mtsdf_close(DvzGlyphMtsdfFont* font)
+{
+    if (font == NULL)
+        return;
+#if defined(DVZ_HAS_MSDF_ATLAS) && DVZ_HAS_MSDF_ATLAS
+    if (font->handle != NULL)
+        msdfgen::destroyFont(font->handle);
+    if (font->face != NULL)
+        FT_Done_Face(font->face);
+    if (font->library != NULL)
+        FT_Done_FreeType(font->library);
+#endif
+    dvz_free(font);
+}
+
+
+
+DvzGlyphMtsdfFont* _text_glyph_mtsdf_open(const void* bytes, uint64_t size)
+{
+#if defined(DVZ_HAS_MSDF_ATLAS) && DVZ_HAS_MSDF_ATLAS
+    if (bytes == NULL || size == 0 || size > (uint64_t)LONG_MAX)
+        return NULL;
+    DvzGlyphMtsdfFont* font = (DvzGlyphMtsdfFont*)dvz_calloc(1, sizeof(DvzGlyphMtsdfFont));
+    if (font == NULL)
+        return NULL;
+    if (FT_Init_FreeType(&font->library) != 0 ||
+        FT_New_Memory_Face(font->library, (const FT_Byte*)bytes, (FT_Long)size, 0, &font->face) !=
+            0 ||
+        font->face == NULL)
+    {
+        _text_glyph_mtsdf_close(font);
+        return NULL;
+    }
+    font->handle = msdfgen::adoptFreetypeFont(font->face);
+    if (font->handle == NULL)
+    {
+        _text_glyph_mtsdf_close(font);
+        return NULL;
+    }
+    return font;
+#else
+    (void)bytes;
+    (void)size;
+    return NULL;
+#endif
+}
+
+
+
+bool _text_glyph_mtsdf(
+    DvzGlyphMtsdfFont* font, uint32_t glyph_id, float em_px, float range_px, uint8_t** out_rgba,
+    int* out_w, int* out_h, int* out_xoff, int* out_yoff)
+{
+    if (out_rgba == NULL || out_w == NULL || out_h == NULL || out_xoff == NULL ||
+        out_yoff == NULL)
+        return false;
+    *out_rgba = NULL;
+    *out_w = 0;
+    *out_h = 0;
+    *out_xoff = 0;
+    *out_yoff = 0;
+#if defined(DVZ_HAS_MSDF_ATLAS) && DVZ_HAS_MSDF_ATLAS
+    if (font == NULL || font->handle == NULL || !(em_px > 0.0f) || !(range_px > 0.0f) ||
+        !isfinite(em_px) || !isfinite(range_px))
+        return false;
+    try
+    {
+        msdfgen::Shape shape;
+        if (!msdfgen::loadGlyph(
+                shape, font->handle, msdfgen::GlyphIndex(glyph_id),
+                msdfgen::FONT_SCALING_EM_NORMALIZED, NULL))
+            return false;
+        // An outline-free glyph (a space) is valid and has no bitmap, like stbtt_GetGlyphSDF.
+        if (shape.contours.empty())
+            return true;
+        if (!shape.validate())
+            return false;
+        shape.normalize();
+        msdfgen::Shape::Bounds b = shape.getBounds();
+        if (!(b.r > b.l) || !(b.t > b.b))
+            return true;
+        // Same winding repair as msdf_atlas::GlyphGeometry::load.
+        msdfgen::Point2 outer(b.l - (b.r - b.l) - 1, b.b - (b.t - b.b) - 1);
+        if (msdfgen::SimpleTrueShapeDistanceFinder::oneShotDistance(shape, outer) > 0)
+        {
+            for (msdfgen::Contour& contour : shape.contours)
+                contour.reverse();
+        }
+        msdfgen::edgeColoringInkTrap(shape, 3.0, 0);
+
+        // Integer pixel box in the STB convention: x0/y1 are the left/top pixel offsets from the
+        // pen origin, y up in font space; the field spans range_px pixels across the edge.
+        const double scale = (double)em_px;
+        const int pad = (int)ceil(0.5 * (double)range_px) + 1;
+        const int x0 = (int)floor(b.l * scale) - pad;
+        const int x1 = (int)ceil(b.r * scale) + pad;
+        const int y0 = (int)floor(b.b * scale) - pad;
+        const int y1 = (int)ceil(b.t * scale) + pad;
+        const int w = x1 - x0;
+        const int h = y1 - y0;
+        if (w <= 0 || h <= 0 || w > 4096 || h > 4096)
+            return false;
+        msdfgen::Bitmap<float, 4> bitmap(w, h);
+        msdfgen::Projection projection(
+            msdfgen::Vector2(scale), msdfgen::Vector2(-(double)x0 / scale, -(double)y0 / scale));
+        msdfgen::Range range((double)range_px / scale);
+        msdfgen::MSDFGeneratorConfig config(true);
+        msdfgen::generateMTSDF(bitmap, shape, projection, range, config);
+
+        uint8_t* rgba = (uint8_t*)dvz_calloc((DvzSize)((uint64_t)w * (uint64_t)h * 4u), 1);
+        if (rgba == NULL)
+            return false;
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                const float* px = bitmap(x, h - 1 - y);
+                uint8_t* dst = rgba + ((uint64_t)y * (uint64_t)w + (uint64_t)x) * 4u;
+                for (int c = 0; c < 4; c++)
+                    dst[c] = msdfgen::pixelFloatToByte(px[c]);
+            }
+        }
+        *out_rgba = rgba;
+        *out_w = w;
+        *out_h = h;
+        *out_xoff = x0;
+        *out_yoff = -y1;
+        return true;
+    }
+    catch (...)
+    {
+        dvz_free(*out_rgba);
+        *out_rgba = NULL;
+        return false;
+    }
+#else
+    (void)font;
+    (void)glyph_id;
+    (void)em_px;
+    (void)range_px;
     return false;
 #endif
 }

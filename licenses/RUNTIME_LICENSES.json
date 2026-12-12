@@ -216,6 +216,11 @@
       "path": "licenses/runtime/GRAPHITE2-SOURCE.txt",
       "sha256": "bfd5bee1f398d06a004fc843ec85a2cc53ba14ee2efa32167ca9a7169912a722",
       "source": "Verified AlmaLinux graphite2-1.3.14-9.el9 source RPM and provider build IDs"
+    },
+    {
+      "path": "licenses/MATPLOTLIB-LICENSE.txt",
+      "sha256": "58532d5191252b7eabb440ab9874ca406c5200a36c19ac8dc026adf41485f26a",
+      "source": "https://github.com/matplotlib/matplotlib/blob/v3.11.2/LICENSE/LICENSE"
     }
   ],
   "components": {
@@ -234,7 +239,8 @@
       "external/msdf-atlas-gen/LICENSE.txt",
       "external/msdf-atlas-gen/artery-font-format/LICENSE.txt",
       "external/msdf-atlas-gen/msdfgen/LICENSE.txt",
-      "external/volk/LICENSE.md"
+      "external/volk/LICENSE.md",
+      "licenses/MATPLOTLIB-LICENSE.txt"
     ],
     "shaderc": [
       "licenses/runtime/shaderc-vcpkg.txt",

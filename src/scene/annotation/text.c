@@ -76,6 +76,48 @@ bool _text_style_validate(const DvzTextStyle* style)
         log_error("invalid text style ABI");
         return false;
     }
+    if (style->markup > DVZ_TEXT_MARKUP_MATHTEXT)
+    {
+        log_error("unknown text markup %u", style->markup);
+        return false;
+    }
+    if (style->reserved0 != 0)
+    {
+        log_error("DvzTextStyle.reserved0 must be zero");
+        return false;
+    }
+    return true;
+}
+
+
+_Static_assert(
+    offsetof(DvzTextStyle, markup) <= DVZ_TEXT_STYLE_SIZE_V0 &&
+        DVZ_TEXT_STYLE_SIZE_V0 < sizeof(DvzTextStyle),
+    "DVZ_TEXT_STYLE_SIZE_V0 must cover the fields before markup");
+
+bool _text_style_read(const DvzTextStyle* style, DvzTextStyle* out)
+{
+    ANN(style);
+    ANN(out);
+    // struct_size and flags are in every layout; read nothing else before the size is known.
+    if (style->struct_size == DVZ_TEXT_STYLE_SIZE_V0)
+    {
+        if (DVZ_STRUCT_UNKNOWN_FLAGS(style, DVZ_TEXT_STYLE_KNOWN_FLAGS))
+        {
+            log_error("invalid text style ABI");
+            return false;
+        }
+        // A style built against the previous header: copy its fields only and draw plain text.
+        memset(out, 0, sizeof(*out));
+        memcpy(out, style, offsetof(DvzTextStyle, markup));
+        out->struct_size = (uint32_t)sizeof(DvzTextStyle);
+        out->markup = DVZ_TEXT_MARKUP_PLAIN;
+        out->reserved0 = 0;
+        return true;
+    }
+    if (!_text_style_validate(style))
+        return false;
+    *out = *style;
     return true;
 }
 
@@ -512,12 +554,8 @@ void dvz_text_destroy(DvzText* text)
         return;
     if (text->visual != NULL)
     {
-        if (text->visual->type == DVZ_VISUAL_TYPE_TEXT &&
-            _visual_family_state(text->visual)->text.glyph_visual != NULL)
-        {
-            dvz_visual_set_visible(
-                _visual_family_state(text->visual)->text.glyph_visual, false);
-        }
+        if (text->visual->type == DVZ_VISUAL_TYPE_TEXT)
+            _text_visual_hide_glyphs(text->visual);
         dvz_visual_set_visible(text->visual, false);
     }
     _text_free_collection(text);
@@ -740,9 +778,10 @@ DvzResult dvz_text_set_angles(DvzText* text, const float* angles, uint32_t item_
 DvzResult dvz_text_set_style(DvzText* text, const DvzTextStyle* style)
 {
     ANN(text);
-    if (style != NULL && !_text_style_validate(style))
+    DvzTextStyle input = {0};
+    if (style != NULL && !_text_style_read(style, &input))
         return -1;
-    DvzTextStyle resolved = _text_resolve_style(text->scene, style);
+    DvzTextStyle resolved = _text_resolve_style(text->scene, style != NULL ? &input : NULL);
     if (resolved.font != NULL && resolved.font->scene != text->scene)
     {
         log_error("cannot bind a font from a different scene");

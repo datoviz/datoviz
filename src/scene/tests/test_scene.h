@@ -265,6 +265,8 @@ int test_scene_query(TstSuite* suite);
 
 int test_scene_text_atlas(TstSuite* suite);
 
+int test_scene_text_formula(TstSuite* suite);
+
 int test_scene_app(TstSuite* suite);
 
 int test_panzoom_create_reset(TstContext* suite, const TstCase* item);

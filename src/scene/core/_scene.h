@@ -1060,6 +1060,9 @@ struct DvzColorbar
     float text_sizes[DVZ_SCENE_MAX_COLORBAR_TEXTS];
     uint8_t text_colors[DVZ_SCENE_MAX_COLORBAR_TEXTS][4];
     float text_angles[DVZ_SCENE_MAX_COLORBAR_TEXTS];
+    uint8_t text_markup[DVZ_SCENE_MAX_COLORBAR_TEXTS];
+    // DvzTextMarkup of the title; tick labels are always plain.
+    uint32_t title_markup;
 };
 
 
@@ -1098,6 +1101,16 @@ struct DvzLegend
     float text_sizes[DVZ_SCENE_MAX_LEGEND_TEXTS];
     uint8_t text_colors[DVZ_SCENE_MAX_LEGEND_TEXTS][4];
     float text_angles[DVZ_SCENE_MAX_LEGEND_TEXTS];
+    uint8_t text_markup[DVZ_SCENE_MAX_LEGEND_TEXTS];
+    // DvzTextMarkup of the title and of the entries set by dvz_legend_set_entry_markup().
+    uint32_t title_markup;
+    uint32_t entry_markup_count;
+    DvzCategoryId entry_markup_ids[DVZ_SCENE_MAX_SCALE_CATEGORIES];
+    uint8_t entry_markup[DVZ_SCENE_MAX_SCALE_CATEGORIES];
+    // Measured content size when the title or an entry is a formula (0 otherwise): width of the
+    // widest formula row (marker, gap, label) and height of all rows. Reserves grow to fit them.
+    float formula_content_width_px;
+    float formula_content_height_px;
 };
 
 
@@ -1275,6 +1288,19 @@ struct DvzTextAtlasCacheEntry
 };
 
 
+/* Plain-text line metrics of one font for one atlas backend and em size, in em (see
+ * _scene_text_atlas_line_metrics_em). */
+#define DVZ_SCENE_FONT_LINE_METRICS_CACHE 8
+typedef struct DvzFontLineMetrics DvzFontLineMetrics;
+struct DvzFontLineMetrics
+{
+    DvzTextAtlasBackend backend;
+    float em_px;
+    float ascent;
+    float descent;
+};
+
+
 struct DvzFont
 {
     DvzScene* scene;
@@ -1289,6 +1315,8 @@ struct DvzFont
     uint64_t ttf_size;
     DvzTextAtlasCacheEntry atlas_entries[DVZ_SCENE_MAX_TEXT_ATLASES_PER_FONT];
     uint32_t atlas_count;
+    DvzFontLineMetrics line_metrics[DVZ_SCENE_FONT_LINE_METRICS_CACHE];
+    uint32_t line_metrics_count;
 };
 
 
@@ -2097,6 +2125,27 @@ struct DvzTextVisualState
     DvzControllerMode realized_controller_mode;
     float screen_scale;
     uint32_t reserved_glyph_vertices;
+    // Formula markup (DvzTextMarkup) of every string, overridden per string by item_markup when
+    // item_markup_count matches string_count.
+    uint32_t markup;
+    uint8_t* item_markup;
+    uint32_t item_markup_count;
+    uint64_t markup_version;
+    // Glyph visual drawing the formula items from the scene glyph-id atlas (plain items keep
+    // glyph_visual and the codepoint atlas).
+    DvzVisual* formula_visual;
+    DvzTextGlyphSpan* formula_spans;
+    uint32_t formula_span_count;
+    uint64_t formula_realized_version;
+    uint64_t formula_atlas_generation;
+    DvzControllerMode formula_controller_mode;
+    float formula_screen_scale;
+    bool formula_realized;
+    // Items refused at the last realization and the DvzMathCode of the last refusal.
+    uint32_t formula_refused;
+    uint32_t formula_last_code;
+    uint32_t formula_recipe;      // realized DvzMathAtlasRecipe (0 SDF, 1 MTSDF)
+    bool formula_msdf_adapted;    // MSDF requested, SDF realized (declared adaptation)
 };
 
 
@@ -2367,6 +2416,8 @@ struct DvzAxis
     DvzTimestamp datetime_t0;
     DvzTimestamp datetime_t1;
     char label[DVZ_SCENE_LABEL_SIZE];
+    // DvzTextMarkup of the axis label; tick labels are always plain.
+    uint32_t label_markup;
     uint32_t tick_count;
     bool explicit_ticks_enabled;
     bool explicit_tick_labels_set;
@@ -2911,6 +2962,8 @@ struct DvzScene
 
     uint32_t font_count;
     DvzFont fonts[DVZ_SCENE_MAX_FONTS];
+    // Formula engine state (role font sets, glyph-id atlas, run cache), created on first use.
+    struct DvzMathScene* math;
 
     uint32_t text_count;
     DvzText texts[DVZ_SCENE_MAX_TEXTS];

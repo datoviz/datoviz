@@ -2628,6 +2628,19 @@ DVZ_EXPORT DvzResult dvz_axis_set_label(DvzAxis* axis, const char* label);
 
 
 /**
+ * Set the markup of one panel-owned axis label.
+ *
+ * With `DVZ_TEXT_MARKUP_MATHTEXT`, `$...$` segments of the label are drawn as formulas and the
+ * axis reserve uses the measured formula box. Tick labels always stay plain text.
+ *
+ * @param axis the axis
+ * @param markup the label markup
+ * @return DVZ_OK if the axis was updated, DVZ_ERROR otherwise
+ */
+DVZ_EXPORT DvzResult dvz_axis_set_label_markup(DvzAxis* axis, DvzTextMarkup markup);
+
+
+/**
  * Set the tick policy for one panel-owned axis.
  *
  * Automatic linear and datetime major ticks aim for `target_count` ticks, or for the panel

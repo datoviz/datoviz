@@ -257,6 +257,60 @@ function pathJoinCode(join) {
   }
 }
 
+function textMarkupCode(markup) {
+  if (markup === undefined || markup === null || markup === "plain") return 0;
+  if (markup === "mathtext") return 1;
+  if (Number.isInteger(markup)) return markup;
+  throw new Error(`unknown text markup: ${markup}`);
+}
+
+function textRendererCode(renderer) {
+  const codes = { auto: 0, small_bitmap: 1, bitmap: 2, msdf: 3, vector_gpu: 4 };
+  if (Number.isInteger(renderer)) return renderer;
+  requireOk(renderer in codes, `unknown text renderer: ${renderer}`);
+  return codes[renderer];
+}
+
+// wasm32 layout of the text markup structs, from the module itself.
+export function textStyleLayout(Module) {
+  const ptr = Module._malloc(10 * 4);
+  try {
+    const n = Module._dvz_wasm_api_text_style_layout(ptr, 10);
+    const w = Array.from(Module.HEAPU32.subarray(ptr >> 2, (ptr >> 2) + n));
+    return {
+      styleSize: w[0], markupOffset: w[1], reserved0Offset: w[2], styleSizeV0: w[3],
+      checkSize: w[4], checkCodeOffset: w[5], checkByteOffsetOffset: w[6], extentSize: w[7],
+      extentSizeV0: w[8], extentBoxAscentOffset: w[9],
+    };
+  } finally {
+    Module._free(ptr);
+  }
+}
+
+// Check one label before drawing it: { supported, code, construct, byteOffset, message }.
+export function checkTextMarkup(Module, text, markup = "mathtext") {
+  const layout = textStyleLayout(Module);
+  const out = Module._malloc(layout.checkSize);
+  const textPtr = allocCString(Module, text);
+  try {
+    Module.HEAPU8.fill(0, out, out + layout.checkSize);
+    Module.HEAPU32[out >> 2] = layout.checkSize;
+    const status = Module._dvz_wasm_api_text_markup_check(textPtr, textMarkupCode(markup), out);
+    requireOk(status === 0 || status === 1, `dvz_wasm_api_text_markup_check failed with ${status}`);
+    const codeOffset = layout.checkCodeOffset;
+    return {
+      supported: status === 0,
+      code: Module.UTF8ToString(out + codeOffset, 64),
+      construct: Module.UTF8ToString(out + codeOffset + 64, 32),
+      byteOffset: Module.HEAPU32[(out + layout.checkByteOffsetOffset) >> 2],
+      message: Module.UTF8ToString(out + layout.checkByteOffsetOffset + 4, 128),
+    };
+  } finally {
+    Module._free(textPtr);
+    Module._free(out);
+  }
+}
+
 function sceneBufferUsageCode(usage = "vertex") {
   if (Number.isFinite(usage)) {
     return Math.floor(usage);
@@ -959,6 +1013,47 @@ export class DatovizWasmScene {
       this.Module._dvz_wasm_api_panel_set_domain(panel, dimCode(dim), min, max),
       "dvz_wasm_api_panel_set_domain failed",
     );
+  }
+
+  // Measure one label as a text visual draws it: { width, ascent, descent, boxAscent, boxDescent }
+  // in logical pixels, or null when the string is refused.
+  measureText(text, options = {}) {
+    return this.measureTextCheck(text, options).extent;
+  }
+
+  // Measure one label and report why it cannot be drawn: { extent, check }. `extent` is as
+  // measureText returns it; `check` has { ok, code, construct, byteOffset, message } with the
+  // actual fonts (for example text.mathtext.missing_glyph for \circledS).
+  measureTextCheck(text, options = {}) {
+    this._requireAlive();
+    const layout = textStyleLayout(this.Module);
+    const textPtr = allocCString(this.Module, text);
+    const out = this.Module._malloc(5 * 4);
+    const chk = this.Module._malloc(layout.checkSize);
+    try {
+      this.Module.HEAPU8.fill(0, chk, chk + layout.checkSize);
+      this.Module.HEAPU32[chk >> 2] = layout.checkSize;
+      const status = this.Module._dvz_wasm_api_text_measure_box(
+        this.scene, textPtr, textMarkupCode(options.markup), options.sizePx ?? 0, out, chk);
+      requireOk(status === 0 || status === 1, `dvz_wasm_api_text_measure_box failed with ${status}`);
+      const codeOffset = layout.checkCodeOffset;
+      const check = {
+        ok: status === 0,
+        code: this.Module.UTF8ToString(chk + codeOffset, 64),
+        construct: this.Module.UTF8ToString(chk + codeOffset + 64, 32),
+        byteOffset: this.Module.HEAPU32[(chk + layout.checkByteOffsetOffset) >> 2],
+        message: this.Module.UTF8ToString(chk + layout.checkByteOffsetOffset + 4, 128),
+      };
+      if (status === 1) return { extent: null, check };
+      const f = this.Module.HEAPF32.subarray(out >> 2, (out >> 2) + 5);
+      // ascent/descent: the text's own extent; boxAscent/boxDescent: the line box drawing reserves.
+      const extent = { width: f[0], ascent: f[1], descent: f[2], boxAscent: f[3], boxDescent: f[4] };
+      return { extent, check };
+    } finally {
+      this.Module._free(textPtr);
+      this.Module._free(out);
+      this.Module._free(chk);
+    }
   }
 
   axis(panel, dim) {
@@ -1927,6 +2022,24 @@ export class DatovizWasmVisualHandle {
     );
     if (status !== 0) {
       throw new Error(this._diagnosticMessage(`dvz_wasm_api_visual_set_path_join failed with ${status}`));
+    }
+  }
+
+  // Text visuals: "plain" or "mathtext" for every string.
+  setMarkup(markup) {
+    const status = this.Module._dvz_wasm_api_visual_set_markup(this.handle, textMarkupCode(markup));
+    if (status !== 0) {
+      throw new Error(this._diagnosticMessage(`dvz_wasm_api_visual_set_markup failed with ${status}`));
+    }
+  }
+
+  // Text visuals: requested renderer. Formulas realize as STB SDF in this module; an "msdf"
+  // request is the declared adaptation text.renderer.msdf_adapted_sdf.
+  setTextRenderer(renderer) {
+    const status = this.Module._dvz_wasm_api_visual_set_text_renderer(
+      this.handle, textRendererCode(renderer));
+    if (status !== 0) {
+      throw new Error(this._diagnosticMessage(`dvz_wasm_api_visual_set_text_renderer failed with ${status}`));
     }
   }
 }

@@ -733,6 +733,20 @@ static float _colorbar_effective_reserve_px(DvzColorbar* colorbar)
                            _colorbar_tick_label_width_px(colorbar, min, max) :
                            0.0f;
     float title_lane = colorbar->title[0] != '\0' ? COLORBAR_TITLE_TEXT_SIZE_PX : 0.0f;
+    // A formula title takes its measured formula box height (tall fractions grow the lane).
+    if (colorbar->title[0] != '\0' && colorbar->title_markup == DVZ_TEXT_MARKUP_MATHTEXT &&
+        colorbar->panel != NULL &&
+        (colorbar->text_visual != NULL || _colorbar_ensure_visuals(colorbar)))
+    {
+        float width = 0.0f;
+        float height = 0.0f;
+        if (_text_visual_measure_markup(
+                colorbar->panel->figure, colorbar->text_visual, colorbar->title,
+                DVZ_TEXT_MARKUP_MATHTEXT, COLORBAR_TITLE_TEXT_SIZE_PX, COLORBAR_TITLE_TEXT_SIZE_PX,
+                &width, &height) &&
+            isfinite(height) && height > title_lane)
+            title_lane = height;
+    }
     float title_gap = colorbar->title[0] != '\0' ? COLORBAR_TITLE_GAP_PX : 0.0f;
     float required = colorbar->edge_offset_px + colorbar->plot_gap_px + colorbar->ramp_width_px +
                      colorbar->tick_length_px + colorbar->label_gap_px + label_lane + title_gap +
@@ -761,8 +775,7 @@ static void _colorbar_hide(DvzColorbar* colorbar)
     if (colorbar->text_visual != NULL)
     {
         dvz_visual_set_visible(colorbar->text_visual, false);
-        if (_visual_family_state(colorbar->text_visual)->text.glyph_visual != NULL)
-            dvz_visual_set_visible(_visual_family_state(colorbar->text_visual)->text.glyph_visual, false);
+        _text_visual_hide_glyphs(colorbar->text_visual);
     }
 }
 
@@ -868,6 +881,9 @@ static void _colorbar_append_text(
     colorbar->text_colors[i][2] = color.b;
     colorbar->text_colors[i][3] = color.a;
     colorbar->text_angles[i] = angle;
+    // Only the title carries the title markup; tick labels stay plain.
+    colorbar->text_markup[i] =
+        label == colorbar->title ? (uint8_t)colorbar->title_markup : DVZ_TEXT_MARKUP_PLAIN;
 }
 
 
@@ -904,7 +920,14 @@ static void _colorbar_update_text(DvzColorbar* colorbar)
         {.attr_name = "color", .data = colorbar->text_colors, .item_count = colorbar->text_count},
         {.attr_name = "angle", .data = colorbar->text_angles, .item_count = colorbar->text_count},
     };
-    if (dvz_visual_set_strings(colorbar->text_visual, "text", strings, colorbar->text_count) == 0 &&
+    bool any_markup = false;
+    for (uint32_t i = 0; i < colorbar->text_count; i++)
+        any_markup = any_markup || colorbar->text_markup[i] != DVZ_TEXT_MARKUP_PLAIN;
+    if (_scene_text_visual_set_markup(
+            colorbar->text_visual, DVZ_TEXT_MARKUP_PLAIN,
+            any_markup ? colorbar->text_markup : NULL, any_markup ? colorbar->text_count : 0) ==
+            0 &&
+        dvz_visual_set_strings(colorbar->text_visual, "text", strings, colorbar->text_count) == 0 &&
         dvz_visual_set_data_many(colorbar->text_visual, updates, 5) == 0)
     {
         dvz_visual_set_visible(colorbar->text_visual, true);
@@ -1833,6 +1856,23 @@ DvzResult dvz_colorbar_clear_ticks(DvzColorbar* colorbar)
  * @param colorbar the colorbar
  * @param title the title, or NULL to clear
  */
+DvzResult dvz_colorbar_set_title_markup(DvzColorbar* colorbar, DvzTextMarkup markup)
+{
+    ANN(colorbar);
+    if ((uint32_t)markup > DVZ_TEXT_MARKUP_MATHTEXT)
+    {
+        log_error("unknown colorbar title markup %u", (uint32_t)markup);
+        return DVZ_ERROR;
+    }
+    if (colorbar->title_markup == (uint32_t)markup)
+        return DVZ_OK;
+    colorbar->title_markup = (uint32_t)markup;
+    _scene_mark_colorbar_dirty(colorbar);
+    return DVZ_OK;
+}
+
+
+
 DvzResult dvz_colorbar_set_title(DvzColorbar* colorbar, const char* title)
 {
     ANN(colorbar);

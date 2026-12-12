@@ -1009,6 +1009,17 @@ typedef enum
 } DvzTextRenderer;
 
 
+
+/* Text markup for `DvzTextStyle::markup` and the guide label markup setters. */
+typedef enum
+{
+    /* Strings are drawn as written. */
+    DVZ_TEXT_MARKUP_PLAIN = 0,
+    /* `$...$` segments use the Matplotlib mathtext subset (formula engine v1). */
+    DVZ_TEXT_MARKUP_MATHTEXT = 1,
+} DvzTextMarkup;
+
+
 typedef enum
 {
     DVZ_TEXT_ALIGN_LEFT = 0,

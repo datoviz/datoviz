@@ -1,0 +1,27 @@
+$x^2$	$x2$	superscript drawn on the baseline
+$x_i$	$x$	subscript dropped
+$x_i^2$	$x$	both scripts dropped
+$f'(x)$	$f(x)$	prime dropped
+$\frac{1}{2}$	$1/2$	fraction drawn inline
+$\dfrac{a}{b}$	$\frac{a}{b}$	display fraction drawn in text style
+$\sqrt{x}$	$x$	radical dropped
+$\sqrt[3]{x}$	$\sqrt{x}$	root index dropped
+$\hat{x}\bar{x}\dot{x}$	$xxx$	accents dropped
+$\vec{v}$	$v$	accent dropped
+$\overline{AB}$	$AB$	overline dropped
+$\left( \frac{a}{b} \right)$	$( \frac{a}{b} )$	delimiters not stretched
+$\left( \frac{\frac{a}{b}}{\frac{c}{d}} \right)$	$( \frac{\frac{a}{b}}{\frac{c}{d}} )$	delimiters not stretched
+$\sum_{i=1}^{n} x_i^2$	$\sum x_i^2$	sum limits dropped
+$\sum_{i=1}^{n} x_i^2$	$\sum_{i=1}^{n}$	summand dropped
+$\prod_{k=0}^{N} a_k$	$\prod a_k$	product limits dropped
+$\int_0^\infty e^{-x}\,dx$	$\int e^{-x}\,dx$	integral limits dropped
+$\lim_{x \to 0} \frac{\sin x}{x}$	$\mathrm{lim}\frac{\sin x}{x}$	limit placed nowhere
+$\lim_{x \to 0} \frac{\sin x}{x}$	$\lim_{x \to 0} \sin x / x$	fraction drawn inline
+$\log_{10} x$	$\log x$	function subscript dropped
+$\binom{n}{k}$	$(nk)$	binomial stack flattened
+$\binom{n}{k}$	$\frac{n}{k}$	binomial drawn as fraction
+$\overset{!}{=}$	$=$	annotation dropped
+$\sqrt{\frac{a}{b}}$	$\sqrt{a/b}$	fraction inside root flattened
+$E = \frac{1}{2} m v^2$	$E = 1/2 m v^2$	fraction drawn inline
+$\left( \sum_{i=1}^{n} \frac{x_i^2}{\sigma_i^2} \right)^{1/2}$	$( \sum \frac{x_i^2}{\sigma_i^2} )^{1/2}$	limits dropped and delimiters not stretched
+$\partial_t u = \nabla^2 u$	$\partial t u = \nabla 2 u$	scripts on the baseline

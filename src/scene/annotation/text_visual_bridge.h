@@ -36,3 +36,10 @@ DvzTextRenderer _scene_adornment_text_renderer(DvzTextRenderer renderer);
 DvzVisual* _scene_adornment_text_visual(DvzScene* scene, DvzTextRenderer renderer);
 
 int _scene_adornment_text_visual_set_renderer(DvzVisual* visual, DvzTextRenderer renderer);
+
+/* Set the markup (DvzTextMarkup) of every string, or per string (`item_markup` may be NULL). */
+int _scene_text_visual_set_markup(
+    DvzVisual* visual, uint32_t markup, const uint8_t* item_markup, uint32_t item_count);
+
+/* Hide the plain and formula glyph visuals of a text visual. */
+void _text_visual_hide_glyphs(DvzVisual* visual);

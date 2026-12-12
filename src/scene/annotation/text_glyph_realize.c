@@ -30,6 +30,7 @@
 #include "core/scene_notify_internal.h"
 #include "core/panel_layout_internal.h"
 #include "datoviz/scene.h"
+#include "text/math/math_scene.h"
 #include "text_internal.h"
 #include "_visual_internal.h"
 #include "text_visual_bridge.h"
@@ -360,7 +361,7 @@ static void _text_anchor_pixels(const DvzText* text, float* out_x, float* out_y)
  * @param desc the desired attachment descriptor
  * @return whether the glyph visual is attached with the desired metadata
  */
-static bool _text_sync_glyph_visual_attach(
+bool _text_sync_glyph_visual_attach(
     DvzPanel* panel, DvzVisual* glyph_visual, const DvzVisualAttachDesc* desc,
     const DvzPanelAttach* source_attach)
 {
@@ -479,6 +480,12 @@ static bool _text_prepare_batched_visual(DvzFigure* figure, DvzText* text)
         return false;
     if (_scene_text_visual_set_font(text->visual, text->style.font) != 0)
         return false;
+    if (_scene_text_visual_set_markup(
+            text->visual,
+            text->style.struct_size == DVZ_STRUCT_SIZE(DvzTextStyle) ? text->style.markup
+                                                                      : DVZ_TEXT_MARKUP_PLAIN,
+            NULL, 0) != 0)
+        return false;
     if (!_text_sync_glyph_visual_attach(text->panel, text->visual, &attach, NULL))
         return false;
 
@@ -585,7 +592,7 @@ static bool _text_prepare_batched_visual(DvzFigure* figure, DvzText* text)
  * @param colors the destination colors
  * @param angles the destination angles
  */
-static void _text_write_glyph_vertex(
+void _text_write_glyph_vertex(
     const float anchor_position[3], const float bounds_rect[4], const float uv_rect[4],
     const uint8_t color[4], float angle, uint32_t vertex_index, float* positions, float* bounds,
     float* texcoords, uint8_t* colors, float* angles)
@@ -696,6 +703,190 @@ static float _text_layout_line_advance(const DvzTextLayout* layout, float natura
  * @param text the text object
  * @return whether preparation succeeded
  */
+/**
+ * Realize a single-string text (annotation label, panel title) whose markup is mathtext.
+ *
+ * The formula is one line: its layout box has the run width and spans max(font ascent, run
+ * ascent) above the baseline to max(font descent, run descent) below. A refused formula draws
+ * nothing; the refusal is logged once per text version.
+ */
+static bool _text_prepare_legacy_formula(
+    DvzFigure* figure, DvzText* text, const char* string, const DvzVisualAttachDesc* attach,
+    float screen_scale, float user_scale, const DvzRect* panel_rect, bool screen_placement,
+    bool data_unclipped, bool data_pixels, float size_px, bool want_msdf)
+{
+    ANN(figure);
+    ANN(text);
+    DvzScene* scene = text->scene;
+    uint64_t generation = _math_scene_atlas_generation(scene);
+    if (text->visual != NULL && text->visual_version == text->version &&
+        text->visual_atlas_generation == generation &&
+        fabsf(text->visual_screen_scale - screen_scale) <= 1e-6f &&
+        (!(screen_placement || data_unclipped) || _text_panel_rect_matches(text, panel_rect)))
+        return true;
+
+    // Raster recipe: MTSDF when the style renderer resolves to MSDF and the build can rasterize
+    // glyph ids with msdfgen; STB SDF otherwise (an MSDF request is then a declared adaptation).
+    bool adapted = false;
+    DvzMathAtlasRecipe recipe = _math_scene_atlas_recipe(want_msdf, &adapted);
+    if (adapted)
+    {
+        _math_scene_note_adaptation(scene);
+        log_warn(
+            "text.renderer.msdf_adapted_sdf: formula text requested MSDF and realizes as STB SDF "
+            "(no glyph-id MSDF rasterizer in this build)");
+    }
+    const DvzMathFontSet* fonts = _math_scene_fontset(scene, text->style.font);
+    DvzMathError err = {0};
+    const DvzGlyphRun* run =
+        fonts != NULL ? _math_scene_run(scene, fonts, string, size_px, &err, NULL) : NULL;
+    if (run != NULL && !_math_scene_atlas_reserve(scene, fonts, run, recipe, &err))
+        run = NULL;
+    if (run == NULL)
+    {
+        log_warn(
+            "formula text refused: %s (%s at byte %u)", _math_code_name(err.code), err.construct,
+            err.byte_offset);
+        if (text->visual != NULL)
+            dvz_visual_set_visible(text->visual, false);
+        text->dirty_flags = DVZ_TEXT_DIRTY_NONE;
+        text->visual_version = text->version;
+        text->visual_atlas_generation = _math_scene_atlas_generation(scene);
+        text->visual_screen_scale = screen_scale;
+        _text_store_panel_rect(text, panel_rect);
+        return true;
+    }
+    float line_ascent = 0.0f;
+    float line_descent = 0.0f;
+    _text_formula_line_em(
+        scene, text->style.font, text->style.renderer, size_px, fonts, &line_ascent,
+        &line_descent);
+    float box_ascent = fmaxf(line_ascent, run->ascent_em);
+    float box_descent = fmaxf(line_descent, run->descent_em);
+    float width = run->width_em * size_px;
+    float height = (box_ascent + box_descent) * size_px;
+
+    uint64_t vertex_count64 = 6u * ((uint64_t)run->glyph_count + run->rule_count);
+    uint32_t n = vertex_count64 > 0 ? (uint32_t)vertex_count64 : 1u;
+    float* positions = (float*)dvz_calloc(n, 3u * sizeof(float));
+    float* bounds = (float*)dvz_calloc(n, 4u * sizeof(float));
+    float* texcoords = (float*)dvz_calloc(n, 4u * sizeof(float));
+    uint8_t* colors = (uint8_t*)dvz_calloc(n, 4u);
+    float* angles = (float*)dvz_calloc(n, sizeof(float));
+    bool ok = positions != NULL && bounds != NULL && texcoords != NULL && colors != NULL &&
+              angles != NULL;
+
+    float anchor_position[3] = {0};
+    if (screen_placement)
+    {
+        float anchor_x = 0;
+        float anchor_y = 0;
+        _text_anchor_pixels(text, &anchor_x, &anchor_y);
+        anchor_position[0] = anchor_x - panel_rect->x;
+        anchor_position[1] = anchor_y - panel_rect->y;
+    }
+    else if (data_pixels)
+    {
+        if (!_text_data_panel_pixels(
+                text, panel_rect, text->placement.position[0], text->placement.position[1],
+                &anchor_position[0], &anchor_position[1]))
+        {
+            anchor_position[0] = -1e9f;
+            anchor_position[1] = -1e9f;
+        }
+    }
+    else
+    {
+        anchor_position[0] = (float)text->placement.position[0];
+        anchor_position[1] = (float)text->placement.position[1];
+    }
+    anchor_position[2] = (float)text->placement.position[2];
+    float align_x = 0;
+    float align_y = 0;
+    _text_placement_alignment(&text->placement, width, height, &align_x, &align_y);
+    align_x += text->placement.offset[0] * screen_scale;
+    align_y += text->placement.offset[1] * screen_scale;
+    uint8_t color[4] = {0};
+    _text_style_color(&text->style, color);
+
+    uint32_t vertex_count = 0;
+    if (ok)
+    {
+        vertex_count = _text_formula_emit(
+            scene, fonts, run, (uint32_t)recipe, anchor_position, align_x, align_y + box_ascent * size_px, size_px,
+            color, text->placement.angle, 0, positions, bounds, texcoords, colors, angles);
+        ok = vertex_count != UINT32_MAX;
+    }
+    if (ok && text->visual != NULL && text->visual->type != DVZ_VISUAL_TYPE_GLYPH)
+    {
+        dvz_visual_set_visible(text->visual, false);
+        text->visual = NULL;
+    }
+    if (ok && text->visual == NULL)
+    {
+        text->visual = dvz_glyph(scene, 0);
+        ok = text->visual != NULL;
+    }
+    DvzSampledField* field = _math_scene_atlas_field(scene, recipe);
+    ok = ok && field != NULL &&
+         _text_sync_glyph_visual_attach(text->panel, text->visual, attach, NULL) &&
+         dvz_visual_set_alpha_mode(text->visual, DVZ_ALPHA_BLENDED) == 0 &&
+         dvz_visual_set_depth_test(text->visual, text->placement.depth_test) == 0;
+    if (ok && vertex_count > 0)
+    {
+        _visual_family_state(text->visual)->glyph_atlas_encoding =
+            (DvzTextAtlasEncoding)_math_scene_atlas_encoding(recipe);
+        _visual_family_state(text->visual)->glyph_distance_range_px =
+            _math_scene_atlas_range_px(recipe);
+        DvzVisualDataUpdate updates[5] = {
+            {.attr_name = "position", .data = positions, .item_count = vertex_count},
+            {.attr_name = "bounds", .data = bounds, .item_count = vertex_count},
+            {.attr_name = "texcoords", .data = texcoords, .item_count = vertex_count},
+            {.attr_name = "color", .data = colors, .item_count = vertex_count},
+            {.attr_name = "angle", .data = angles, .item_count = vertex_count},
+        };
+        ok = dvz_visual_set_data_many(text->visual, updates, 5) == 0 &&
+             dvz_visual_set_field(text->visual, "field", field) == DVZ_OK;
+    }
+    dvz_free(positions);
+    dvz_free(bounds);
+    dvz_free(texcoords);
+    dvz_free(colors);
+    dvz_free(angles);
+    if (!ok)
+    {
+        if (text->visual != NULL)
+            dvz_visual_set_visible(text->visual, false);
+        return false;
+    }
+    dvz_visual_set_visible(text->visual, vertex_count > 0);
+    float to_logical = user_scale / screen_scale;
+    float w = width * to_logical;
+    float h = height * to_logical;
+    text->metrics.advance[0] = w;
+    text->metrics.advance[1] = 0;
+    text->metrics.ink_bounds[0] = 0;
+    text->metrics.ink_bounds[1] = (box_ascent - run->ascent_em) * size_px * to_logical;
+    text->metrics.ink_bounds[2] = w;
+    text->metrics.ink_bounds[3] = (box_ascent + run->descent_em) * size_px * to_logical;
+    text->metrics.layout_bounds[0] = 0;
+    text->metrics.layout_bounds[1] = 0;
+    text->metrics.layout_bounds[2] = w;
+    text->metrics.layout_bounds[3] = h;
+    text->metrics.baseline = box_ascent * size_px * to_logical;
+    text->metrics.ascender = box_ascent * size_px * to_logical;
+    text->metrics.descender = -box_descent * size_px * to_logical;
+    text->metrics.line_height = h;
+    text->visual_screen_scale = screen_scale;
+    text->dirty_flags = DVZ_TEXT_DIRTY_NONE;
+    text->visual_version = text->version;
+    text->visual_atlas_generation = _math_scene_atlas_generation(scene);
+    _text_store_panel_rect(text, panel_rect);
+    return true;
+}
+
+
+
 bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
 {
     ANN(figure);
@@ -738,6 +929,14 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
     {
         attach.domain_x = text->placement.domain_x;
         attach.domain_y = text->placement.domain_y;
+    }
+    if (text->style.struct_size == DVZ_STRUCT_SIZE(DvzTextStyle) &&
+        _text_markup_is_formula(string, text->style.markup))
+    {
+        return _text_prepare_legacy_formula(
+            figure, text, string, &attach, screen_scale, user_scale, &panel_rect,
+            screen_placement, data_unclipped, data_pixels, style.size_px,
+            backend == DVZ_TEXT_ATLAS_BACKEND_MSDF);
     }
     uint32_t visible = 0;
     DvzSampledField* atlas = NULL;
@@ -1074,7 +1273,7 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
  * @param name the attribute name
  * @return the attribute, or NULL when absent
  */
-static const DvzVisualAttr* _text_visual_attr(const DvzVisual* visual, const char* name)
+const DvzVisualAttr* _text_visual_attr(const DvzVisual* visual, const char* name)
 {
     ANN(visual);
     ANN(name);
@@ -1093,13 +1292,14 @@ static const DvzVisualAttr* _text_visual_attr(const DvzVisual* visual, const cha
  * @param visual the text visual
  * @return the realization version
  */
-static uint64_t _text_visual_version(const DvzVisual* visual)
+uint64_t _text_visual_version(const DvzVisual* visual)
 {
     ANN(visual);
     uint64_t version = _visual_family_state(visual)->text.strings_version +
                        _visual_family_state(visual)->text.renderer_version +
                        _visual_family_state(visual)->text.font_version +
-                       _visual_family_state(visual)->text.layout_version;
+                       _visual_family_state(visual)->text.layout_version +
+                       _visual_family_state(visual)->text.markup_version;
     for (uint32_t i = 0; i < visual->attr_count; i++)
         version += visual->attrs[i].version;
     return version;
@@ -1113,13 +1313,14 @@ static uint64_t _text_visual_version(const DvzVisual* visual)
  * @param visual the text visual
  * @return the layout realization version
  */
-static uint64_t _text_visual_layout_version(const DvzVisual* visual)
+uint64_t _text_visual_layout_version(const DvzVisual* visual)
 {
     ANN(visual);
     uint64_t version = _visual_family_state(visual)->text.strings_version +
                        _visual_family_state(visual)->text.renderer_version +
                        _visual_family_state(visual)->text.font_version +
-                       _visual_family_state(visual)->text.layout_version;
+                       _visual_family_state(visual)->text.layout_version +
+                       _visual_family_state(visual)->text.markup_version;
     for (uint32_t i = 0; i < visual->attr_count; i++)
     {
         if (strcmp(visual->attrs[i].name, "position") == 0)
@@ -1241,7 +1442,7 @@ static bool _text_visual_update_glyph_positions(
  * @param out_height output layout height in logical pixels
  * @return whether the string could be measured
  */
-bool _text_visual_measure(
+bool _text_visual_measure_plain(
     const DvzFigure* figure, DvzVisual* visual, const char* string, float size_px,
     float spec_size_px, float* out_width, float* out_height)
 {
@@ -1333,7 +1534,7 @@ bool _text_visual_measure(
  * @param out_box output box in unscaled logical pixels
  * @return whether the string has a Matplotlib text box
  */
-bool _text_visual_measure_line_box(
+bool _text_visual_measure_line_box_plain(
     const DvzFigure* figure, DvzVisual* visual, const char* string, float size_px,
     float spec_size_px, DvzTextLineBox* out_box)
 {
@@ -1341,7 +1542,8 @@ bool _text_visual_measure_line_box(
     *out_box = (DvzTextLineBox){0};
     float width = 0.0f;
     float height = 0.0f;
-    if (!_text_visual_measure(figure, visual, string, size_px, spec_size_px, &width, &height))
+    if (!_text_visual_measure_plain(
+            figure, visual, string, size_px, spec_size_px, &width, &height))
         return false;
 
     float screen_scale = figure != NULL ? _scene_screen_scale(figure) : 1.0f;
@@ -1390,8 +1592,7 @@ bool _text_visual_prepare(
         return true;
     if (!visual->visible)
     {
-        if (_visual_family_state(visual)->text.glyph_visual != NULL)
-            dvz_visual_set_visible(_visual_family_state(visual)->text.glyph_visual, false);
+        _text_visual_hide_glyphs(visual);
         return true;
     }
 
@@ -1400,8 +1601,7 @@ bool _text_visual_prepare(
     if (count == 0 || _visual_family_state(visual)->text.strings == NULL || position_attr == NULL ||
         position_attr->item_count != count)
     {
-        if (_visual_family_state(visual)->text.glyph_visual != NULL)
-            dvz_visual_set_visible(_visual_family_state(visual)->text.glyph_visual, false);
+        _text_visual_hide_glyphs(visual);
         return true;
     }
 
@@ -1446,35 +1646,6 @@ bool _text_visual_prepare(
     };
     DvzTextAtlasBackend backend =
         _text_renderer_backend(renderer, &backend_style, visual->scene->font_defaults.text_size_px);
-    bool use_builtin = backend == DVZ_TEXT_ATLAS_BACKEND_BUILTIN_BITMAP;
-    DvzTextAtlas* font_atlas = NULL;
-    DvzSampledField* atlas = NULL;
-    uint64_t atlas_generation = 0;
-    if (!use_builtin)
-    {
-        DvzTextStyle atlas_style = {
-            DVZ_STRUCT_INIT_FIELDS(DvzTextStyle),
-            .font = _visual_family_state(visual)->text.font,
-            .size_px = backend_style.size_px,
-            .renderer = renderer,
-        };
-        DvzFont* font = _text_sdf_font(visual->scene, &atlas_style);
-        const char* const* strings = (const char* const*)_visual_family_state(visual)->text.strings;
-        DvzTextAtlasSpec spec = _scene_text_atlas_spec(backend, spec_size_px);
-        if (font == NULL || !_scene_text_atlas_ensure_strings(
-                                font, &spec, strings, _visual_family_state(visual)->text.string_count))
-            return false;
-        font_atlas = _text_font_atlas(font, &spec);
-        ANN(font_atlas);
-        atlas = font_atlas->field;
-        atlas_generation = font_atlas->generation;
-    }
-    else
-    {
-        atlas = _text_bitmap_atlas_field(visual->scene);
-    }
-    if (atlas == NULL)
-        return false;
     DvzVisualAttachDesc glyph_attach = dvz_visual_attach_desc();
     glyph_attach.z_layer = attach->z_layer;
     glyph_attach.controller_mode = attach->controller_mode;
@@ -1489,6 +1660,50 @@ bool _text_visual_prepare(
         glyph_attach.clip_rect = DVZ_VISUAL_CLIP_PANEL;
         glyph_attach.viewport_rect = DVZ_VISUAL_VIEWPORT_PANEL;
     }
+    // Formula items are realized into their own glyph visual first, so a plain atlas failure
+    // never hides them; the code below skips them.
+    if (!_text_visual_prepare_formula(figure, panel, attach, visual, &glyph_attach, version))
+        log_error("failed to prepare the formula items of a text visual");
+    bool use_builtin = backend == DVZ_TEXT_ATLAS_BACKEND_BUILTIN_BITMAP;
+    DvzTextAtlas* font_atlas = NULL;
+    DvzSampledField* atlas = NULL;
+    uint64_t atlas_generation = 0;
+    if (!use_builtin)
+    {
+        DvzTextStyle atlas_style = {
+            DVZ_STRUCT_INIT_FIELDS(DvzTextStyle),
+            .font = _visual_family_state(visual)->text.font,
+            .size_px = backend_style.size_px,
+            .renderer = renderer,
+        };
+        DvzFont* font = _text_sdf_font(visual->scene, &atlas_style);
+        // Only plain items fill the codepoint atlas: formula sources (commands, braces) never
+        // take its slots.
+        const char** strings = (const char**)dvz_calloc(count > 0 ? count : 1u, sizeof(char*));
+        if (strings == NULL)
+            return false;
+        for (uint32_t i = 0; i < count; i++)
+            strings[i] = _text_visual_item_is_formula(visual, i)
+                             ? NULL
+                             : _visual_family_state(visual)->text.strings[i];
+        DvzTextAtlasSpec spec = _scene_text_atlas_spec(backend, spec_size_px);
+        bool ensured = font != NULL &&
+                       _scene_text_atlas_ensure_strings(font, &spec, strings, count);
+        dvz_free(strings);
+        if (!ensured)
+            return false;
+        font_atlas = _text_font_atlas(font, &spec);
+        ANN(font_atlas);
+        atlas = font_atlas->field;
+        atlas_generation = font_atlas->generation;
+    }
+    else
+    {
+        atlas = _text_bitmap_atlas_field(visual->scene);
+    }
+    if (atlas == NULL)
+        return false;
+
     bool realized_cache_valid =
         _visual_family_state(visual)->text.glyph_visual != NULL &&
         _visual_family_state(_visual_family_state(visual)->text.glyph_visual)->field != NULL &&
@@ -1522,6 +1737,8 @@ bool _text_visual_prepare(
         uint32_t columns = 0;
         uint32_t lines = 0;
         uint32_t visible = 0;
+        if (_text_visual_item_is_formula(visual, i))
+            continue;
         _text_measure_cells(_visual_family_state(visual)->text.strings[i], &columns, &lines, &visible);
         (void)columns;
         (void)lines;
@@ -1600,6 +1817,12 @@ bool _text_visual_prepare(
 
     for (uint32_t i = 0; i < count; i++)
     {
+        if (_text_visual_item_is_formula(visual, i))
+        {
+            spans[i].first_glyph = vertex_count / 6u;
+            spans[i].glyph_count = 0;
+            continue;
+        }
         DvzTextStyle style = {
             DVZ_STRUCT_INIT_FIELDS(DvzTextStyle),
             .font = _visual_family_state(visual)->text.font,

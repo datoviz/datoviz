@@ -612,6 +612,19 @@ DVZ_EXPORT DvzResult dvz_colorbar_clear_ticks(DvzColorbar* colorbar);
 DVZ_EXPORT DvzResult dvz_colorbar_set_title(DvzColorbar* colorbar, const char* title);
 
 
+/**
+ * Set the markup of the colorbar title.
+ *
+ * With `DVZ_TEXT_MARKUP_MATHTEXT`, `$...$` segments of the title are drawn as formulas and the
+ * title lane uses the measured formula box. Tick labels always stay plain text.
+ *
+ * @param colorbar the colorbar
+ * @param markup the title markup
+ * @return DVZ_OK when the markup was accepted, DVZ_ERROR on error
+ */
+DVZ_EXPORT DvzResult dvz_colorbar_set_title_markup(DvzColorbar* colorbar, DvzTextMarkup markup);
+
+
 
 /*************************************************************************************************/
 /*  Legends                                                                                      */
@@ -672,6 +685,31 @@ DVZ_EXPORT DvzResult dvz_legend_set_layout(DvzLegend* legend, const DvzLegendDes
  * @return DVZ_OK when the title was accepted, DVZ_ERROR on error
  */
 DVZ_EXPORT DvzResult dvz_legend_set_title(DvzLegend* legend, const char* title);
+
+
+/**
+ * Set the markup of the legend title.
+ *
+ * @param legend the legend
+ * @param markup the title markup
+ * @return DVZ_OK when the markup was accepted, DVZ_ERROR on error
+ */
+DVZ_EXPORT DvzResult dvz_legend_set_title_markup(DvzLegend* legend, DvzTextMarkup markup);
+
+
+/**
+ * Set the markup of one legend entry label.
+ *
+ * Entries are the categories of the legend's categorical scale. Up to one markup per category
+ * is stored; entries without one stay plain.
+ *
+ * @param legend the legend
+ * @param id the category id
+ * @param markup the entry markup
+ * @return DVZ_OK when the markup was accepted, DVZ_ERROR on error
+ */
+DVZ_EXPORT DvzResult
+dvz_legend_set_entry_markup(DvzLegend* legend, DvzCategoryId id, DvzTextMarkup markup);
 
 
 /**

@@ -855,6 +855,22 @@ DvzResult dvz_axis_set_label(DvzAxis* axis, const char* label)
  * @param policy tick policy, or NULL for defaults
  * @return whether the axis was updated
  */
+DvzResult dvz_axis_set_label_markup(DvzAxis* axis, DvzTextMarkup markup)
+{
+    if (axis == NULL || (uint32_t)markup > DVZ_TEXT_MARKUP_MATHTEXT)
+    {
+        log_error("unknown axis label markup %u", (uint32_t)markup);
+        return DVZ_ERROR;
+    }
+    if (axis->label_markup == (uint32_t)markup)
+        return DVZ_OK;
+    axis->label_markup = (uint32_t)markup;
+    _axis_mark_dirty(axis);
+    return DVZ_OK;
+}
+
+
+
 DvzResult dvz_axis_set_tick_policy(DvzAxis* axis, const DvzAxisTickPolicy* policy)
 {
     if (axis == NULL)

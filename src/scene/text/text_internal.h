@@ -60,8 +60,23 @@ void _scene_text_atlas_destroy(DvzTextAtlas* atlas);
 
 bool _scene_font_ensure_bytes(DvzFont* font);
 
+/* Bytes of one built-in font (DvzFontSourceId) without a scene: the embedded resource, or an
+ * owned copy read from the source tree (`*out_owned`, freed by the caller with dvz_free). */
+const void* _scene_builtin_font_view(uint32_t source_id, DvzSize* out_size, void** out_owned);
+
 bool _scene_font_line_extent_em(DvzFont* font, const char* string, float out_extent[2]);
 
+/* Line ascent and descent (em of the text size, both positive) that a plain-text atlas of this
+ * font and spec reports, as `atlas->ascent / atlas->em_px` and `-atlas->descent / atlas->em_px`,
+ * computed from the font without building the atlas. */
+bool _scene_text_atlas_line_metrics_em(
+    DvzFont* font, const DvzTextAtlasSpec* spec, float out_extent[2]);
+
 void _scene_font_release(DvzFont* font);
+
+// Formula engine scene state (src/scene/text/math/math_scene.c).
+void _math_scene_destroy(DvzScene* scene);
+
+void _math_scene_forget_font(DvzScene* scene, const DvzFont* font);
 
 EXTERN_C_OFF

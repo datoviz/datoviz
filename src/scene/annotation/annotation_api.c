@@ -170,11 +170,9 @@ DvzResult dvz_annotation_set_style(DvzAnnotation* annotation, const DvzTextStyle
 {
     if (annotation == NULL || annotation->scene == NULL)
         return -1;
-    if (style != NULL && !_text_style_validate(style))
+    DvzTextStyle resolved = {DVZ_STRUCT_INIT_FIELDS(DvzTextStyle)};
+    if (style != NULL && !_text_style_read(style, &resolved))
         return -1;
-    DvzTextStyle resolved = style != NULL ?
-                                *style :
-                                (DvzTextStyle){DVZ_STRUCT_INIT_FIELDS(DvzTextStyle)};
     if (resolved.font != NULL && resolved.font->scene != annotation->scene)
         return -1;
     if (annotation->kind == DVZ_ANNOTATION_PANEL_TITLE &&

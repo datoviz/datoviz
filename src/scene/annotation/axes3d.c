@@ -304,13 +304,14 @@ static void _axes3d_show(DvzVisual* visual, bool visible)
 
 
 
-/** Hide or show the text visual; hiding also hides its realized glyph visual, as 2D axes do. */
+/** Hide or show the text visual; hiding also hides its realized glyph and formula visuals, as
+ * 2D axes do. */
 static void _axes3d_show_text(DvzAxes3D* axes, bool visible)
 {
     ANN(axes);
     _axes3d_show(axes->text, visible);
     if (!visible && axes->text != NULL)
-        _axes3d_show(_visual_family_state(axes->text)->text.glyph_visual, false);
+        _text_visual_hide_glyphs(axes->text);
 }
 
 

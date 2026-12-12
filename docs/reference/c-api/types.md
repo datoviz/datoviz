@@ -542,8 +542,11 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzTextAtlasGlyph`](scene.md#type-dvztextatlasglyph) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzTextAtlasInfo`](scene.md#type-dvztextatlasinfo) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzTextAtlasSpec`](scene.md#type-dvztextatlasspec) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzTextExtent`](scene.md#type-dvztextextent) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzTextItem`](scene.md#type-dvztextitem) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzTextLayout`](scene.md#type-dvztextlayout) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzTextMarkup`](scene.md#type-dvztextmarkup) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzTextMarkupCheck`](scene.md#type-dvztextmarkupcheck) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzTextPlacement`](scene.md#type-dvztextplacement) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzTextPlacementFlags`](scene.md#type-dvztextplacementflags) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzTextPlacementMode`](scene.md#type-dvztextplacementmode) | enum | Scene API | `include/datoviz/scene/enums.h` |

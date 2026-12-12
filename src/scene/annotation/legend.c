@@ -26,6 +26,8 @@
 #include "_log.h"
 #include "_scene.h"
 #include "core/generated_visual_policy.h"
+#include "core/panel_layout_internal.h"
+#include "annotation/text_internal.h"
 #include "annotation/text_visual_bridge.h"
 #include "core/scene_notify_internal.h"
 #include "datoviz/scene.h"
@@ -175,6 +177,29 @@ static float _legend_positive_or_default(float value, float fallback)
 }
 
 
+static void _legend_measure_formula_content(DvzLegend* legend);
+
+
+/**
+ * Return the reserve one attached legend needs: its configured reserve, grown to its measured
+ * formula content plus the edge offset and plot gap.
+ *
+ * @param legend the legend
+ * @return reserve in pixels
+ */
+static float _legend_reserve_px(DvzLegend* legend)
+{
+    float reserve_px = _legend_positive_or_default(legend->reserve_px, LEGEND_RESERVE_PX);
+    _legend_measure_formula_content(legend);
+    bool side = legend->anchor == DVZ_SCENE_ANCHOR_PANEL_LEFT ||
+                legend->anchor == DVZ_SCENE_ANCHOR_PANEL_RIGHT;
+    float content = side ? legend->formula_content_width_px : legend->formula_content_height_px;
+    if (content > 0.0f)
+        reserve_px = fmaxf(reserve_px, content + legend->edge_offset_px + legend->plot_gap_px);
+    return reserve_px;
+}
+
+
 /**
  * Refresh aggregate attached legend reserve for one panel.
  *
@@ -194,7 +219,7 @@ void _scene_panel_refresh_legend_reserve(DvzPanel* panel)
         if (legend->placement_mode == DVZ_LEGEND_PLACEMENT_ATTACHED &&
             _legend_anchor_supported(legend->anchor))
         {
-            float reserve_px = _legend_positive_or_default(legend->reserve_px, LEGEND_RESERVE_PX);
+            float reserve_px = _legend_reserve_px(legend);
             switch (legend->anchor)
             {
             case DVZ_SCENE_ANCHOR_PANEL_LEFT:
@@ -252,8 +277,7 @@ static void _legend_hide(DvzLegend* legend)
     if (legend->text_visual != NULL)
     {
         dvz_visual_set_visible(legend->text_visual, false);
-        if (_visual_family_state(legend->text_visual)->text.glyph_visual != NULL)
-            dvz_visual_set_visible(_visual_family_state(legend->text_visual)->text.glyph_visual, false);
+        _text_visual_hide_glyphs(legend->text_visual);
     }
 }
 
@@ -357,6 +381,7 @@ static void _legend_append_text(
     legend->text_colors[i][2] = 255;
     legend->text_colors[i][3] = 255;
     legend->text_angles[i] = 0.0f;
+    legend->text_markup[i] = DVZ_TEXT_MARKUP_PLAIN;
 }
 
 
@@ -395,7 +420,13 @@ static bool _legend_update_text(DvzLegend* legend)
         {.attr_name = "color", .data = legend->text_colors, .item_count = legend->text_count},
         {.attr_name = "angle", .data = legend->text_angles, .item_count = legend->text_count},
     };
+    bool any_markup = false;
+    for (uint32_t i = 0; i < legend->text_count; i++)
+        any_markup = any_markup || legend->text_markup[i] != DVZ_TEXT_MARKUP_PLAIN;
     bool ok =
+        _scene_text_visual_set_markup(
+            legend->text_visual, DVZ_TEXT_MARKUP_PLAIN, any_markup ? legend->text_markup : NULL,
+            any_markup ? legend->text_count : 0) == 0 &&
         dvz_visual_set_strings(legend->text_visual, "text", strings, legend->text_count) == 0 &&
         dvz_visual_set_data_many(legend->text_visual, updates, 5) == 0;
     if (ok)
@@ -434,6 +465,9 @@ static void _legend_detached_rect(
         (legend->title[0] != '\0' ? 20.0f : 0.0f);
     float width = _legend_positive_or_default(placement.width_px, legend->reserve_px);
     float height = _legend_positive_or_default(placement.height_px, default_height);
+    // Formula entries widen and heighten the rectangle to their measured size.
+    width = fmaxf(width, legend->formula_content_width_px);
+    height = fmaxf(height, legend->formula_content_height_px);
     placement.width_px = width;
     placement.height_px = height;
 
@@ -575,6 +609,117 @@ static bool _legend_category_highlighted(const DvzLegend* legend, DvzCategoryId 
  * @param legend the legend
  * @param report optional diagnostic report
  */
+/**
+ * Measure a formula legend string (label or title) at one text size.
+ *
+ * Plain rows keep the fixed marker step and the configured reserve; formula rows, titles and
+ * reserves grow to the measured formula box.
+ *
+ * @param legend the legend
+ * @param string the label or title
+ * @param markup the item markup
+ * @param size_px the text size
+ * @param out_width formula width in pixels (0 for plain text or a refused formula)
+ * @param out_height formula box height in pixels (0 for plain text or a refused formula)
+ * @return whether the string is a measured formula
+ */
+static bool _legend_formula_size(
+    DvzLegend* legend, const char* string, uint32_t markup, float size_px, float* out_width,
+    float* out_height)
+{
+    ANN(legend);
+    *out_width = 0.0f;
+    *out_height = 0.0f;
+    if (legend->scene == NULL || !_text_markup_is_formula(string, markup))
+        return false;
+    // Legend text uses the scene's default font.
+    DvzTextFormulaExtent extent = {0};
+    const DvzFigure* figure = legend->panel != NULL ? legend->panel->figure : NULL;
+    if (!_text_formula_extent(
+            legend->scene, NULL, legend->text_renderer, string, size_px * _scene_screen_scale(figure),
+            &extent, NULL))
+        return false;
+    float w = extent.width * size_px;
+    float h = (extent.box_ascent + extent.box_descent) * size_px;
+    if (!isfinite(w) || !isfinite(h) || w <= 0.0f || h <= 0.0f)
+        return false;
+    *out_width = w;
+    *out_height = h;
+    return true;
+}
+
+
+
+static float _legend_formula_height(
+    DvzLegend* legend, const char* string, uint32_t markup, float size_px)
+{
+    float w = 0.0f, h = 0.0f;
+    _legend_formula_size(legend, string, markup, size_px, &w, &h);
+    return h;
+}
+
+
+
+static uint8_t _legend_entry_markup(const DvzLegend* legend, DvzCategoryId id)
+{
+    uint8_t markup = DVZ_TEXT_MARKUP_PLAIN;
+    for (uint32_t k = 0; k < legend->entry_markup_count; k++)
+        if (legend->entry_markup_ids[k] == id)
+            markup = legend->entry_markup[k];
+    return markup;
+}
+
+
+
+/**
+ * Measure the legend content when its title or an entry is a formula: the widest formula row
+ * (marker, gap and label, or the title) and the height of all rows, as laid out by
+ * _legend_update_visuals(). Both are 0 when every string is plain.
+ *
+ * @param legend the legend
+ */
+static void _legend_measure_formula_content(DvzLegend* legend)
+{
+    ANN(legend);
+    legend->formula_content_width_px = 0.0f;
+    legend->formula_content_height_px = 0.0f;
+    if (legend->scale == NULL)
+        return;
+    bool any = false;
+    float width = 0.0f, height = 0.0f, w = 0.0f, h = 0.0f;
+    if (legend->title[0] != '\0')
+    {
+        if (_legend_formula_size(
+                legend, legend->title, legend->title_markup, LEGEND_TITLE_TEXT_SIZE_PX, &w, &h))
+        {
+            any = true;
+            width = w;
+        }
+        height += fmaxf(24.0f, h + 6.0f);
+    }
+    for (uint32_t i = 0; i < legend->scale->category_count; i++)
+    {
+        const DvzScaleCategoryState* category = &legend->scale->categories[i];
+        char fallback[32] = {0};
+        const char* label = category->has_label ? category->label : fallback;
+        if (!category->has_label)
+            dvz_snprintf(fallback, sizeof(fallback), "%" PRId64, category->category_id);
+        uint8_t markup = _legend_entry_markup(legend, category->category_id);
+        if (_legend_formula_size(legend, label, markup, LEGEND_TEXT_SIZE_PX, &w, &h))
+        {
+            any = true;
+            width = fmaxf(width, legend->mark_size_px + legend->mark_label_gap_px + w);
+        }
+        height += fmaxf(legend->mark_size_px, h) + legend->entry_gap_px;
+    }
+    if (!any)
+        return;
+    legend->formula_content_width_px = width;
+    legend->formula_content_height_px = height;
+}
+
+
+
 static void _legend_update_visuals(DvzLegend* legend, DvzDiagnosticReport* report)
 {
     ANN(legend);
@@ -611,6 +756,11 @@ static void _legend_update_visuals(DvzLegend* legend, DvzDiagnosticReport* repor
     }
     legend->realized_panel_width = width;
     legend->realized_panel_height = height;
+    // Category labels may have changed on the scale: keep the reserve fitted to formula content.
+    if (legend->placement_mode == DVZ_LEGEND_PLACEMENT_ATTACHED)
+        _scene_panel_refresh_legend_reserve(legend->panel);
+    else
+        _legend_measure_formula_content(legend);
     if (!_legend_ensure_visuals(legend))
     {
         _legend_hide(legend);
@@ -650,15 +800,34 @@ static void _legend_update_visuals(DvzLegend* legend, DvzDiagnosticReport* repor
     {
         _legend_append_text(
             legend, legend->title, rect[0], rect[1], 0.0f, 0.0f, LEGEND_TITLE_TEXT_SIZE_PX);
+        if (legend->text_count > 0)
+            legend->text_markup[legend->text_count - 1] = (uint8_t)legend->title_markup;
     }
 
-    float y = rect[1] + (legend->title[0] != '\0' ? 24.0f : 0.0f) + 0.5f * legend->mark_size_px;
+    float title_step = 0.0f;
+    if (legend->title[0] != '\0')
+    {
+        float h = _legend_formula_height(
+            legend, legend->title, legend->title_markup, LEGEND_TITLE_TEXT_SIZE_PX);
+        title_step = fmaxf(24.0f, h + 6.0f);
+    }
+    float y_top = rect[1] + title_step;
     uint32_t mark_count = 0;
     for (uint32_t i = 0; i < count; i++)
     {
         const DvzScaleCategoryState* category = &legend->scale->categories[workspace->sorted[i]];
+        char fallback[32] = {0};
+        const char* label = category->has_label ? category->label : fallback;
+        if (!category->has_label)
+            dvz_snprintf(fallback, sizeof(fallback), "%" PRId64, category->category_id);
+        uint8_t entry_markup = _legend_entry_markup(legend, category->category_id);
+        // A formula row is as tall as its measured box; plain rows keep the marker step.
+        float row = fmaxf(
+            legend->mark_size_px,
+            _legend_formula_height(legend, label, entry_markup, LEGEND_TEXT_SIZE_PX));
+        float y = y_top + 0.5f * row;
         float mark_x = rect[0] + 0.5f * legend->mark_size_px;
-        if (y + 0.5f * legend->mark_size_px > rect[3])
+        if (y + 0.5f * row > rect[3])
             break;
         _legend_pixel_to_visual(
             width, height, mark_x, y, 0.0f, workspace->mark_positions[mark_count]);
@@ -670,14 +839,13 @@ static void _legend_update_visuals(DvzLegend* legend, DvzDiagnosticReport* repor
         workspace->mark_angles[mark_count] = 0.0f;
         workspace->mark_shapes[mark_count] = DVZ_MARKER_SHAPE_SQUARE;
 
-        char fallback[32] = {0};
-        const char* label = category->has_label ? category->label : fallback;
-        if (!category->has_label)
-            dvz_snprintf(fallback, sizeof(fallback), "%" PRId64, category->category_id);
+        uint32_t text_count = legend->text_count;
         _legend_append_text(
             legend, label, rect[0] + legend->mark_size_px + legend->mark_label_gap_px, y, 0.0f,
             0.5f, LEGEND_TEXT_SIZE_PX);
-        y += legend->mark_size_px + legend->entry_gap_px;
+        if (legend->text_count > text_count)
+            legend->text_markup[legend->text_count - 1] = entry_markup;
+        y_top += row + legend->entry_gap_px;
         mark_count++;
     }
 
@@ -905,6 +1073,60 @@ DvzResult dvz_legend_set_layout(DvzLegend* legend, const DvzLegendDesc* desc)
  * @param legend the legend
  * @param title the title, or NULL to clear
  */
+DvzResult dvz_legend_set_title_markup(DvzLegend* legend, DvzTextMarkup markup)
+{
+    ANN(legend);
+    if ((uint32_t)markup > DVZ_TEXT_MARKUP_MATHTEXT)
+    {
+        log_error("unknown legend text markup %u", (uint32_t)markup);
+        return DVZ_ERROR;
+    }
+    if (legend->title_markup == (uint32_t)markup)
+        return DVZ_OK;
+    legend->title_markup = (uint32_t)markup;
+    _legend_apply_auto_reserve(legend);
+    _scene_mark_legend_dirty(legend);
+    return DVZ_OK;
+}
+
+
+
+DvzResult dvz_legend_set_entry_markup(DvzLegend* legend, DvzCategoryId id, DvzTextMarkup markup)
+{
+    ANN(legend);
+    if ((uint32_t)markup > DVZ_TEXT_MARKUP_MATHTEXT)
+    {
+        log_error("unknown legend text markup %u", (uint32_t)markup);
+        return DVZ_ERROR;
+    }
+    for (uint32_t i = 0; i < legend->entry_markup_count; i++)
+    {
+        if (legend->entry_markup_ids[i] != id)
+            continue;
+        if (legend->entry_markup[i] == (uint8_t)markup)
+            return DVZ_OK;
+        legend->entry_markup[i] = (uint8_t)markup;
+        _legend_apply_auto_reserve(legend);
+    _scene_mark_legend_dirty(legend);
+        return DVZ_OK;
+    }
+    if (markup == DVZ_TEXT_MARKUP_PLAIN)
+        return DVZ_OK;
+    if (legend->entry_markup_count >= DVZ_SCENE_MAX_SCALE_CATEGORIES)
+    {
+        log_error("too many legend entry markups");
+        return DVZ_ERROR;
+    }
+    legend->entry_markup_ids[legend->entry_markup_count] = id;
+    legend->entry_markup[legend->entry_markup_count] = (uint8_t)markup;
+    legend->entry_markup_count++;
+    _legend_apply_auto_reserve(legend);
+    _scene_mark_legend_dirty(legend);
+    return DVZ_OK;
+}
+
+
+
 DvzResult dvz_legend_set_title(DvzLegend* legend, const char* title)
 {
     ANN(legend);
@@ -912,6 +1134,7 @@ DvzResult dvz_legend_set_title(DvzLegend* legend, const char* title)
     if (strcmp(legend->title, src) == 0)
         return DVZ_OK;
     dvz_strlcpy(legend->title, src, sizeof(legend->title));
+    _legend_apply_auto_reserve(legend);
     _scene_mark_legend_dirty(legend);
     return DVZ_OK;
 }

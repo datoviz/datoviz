@@ -1,0 +1,68 @@
+$\sin^2\theta + \cos^2\theta = 1$
+$\log_{10} x$
+$\ln(x)$
+$\exp(-x^2/2\sigma^2)$
+$\lim_{x \to 0} \frac{\sin x}{x}$
+$\max_i x_i$
+$\liminf_{n} a_n$
+$\arg\max_{\theta} L$
+$\mathcal{R}\prod_{i=\alpha_{i+1}}^\infty a_i\sin(2 \pi f x_i)$
+$\operatorname{erf}(x)$
+$\text{rate}\ (\mathrm{s}^{-1})$
+$\Delta_i^j \hspace{0.4} \Delta_{i+1}^j$
+$\oint_C \vec{F}\cdot d\vec{r}$
+$\bigcup_i A_i$
+$\acute a$
+$\mathring{A}$
+$\mathbb{R}^n$
+$\mathfrak{g}$
+${\rm sin}(x)$
+$\boldsymbol{\mu}$
+$\phantom{x}$
+$\left( a \middle| b \right)$
+Phase $\phi$ (rad)
+$\left. \frac{df}{dx} \right|_{x=0}$
+$\binom{n}{k}$
+$\binom{N}{k} p^k (1-p)^{N-k}$
+$\left( \binom{n}{k} \right)$
+$\genfrac{}{}{0}{}{3}{4}$
+$\overset{!}{=}$
+$W^{3\beta}_{\delta_1 \rho_1 \sigma_2} = U^{3\beta}_{\delta_1 \rho_1} + \frac{1}{8 \pi 2} \int^{\alpha_2}_{\alpha_2} d \alpha^\prime_2 \left[\frac{ U^{2\beta}_{\delta_1 \rho_1} - \alpha^\prime_2U^{1\beta}_{\rho_1 \sigma_2} }{U^{0\beta}_{\rho_1 \sigma_2}}\right]$
+$\alpha_i > \beta_i,\ \alpha_{i+1}^j = {\rm sin}(2\pi f_j t_i) e^{-5 t_i/\tau},\ \ldots$
+$\frac{3}{4},\ \binom{3}{4},\ \genfrac{}{}{0}{}{3}{4},\ \left(\frac{5 - \frac{1}{x}}{4}\right),\ \ldots$
+$\sqrt{2},\ \sqrt[3]{x},\ \ldots$
+$\mathrm{Roman}\ , \ \mathit{Italic}\ , \ \mathtt{Typewriter} \ \mathrm{or}\ \mathcal{CALLIGRAPHY}$
+$\alpha,\ \beta,\ \chi,\ \delta,\ \lambda,\ \mu,\ \Delta,\ \Gamma,\ \Omega,\ \Phi,\ \Pi,\ \Upsilon,\ \nabla,\ \aleph,\ \beth,\ \daleth,\ \gimel,\ \ldots$
+$\coprod,\ \int,\ \oint,\ \prod,\ \sum,\ \log,\ \sin,\ \approx,\ \oplus,\ \star,\ \varpropto,\ \infty,\ \partial,\ \Re,\ \leftrightsquigarrow, \ \ldots$
+$\sqrt{x^2}$
+$\Delta_i^j$
+$\Delta_{i+1}^j$
+$\Delta_i^j \hspace{0.4} \mathrm{versus} \hspace{0.4} \Delta_{i+1}^j$
+$\mu\mathrm{m}$
+$\pm 1\sigma$
+$T = 300\,\mathrm{K}$
+$\Delta F / F_0$
+$\underline{x}$
+$\underset{k}{\max}$
+$\llap{x}\rlap{y}z$
+$\mathbfit{v} \mathscr{L} \mathregular{abc} \mathnormal{a\Gamma}$
+$\it ab \bf cd \sf ef \tt gh$
+$\left( \frac{\frac{\frac{a}{b}}{\frac{c}{d}}}{\frac{\frac{e}{f}}{\frac{g}{h}}} \right)$
+$\dfrac{\dfrac{\dfrac{1}{2}}{\dfrac{3}{4}}}{\dfrac{\dfrac{5}{6}}{\dfrac{7}{8}}}$
+$\left\{ \frac{\frac{\frac{a}{b}}{\frac{c}{d}}}{\frac{\frac{e}{f}}{\frac{g}{h}}} \right\}$
+$\sqrt{\frac{\frac{\frac{a}{b}}{\frac{c}{d}}}{\frac{\frac{e}{f}}{\frac{g}{h}}}}$
+$100\%\ \$5\ \{a\}\ \_\ \|$
+$\$x$ costs \$5
+$a \cdot b \times c \div d \pm e \mp f$
+$x \leq y \geq z \neq w \approx v \equiv u$
+$x \to y \Rightarrow z \leftrightarrow w$
+$\cdots \ldots \vdots$
+$\hbar \ell \aleph \infty \nabla \partial$
+$\{1, 2, 3\}$
+$3.14$
+$\dot{\vec{x}}$
+$\iint_D f \iiint_V g$
+$\bigoplus_{i} \bigotimes_{j} V$
+$\limsup_{n\to\infty} \sup_k \min_j \inf_m$
+$\deg \det \dim \gcd \hom \ker \lg \Pr \sec \csc \cot \coth \cosh \sinh \tanh \arcsin \arccos \arctan \tan$
+$\genfrac{}{}{100}{}{1}{2}$

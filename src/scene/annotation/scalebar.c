@@ -1098,11 +1098,9 @@ DvzResult dvz_scale_bar_set_label_style(DvzScaleBar* scalebar, const DvzTextStyl
     DvzAnnotation* annotation = (DvzAnnotation*)scalebar;
     if (annotation == NULL || annotation->kind != DVZ_ANNOTATION_SCALEBAR)
         return -1;
-    if (style != NULL && !_text_style_validate(style))
+    DvzTextStyle resolved = {DVZ_STRUCT_INIT_FIELDS(DvzTextStyle)};
+    if (style != NULL && !_text_style_read(style, &resolved))
         return -1;
-    DvzTextStyle resolved = style != NULL ?
-                                *style :
-                                (DvzTextStyle){DVZ_STRUCT_INIT_FIELDS(DvzTextStyle)};
     if (resolved.size_px <= 0.0f)
         resolved.size_px = DVZ_SCALEBAR_LABEL_SIZE_PX;
     if (resolved.renderer == DVZ_TEXT_RENDERER_AUTO)

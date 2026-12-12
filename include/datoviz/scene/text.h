@@ -397,4 +397,90 @@ DVZ_EXPORT DvzResult dvz_text_set_placement(DvzText* text, const DvzTextPlacemen
 DVZ_EXPORT DvzResult dvz_text_set_renderer(DvzText* text, DvzTextRenderer renderer);
 
 
+/**
+ * Check whether a string is supported by a text markup, without a scene or a GPU.
+ *
+ * With `DVZ_TEXT_MARKUP_MATHTEXT`, every `$...$` segment is parsed with the formula engine's
+ * Matplotlib mathtext subset and its syntax and construct bounds. The check only parses: it needs
+ * no scene, no font and no file. A refused string fills `out->code` with a stable machine code,
+ * `out->construct` with the refused construct and `out->byte_offset` with its position. Examples:
+ * `text.mathtext.unsupported` with `matrix`, `newcommand` or `unknown_command`;
+ * `text.mathtext.limit.length` for strings over 1024 bytes; `text.mathtext.limit.depth` and
+ * `text.mathtext.limit.nodes` for nesting and size bounds. Plain strings and strings without an
+ * unescaped `$` are always supported.
+ *
+ * A supported string can still be refused when it is laid out with fonts: a symbol no role font
+ * has (`text.mathtext.missing_glyph`, e.g. `\circledS`), too many glyphs, rules or assembly parts
+ * (`text.mathtext.limit.*`) or a `\genfrac` rule over 64 em at the drawn size
+ * (`text.mathtext.limit.space`). dvz_text_measure_check() reports these with the actual style and
+ * fonts, in the same record, and drawing refuses the whole item with the same code. A full glyph
+ * atlas (`text.atlas.glyph_slot_full`) depends on what else the scene draws and is reported only
+ * when drawing. Check and measure both before accepting a string as renderable.
+ *
+ * @param string the UTF-8 string
+ * @param markup the text markup
+ * @param out the check result; `out->struct_size` must be `sizeof(DvzTextMarkupCheck)`
+ * @return DVZ_OK when supported, DVZ_ERROR when refused or on invalid arguments
+ */
+DVZ_EXPORT DvzResult
+dvz_text_markup_check(const char* string, DvzTextMarkup markup, DvzTextMarkupCheck* out);
+
+
+/**
+ * Measure a one-line string as text with this style would draw it, without a GPU.
+ *
+ * Formulas (`style->markup` is `DVZ_TEXT_MARKUP_MATHTEXT` and the string has an unescaped `$`)
+ * report the formula box: its width, its height above the baseline and its depth below. Plain
+ * strings report their advance width and ink extent. The result is in logical pixels at
+ * `style->size_px` (the scene default size when 0), with one output pixel per logical pixel (an
+ * explicit `\genfrac` rule thickness is in output pixels, as in Matplotlib).
+ *
+ * When `out->struct_size` is `sizeof(DvzTextExtent)`, `out->box_ascent_px` and
+ * `out->box_descent_px` also report the line box the text reserves when drawn. For plain text
+ * this is the font's line ascent and descent for the style's renderer. For formulas it is the
+ * larger of that plain line and the formula's own ascent (descent): a short formula reserves
+ * the same line as plain text with this style, and a tall one its own extent. Titles, legends and
+ * guide bands reserve this box. Callers built against the 20-byte layout
+ * (`DVZ_TEXT_EXTENT_SIZE_V0`) get the first three fields only.
+ *
+ * A formula refused with the actual style and fonts returns DVZ_ERROR. dvz_text_measure_check()
+ * also reports the refusal's code, construct and byte offset.
+ *
+ * @param scene the scene owning the style font
+ * @param style the text style, or NULL for defaults
+ * @param string the UTF-8 string
+ * @param out the extent; `out->struct_size` must be `sizeof(DvzTextExtent)` or
+ *     `DVZ_TEXT_EXTENT_SIZE_V0`
+ * @return DVZ_OK on success, DVZ_ERROR when the string is refused or cannot be measured
+ */
+DVZ_EXPORT DvzResult dvz_text_measure(
+    DvzScene* scene, const DvzTextStyle* style, const char* string, DvzTextExtent* out);
+
+
+/**
+ * Measure a one-line string like dvz_text_measure() and report why it cannot be drawn.
+ *
+ * `out` receives the same extent as dvz_text_measure(). `check`, when not NULL, is filled like
+ * dvz_text_markup_check() fills it, but with the actual style and fonts: `check->status` is DVZ_OK
+ * when the string can be laid out, else DVZ_ERROR with `check->code`, `check->construct`,
+ * `check->byte_offset` and `check->message` set. Syntax refusals carry the codes the check
+ * reports. Font and layout refusals carry the code drawing refuses the whole item with, for
+ * example `text.mathtext.missing_glyph` with construct `circledS` and the byte offset of
+ * `\circledS`, or `text.mathtext.limit.space` with construct `genfrac`. Invalid arguments report
+ * `text.markup.invalid_argument`; a plain string whose font or atlas cannot be prepared reports
+ * `text.measure.unavailable`. Atlas capacity is reported only when drawing.
+ *
+ * @param scene the scene owning the style font
+ * @param style the text style, or NULL for defaults
+ * @param string the UTF-8 string
+ * @param out the extent; `out->struct_size` must be `sizeof(DvzTextExtent)` or
+ *     `DVZ_TEXT_EXTENT_SIZE_V0`
+ * @param check the diagnostic, or NULL; `check->struct_size` must be `sizeof(DvzTextMarkupCheck)`
+ * @return DVZ_OK on success, DVZ_ERROR when the string is refused or cannot be measured
+ */
+DVZ_EXPORT DvzResult dvz_text_measure_check(
+    DvzScene* scene, const DvzTextStyle* style, const char* string, DvzTextExtent* out,
+    DvzTextMarkupCheck* check);
+
+
 EXTERN_C_OFF
