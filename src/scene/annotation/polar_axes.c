@@ -1672,6 +1672,19 @@ static void _polar_prepare(DvzPolarAxes* axes)
 
 
 
+/**
+ * Refresh one panel's polar layout and reserves before aligned-grid band measurement.
+ *
+ * @param panel the panel; no-op without polar axes or an owning figure
+ */
+void _scene_panel_polar_prepare(DvzPanel* panel)
+{
+    if (panel != NULL && panel->polar_axes != NULL && panel->figure != NULL)
+        _polar_prepare(panel->polar_axes);
+}
+
+
+
 void _scene_prepare_polar_visuals(DvzFigure* figure)
 {
     if (figure == NULL)

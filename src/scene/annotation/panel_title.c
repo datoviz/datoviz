@@ -19,6 +19,7 @@
 #include "datoviz/ffi.h"
 #include "datoviz/scene.h"
 #include "axis_internal.h"
+#include "polar_axes_internal.h"
 #include "text_internal.h"
 
 
@@ -207,9 +208,11 @@ bool _scene_panel_title_style_valid(const DvzAnnotation* title, const DvzTextSty
  * Return the title's anchor offsets from its panel anchor, in figure logical pixels.
  *
  * Centred titles are centred on the plot; left and right titles follow the plot's left or right
- * edge. The title's bottom sits the user-scaled gap above the plot top, or above an attached top
- * colorbar or legend, which draw between the title and the plot. This holds whatever lies in the
- * rest of the top band: an aligned row band, a fixed plot aspect or axis end-label overhang.
+ * edge. The title's bottom sits the user-scaled gap above the plot top, or above what draws
+ * between the title and the plot: a top axis guide, an attached top colorbar or legend, or the
+ * top band of the polar axes (angle labels and spine above the plot box). This holds whatever
+ * lies in the rest of the top band: an aligned row band, a fixed plot aspect or axis end-label
+ * overhang.
  *
  * When the panel is too small for its scaled reserve, the reserve collapses and the plot fills the
  * panel. The title then keeps its own slot from the top of the inner rect, and its bottom never
@@ -240,6 +243,11 @@ void _scene_panel_title_anchor_offset(const DvzAnnotation* title, double* out_x,
     float between = panel->colorbar_reserve.top_px + panel->legend_reserve.top_px;
     // A top axis guide (tick_top, twin or secondary X) sits between the plot and the title.
     between += _axis_side_band_px(_scene_panel_axis_on_side(panel, DVZ_AXIS_SIDE_TOP));
+    // Polar axes reserve the measured top overflow of their navigation-free labels and spine
+    // above the plot box, so a title above that band clears the top angle label.
+    DvzPanelReserve polar = {0};
+    if (_scene_panel_polar_reserve_add(panel, &polar))
+        between += polar.top_px;
     float bottom = (qy - py) - (between + title->title_gap_px) * scale;
     // A valid reserve puts the plot at least the title band below the inner top, so these bounds
     // only act once the scaled reserve no longer fits.

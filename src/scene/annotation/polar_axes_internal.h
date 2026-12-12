@@ -164,6 +164,18 @@ bool _scene_panel_polar_reserve_add(const DvzPanel* panel, DvzPanelReserve* rese
 
 
 /**
+ * Lay out a panel's polar axes and refresh their reserve on its current plot box.
+ *
+ * An aligned grid calls this in each of its measure passes, as it lays out the Cartesian axes,
+ * so the grid bands include the polar label bands in the frame that draws them. The frame's
+ * polar prepare then finds the same key and keeps the layout.
+ *
+ * @param panel the panel; no-op without polar axes
+ */
+void _scene_panel_polar_prepare(DvzPanel* panel);
+
+
+/**
  * Format an angle tick label in degrees (Matplotlib `ThetaFormatter`).
  *
  * @param theta the angle, radians

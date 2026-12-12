@@ -2474,6 +2474,212 @@ static int test_polar_guides_outer_clearance(TstContext* suite, const TstCase* i
 
 
 
+/* Return the snapshot box of a panel's title guide, figure pixels. */
+static bool _pa_title_box(DvzPanel* panel, DvzRect* out)
+{
+    DvzPanelFrameSnapshot* snapshot = dvz_panel_resolve_frame(panel);
+    if (snapshot == NULL)
+        return false;
+    bool found = false;
+    uint32_t count = dvz_panel_frame_guide_count(snapshot);
+    for (uint32_t i = 0; i < count; i++)
+    {
+        DvzGuideLayout guide = {0};
+        if (dvz_panel_frame_guide_layout(snapshot, i, &guide) &&
+            guide.role == DVZ_GUIDE_ROLE_PANEL_TITLE)
+        {
+            *out = guide.box_px;
+            found = true;
+        }
+    }
+    dvz_panel_frame_unref(snapshot);
+    return found;
+}
+
+
+
+/*
+ * A panel title sits its gap above the polar guide ink, not above the plot box: on a full circle
+ * with 90 degrees at the top and on a 30..120 degree sector, the title box ends at least the
+ * title gap above every measured angle and radius label box and above the spine stroke, and does
+ * not intersect any label box, at user scales 1 and 2. The title stays inside its panel and
+ * centred on the plot.
+ */
+static int test_polar_guides_title_clearance(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const float scales[] = {1.0f, 2.0f};
+    const char* names[] = {"full", "sector"};
+    for (uint32_t si = 0; si < 2; si++)
+    {
+        for (uint32_t k = 0; k < 2; k++)
+        {
+            PA_USER_SCALE = scales[si];
+            DvzScene* scene = dvz_scene();
+            // Wide enough that the scaled title is not clipped by the panel.
+            DvzFigure* figure = dvz_figure(scene, 800, 900, 0);
+            DvzPanel* panel = dvz_panel_full(figure);
+            const int view =
+                k == 1 ? _pa_view(panel, 30.0 * PA_PI / 180.0, 120.0 * PA_PI / 180.0, 0.0, 10.0)
+                       : _pa_view(panel, 0.0, 2 * PA_PI, 0.0, 2.0);
+            AT(view == 0);
+            DvzCoordTransformDesc polar = _pa_polar(0.0, 1.0, 0.0);
+            AT(dvz_panel_set_coord_transform(panel, &polar) == DVZ_OK);
+            DvzPolarAxes* axes = dvz_panel_polar_axes(panel);
+            ANN(axes);
+            DvzPanelTitleDesc desc = dvz_panel_title_desc();
+            desc.text = "A line plot on a polar axis";
+            DvzPanelTitle* title = dvz_panel_title(panel, &desc);
+            ANN(title);
+            AT(_pa_settle(figure, axes) == 0);
+            AT(_pa_emit(figure) == 0);
+
+            const double us = (double)_scene_scale_or_one(figure->user_scale);
+            DvzRect box = {0};
+            AT(_pa_title_box(panel, &box));
+            DvzPolarFrame f = {0};
+            AT(_panel_polar_frame(panel, &f));
+            float px = 0, py = 0, pw = 0, ph = 0;
+            _scene_panel_pixel_rect(panel, &px, &py, &pw, &ph);
+
+            // Top of the guide ink: the spine stroke and every drawn label box.
+            const DvzAxisStyle* st = &axes->style[0];
+            double ink_top =
+                st->show_spine ? f.plot.y - 0.5 * (double)st->spine_width * us : (double)f.plot.y;
+            uint32_t labels = 0;
+            bool top_angle = false;
+            const double bottom = (double)box.y + (double)box.height;
+            for (uint32_t d = 0; d < 2; d++)
+                for (uint32_t i = 0; i < axes->ticks[d].count; i++)
+                {
+                    const double* c = axes->label_center[d][i];
+                    const double* s = axes->label_size[d][i];
+                    if (!(s[0] > 0.0 && s[1] > 0.0))
+                        continue;
+                    labels++;
+                    const double y0 = c[1] - 0.5 * s[1];
+                    ink_top = fmin(ink_top, y0);
+                    // An angle label above the plot box (the 90 degree tick).
+                    top_angle = top_angle || (d == 0 && y0 < (double)f.plot.y);
+                    // No label box intersects the title box.
+                    const bool apart = c[0] + 0.5 * s[0] <= box.x ||
+                                       c[0] - 0.5 * s[0] >= box.x + box.width ||
+                                       c[1] + 0.5 * s[1] <= box.y || y0 >= bottom;
+                    AT(apart);
+                }
+            log_info(
+                "polar title clearance %s x%.0f: title box %.2f %.2f %.2f %.2f, ink top %.2f, "
+                "plot y %.2f, reserve top %.2f",
+                names[k], us, box.x, box.y, box.width, box.height, ink_top, f.plot.y,
+                axes->reserve.top_px);
+            AT(labels > 0);
+            AT(top_angle);
+            // The title ends at least its gap above the guide ink.
+            AT(bottom <= ink_top - (double)title->title_gap_px * us + 0.01);
+            // It stays inside the panel and centred on the plot.
+            AT(box.y >= py - 0.01f);
+            DvzRect plot = {0};
+            AT(dvz_panel_plot_rect_px(panel, &plot));
+            AC(box.x + 0.5f * box.width, plot.x + 0.5f * plot.width, 0.01f);
+            dvz_scene_destroy(scene);
+        }
+    }
+    PA_USER_SCALE = 1.0f;
+    return 0;
+}
+
+
+
+/*
+ * An aligned 2x1 grid (Matplotlib's polar_demo layout: a titled full circle above a titled
+ * 0..225 degree sector with a hole) measures the polar label bands in the frame that draws
+ * them: after one frame, at user scales 1 and 2, every label box lies inside its panel and each
+ * title ends at least its gap above its guide ink.
+ */
+static int test_polar_guides_aligned_title_clearance(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const float scales[] = {1.0f, 2.0f};
+    const double tol = 0.01;
+    for (uint32_t si = 0; si < 2; si++)
+    {
+        PA_USER_SCALE = scales[si];
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 1000, 1600, 0);
+        DvzGrid* grid = dvz_figure_grid(figure, 2, 1);
+        AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+        DvzPanel* panels[2] = {dvz_grid_panel(grid, 0, 0), dvz_grid_panel(grid, 1, 0)};
+        DvzPanelTitle* titles[2] = {0};
+        const char* texts[2] = {"A line plot on a polar axis", "Same plot, reduced limits"};
+        for (uint32_t k = 0; k < 2; k++)
+        {
+            ANN(panels[k]);
+            const int view = k == 0 ? _pa_view(panels[k], 0.0, 2 * PA_PI, 0.0, 2.0)
+                                    : _pa_view(panels[k], 0.0, 225.0 * PA_PI / 180.0, 1.0, 2.0);
+            AT(view == 0);
+            DvzCoordTransformDesc polar = _pa_polar(0.0, 1.0, 0.0);
+            AT(dvz_panel_set_coord_transform(panels[k], &polar) == DVZ_OK);
+            ANN(dvz_panel_polar_axes(panels[k]));
+            DvzPanelTitleDesc desc = dvz_panel_title_desc();
+            desc.text = texts[k];
+            titles[k] = dvz_panel_title(panels[k], &desc);
+            ANN(titles[k]);
+        }
+        // One frame: the capture a static export takes.
+        AT(_pa_emit(figure) == 0);
+
+        const double us = (double)_scene_scale_or_one(figure->user_scale);
+        for (uint32_t k = 0; k < 2; k++)
+        {
+            DvzPolarAxes* axes = panels[k]->polar_axes;
+            DvzRect inner = {0}, box = {0};
+            AT(dvz_panel_inner_rect_px(panels[k], &inner));
+            AT(_pa_title_box(panels[k], &box));
+            DvzPolarFrame f = {0};
+            AT(_panel_polar_frame(panels[k], &f));
+            float px = 0, py = 0, pw = 0, ph = 0;
+            _scene_panel_pixel_rect(panels[k], &px, &py, &pw, &ph);
+            const DvzAxisStyle* st = &axes->style[0];
+            double ink_top =
+                st->show_spine ? f.plot.y - 0.5 * (double)st->spine_width * us : (double)f.plot.y;
+            double ink_bottom = 0.0;
+            uint32_t labels = 0;
+            for (uint32_t d = 0; d < 2; d++)
+                for (uint32_t i = 0; i < axes->ticks[d].count; i++)
+                {
+                    const double* c = axes->label_center[d][i];
+                    const double* s = axes->label_size[d][i];
+                    if (!(s[0] > 0.0 && s[1] > 0.0))
+                        continue;
+                    labels++;
+                    ink_top = fmin(ink_top, c[1] - 0.5 * s[1]);
+                    ink_bottom = fmax(ink_bottom, c[1] + 0.5 * s[1]);
+                    // Every label box is inside its panel (glyphs are clipped to it).
+                    AT(c[0] - 0.5 * s[0] >= px - tol);
+                    AT(c[0] + 0.5 * s[0] <= px + pw + tol);
+                    AT(c[1] - 0.5 * s[1] >= py - tol);
+                    AT(c[1] + 0.5 * s[1] <= py + ph + tol);
+                }
+            const double bottom = (double)box.y + (double)box.height;
+            log_info(
+                "aligned polar title %u x%.0f: panel y %.2f h %.2f, title %.2f..%.2f, ink "
+                "%.2f..%.2f, plot y %.2f h %.2f, flags 0x%x, converged %d",
+                k, us, py, ph, box.y, bottom, ink_top, ink_bottom, f.plot.y, f.plot.height,
+                dvz_panel_layout_flags(panels[k]), axes->overlay_valid);
+            AT(labels > 0);
+            AT(bottom <= ink_top - (double)titles[k]->title_gap_px * us + tol);
+            AT(box.y >= py - tol);
+        }
+        dvz_scene_destroy(scene);
+    }
+    PA_USER_SCALE = 1.0f;
+    return 0;
+}
+
+
+
 /*************************************************************************************************/
 /*  GPU: polar clip per family, queries, DPR, no stale clip                                      */
 /*************************************************************************************************/
@@ -4345,6 +4551,8 @@ int test_scene_polar_axes(TstSuite* suite)
     TST_CASE(test_polar_guides_log);
     TST_CASE(test_polar_guides_lifecycle);
     TST_CASE(test_polar_guides_outer_clearance);
+    TST_CASE(test_polar_guides_title_clearance);
+    TST_CASE(test_polar_guides_aligned_title_clearance);
     TST_CASE(test_polar_lit_fill_emits);
     TST_CASE(test_polar_unsupported_fragments);
     TST_CASE(test_polar_scene_occlusion_emits);

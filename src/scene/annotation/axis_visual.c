@@ -26,6 +26,7 @@
 #include "core/axis_scale_internal.h"
 #include "core/generated_visual_policy.h"
 #include "datoviz/scene.h"
+#include "polar_axes_internal.h"
 #include "prepare_internal.h"
 #include "stroke/dash.h"
 
@@ -1192,6 +1193,9 @@ static void _axis_align_grid_pass(DvzGrid* grid, bool refresh_reserves)
             _scene_panel_refresh_axis_reserve(panel);
         }
         _axis_update_panel_axes(panel);
+        // Polar axes replace the Cartesian axes of a projected panel: their label bands join
+        // the natural measure in this frame, not one frame later.
+        _scene_panel_polar_prepare(panel);
         _scene_panel_measure_natural(panel);
     }
 }
