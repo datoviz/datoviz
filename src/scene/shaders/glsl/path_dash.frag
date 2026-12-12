@@ -63,12 +63,14 @@ void main()
 // DVZ_PATH_DASH begin
     // Solid coverage and joint ownership first, then the dash mask: alpha stays applied once.
     bool ownedAway = false;
+    float opacity = 0.0;
     float edge = dvz_path_coverage_edge(
         pixel, fragPoints01, fragPoints23, fragNears, fragWidths, fragNextWidths, fragEnds,
-        material.params, ownedAway);
+        material.params, ownedAway, opacity);
     edge = max(edge, dvz_path_dash_mask(
         material.pathDash, pixel, fragPoints01, fragPoints23, fragWidths, fragEnds, fragDashArc));
-    float alpha = ownedAway ? -1.0 : 1.0 - smoothstep(-DVZ_STROKE_AA_HALF, DVZ_STROKE_AA_HALF, edge);
+    float alpha = 1.0 - smoothstep(-DVZ_STROKE_AA_HALF, DVZ_STROKE_AA_HALF, edge);
+    alpha = ownedAway ? -1.0 : opacity * alpha;
 // DVZ_PATH_DASH end
     alpha *= dvz_path_endpoint_coverage(fragGapStart, fragGapEnd);
     if (alpha <= 0.0)

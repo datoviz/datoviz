@@ -8,10 +8,12 @@ struct FragmentIn {
 //#polar     @builtin(position) dvz_polar_position: vec4f,
 }
 
+// Sub-pixel strokes: the one-pixel ramp scaled by the width, as dvz_stroke_alpha() in stroke.wgsl.
 fn stroke_alpha(distance: f32, line_width: f32) -> f32 {
     let aa_half = 0.5;
-    let half_width = max(line_width, 0.0) * 0.5;
-    return 1.0 - smoothstep(half_width - aa_half, half_width + aa_half, abs(distance));
+    let half_width = max(line_width, 1.0) * 0.5;
+    return clamp(line_width, 0.0, 1.0) *
+        (1.0 - smoothstep(half_width - aa_half, half_width + aa_half, abs(distance)));
 }
 
 fn stroke_outer_half_width(line_width: f32) -> f32 {
@@ -65,7 +67,10 @@ fn stroke_cap_alpha(cap: i32, dx: f32, dy: f32, line_width: f32) -> f32 {
     if (cap == 3) {
         return stroke_triangle_out_alpha(dx, dy, line_width);
     }
-    return stroke_alpha(stroke_cap_distance(cap, dx, dy, line_width), line_width);
+    // The authored cap dilated across the line to the ramp width, as dvz_stroke_cap_alpha().
+    let dilation = 0.5 * (max(line_width, 1.0) - max(line_width, 0.0));
+    let across = max(abs(dy) - dilation, 0.0);
+    return stroke_alpha(stroke_cap_distance(cap, dx, across, line_width) + dilation, line_width);
 }
 
 //#polar-include "polar_clip.wgsl"

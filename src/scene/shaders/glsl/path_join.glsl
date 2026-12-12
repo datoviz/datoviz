@@ -30,6 +30,15 @@
 // of the join. The bisector splits the join shape into two halves, so every
 // joint shape is drawn by exactly one segment.
 //
+// Edge distances use the ramp width dvz_stroke_ramp_width() of every width, and the
+// coverage of the piece that draws a pixel is scaled by dvz_stroke_width_opacity() of
+// its own width, as dvz_stroke_alpha() does: a sub-pixel stroke is the one-pixel stroke
+// of the same joints, ownership included, at the opacity of its width. Caps are the
+// authored caps dilated across the segment (dvz_stroke_ramp_dilation()), so they keep
+// their authored reach along it. Ownership compares these edges and stays complementary;
+// where sub-pixel widths differ across a joint, the owner draws at its own opacity.
+// Widths of at least one pixel are unchanged.
+//
 // At a joint between two drawn segments, both evaluate the same ownership test
 // with the same flat inputs: the segment with the smaller joint-local edge distance owns the
 // pixel, ties go to the lower segment index (the incoming one, except across
@@ -256,8 +265,20 @@ float dvz_path_body_edge(vec2 a, vec2 b, float wa, float wb, vec2 p)
     precise float across = dot(q, vec2(-dir.y, dir.x));
     precise float t = lengthPx > 1e-6 ? along / lengthPx : 0.0;
     precise float width = mix(wa, wb, t);
-    precise float edge = abs(across) - 0.5 * max(width, 0.0);
+    precise float edge = abs(across) - 0.5 * dvz_stroke_ramp_width(width);
     return edge;
+}
+
+
+/* Width of the segment from a to b, with widths wa and wb at its endpoints, at the projection of
+ * p on the segment, clamped to the segment.
+ */
+float dvz_path_body_width(vec2 a, vec2 b, float wa, float wb, vec2 p)
+{
+    float lengthPx = 0.0;
+    vec2 dir = dvz_path_direction(b - a, lengthPx);
+    float t = lengthPx > 1e-6 ? clamp(dot(p - a, dir) / lengthPx, 0.0, 1.0) : 0.0;
+    return mix(wa, wb, t);
 }
 
 
@@ -291,7 +312,7 @@ float dvz_path_join_piece_edge(DvzPathJoint j, bool incoming, float width, vec2 
 {
     if (j.split && (incoming ? side >= 0.0 : side < 0.0))
         return DVZ_PATH_EDGE_NONE;
-    precise float halfWidth = 0.5 * max(width, 0.0);
+    precise float halfWidth = 0.5 * dvz_stroke_ramp_width(width);
     precise vec2 q = p - j.joint;
     if (j.shape == DVZ_PATH_SHAPE_DISK)
     {
@@ -325,7 +346,17 @@ float dvz_path_cap_edge(int capType, float beyond, float across, float width)
             (x / max(lengthPx, 1e-6) + abs(across) / max(headHalfWidth, 1e-6) - 1.0) * scale;
         return max(edge, x - lengthPx);
     }
-    return dvz_stroke_cap_distance(capType, beyond, across, width) - 0.5 * max(width, 0.0);
+    float lateral = max(abs(across) - dvz_stroke_ramp_dilation(width), 0.0);
+    return dvz_stroke_cap_distance(capType, beyond, lateral, width) - 0.5 * max(width, 0.0);
+}
+
+
+/* Opacity of an end piece: the width opacity, except for triangle-out heads, which are sized
+ * from the outer half width and never sub-pixel.
+ */
+float dvz_path_piece_opacity(bool triangleHead, float width)
+{
+    return triangleHead ? 1.0 : dvz_stroke_width_opacity(width);
 }
 
 
@@ -335,13 +366,15 @@ float dvz_path_cap_edge(int capType, float beyond, float across, float width)
  * frames, widths (start, end, previous joint, previous far), nextWidths (next
  * joint, next far), ends the DVZ_PATH_END_* flags and params the material
  * (start cap, end cap, join, miter limit). ownedAway is set when a
- * neighbouring segment owns the fragment.
+ * neighbouring segment owns the fragment; opacity is the width opacity of the
+ * piece of this segment that gives the edge distance.
  */
 float dvz_path_coverage_edge(
     vec2 pixel, vec4 points01, vec4 points23, vec4 nears, vec4 widths, vec2 nextWidths,
-    uint ends, vec4 params, out bool ownedAway)
+    uint ends, vec4 params, out bool ownedAway, out float opacity)
 {
     ownedAway = false;
+    opacity = 0.0;
     // The exact pixel centre: both segments of a joint evaluate the same point.
     vec2 p = floor(pixel) + 0.5;
     vec2 q0 = points01.xy;
@@ -362,6 +395,7 @@ float dvz_path_coverage_edge(
     // Start end: previous joint, authored cap or frustum cut. The join pieces exist only on
     // the frames that keep the joint; ownership runs whenever the previous segment is drawn.
     float startPiece = DVZ_PATH_EDGE_NONE;
+    bool startHead = false;
     bool startOwned = false;
     float startSelf = DVZ_PATH_EDGE_NONE;
     float previous = DVZ_PATH_EDGE_NONE;
@@ -396,6 +430,7 @@ float dvz_path_coverage_edge(
         float beyond = -dot(q, dir);
         if (beyond > 0.0)
             startPiece = dvz_path_cap_edge(int(round(params.x)), beyond, dot(q, across), widths.x);
+        startHead = int(round(params.x)) == DVZ_STROKE_CAP_TRIANGLE_OUT;
     }
     if (contestPrev)
     {
@@ -406,6 +441,7 @@ float dvz_path_coverage_edge(
 
     // End end: next joint, authored cap or frustum cut.
     float endPiece = DVZ_PATH_EDGE_NONE;
+    bool endHead = false;
     bool endOwned = false;
     float endSelf = DVZ_PATH_EDGE_NONE;
     float next = DVZ_PATH_EDGE_NONE;
@@ -440,6 +476,7 @@ float dvz_path_coverage_edge(
         float beyond = dot(q, dir);
         if (beyond > 0.0)
             endPiece = dvz_path_cap_edge(int(round(params.y)), beyond, dot(q, across), widths.y);
+        endHead = int(round(params.y)) == DVZ_STROKE_CAP_TRIANGLE_OUT;
     }
     if (contestNext)
     {
@@ -457,7 +494,14 @@ float dvz_path_coverage_edge(
         ownedAway = true;
         return DVZ_PATH_EDGE_NONE;
     }
-    return min(body, min(startPiece, endPiece));
+    float edge = min(body, min(startPiece, endPiece));
+    if (edge == body)
+        opacity = dvz_stroke_width_opacity(dvz_path_body_width(q1, q2, widths.x, widths.y, p));
+    else if (edge == startPiece)
+        opacity = dvz_path_piece_opacity(startHead, widths.x);
+    else
+        opacity = dvz_path_piece_opacity(endHead, widths.y);
+    return edge;
 }
 
 
@@ -469,10 +513,11 @@ float dvz_path_coverage(
     uint ends, vec4 params)
 {
     bool ownedAway = false;
+    float opacity = 0.0;
     float edge = dvz_path_coverage_edge(
-        pixel, points01, points23, nears, widths, nextWidths, ends, params, ownedAway);
+        pixel, points01, points23, nears, widths, nextWidths, ends, params, ownedAway, opacity);
     if (ownedAway)
         return -1.0;
-    return 1.0 - smoothstep(-DVZ_STROKE_AA_HALF, DVZ_STROKE_AA_HALF, edge);
+    return opacity * (1.0 - smoothstep(-DVZ_STROKE_AA_HALF, DVZ_STROKE_AA_HALF, edge));
 }
 #endif

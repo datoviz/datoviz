@@ -25,18 +25,21 @@ float dvz_path_dash_entry(vec4 dash[5], uint i)
 
 
 /* Edge distance of a dash cap past a dash end, beyond >= 0. Butt ends lie exactly on the dash
- * end; square and round ends extend it by half the width. */
+ * end; square and round ends extend it by half the width. Caps are dilated across the line to
+ * the ramp width, as solid strokes are (see dvz_stroke_ramp_dilation()). */
 float dvz_path_dash_cap_edge(int capType, float beyond, float across, float width)
 {
     float halfWidth = 0.5 * max(width, 0.0);
+    float rampHalfWidth = 0.5 * dvz_stroke_ramp_width(width);
     if (capType == DVZ_PATH_DASH_CAP_ROUND)
-        return length(vec2(beyond, across)) - halfWidth;
+        return length(vec2(beyond, max(abs(across) - dvz_stroke_ramp_dilation(width), 0.0))) -
+               halfWidth;
     if (capType == DVZ_PATH_DASH_CAP_SQUARE)
-        return max(beyond - halfWidth, abs(across) - halfWidth);
+        return max(beyond - halfWidth, abs(across) - rampHalfWidth);
     if (capType == DVZ_PATH_DASH_CAP_TRIANGLE_IN || capType == DVZ_STROKE_CAP_TRIANGLE_OUT)
         return dvz_path_cap_edge(capType, beyond, across, width);
     // None and butt.
-    return max(beyond, abs(across) - halfWidth);
+    return max(beyond, abs(across) - rampHalfWidth);
 }
 
 
@@ -73,7 +76,7 @@ float dvz_path_dash_edge(vec4 dash[5], float t, float across, float width, float
     if (count == 0u || !(period > 0.0))
         return -DVZ_PATH_EDGE_NONE;
     int capType = int(round(dash[0].w));
-    float halfWidth = 0.5 * max(width, 0.0);
+    float halfWidth = 0.5 * dvz_stroke_ramp_width(width);
     float x = t + dash[0].z;
     // Arc of the start of the pattern period holding t.
     float start = period * floor(x / period) - dash[0].z;

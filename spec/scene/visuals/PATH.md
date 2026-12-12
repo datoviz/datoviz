@@ -340,6 +340,8 @@ Axis grid lines, spines and ticks are two-point subpaths of stroked path visuals
 
 Stroked paths, dashed paths, envelope paths and segments share one antialiasing ramp. With `d` the signed distance in physical pixels from the pixel centre to the stroke edge, negative inside, coverage is `1 - smoothstep(-0.5, 0.5, d)`: it falls from 1 to 0 over one pixel. Half coverage lies on the nominal edge, so the ramp does not change the stroke width. A pixel-snapped guide one or two pixels wide fills whole pixel rows. The shaders share the half width as `DVZ_STROKE_AA_HALF`.
 
+A stroke narrower than one pixel would fold this ramp at its centreline, so the ink of a pixel column would depend on the sub-pixel position of the line. Across the line, such a stroke is shaded as the one-pixel stroke of the same centreline, joins and ownership, and its coverage is multiplied by its width `w`. For an isolated body, this keeps integrated coverage nearly independent of its position within a pixel and bounds each fragment’s coverage by `w`. Overlapping primitives can still accumulate coverage. Caps and dash caps are the authored caps dilated across the line to one pixel, so they keep their authored shape and reach along it. Triangle-out heads are sized from the outer half width and are not scaled. Zero-width bodies have no coverage; triangle-out heads retain their separate sizing rule. Strokes one pixel wide or more are unchanged. Picking and queries keep the color coverage footprint, so a sub-pixel stroke is hit wherever it paints.
+
 
 ## Variant Axes
 

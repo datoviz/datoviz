@@ -81,10 +81,27 @@ fn dvz_stroke_clip_to_view(
         start_clip, end_clip, (*start_clip).w - (*start_clip).z, (*end_clip).w - (*end_clip).z);
 }
 
+// Strokes narrower than one pixel: see dvz_stroke_ramp_width() in stroke.glsl. A sub-pixel stroke
+// is shaded as its authored shape dilated across the line to one pixel, and its coverage is scaled
+// by its width, so a pixel column sums to the width at any phase. Caps keep their authored shape
+// and reach along the line. Strokes at least one pixel wide are unchanged.
+fn dvz_stroke_ramp_width(line_width: f32) -> f32 {
+    return max(line_width, 1.0);
+}
+
+fn dvz_stroke_width_opacity(line_width: f32) -> f32 {
+    return clamp(line_width, 0.0, 1.0);
+}
+
+// Dilation across the line, on each side, from the authored to the ramp width: see stroke.glsl.
+fn dvz_stroke_ramp_dilation(line_width: f32) -> f32 {
+    return 0.5 * (dvz_stroke_ramp_width(line_width) - max(line_width, 0.0));
+}
+
 fn dvz_stroke_alpha(distance: f32, line_width: f32) -> f32 {
-    let half_width = max(line_width, 0.0) * 0.5;
-    return 1.0 - smoothstep(
-        half_width - DVZ_STROKE_AA_HALF, half_width + DVZ_STROKE_AA_HALF, abs(distance));
+    let half_width = dvz_stroke_ramp_width(line_width) * 0.5;
+    return dvz_stroke_width_opacity(line_width) * (1.0 - smoothstep(
+        half_width - DVZ_STROKE_AA_HALF, half_width + DVZ_STROKE_AA_HALF, abs(distance)));
 }
 
 fn dvz_stroke_outer_half_width(line_width: f32) -> f32 {
@@ -172,5 +189,8 @@ fn dvz_stroke_cap_alpha(cap_type: i32, dx: f32, dy: f32, line_width: f32) -> f32
     if (cap_type == DVZ_STROKE_CAP_TRIANGLE_OUT) {
         return dvz_stroke_triangle_out_alpha(dx, dy, line_width);
     }
-    return dvz_stroke_alpha(dvz_stroke_cap_distance(cap_type, dx, dy, line_width), line_width);
+    let dilation = dvz_stroke_ramp_dilation(line_width);
+    let across = max(abs(dy) - dilation, 0.0);
+    return dvz_stroke_alpha(
+        dvz_stroke_cap_distance(cap_type, dx, across, line_width) + dilation, line_width);
 }

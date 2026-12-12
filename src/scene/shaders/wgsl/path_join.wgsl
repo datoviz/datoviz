@@ -171,7 +171,14 @@ fn dvz_path_body_edge(a: vec2f, b: vec2f, wa: f32, wb: f32, p: vec2f) -> f32 {
     let across = dot(q, vec2f(-dir.y, dir.x));
     let t = select(0.0, along / length_px, length_px > 1e-6);
     let width = mix(wa, wb, t);
-    return abs(across) - 0.5 * max(width, 0.0);
+    return abs(across) - 0.5 * dvz_stroke_ramp_width(width);
+}
+
+// Width of the segment from a to b at the projection of p on the segment, clamped to the segment.
+fn dvz_path_body_width(a: vec2f, b: vec2f, wa: f32, wb: f32, p: vec2f) -> f32 {
+    let frame = dvz_path_direction(b - a);
+    let t = select(0.0, clamp(dot(p - a, frame.xy) / frame.z, 0.0, 1.0), frame.z > 1e-6);
+    return mix(wa, wb, t);
 }
 
 // Whether two linked frames form a resolvable turn, as dvz_path_joint() decides it; used when
@@ -195,7 +202,7 @@ fn dvz_path_join_piece_edge(
     if (j.split && select((side < 0.0), (side >= 0.0), incoming)) {
         return DVZ_PATH_EDGE_NONE;
     }
-    let half_width = 0.5 * max(width, 0.0);
+    let half_width = 0.5 * dvz_stroke_ramp_width(width);
     let q = p - j.joint;
     if (j.shape == DVZ_PATH_SHAPE_DISK) {
         return length(q) - half_width;
@@ -224,7 +231,14 @@ fn dvz_path_cap_edge(cap_type: i32, beyond: f32, across: f32, width: f32) -> f32
             (x / max(length_px, 1e-6) + abs(across) / max(head_half_width, 1e-6) - 1.0) * scale;
         return max(edge, x - length_px);
     }
-    return dvz_stroke_cap_distance(cap_type, beyond, across, width) - 0.5 * max(width, 0.0);
+    let lateral = max(abs(across) - dvz_stroke_ramp_dilation(width), 0.0);
+    return dvz_stroke_cap_distance(cap_type, beyond, lateral, width) - 0.5 * max(width, 0.0);
+}
+
+// Opacity of an end piece: the width opacity, except for triangle-out heads, which are sized from
+// the outer half width and never sub-pixel.
+fn dvz_path_piece_opacity(triangle_head: bool, width: f32) -> f32 {
+    return select(dvz_stroke_width_opacity(width), 1.0, triangle_head);
 }
 
 // Stroke coverage of one path fragment before endpoint gaps. pixel is the interpolated viewport
@@ -233,11 +247,12 @@ fn dvz_path_cap_edge(cap_type: i32, beyond: f32, across: f32, width: f32) -> f32
 // next_widths (next joint, next far), ends the DVZ_PATH_END_* flags and params the material
 // (start cap, end cap, join, miter limit). A negative result means a neighbouring segment owns
 // the fragment.
-// Edge distance of one path fragment before endpoint gaps, and whether a neighbouring segment
-// owns it (y > 0.5): see dvz_path_coverage().
+// Edge distance of one path fragment before endpoint gaps, whether a neighbouring segment owns
+// it (y > 0.5), and the width opacity of the piece of this segment that gives the edge distance
+// (z): see dvz_path_coverage().
 fn dvz_path_coverage_edge(
     pixel: vec2f, points01: vec4f, points23: vec4f, nears: vec4f, widths: vec4f,
-    next_widths: vec2f, ends: u32, params: vec4f) -> vec2f {
+    next_widths: vec2f, ends: u32, params: vec4f) -> vec3f {
     // The exact pixel centre: both segments of a joint evaluate the same point.
     let p = floor(pixel) + 0.5;
     let q0 = points01.xy;
@@ -257,6 +272,7 @@ fn dvz_path_coverage_edge(
     // Start end: previous joint, authored cap or frustum cut. The join pieces exist only on the
     // frames that keep the joint; ownership runs whenever the previous segment is drawn.
     var start_piece = DVZ_PATH_EDGE_NONE;
+    var start_head = false;
     var start_owned = false;
     var start_self = DVZ_PATH_EDGE_NONE;
     var previous = DVZ_PATH_EDGE_NONE;
@@ -288,6 +304,7 @@ fn dvz_path_coverage_edge(
             start_piece =
                 dvz_path_cap_edge(i32(round(params.x)), beyond, dot(q, across), widths.x);
         }
+        start_head = i32(round(params.x)) == DVZ_STROKE_CAP_TRIANGLE_OUT;
     }
     if (contest_prev) {
         start_self = min(body, start_piece);
@@ -297,6 +314,7 @@ fn dvz_path_coverage_edge(
 
     // End end: next joint, authored cap or frustum cut.
     var end_piece = DVZ_PATH_EDGE_NONE;
+    var end_head = false;
     var end_owned = false;
     var end_self = DVZ_PATH_EDGE_NONE;
     var next = DVZ_PATH_EDGE_NONE;
@@ -327,6 +345,7 @@ fn dvz_path_coverage_edge(
         if (beyond > 0.0) {
             end_piece = dvz_path_cap_edge(i32(round(params.y)), beyond, dot(q, across), widths.y);
         }
+        end_head = i32(round(params.y)) == DVZ_STROKE_CAP_TRIANGLE_OUT;
     }
     if (contest_next) {
         end_self = min(body, end_piece);
@@ -337,12 +356,19 @@ fn dvz_path_coverage_edge(
     // Hand the pixel over unless the other end piece of a short segment covers it better than
     // this side of the joint and at least as well as the owner; then both keep it.
     if (start_owned && !(end_piece < start_self && end_piece <= previous)) {
-        return vec2f(DVZ_PATH_EDGE_NONE, 1.0);
+        return vec3f(DVZ_PATH_EDGE_NONE, 1.0, 0.0);
     }
     if (end_owned && !(start_piece < end_self && start_piece <= next)) {
-        return vec2f(DVZ_PATH_EDGE_NONE, 1.0);
+        return vec3f(DVZ_PATH_EDGE_NONE, 1.0, 0.0);
     }
-    return vec2f(min(body, min(start_piece, end_piece)), 0.0);
+    let edge = min(body, min(start_piece, end_piece));
+    var opacity = dvz_path_piece_opacity(end_head, widths.y);
+    if (edge == body) {
+        opacity = dvz_stroke_width_opacity(dvz_path_body_width(q1, q2, widths.x, widths.y, p));
+    } else if (edge == start_piece) {
+        opacity = dvz_path_piece_opacity(start_head, widths.x);
+    }
+    return vec3f(edge, 0.0, opacity);
 }
 
 fn dvz_path_coverage(
@@ -353,5 +379,5 @@ fn dvz_path_coverage(
     if (edge.y > 0.5) {
         return -1.0;
     }
-    return 1.0 - smoothstep(-DVZ_STROKE_AA_HALF, DVZ_STROKE_AA_HALF, edge.x);
+    return edge.z * (1.0 - smoothstep(-DVZ_STROKE_AA_HALF, DVZ_STROKE_AA_HALF, edge.x));
 }

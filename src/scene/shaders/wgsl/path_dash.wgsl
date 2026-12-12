@@ -16,20 +16,23 @@ fn dvz_path_dash_entry(dash: array<vec4f, 5>, i: u32) -> f32 {
 }
 
 // Edge distance of a dash cap past a dash end, beyond >= 0. Butt ends lie exactly on the dash
-// end; square and round ends extend it by half the width.
+// end; square and round ends extend it by half the width. Caps are dilated across the line to the
+// ramp width, as solid strokes are (see dvz_stroke_ramp_dilation()).
 fn dvz_path_dash_cap_edge(cap_type: i32, beyond: f32, across: f32, width: f32) -> f32 {
     let half_width = 0.5 * max(width, 0.0);
+    let ramp_half_width = 0.5 * dvz_stroke_ramp_width(width);
     if (cap_type == DVZ_PATH_DASH_CAP_ROUND) {
-        return length(vec2f(beyond, across)) - half_width;
+        return length(vec2f(beyond, max(abs(across) - dvz_stroke_ramp_dilation(width), 0.0))) -
+            half_width;
     }
     if (cap_type == DVZ_PATH_DASH_CAP_SQUARE) {
-        return max(beyond - half_width, abs(across) - half_width);
+        return max(beyond - half_width, abs(across) - ramp_half_width);
     }
     if (cap_type == DVZ_PATH_DASH_CAP_TRIANGLE_IN || cap_type == DVZ_PATH_DASH_CAP_TRIANGLE_OUT) {
         return dvz_path_cap_edge(cap_type, beyond, across, width);
     }
     // None and butt.
-    return max(beyond, abs(across) - half_width);
+    return max(beyond, abs(across) - ramp_half_width);
 }
 
 // Whether arc t lies in an on interval, ignoring dashes outside [tmin, tmax].
@@ -66,7 +69,7 @@ fn dvz_path_dash_edge(
         return -DVZ_PATH_EDGE_NONE;
     }
     let cap_type = i32(round(dash[0].w));
-    let half_width = 0.5 * max(width, 0.0);
+    let half_width = 0.5 * dvz_stroke_ramp_width(width);
     let x = t + dash[0].z;
     // Arc of the start of the pattern period holding t.
     let start = period * floor(x / period) - dash[0].z;
