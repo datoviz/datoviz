@@ -483,7 +483,7 @@ set(DVZ_POLAR_CLIP_FRAGMENTS
     point_cue_style_wboit.frag point_cue_wboit.frag point_item_state.frag point_style.frag
     point_style_wboit.frag point_wboit.frag primitive.frag primitive_clip.frag primitive_lit.frag
     primitive_lit_clip.frag segment.frag wboit_accum.frag wboit_accum_clip.frag
-    wboit_accum_lit.frag wboit_accum_lit_clip.frag gbuffer_normal.frag)
+    wboit_accum_lit.frag wboit_accum_lit_clip.frag gbuffer_normal.frag scene_occlusion_depth.frag)
 if(DVZ_GLSLC_EXECUTABLE)
     set(SPIRV_DIR       "${CMAKE_BINARY_DIR}/shaders")
     file(MAKE_DIRECTORY "${SPIRV_DIR}")

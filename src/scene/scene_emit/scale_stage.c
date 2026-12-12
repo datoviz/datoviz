@@ -101,6 +101,7 @@ struct DvzScaleStage
     DvzScaleVariant* items;
     uint32_t count;
     uint32_t capacity;
+    uint64_t builds; /* variant builds (projection and tessellation passes), for tests */
     bool warned_unsupported;
     bool warned_family;
 };
@@ -478,6 +479,20 @@ uint32_t _scene_scale_stage_variant_count(const DvzVisual* visual)
 
 
 /**
+ * Return how many times the derived variants of a visual were built: each build runs the CPU
+ * scale, projection and tessellation passes (introspection for tests and diagnostics).
+ *
+ * @param visual the visual
+ * @return the build count since the stage was created
+ */
+uint64_t _scene_scale_stage_build_count(const DvzVisual* visual)
+{
+    return visual != NULL && visual->scale_stage != NULL ? visual->scale_stage->builds : 0;
+}
+
+
+
+/**
  * Return the signature, content stamp and support state of one derived variant.
  *
  * @param visual the visual
@@ -829,6 +844,7 @@ static bool _variant_build(
     }
     v->family_free = ops->scaled_free;
     DvzScaledBuild build = {.variant = v, .stage = visual->scale_stage};
+    visual->scale_stage->builds++;
     if (!ops->scaled_build(visual, lowering, &build))
     {
         _variant_clear_payloads(v);

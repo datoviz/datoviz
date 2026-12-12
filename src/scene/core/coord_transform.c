@@ -438,8 +438,7 @@ bool _panel_polar_box_aspect(const DvzPanel* panel, float* out_aspect)
  * neither the zoom factors nor the fit, so it never changes the bucket either.
  */
 static bool _panel_polar_bucket_ppu(
-    const DvzPanel* panel, const DvzPanelView2DResolved* resolved, const float extent[4],
-    double device, double* out)
+    const DvzPanel* panel, const DvzPanelView2DResolved* resolved, double device, double* out)
 {
     if (panel->coord_transform.kind != DVZ_COORD_TRANSFORM_POLAR || panel->figure == NULL)
         return false;
@@ -448,10 +447,10 @@ static bool _panel_polar_bucket_ppu(
         return false;
     float pw = 0.0f, ph = 0.0f;
     _scene_panel_pixel_size(panel, &pw, &ph);
-    const double ex = (double)extent[1] - (double)extent[0];
-    const double ey = (double)extent[3] - (double)extent[2];
-    const double zx = ((double)resolved->view_extent[1] - (double)resolved->view_extent[0]) / ex;
-    const double zy = ((double)resolved->view_extent[3] - (double)resolved->view_extent[2]) / ey;
+    // The panzoom factors, as in the polar frame: a pan never moves the bound by an ulp.
+    double zf[2] = {1.0, 1.0};
+    _scene_panel_panzoom_zoom(panel, zf);
+    const double zx = zf[0], zy = zf[1];
     // The larger zoom factor: an anisotropic programmatic zoom stretches the projected plane
     // most along that axis, and the bound must hold in the worst direction (PA6). It equals
     // the geometric mean under the isotropic zoom of the polar gestures.
@@ -521,7 +520,7 @@ bool _panel_coord_bucket(const DvzPanel* panel, int32_t* out_bucket, double* out
     const double d = ky * (double)resolved.data_to_view[1][1];
     double ppu = 0.5 * (hypot(a + d, c - b) + hypot(a - d, b + c));
     double ppu_polar = 0.0;
-    if (_panel_polar_bucket_ppu(panel, &resolved, extent, device, &ppu_polar))
+    if (_panel_polar_bucket_ppu(panel, &resolved, device, &ppu_polar))
         ppu = ppu_polar;
     if (!isfinite(ppu) || !(ppu > 0.0))
         return false;

@@ -70,6 +70,8 @@ float* _scene_scale_stage_positions(
 
 uint32_t _scene_scale_stage_variant_count(const DvzVisual* visual);
 
+uint64_t _scene_scale_stage_build_count(const DvzVisual* visual);
+
 bool _scene_scale_stage_variant_info(
     const DvzVisual* visual, uint32_t index, uint64_t* out_signature, uint64_t* out_stamp,
     bool* out_unsupported);

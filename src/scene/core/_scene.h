@@ -932,6 +932,7 @@ bool _scene_panel_attach_viewport_to_data(
     DvzPanel* panel, const DvzPanelAttach* attach, const double viewport[4],
     const double figure_px[2], double out_data[2]);
 bool _scene_panel_panzoom_extent(const DvzPanel* panel, float out[4]);
+void _scene_panel_panzoom_zoom(const DvzPanel* panel, double out[2]);
 void _scene_panel_pixel_size(const DvzPanel* panel, float* out_width, float* out_height);
 bool _panel_padding_valid(const DvzPanel* panel, const DvzPanelReserve* padding);
 bool _panel_reserve_valid(const DvzPanel* panel, const DvzPanelReserve* reserve);

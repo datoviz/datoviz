@@ -169,6 +169,8 @@ typedef struct DvzPolarFrame
     double px_per_unit;        /* logical pixels per projected unit (isotropic) */
     double pole_px[2];         /* figure logical pixel of the pole */
     DvzRect plot;              /* plot rectangle, figure logical pixels */
+    bool navigated;            /* the navigation extent differs from the view extent */
+    double px_to_rest[2][3];   /* figure pixel -> its navigation-free pixel (identity at rest) */
 } DvzPolarFrame;
 
 

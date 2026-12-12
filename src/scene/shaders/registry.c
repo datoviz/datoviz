@@ -917,8 +917,8 @@ const char* _builtin_shader_glsl(DvzSceneBuiltinShader shader, bool fragment)
  *
  * The 2D color fragments test the drawn annular sector of a POLAR panel in their DVZ_POLAR_CLIP
  * variant, including the lit, fragment-clip, depth-cue and WBOIT variants that 2D DATA draws can
- * select, and the surface-capture normal fragment that lit 2D primitives use under ambient
- * occlusion. Keep this list in sync with DVZ_POLAR_CLIP_FRAGMENTS in CMakeLists.txt. Other
+ * select, the surface-capture normal fragment that lit 2D primitives use under ambient
+ * occlusion, and the scene-occlusion depth fragment of 2D primitive occluders. Keep this list in sync with DVZ_POLAR_CLIP_FRAGMENTS in CMakeLists.txt. Other
  * built-in fragments (volumes, textured meshes, splats, depth peeling, 3D) have no polar variant:
  * the scale stage refuses their DATA attachments on a POLAR panel before draw planning.
  *
@@ -939,6 +939,7 @@ bool _scene_builtin_shader_polar_clip(DvzSceneBuiltinShader shader)
         "wboit_accum_lit_clip_frag", "point_cue_frag", "pixel_cue_frag",
         "point_cue_style_frag", "point_wboit_frag", "point_style_wboit_frag",
         "point_cue_wboit_frag", "point_cue_style_wboit_frag", "gbuffer_normal_frag",
+        "scene_occlusion_depth_frag",
     };
     const char* key = _builtin_shader_resource_key(shader, true);
     if (key == NULL)

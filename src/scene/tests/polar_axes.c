@@ -39,6 +39,7 @@
 #include "core/coord_transform_internal.h"
 #include "core/generated_visual_policy.h"
 #include "query/internal.h"
+#include "scene_emit/scale_stage.h"
 #include "shaders/_shader_registry.h"
 #include "datoviz/canvas.h"
 #include "datoviz/controller/panzoom.h"
@@ -46,6 +47,8 @@
 #include "datoviz/scene.h"
 #include "datoviz/scene/text.h"
 #include "domain/field_internal.h"
+#include "helpers.h"
+#include "../../drp2/_stream.h"
 #include "test_scene.h"
 #include "testing.h"
 
@@ -794,6 +797,140 @@ static int _pa_emit_oit(DvzFigure* figure, DvzSceneShaderFormat format)
 }
 
 
+
+/*
+ * Scene occlusion with a 2D primitive occluder (DATA quad over theta in [0.3, 1.2] and r in
+ * [r0, 2], twice the spine radius) and a huge scene-occluded DATA point behind it. A nearly
+ * transparent occluder (blended) shows only through the occlusion it causes.
+ */
+static int _pa_occlusion_scene(
+    DvzScene* scene, DvzPanel* panel, bool polar, float r0, uint8_t occluder_alpha)
+{
+    AT(_pa_view(panel, 0.0, 2 * PA_PI, 0.0, 1.0) == 0);
+    if (polar)
+    {
+        DvzCoordTransformDesc desc = _pa_polar(0.0, 1.0, NAN);
+        AT(dvz_panel_set_coord_transform(panel, &desc) == DVZ_OK);
+    }
+    DvzVisual* occluder = dvz_primitive(scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+    const float t0 = 0.3f, t1 = 1.2f, r1 = 2.0f, zf = 0.4f;
+    vec3 quad[6] = {{t0, r0, zf}, {t1, r0, zf}, {t0, r1, zf},
+                    {t1, r0, zf}, {t1, r1, zf}, {t0, r1, zf}};
+    DvzColor red[6];
+    for (uint32_t i = 0; i < 6; i++)
+        red[i] = dvz_color_rgba(255, 0, 0, occluder_alpha);
+    AT(dvz_visual_set_data(occluder, "position", quad, 6) == DVZ_OK);
+    AT(dvz_visual_set_data(occluder, "color", red, 6) == DVZ_OK);
+    if (occluder_alpha < 255)
+        AT(dvz_visual_set_alpha_mode(occluder, DVZ_ALPHA_BLENDED) == DVZ_OK);
+    AT(dvz_visual_set_scene_occluder(occluder, true) == DVZ_OK);
+    DvzVisual* point = dvz_point(scene, 0);
+    vec3 pos[1] = {{(float)PA_PI, 0.5f, 0.05f}};
+    const float size[1] = {4000.0f};
+    const DvzColor green = dvz_color_rgba(0, 255, 0, 255);
+    AT(dvz_visual_set_data(point, "position", pos, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(point, "size", size, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(point, "color", &green, 1) == DVZ_OK);
+    AT(dvz_visual_set_scene_occluded(point, true) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, point, NULL) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, occluder, NULL) == DVZ_OK);
+    AT(dvz_panel_set_scene_occlusion(
+           panel, &(DvzSceneOcclusionDesc){
+                      DVZ_STRUCT_INIT_FIELDS(DvzSceneOcclusionDesc), .enabled = true,
+                      .depth_bias = 0.0f, .soft_edge = 0.001f, .hidden_alpha = 0.0f}) == DVZ_OK);
+    return 0;
+}
+
+
+/*
+ * P3 and the existing scene-occlusion pass: the depth prepass of a polar 2D primitive occluder
+ * uses the shared polar clip (its color draw already does), so depth and color agree. Before the
+ * fix the polar DATA occluder reached emission without a polar fragment and the frame failed.
+ * WGSL has no scene-occlusion depth source on any panel: the polar panel fails exactly like a
+ * Cartesian one (a preexisting global gap, not a polar refusal).
+ */
+static int test_polar_scene_occlusion_emits(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t polar = 0; polar < 2; polar++)
+    {
+        for (uint32_t fmt = 0; fmt < 2; fmt++)
+        {
+            DvzScene* scene = dvz_scene();
+            DvzFigure* figure = dvz_figure(scene, 200, 200, 0);
+            DvzPanel* panel = dvz_panel_full(figure);
+            AT(_pa_occlusion_scene(scene, panel, polar != 0, 0.4f, 255) == 0);
+            DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+            caps.supports_color_blending = true;
+            caps.supports_render_target_sampling = true;
+            DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+            cfg.shader_format =
+                fmt == 0 ? DVZ_SCENE_SHADER_FORMAT_GLSL : DVZ_SCENE_SHADER_FORMAT_WGSL;
+            cfg.target_width = 200;
+            cfg.target_height = 200;
+            DvzDiagnosticReport report = {0};
+            dvz_diagnostic_report_init(&report);
+            DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+            if (fmt == 1)
+            {
+                // The same missing WGSL vertex source with and without the projection.
+                AT(stream == NULL);
+                bool missing = false;
+                for (uint32_t i = 0; i < report.count; i++)
+                    missing = missing || (strstr(report.messages[i], "_vs_scene_occ_primw") &&
+                                          strstr(report.messages[i], "missing WGSL source"));
+                log_info(
+                    "scene occlusion WGSL on a %s panel: %u diagnostics, missing source %d",
+                    polar ? "polar" : "Cartesian", report.count, missing);
+                AT(missing);
+                dvz_scene_destroy(scene);
+                continue;
+            }
+            for (uint32_t i = 0; stream == NULL && i < report.count; i++)
+                log_error("emission diagnostic: %s", report.messages[i]);
+            AT(stream != NULL);
+            AT(dvz_drp2_validate_stream(stream).ok);
+            uint32_t depth_shaders = 0, polar_depth_shaders = 0, polar_depth_pipes = 0;
+            for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+            {
+                const DvzDrp2Command* command = dvz_drp2_stream_get(stream, i);
+                if (command->type == DVZ_DRP2_COMMAND_CREATE_SHADER_MODULE &&
+                    command->u.create_shader_module.code != NULL &&
+                    strstr(command->u.create_shader_module.code, "outDepth") != NULL)
+                {
+                    const char* code = command->u.create_shader_module.code;
+                    depth_shaders++;
+                    // The polar variant defines the clip and calls it in main().
+                    polar_depth_shaders += strstr(code, "#define DVZ_POLAR_CLIP 1") != NULL &&
+                                           strstr(code, "DVZ_POLAR_CLIP_FRAGMENT();") != NULL;
+                }
+                if (command->type == DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE)
+                {
+                    const char* label =
+                        dvz_drp2_stream_label(stream, command->u.create_render_pipeline.id);
+                    polar_depth_pipes += label != NULL &&
+                                         strstr(label, "_pipe_scene_occ_prim") != NULL &&
+                                         strstr(label, "_polar") != NULL;
+                }
+            }
+            log_info(
+                "scene occlusion GLSL on a %s panel: %u depth shaders, %u polar, %u polar depth "
+                "pipelines",
+                polar ? "polar" : "Cartesian", depth_shaders, polar_depth_shaders,
+                polar_depth_pipes);
+            AT(depth_shaders >= 1);
+            AT(polar_depth_shaders == (polar ? depth_shaders : 0));
+            AT(polar_depth_pipes == (polar ? 1u : 0u));
+            _test_scene_stream_destroy(stream);
+            dvz_scene_destroy(scene);
+        }
+    }
+    return 0;
+}
+
+
+
 static int test_polar_unsupported_fragments(TstContext* suite, const TstCase* item)
 {
     (void)suite;
@@ -918,8 +1055,10 @@ static int test_polar_wgsl_variants(TstContext* suite, const TstCase* item)
         const char* wgsl = _builtin_shader_wgsl(shader, true);
         if (wgsl == NULL)
         {
-            // Only the AO surface capture has no WGSL source at all.
-            AT(strcmp(key, "gbuffer_normal_frag") == 0);
+            // Only the AO surface capture and the scene-occlusion depth pass have no WGSL
+            // source at all (preexisting global gaps, not polar ones).
+            AT(strcmp(key, "gbuffer_normal_frag") == 0 ||
+               strcmp(key, "scene_occlusion_depth_frag") == 0);
             without_wgsl++;
             continue;
         }
@@ -957,7 +1096,7 @@ static int test_polar_wgsl_variants(TstContext* suite, const TstCase* item)
     log_info(
         "polar WGSL variants: %u polar fragments, %u without WGSL", done_count, without_wgsl);
     AT(done_count >= 30);
-    AT(without_wgsl == 1);
+    AT(without_wgsl == 2);
     return 0;
 }
 
@@ -1612,14 +1751,16 @@ static int _pa_bucket_at(vec2 zoom, int32_t* out, uint64_t* builds, bool sector)
     log_info(
         "polar zoom (%g, %g): overlay valid %d after %u frames", (double)zoom[0], (double)zoom[1],
         n.axes->overlay_valid, frames);
+    // A programmatic zoom, anisotropic or not, lays the guides out in one frame (P2/P4).
+    AT(n.axes->overlay_valid && frames == 1);
     AT(_panel_coord_bucket(n.panel, out, NULL));
     DvzCoordAttachState st = {.struct_size = sizeof(st)};
     AT(dvz_panel_visual_coord_state(n.panel, n.path, &st));
     AT(st.status == DVZ_COORD_ATTACH_DRAWN && st.bucket == *out);
     if (builds != NULL)
     {
-        // Panning under the zoom keeps the bucket (programmatic pans move the drawn region, so
-        // they re-tessellate as under an isotropic zoom; the polar gestures lock pan).
+        // Panning under the zoom keeps the bucket and re-tessellates nothing: neither the DATA
+        // spiral nor the guides (rule 4b; the guide reserve ignores navigation).
         const uint64_t b0 = _coord_tessellation_build_count();
         for (uint32_t i = 0; i < 8; i++)
         {
@@ -1663,6 +1804,348 @@ static int test_polar_aniso_bucket(TstContext* suite, const TstCase* item)
             sector ? "sector" : "circle", b11, b22, b44, b41, b14, builds_iso, builds);
         AT(b22 == b11 + 1 && b44 == b11 + 2);
         AT(b41 == b44 && b14 == b44);
+        AT(builds_iso == 0 && builds == 0);
+    }
+    return 0;
+}
+
+
+/* Rebuild counters of a navigation case: CPU passes per visual, tessellations, layout. */
+typedef struct
+{
+    uint64_t tess;     /* tessellation passes, all visuals */
+    uint64_t data;     /* scale-stage builds of the DATA-interpolated spiral */
+    uint64_t chord;    /* scale-stage builds of the CHORD markers */
+    uint64_t guide[3]; /* scale-stage builds of the rays, rings and spine */
+    uint64_t geometry; /* guide DATA geometry rebuilds */
+    int32_t bucket;
+    DvzRect plot;
+    uint64_t derived_rows;
+} PaCounters;
+
+
+static void _pa_counters(const PaNav* n, const DvzVisual* chord, PaCounters* out)
+{
+    memset(out, 0, sizeof(*out));
+    out->tess = _coord_tessellation_build_count();
+    out->data = _scene_scale_stage_build_count(n->path);
+    out->chord = _scene_scale_stage_build_count(chord);
+    out->guide[0] = _scene_scale_stage_build_count(n->axes->rays);
+    out->guide[1] = _scene_scale_stage_build_count(n->axes->rings);
+    out->guide[2] = _scene_scale_stage_build_count(n->axes->spine);
+    out->geometry = n->axes->geometry_rebuilds;
+    out->bucket = INT32_MIN;
+    (void)_panel_coord_bucket(n->panel, &out->bucket, NULL);
+    (void)dvz_panel_plot_rect_px(n->panel, &out->plot);
+    DvzCoordAttachState st = {.struct_size = sizeof(st)};
+    if (dvz_panel_visual_coord_state(n->panel, n->path, &st))
+        out->derived_rows = st.derived_rows;
+}
+
+
+static bool _pa_counters_same(const PaCounters* a, const PaCounters* b)
+{
+    return a->tess == b->tess && a->data == b->data && a->chord == b->chord &&
+           a->guide[0] == b->guide[0] && a->guide[1] == b->guide[1] &&
+           a->guide[2] == b->guide[2] && a->geometry == b->geometry && a->bucket == b->bucket &&
+           a->derived_rows == b->derived_rows && a->plot.x == b->plot.x &&
+           a->plot.y == b->plot.y && a->plot.width == b->plot.width &&
+           a->plot.height == b->plot.height;
+}
+
+
+/* A CHORD point visual on the nav panel: projected on the CPU, never tessellated. */
+static DvzVisual* _pa_chord_markers(PaNav* n, double r1)
+{
+    DvzVisual* v = dvz_point(n->scene, 0);
+    enum
+    {
+        M = 16
+    };
+    vec3 pos[M];
+    DvzColor c[M];
+    float d[M];
+    for (uint32_t i = 0; i < M; i++)
+    {
+        pos[i][0] = (float)(0.1 + 0.37 * i);
+        pos[i][1] = (float)(r1 * (0.15 + 0.05 * i));
+        pos[i][2] = 0;
+        c[i] = dvz_color_rgba(255, 0, 255, 255);
+        d[i] = 6.0f;
+    }
+    if (dvz_visual_set_data(v, "position", pos, M) != DVZ_OK ||
+        dvz_visual_set_data(v, "color", c, M) != DVZ_OK ||
+        dvz_visual_set_data(v, "size", d, M) != DVZ_OK ||
+        dvz_panel_add_visual(n->panel, v, NULL) != DVZ_OK)
+        return NULL;
+    return v;
+}
+
+
+/*
+ * XFORM X2 / acceptance "no rebuild during a 200-step pan": MVP navigation never re-projects or
+ * re-tessellates. Projected rows are cached per attachment; a programmatic pan moves only the
+ * navigation transform, so the DATA spiral, the CHORD markers and the guide paths keep their
+ * builds, the plot box and the bucket over 200 rendered pans, at rest and under isotropic and
+ * anisotropic zoom. The fixed data point must move on screen, so the pans are real.
+ */
+static int _pa_pan_case(bool sector, vec2 zoom)
+{
+    PaNav n = {0};
+    AT(_pa_nav(&n, 0.0, sector ? PA_PI / 2 : 2 * PA_PI, 0.0, 1.0, false) == 0);
+    DvzVisual* chord = _pa_chord_markers(&n, 1.0);
+    AT(chord != NULL);
+    AT(dvz_panzoom_zoom(n.pz, zoom) == DVZ_OK);
+    AT(_pa_settle(n.figure, n.axes) == 0);
+    AT(n.axes->overlay_valid);
+    PaCounters c0 = {0};
+    _pa_counters(&n, chord, &c0);
+    AT(c0.data > 0 && c0.chord > 0 && c0.guide[1] > 0);
+    const double probe[2] = {sector ? 0.6 : 2.0, 0.7};
+    double px0[2] = {0};
+    AT(dvz_panel_data_to_position(n.panel, DVZ_PANEL_COORD_FIGURE_PX, probe, px0));
+    uint32_t moved = 0;
+    for (uint32_t k = 0; k < 200; k++)
+    {
+        const double t = 2.0 * PA_PI * (double)k / 200.0;
+        const vec2 pan = {(float)(0.35 * sin(3.0 * t)), (float)(0.3 * sin(2.0 * t + 0.4))};
+        AT(dvz_panzoom_pan(n.pz, (vec2){pan[0], pan[1]}) == DVZ_OK);
+        AT(_pa_emit(n.figure) == 0);
+        PaCounters c = {0};
+        _pa_counters(&n, chord, &c);
+        if (!_pa_counters_same(&c0, &c))
+        {
+            log_error(
+                "pan %u under (%g, %g) %s: tess %" PRIu64 "->%" PRIu64 ", data %" PRIu64
+                "->%" PRIu64 ", chord %" PRIu64 "->%" PRIu64 ", rings %" PRIu64 "->%" PRIu64
+                ", geometry %" PRIu64 "->%" PRIu64 ", plot %g %g %g %g -> %g %g %g %g",
+                k, (double)zoom[0], (double)zoom[1], sector ? "sector" : "circle", c0.tess,
+                c.tess, c0.data, c.data, c0.chord, c.chord, c0.guide[1], c.guide[1],
+                c0.geometry, c.geometry, c0.plot.x, c0.plot.y, c0.plot.width, c0.plot.height,
+                c.plot.x, c.plot.y, c.plot.width, c.plot.height);
+            AT(false);
+        }
+        AT(n.axes->overlay_valid);
+        double px[2] = {0};
+        AT(dvz_panel_data_to_position(n.panel, DVZ_PANEL_COORD_FIGURE_PX, probe, px));
+        moved += hypot(px[0] - px0[0], px[1] - px0[1]) > 1.0;
+    }
+    log_info(
+        "polar %s pan under (%g, %g): 200 pans, probe moved in %u, 0 rebuilds (data %" PRIu64
+        ", chord %" PRIu64 ", rings %" PRIu64 ", tess %" PRIu64 ")",
+        sector ? "sector" : "circle", (double)zoom[0], (double)zoom[1], moved, c0.data, c0.chord,
+        c0.guide[1], c0.tess);
+    AT(moved >= 190);
+    _pa_nav_free(&n);
+    return 0;
+}
+
+
+/*
+ * Zoom: inside a bucket the DATA spiral and the CHORD markers keep their builds (the guides
+ * follow the new radius range and tick values: their source data changes); each bucket crossing
+ * rebuilds the DATA spiral exactly once and never the CHORD markers. Source and projection
+ * changes invalidate exactly the attachments they affect.
+ */
+static int _pa_zoom_case(bool sector, bool aniso)
+{
+    PaNav n = {0};
+    AT(_pa_nav(&n, 0.0, sector ? PA_PI / 2 : 2 * PA_PI, 0.0, 1.0, false) == 0);
+    DvzVisual* chord = _pa_chord_markers(&n, 1.0);
+    AT(chord != NULL);
+    AT(_pa_settle(n.figure, n.axes) == 0);
+    PaCounters prev = {0};
+    _pa_counters(&n, chord, &prev);
+    const int32_t b_first = prev.bucket;
+    uint32_t crossings = 0, in_bucket = 0;
+    for (uint32_t k = 1; k <= 72; k++)
+    {
+        const float z = (float)pow(1.02, (double)k);
+        AT(dvz_panzoom_zoom(n.pz, aniso ? (vec2){1.0f, z} : (vec2){z, z}) == DVZ_OK);
+        AT(_pa_emit(n.figure) == 0);
+        AT(n.axes->overlay_valid);
+        PaCounters c = {0};
+        _pa_counters(&n, chord, &c);
+        AT(c.chord == prev.chord);
+        // Equal aspect: a full circle keeps a square plot box at every zoom.
+        if (!sector)
+            AT(fabsf(c.plot.width - c.plot.height) < 1e-3f);
+        if (c.bucket == prev.bucket)
+        {
+            in_bucket++;
+            AT(c.data == prev.data);
+        }
+        else
+        {
+            crossings++;
+            AT(c.bucket == prev.bucket + 1);
+            AT(c.data == prev.data + 1);
+        }
+        // Every tessellation pass belongs to the spiral or a guide path.
+        const uint64_t passes = (c.data - prev.data) + (c.guide[0] - prev.guide[0]) +
+                                (c.guide[1] - prev.guide[1]) + (c.guide[2] - prev.guide[2]);
+        AT(c.tess - prev.tess == passes);
+        prev = c;
+    }
+    log_info(
+        "polar %s %s zoom 1 -> %.3g: %u frames inside a bucket, %u crossings (bucket %d -> %d)",
+        sector ? "sector" : "circle", aniso ? "anisotropic" : "isotropic", pow(1.02, 72.0),
+        in_bucket, crossings, b_first, prev.bucket);
+    AT(crossings == (uint32_t)(prev.bucket - b_first) && crossings >= 2 && in_bucket >= 40);
+
+    // Source change: only the changed visual is rebuilt.
+    PaCounters c0 = {0};
+    _pa_counters(&n, chord, &c0);
+    vec3 moved_pos[16];
+    for (uint32_t i = 0; i < 16; i++)
+    {
+        moved_pos[i][0] = (float)(0.2 + 0.3 * i);
+        moved_pos[i][1] = 0.5f;
+        moved_pos[i][2] = 0.0f;
+    }
+    AT(dvz_visual_set_data(chord, "position", moved_pos, 16) == DVZ_OK);
+    AT(_pa_emit(n.figure) == 0);
+    PaCounters c1 = {0};
+    _pa_counters(&n, chord, &c1);
+    AT(c1.chord == c0.chord + 1 && c1.data == c0.data);
+
+    // Theta offset and direction live in the affine fit: no attachment re-projects.
+    DvzCoordTransformDesc rot = _pa_polar(0.7, -1.0, NAN);
+    AT(dvz_panel_set_coord_transform(n.panel, &rot) == DVZ_OK);
+    AT(_pa_emit(n.figure) == 0);
+    PaCounters c2 = {0};
+    _pa_counters(&n, chord, &c2);
+    AT(c2.chord == c1.chord && c2.data == c1.data);
+
+    // r_origin changes the projected rows: every DATA attachment re-projects once.
+    DvzCoordTransformDesc origin = _pa_polar(0.7, -1.0, -0.25);
+    AT(dvz_panel_set_coord_transform(n.panel, &origin) == DVZ_OK);
+    AT(_pa_emit(n.figure) == 0);
+    PaCounters c3 = {0};
+    _pa_counters(&n, chord, &c3);
+    AT(c3.chord == c2.chord + 1 && c3.data == c2.data + 1);
+    AT(_pa_emit(n.figure) == 0);
+    PaCounters c4 = {0};
+    _pa_counters(&n, chord, &c4);
+    AT(c4.chord == c3.chord && c4.data == c3.data);
+    _pa_nav_free(&n);
+    return 0;
+}
+
+
+static int test_polar_nav_cache_invariants(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t sector = 0; sector < 2; sector++)
+    {
+        AT(_pa_pan_case(sector, (vec2){1, 1}) == 0);
+        AT(_pa_pan_case(sector, (vec2){1.5f, 1.5f}) == 0);
+        AT(_pa_pan_case(sector, (vec2){1, 4}) == 0);
+        AT(_pa_pan_case(sector, (vec2){4, 1}) == 0);
+        AT(_pa_zoom_case(sector, false) == 0);
+        AT(_pa_zoom_case(sector, true) == 0);
+    }
+    return 0;
+}
+
+
+/*
+ * P2/P4 under a programmatic anisotropic zoom: the guides converge in one frame and stay valid,
+ * the reserve and plot box are those of the unzoomed panel (equal aspect kept), the clip region
+ * follows the drawn spine, and read-out inverts the drawn mapping.
+ */
+static int _pa_aniso_case(bool sector, vec2 zoom, const DvzRect* rest_plot)
+{
+    PaNav n = {0};
+    AT(_pa_nav(&n, 0.0, sector ? PA_PI / 2 : 2 * PA_PI, 0.0, 1.0, false) == 0);
+    AT(dvz_panzoom_zoom(n.pz, zoom) == DVZ_OK);
+    AT(_pa_emit(n.figure) == 0);
+    AT(n.axes->overlay_valid);
+    DvzPolarAxesState st0 = {.struct_size = sizeof(st0)};
+    AT(dvz_polar_axes_state(n.axes, &st0));
+    const DvzPanelReserve reserve = n.axes->reserve;
+    DvzRect plot = {0};
+    AT(dvz_panel_plot_rect_px(n.panel, &plot));
+    for (uint32_t f = 0; f < 6; f++)
+    {
+        AT(_pa_emit(n.figure) == 0);
+        DvzPolarAxesState st = {.struct_size = sizeof(st)};
+        AT(dvz_polar_axes_state(n.axes, &st));
+        AT(n.axes->overlay_valid && st.revision == st0.revision && st.status == 0);
+        AT(memcmp(&reserve, &n.axes->reserve, sizeof(reserve)) == 0);
+    }
+    if (rest_plot != NULL)
+    {
+        // The reserve ignores navigation under isotropic zoom exactly, and the plot box of an
+        // anisotropic zoom stays within a few pixels of the unzoomed box.
+        const bool iso = zoom[0] == zoom[1];
+        const float tol = iso ? 1e-3f : 3.0f;
+        AT(fabsf(plot.x - rest_plot->x) <= tol && fabsf(plot.y - rest_plot->y) <= tol);
+        AT(fabsf(plot.width - rest_plot->width) <= tol);
+        AT(fabsf(plot.height - rest_plot->height) <= tol);
+    }
+    if (!sector)
+        AT(fabsf(plot.width - plot.height) < 1e-3f);
+
+    // Clip and query use the drawn frame: the spine radius and the uv mapping agree.
+    DvzPolarFrame f = {0};
+    AT(_panel_polar_frame(n.panel, &f));
+    DvzPolarClip clip = {0};
+    AT(_panel_polar_clip(n.panel, _panel_visual_attach(n.panel, n.path), &clip));
+    AT(clip.rho_view == f.rho_view && clip.rho_in == f.rho_in);
+    AT(fabs(f.r_view - st0.r_view) < 1e-12);
+    AT(fabs(f.r_view - 1.0 / sqrt((double)zoom[0] * (double)zoom[1])) < 1e-6);
+    // Read-out of every drawn pixel of a grid over the plot box: the exact inverse of the drawn
+    // mapping (theta offset 0, counterclockwise, r_origin 0: uv = r (cos theta, sin theta)).
+    uint32_t checked = 0;
+    for (uint32_t iy = 1; iy < 24; iy++)
+        for (uint32_t ix = 1; ix < 24; ix++)
+        {
+            const double px[2] = {
+                plot.x + plot.width * ix / 24.0, plot.y + plot.height * iy / 24.0};
+            if (!_polar_frame_contains_px(&f, px))
+                continue;
+            double data[2] = {0}, again[2] = {0}, uv[2] = {0};
+            AT(dvz_panel_position_to_data(n.panel, DVZ_PANEL_COORD_FIGURE_PX, px, data));
+            AT(data[1] >= f.r_in - 1e-6 && data[1] <= f.r_view + 1e-6);
+            _polar_frame_px_to_uv(&f, px, uv);
+            double theta = atan2(uv[1], uv[0]);
+            if (theta < f.theta[0])
+                theta += 2 * PA_PI;
+            AT(fabs(data[1] - hypot(uv[0], uv[1])) < 1e-6);
+            AT(fabs(data[0] - theta) < 1e-5 || fabs(fabs(data[0] - theta) - 2 * PA_PI) < 1e-5);
+            AT(dvz_panel_data_to_position(n.panel, DVZ_PANEL_COORD_FIGURE_PX, data, again));
+            AT(fabs(again[0] - px[0]) < 1e-3 && fabs(again[1] - px[1]) < 1e-3);
+            checked++;
+        }
+    log_info(
+        "polar %s zoom (%g, %g): plot %g %g %g %g, reserve %g %g %g %g, r_view %g, %u read-outs",
+        sector ? "sector" : "circle", (double)zoom[0], (double)zoom[1], plot.x, plot.y,
+        plot.width, plot.height, reserve.left_px, reserve.right_px, reserve.top_px,
+        reserve.bottom_px, f.r_view, checked);
+    AT(checked >= 20);
+    _pa_nav_free(&n);
+    return 0;
+}
+
+
+static int test_polar_aniso_guides(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t sector = 0; sector < 2; sector++)
+    {
+        PaNav n = {0};
+        AT(_pa_nav(&n, 0.0, sector ? PA_PI / 2 : 2 * PA_PI, 0.0, 1.0, false) == 0);
+        DvzRect rest = {0};
+        AT(dvz_panel_plot_rect_px(n.panel, &rest));
+        _pa_nav_free(&n);
+        AT(_pa_aniso_case(sector, (vec2){1, 1}, &rest) == 0);
+        AT(_pa_aniso_case(sector, (vec2){2, 2}, &rest) == 0);
+        AT(_pa_aniso_case(sector, (vec2){1, 4}, &rest) == 0);
+        AT(_pa_aniso_case(sector, (vec2){4, 1}, &rest) == 0);
+        AT(_pa_aniso_case(sector, (vec2){0.5f, 3}, &rest) == 0);
     }
     return 0;
 }
@@ -3494,6 +3977,172 @@ static int test_polar_gpu_gesture_dpr2(TstContext* suite, const TstCase* item)
 
 
 
+/* RGB of a capture at a figure logical pixel. */
+static void _pg_rgb(const PgGpu* g, const double fig[2], uint8_t out[3])
+{
+    const double s = (double)g->fw / (double)g->figure->width;
+    const uint32_t x = (uint32_t)(fig[0] * s), y = (uint32_t)(fig[1] * s);
+    out[0] = out[1] = out[2] = 0;
+    if (x >= g->fw || y >= g->fh)
+        return;
+    const uint8_t* p = &g->rgba[4 * ((size_t)y * g->fw + x)];
+    out[0] = p[0];
+    out[1] = p[1];
+    out[2] = p[2];
+}
+
+
+/*
+ * Scene occlusion on a POLAR panel, GPU capture: the polar scene-occlusion depth pipeline compiles
+ * and runs (before the fix the frame failed at emission), and the opaque occluder draws exactly
+ * inside the spine. The depth variant's clip is proven on the streamed source
+ * (`polar/occlusion_emits`) and by the shader check. A pixel test of the occlusion depth itself is
+ * not possible: 2D scene occlusion hides a scene-occluded point even when the occluder lies
+ * entirely off the drawn region, on Cartesian panels too (logs/occlusion_2d_observation.txt).
+ */
+static int test_polar_gpu_scene_occlusion(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    PgGpu g = {0};
+    g.scene = dvz_scene();
+    g.figure = dvz_figure(g.scene, PG_W, PG_H, 0);
+    g.panel = dvz_panel_full(g.figure);
+    AT(dvz_panel_set_background_color(g.panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
+    AT(_pa_occlusion_scene(g.scene, g.panel, true, 0.4f, 255) == 0);
+    const int ready = _pg_app(suite, &g);
+    AT(ready >= 0);
+    if (ready == 0)
+    {
+        _pg_free(&g);
+        return 0;
+    }
+    AT(_pg_frame(&g, "polar_scene_occlusion") == 0);
+    DvzPolarFrame f = {0};
+    AT(_panel_polar_frame(g.panel, &f));
+    // Under the occluder inside the spine, then under its far part beyond the spine.
+    const double probes[2][2] = {{0.75, 0.7}, {PA_PI / 4, 1.25}};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        double px[2] = {0};
+        uint8_t rgb[3] = {0};
+        AT(dvz_panel_data_to_position(g.panel, DVZ_PANEL_COORD_FIGURE_PX, probes[i], px));
+        AT(px[0] > f.plot.x + 2 && px[0] < f.plot.x + f.plot.width - 2);
+        AT(px[1] > f.plot.y + 2 && px[1] < f.plot.y + f.plot.height - 2);
+        AT(_polar_frame_contains_px(&f, px) == (i == 0));
+        _pg_rgb(&g, px, rgb);
+        log_info(
+            "polar scene occlusion probe %u (%.3f, %.3f) at %.1f %.1f: rgb %u %u %u", i,
+            probes[i][0], probes[i][1], px[0], px[1], rgb[0], rgb[1], rgb[2]);
+        if (i == 0)
+        {
+            AT(rgb[0] > 200 && rgb[1] < 40);
+        }
+        else
+        {
+            AT(rgb[0] < 40 && rgb[1] < 40);
+        }
+    }
+    // The whole capture: no red pixel beyond the spine.
+    uint32_t red_out = 0, red_in = 0;
+    const double sc = (double)g.fw / (double)g.figure->width;
+    for (uint32_t y = 0; y < g.fh; y++)
+        for (uint32_t x = 0; x < g.fw; x++)
+        {
+            const double lx = (x + 0.5) / sc, ly = (y + 0.5) / sc;
+            const int region = _pg_region(&f, lx, ly, 1.5);
+            const uint8_t* p = &g.rgba[4 * ((size_t)y * g.fw + x)];
+            const bool red = p[0] > 120 && p[1] < 100;
+            red_out += region == 0 && red;
+            red_in += region == 1 && red;
+        }
+    log_info("polar scene occlusion: red inside %u, red beyond the spine %u", red_in, red_out);
+    AT(red_in > 1000 && red_out == 0);
+    _pg_free(&g);
+    return 0;
+}
+
+
+/*
+ * P2/P3/P4 under a programmatic anisotropic zoom, GPU capture: the spine is an ellipse. A huge
+ * covering point is drawn exactly inside it (no lit pixel outside, no unlit pixel inside), the
+ * guides are valid, and queries hit inside the ellipse and miss outside it in the plot box.
+ */
+static int test_polar_gpu_aniso_zoom(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    const float zooms[2][2] = {{1.0f, 4.0f}, {4.0f, 1.0f}};
+    for (uint32_t zi = 0; zi < 2; zi++)
+    {
+        PgGpu g = {0};
+        AT(_pg_scene(&g, false, 0.0, 1.0) == 0);
+        DvzVisual* points = dvz_point(g.scene, 0);
+        vec3 pos[1] = {{(float)(PA_PI / 4), 0.6f, 0}};
+        const float size[1] = {4000.0f};
+        const DvzColor green = dvz_color_rgba(0, 255, 0, 255);
+        AT(dvz_visual_set_data(points, "position", pos, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(points, "size", size, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(points, "color", &green, 1) == DVZ_OK);
+        AT(dvz_visual_set_query_capabilities(points, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+        AT(dvz_panel_add_visual(g.panel, points, NULL) == DVZ_OK);
+        DvzPolarAxes* axes = dvz_panel_polar_axes(g.panel);
+        AT(axes != NULL);
+        // The radius labels sit inside the spine, over the fill: keep them out of the fill check.
+        // The spine is drawn on the edge: keep it out too (the margin is in projected units,
+        // narrower along the compressed axis).
+        DvzAxisStyle rstyle = axes->style[1];
+        rstyle.show_tick_labels = false;
+        AT(dvz_polar_axes_set_style(axes, DVZ_DIM_Y, &rstyle) == DVZ_OK);
+        DvzAxisStyle tstyle = axes->style[0];
+        tstyle.show_spine = false;
+        AT(dvz_polar_axes_set_style(axes, DVZ_DIM_X, &tstyle) == DVZ_OK);
+        DvzController* controller = dvz_panzoom(g.scene, NULL);
+        AT(dvz_panel_bind_controller(g.panel, controller, DVZ_DIM_MASK_XY) == DVZ_OK);
+        DvzPanzoom* pz = dvz_controller_panzoom(controller);
+        AT(dvz_panzoom_zoom(pz, (vec2){zooms[zi][0], zooms[zi][1]}) == DVZ_OK);
+        const int ready = _pg_app(suite, &g);
+        AT(ready >= 0);
+        if (ready == 0)
+        {
+            _pg_free(&g);
+            return 0;
+        }
+        char name[64];
+        dvz_snprintf(
+            name, sizeof(name), "polar_aniso_zoom_%gx%g", (double)zooms[zi][0],
+            (double)zooms[zi][1]);
+        AT(_pg_frame(&g, name) == 0);
+        AT(axes->overlay_valid);
+        const uint64_t revision = axes->revision;
+        AT(_pg_frame(&g, NULL) == 0);
+        AT(axes->overlay_valid && axes->revision == revision);
+        DvzPolarFrame f = {0};
+        AT(_panel_polar_frame(g.panel, &f));
+        AT(_pg_check(&g, &f, name, true, NULL) == 0);
+
+        // Queries: the pole and a drawn pixel near the spine hit; plot pixels beyond the
+        // ellipse miss.
+        float qx = 0, qy = 0, qw = 0, qh = 0;
+        _scene_panel_pixel_rect(g.panel, &qx, &qy, &qw, &qh);
+        uint32_t hits = 0, misses = 0;
+        for (double y = f.plot.y + 6; y < f.plot.y + f.plot.height - 6; y += 23)
+            for (double x = f.plot.x + 6; x < f.plot.x + f.plot.width - 6; x += 23)
+            {
+                const int region = _pg_region(&f, x, y, 4.0);
+                if (region < 0)
+                    continue;
+                DvzQueryResult r = {0};
+                AT(_pg_query(&g, x - qx, y - qy, &r) == 0);
+                AT(r.hit == (region == 1));
+                hits += r.hit;
+                misses += !r.hit;
+            }
+        log_info("polar aniso zoom %s: %u query hits inside, %u misses outside", name, hits, misses);
+        AT(hits >= 10 && misses >= 10);
+        _pg_free(&g);
+    }
+    return 0;
+}
+
 /*************************************************************************************************/
 /*  Registration                                                                                 */
 /*************************************************************************************************/
@@ -3510,8 +4159,11 @@ int test_scene_polar_axes(TstSuite* suite)
     TST_CASE(test_polar_guides_lifecycle);
     TST_CASE(test_polar_lit_fill_emits);
     TST_CASE(test_polar_unsupported_fragments);
+    TST_CASE(test_polar_scene_occlusion_emits);
     TST_CASE(test_polar_wgsl_variants);
     TST_CASE(test_polar_aniso_bucket);
+    TST_CASE(test_polar_nav_cache_invariants);
+    TST_CASE(test_polar_aniso_guides);
     TST_CASE(test_polar_text_probe_wrapped);
     TST_CASE(test_polar_text_unclipped_route);
     TST_CASE(test_polar_fill_wedges);
@@ -3524,12 +4176,14 @@ int test_scene_polar_axes(TstSuite* suite)
         "test_polar_gpu_clip_families", "test_polar_gpu_query_lifecycle",
         "test_polar_gpu_image_sampling", "test_polar_gpu_fill_wedges",
         "test_polar_gpu_dashed_rings", "test_polar_gpu_gesture_frames",
-        "test_polar_gpu_budget_beside_drawn", "test_polar_gpu_gesture_dpr2"};
+        "test_polar_gpu_budget_beside_drawn", "test_polar_gpu_gesture_dpr2",
+        "test_polar_gpu_scene_occlusion", "test_polar_gpu_aniso_zoom"};
     TstFunction gpu_fns[] = {
         test_polar_gpu_clip_families, test_polar_gpu_query_lifecycle,
         test_polar_gpu_image_sampling, test_polar_gpu_fill_wedges,
         test_polar_gpu_dashed_rings, test_polar_gpu_gesture_frames,
-        test_polar_gpu_budget_beside_drawn, test_polar_gpu_gesture_dpr2};
+        test_polar_gpu_budget_beside_drawn, test_polar_gpu_gesture_dpr2,
+        test_polar_gpu_scene_occlusion, test_polar_gpu_aniso_zoom};
     for (uint32_t i = 0; i < DVZ_ARRAY_COUNT(gpu_fns); i++)
     {
         TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);

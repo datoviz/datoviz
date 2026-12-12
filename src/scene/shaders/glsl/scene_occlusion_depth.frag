@@ -1,6 +1,7 @@
 #version 450
 
 #include "common.glsl"
+#include "polar_clip.glsl"
 
 #ifdef DVZ_SCENE_OCCLUSION_DEPTH_COLOR
 layout(location = 0) in vec4 fragColor;
@@ -16,4 +17,6 @@ void main()
     }
 #endif
     outDepth = positiveLinearViewDepth(gl_FragCoord.z);
+    // A polar occluder writes depth only inside the drawn sector, where its color draws.
+    DVZ_POLAR_CLIP_FRAGMENT();
 }

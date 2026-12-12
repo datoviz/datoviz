@@ -310,6 +310,32 @@ bool _scene_panel_panzoom_extent(const DvzPanel* panel, float out[4])
 
 
 /**
+ * Return the navigation zoom factors of a panel, 1 without panzoom.
+ *
+ * The visible extent rounds its bounds to float32 around the panned center, so its width moves by
+ * an ulp under a pure pan; the factors come from the panzoom state instead, as the navigation
+ * projection does.
+ *
+ * @param panel the panel
+ * @param out the zoom factors along x and y
+ */
+void _scene_panel_panzoom_zoom(const DvzPanel* panel, double out[2])
+{
+    ANN(panel);
+    ANN(out);
+    out[0] = out[1] = 1.0;
+    DvzPanzoom panzoom = {0};
+    if (_scene_panel_compose_panzoom(panel, &panzoom) && isfinite(panzoom.zoom[0]) &&
+        isfinite(panzoom.zoom[1]) && panzoom.zoom[0] > 0.0f && panzoom.zoom[1] > 0.0f)
+    {
+        out[0] = (double)panzoom.zoom[0];
+        out[1] = (double)panzoom.zoom[1];
+    }
+}
+
+
+
+/**
  * Build the per-panel apply MVP from the active controller state.
  *
  * @param panel the panel
@@ -1105,12 +1131,44 @@ bool _panel_polar_frame(const DvzPanel* panel, DvzPolarFrame* out)
     out->full = out->theta[1] - out->theta[0] >= 6.283185307179586 * (1.0 - 1e-12);
     out->rho_in = fmax(0.0, resolved.scaled_y[0] - rho0);
     out->rho_max = resolved.scaled_y[1] - rho0;
-    const double zx = ((double)resolved.view_extent[1] - (double)resolved.view_extent[0]) / ex;
-    const double zy = ((double)resolved.view_extent[3] - (double)resolved.view_extent[2]) / ey;
-    out->zoom = sqrt(fabs(zx * zy));
+    // The panzoom factors, not the extent widths: a pan must not move the drawn radius.
+    double zf[2] = {1.0, 1.0};
+    _scene_panel_panzoom_zoom(panel, zf);
+    out->zoom = sqrt(zf[0] * zf[1]);
     if (!(out->rho_max > 0.0) || !isfinite(out->zoom) || !(out->zoom > 0.0))
         return false;
     out->rho_view = out->rho_max / out->zoom;
+
+    // Navigation-free placement: the same uv -> VIEW fit seen through the view extent instead
+    // of the navigation extent, with uv scaled by the zoom so the drawn spine (rho_view) lands
+    // on the rest spine (rho_max). Pan and isotropic zoom make it a translation. The guide
+    // reserve is measured there, so navigation never moves the plot box.
+    out->navigated = memcmp(extent, resolved.view_extent, sizeof(extent)) != 0;
+    double(*a)[3] = out->px_to_rest;
+    memset(a, 0, sizeof(out->px_to_rest));
+    a[0][0] = a[1][1] = 1.0;
+    if (out->navigated)
+    {
+        const double vx = (double)resolved.view_extent[1] - (double)resolved.view_extent[0];
+        const double vy = (double)resolved.view_extent[3] - (double)resolved.view_extent[2];
+        if (!(fabs(vx) > 0.0) || !(fabs(vy) > 0.0))
+            return false;
+        const double rkx = (double)plot.width / vx;
+        const double rky = -(double)plot.height / vy;
+        const double rbx = (double)plot.x - (double)resolved.view_extent[0] * rkx;
+        const double rby = (double)plot.y + (double)resolved.view_extent[3] * (double)plot.height / vy;
+        const double rm[2][3] = {
+            {rkx * (double)(*d)[0][0], rkx * (double)(*d)[1][0], rkx * (double)(*d)[3][0] + rbx},
+            {rky * (double)(*d)[0][1], rky * (double)(*d)[1][1], rky * (double)(*d)[3][1] + rby},
+        };
+        for (uint32_t r = 0; r < 2; r++)
+        {
+            for (uint32_t c = 0; c < 3; c++)
+                a[r][c] = out->zoom * (rm[r][0] * n[0][c] + rm[r][1] * n[1][c]);
+            a[r][2] += rm[r][2];
+        }
+    }
+
     out->r_in = _axis_scale_inverse(&out->chain.scales[1], out->rho_in + rho0);
     out->r_view = _axis_scale_inverse(&out->chain.scales[1], out->rho_view + rho0);
     const DvzCoordTransformDesc* desc = &panel->coord_transform;

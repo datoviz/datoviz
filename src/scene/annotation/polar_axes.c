@@ -84,7 +84,8 @@
 /*  Types                                                                                        */
 /*************************************************************************************************/
 
-/* Pixel overlay of one frame: text items, tick marks and their bounds (figure pixels). */
+/* Pixel overlay of one frame: text items, tick marks and their navigation-free bounds (figure
+ * pixels). */
 typedef struct
 {
     uint32_t text_count;
@@ -102,7 +103,7 @@ typedef struct
     float seg_widths[POLAR_SEGMENT_MAX];
 
     bool has_bounds;
-    double bounds[4]; /* x0, y0, x1, y1 */
+    double bounds[4]; /* x0, y0, x1, y1, each item placed at its anchor's rest position */
     bool estimated;
 } DvzPolarOverlay;
 
@@ -219,8 +220,25 @@ _polar_box_beyond(const double anchor[2], const double n[2], double w, double h,
 
 
 
-static void _polar_bounds_add(DvzPolarOverlay* ov, double x0, double y0, double x1, double y1)
+/*
+ * Grow the overlay bounds by one item box anchored at a figure pixel. The box keeps its offset
+ * from the anchor and moves with the anchor to its navigation-free position, so the reserve
+ * measured from the bounds does not follow pan or zoom.
+ */
+static void _polar_bounds_add(
+    DvzPolarOverlay* ov, const DvzPolarFrame* frame, const double anchor[2], double x0, double y0,
+    double x1, double y1)
 {
+    if (frame->navigated)
+    {
+        const double(*a)[3] = frame->px_to_rest;
+        const double dx = a[0][0] * anchor[0] + a[0][1] * anchor[1] + a[0][2] - anchor[0];
+        const double dy = a[1][0] * anchor[0] + a[1][1] * anchor[1] + a[1][2] - anchor[1];
+        x0 += dx;
+        x1 += dx;
+        y0 += dy;
+        y1 += dy;
+    }
     if (!ov->has_bounds)
     {
         ov->bounds[0] = x0;
@@ -1063,7 +1081,8 @@ static void _polar_theta_overlay(
             ov->seg_colors[s] = (DvzColor){c[0], c[1], c[2], c[3]};
             ov->seg_widths[s] = st->major_tick_width; // screen-space: scaled at upload
             _polar_bounds_add(
-                ov, fmin(a[0], b[0]), fmin(a[1], b[1]), fmax(a[0], b[0]), fmax(a[1], b[1]));
+                ov, frame, p, fmin(a[0], b[0]), fmin(a[1], b[1]), fmax(a[0], b[0]),
+                fmax(a[1], b[1]));
         }
         if (!labels || !valid[i])
             continue;
@@ -1072,7 +1091,7 @@ static void _polar_theta_overlay(
         memcpy(axes->label_center[0][i], centers[i], sizeof(centers[i]));
         memcpy(axes->label_size[0][i], sizes[i], sizeof(sizes[i]));
         _polar_bounds_add(
-            ov, centers[i][0] - 0.5 * sizes[i][0], centers[i][1] - 0.5 * sizes[i][1],
+            ov, frame, p, centers[i][0] - 0.5 * sizes[i][0], centers[i][1] - 0.5 * sizes[i][1],
             centers[i][0] + 0.5 * sizes[i][0], centers[i][1] + 0.5 * sizes[i][1]);
     }
 
@@ -1112,9 +1131,9 @@ static void _polar_radius_overlay(
         double w = 0.0, h = 0.0;
         _polar_measure(axes, ov, text, st->tick_size_px, us, &w, &h);
         double center[2] = {0};
+        double p[2] = {0};
         if (frame->full)
         {
-            double p[2] = {0};
             if (!_polar_data_px(frame, axes->rlabel_angle, ticks->values[i], p))
                 continue;
             center[0] = p[0] + 0.5 * w;
@@ -1122,7 +1141,7 @@ static void _polar_radius_overlay(
         }
         else
         {
-            double p[2] = {0}, q[2] = {0};
+            double q[2] = {0};
             if (!_polar_data_px(frame, edge_theta, ticks->values[i], p) ||
                 !_polar_data_px(frame, inner_theta, ticks->values[i], q))
                 continue;
@@ -1154,7 +1173,7 @@ static void _polar_radius_overlay(
         axes->label_size[1][i][0] = w;
         axes->label_size[1][i][1] = h;
         _polar_bounds_add(
-            ov, center[0] - 0.5 * w, center[1] - 0.5 * h, center[0] + 0.5 * w,
+            ov, frame, p, center[0] - 0.5 * w, center[1] - 0.5 * h, center[0] + 0.5 * w,
             center[1] + 0.5 * h);
     }
 }
@@ -1181,7 +1200,8 @@ _polar_layout(DvzPolarAxes* axes, const DvzPolarFrame* frame, float us, DvzPolar
 
 
 /**
- * Return the reserve (logical pixels) that keeps the overlay bounds around the plot box.
+ * Return the reserve (logical pixels) that keeps the navigation-free overlay bounds around the
+ * plot box.
  */
 static DvzPanelReserve
 _polar_overflow_reserve(const DvzPolarFrame* frame, const DvzPolarOverlay* ov, float us)
