@@ -35,7 +35,7 @@ Refused, with a stable construct name: environments (`matrix`, `cases` and any `
 | Kerning | kern or GPOS pairs of the glyph's own face, between adjacent glyphs of the same face, size and font class |
 | MATH placement constants (`SuperscriptShiftUp`, `AxisHeight`, and so on) | not used |
 
-Letters and digits use the label's role face and its italic; other symbols, accents and stretchy pieces come from Noto Sans Math. With DejaVu Sans as the role face, placements match Matplotlib; with Source Sans 3 they scale by the x-height ratio.
+Letters and digits use the label's role face and its italic; other symbols, accents and stretchy pieces come from Noto Sans Math. The role face's x-height scales the placement constants. This does not guarantee identical Matplotlib output: text-style fraction placement and symbol glyphs can differ even with DejaVu Sans.
 
 ## Check, Measure And Refusal
 
