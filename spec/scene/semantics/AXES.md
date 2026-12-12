@@ -118,6 +118,8 @@ If the requested endpoint label cannot fit the panel, frame emission fails with 
 
 ## Tick And Label Rules
 
+Hiding one Cartesian axis releases its guide band. With automatic reserves, the remaining axis keeps both end tick labels inside the panel, including rotated labels at the current display scale. A perpendicular spine alone also leaves room for those labels. Unaligned panels retain the unrelated outer margin. Aligned panels share the measured edge requirements of their grid. Hiding both axes removes the Cartesian guide reserves.
+
 Tick generation is deterministic for a given domain, panel state, scale type, target density, label
 readability policy, and tick policy. Formatting depends on original data values, scale, precision,
 and optional user formatters, not low-level render coordinates.

@@ -182,6 +182,7 @@ void _axis_hide_text(DvzAxis* axis)
     memset(axis->text_tick_valid, 0, sizeof(axis->text_tick_valid));
     axis->rotated_extent_valid = false;
     axis->measure_valid = false;
+    axis->measure_overhang_lo_px = axis->measure_overhang_hi_px = 0.0f;
     axis->column_valid = false;
     if (axis->text_visual != NULL)
     {
@@ -861,7 +862,7 @@ void _axis_update_text(
     // Aligned grids size their bands from the measured guide text of every axis.
     const bool measure = _scene_panel_is_aligned(axis->panel);
     const float text_scale = _axis_text_user_scale(axis);
-    bool measure_ok = measure;
+    bool measure_ok = true;
     float measure_extent = 0.0f;
     float measure_lo = 0.0f;
     float measure_hi = 0.0f;
@@ -875,21 +876,17 @@ void _axis_update_text(
     // Tick labels are placed from their measured text boxes.
     const bool text_ready = visible_tick_count > 0 && _axis_ensure_text_visual(axis) &&
                             _axis_apply_text_renderer(axis);
-    if (measure)
+    // Unaligned panels also need end-label widths when a perpendicular guide disappears.
+    // Keep their label placement independent of the aligned-grid band measurement.
+    if (measure || text_ready)
     {
         _axis_text_visual_to_pixels(snapshot, x0, y0, &plot_lo_px, &plot_bottom_px);
         _axis_text_visual_to_pixels(snapshot, x1, y1, &plot_hi_px, &plot_top_px);
-        if (!_axis_ensure_text_visual(axis) || !_axis_apply_text_renderer(axis))
+        if (!text_ready && (!_axis_ensure_text_visual(axis) || !_axis_apply_text_renderer(axis)))
             measure_ok = false;
     }
-    if (rotated)
-    {
-        if (!text_ready)
-            goto cleanup;
-        float unused = 0.0f;
-        _axis_text_visual_to_pixels(snapshot, x0, y0, &plot_lo_px, &unused);
-        _axis_text_visual_to_pixels(snapshot, x1, y0, &plot_hi_px, &unused);
-    }
+    if (rotated && !text_ready)
+        goto cleanup;
 
     // A partial secondary axis (converter undefined on part of the parent range, such as 1/x
     // across 0) crowds its automatic ticks toward the singular point. Cull the tick labels whose
@@ -1007,23 +1004,20 @@ void _axis_update_text(
     axis->rotated_overhang_lo_px = rotated_measured ? overhang_lo : 0.0f;
     axis->rotated_overhang_hi_px = rotated_measured ? overhang_hi : 0.0f;
 
-    if (measure_ok)
+    // End overhang is useful independently of the aligned grid's measured label band.
+    axis->measure_overhang_lo_px = measure_ok ? fmaxf(measure_lo, overhang_lo) : 0.0f;
+    axis->measure_overhang_hi_px = measure_ok ? fmaxf(measure_hi, overhang_hi) : 0.0f;
+    if (measure && measure_ok)
     {
         // Rotated X labels use their rotated boxes; the label thickness covers the axis label
         // and the offset text, including any separate endpoint lane.
-        if (rotated)
-        {
-            measure_extent = rotated_measured ? rotated_height : measure_extent;
-            measure_lo = fmaxf(measure_lo, overhang_lo);
-            measure_hi = fmaxf(measure_hi, overhang_hi);
-        }
+        if (rotated_measured)
+            measure_extent = rotated_height;
         float thickness = _axis_text_label_thickness(
             axis, label_plan.has_offset_label ? label_plan.offset_label : NULL, spec_size);
         axis->measure_valid = true;
         axis->measure_tick_label_px = measure_extent;
         axis->measure_label_px = thickness;
-        axis->measure_overhang_lo_px = fmaxf(0.0f, measure_lo);
-        axis->measure_overhang_hi_px = fmaxf(0.0f, measure_hi);
     }
 
     if (column_ok && column_extent > 0.0f)

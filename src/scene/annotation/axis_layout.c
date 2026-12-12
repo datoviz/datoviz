@@ -363,31 +363,41 @@ void _scene_panel_refresh_axis_reserve(DvzPanel* panel)
         float* side = _axis_reserve_side(&reserve, _axis_resolved_side(axis));
         *side = fmaxf(*side, _axis_reserve_px(axis) + _axis_edge_reserve_px(axis));
     }
-    // End labels overhang the plot ends: X labels at the right end, Y labels at the top end,
-    // and at the left or bottom end when that side carries no guide of the other dimension
-    // but the opposite side does.
-    const bool left_free = _scene_panel_axis_on_side(panel, DVZ_AXIS_SIDE_LEFT) == NULL &&
-                           _scene_panel_axis_on_side(panel, DVZ_AXIS_SIDE_RIGHT) != NULL;
-    const bool bottom_free = _scene_panel_axis_on_side(panel, DVZ_AXIS_SIDE_BOTTOM) == NULL &&
-                             _scene_panel_axis_on_side(panel, DVZ_AXIS_SIDE_TOP) != NULL;
+    // A hidden or spine-only perpendicular guide leaves the end labels exposed.
+    // Keep the opposite outer margin and both measured ends of the remaining guide.
+    // Aligned grids solve these from their natural bands and overhang instead.
+    const bool aligned = _scene_panel_is_aligned(panel);
     for (uint32_t i = 0; i < axis_count; i++)
     {
         DvzAxis* axis = axes[i];
         if (!axis->enabled)
             continue;
+        const bool x = axis->dim == DVZ_DIM_X;
+        const DvzAxis* other = &panel->axes[x ? DVZ_DIM_Y : DVZ_DIM_X];
+        const DvzAxis* low =
+            _scene_panel_axis_on_side(panel, x ? DVZ_AXIS_SIDE_LEFT : DVZ_AXIS_SIDE_BOTTOM);
+        const DvzAxis* high =
+            _scene_panel_axis_on_side(panel, x ? DVZ_AXIS_SIDE_RIGHT : DVZ_AXIS_SIDE_TOP);
+        float* lo = x ? &reserve.left_px : &reserve.bottom_px;
+        float* hi = x ? &reserve.right_px : &reserve.top_px;
         float overhang = _axis_overhang_reserve_px(axis);
-        if (axis->dim == DVZ_DIM_X)
+        *hi = fmaxf(*hi, overhang);
+        if (low == NULL && high != NULL)
+            *lo = fmaxf(*lo, overhang);
+        if (aligned || other->panel != panel || _axis_has_explicit_reserve(axis))
+            continue;
+        if (low == NULL && high == NULL)
         {
-            reserve.right_px = fmaxf(reserve.right_px, overhang);
-            if (left_free)
-                reserve.left_px = fmaxf(reserve.left_px, overhang);
+            float* opposite = x ? &reserve.top_px : &reserve.right_px;
+            *opposite = fmaxf(*opposite, _axis_overhang_reserve_px(other));
+            *lo = fmaxf(*lo, overhang);
         }
-        else
-        {
-            reserve.top_px = fmaxf(reserve.top_px, overhang);
-            if (bottom_free)
-                reserve.bottom_px = fmaxf(reserve.bottom_px, overhang);
-        }
+        else if (
+            _axis_has_text(other) || other->style.show_major_ticks ||
+            other->style.show_minor_ticks || _axis_has_explicit_reserve(other))
+            continue;
+        *lo = fmaxf(*lo, axis->measure_overhang_lo_px);
+        *hi = fmaxf(*hi, axis->measure_overhang_hi_px);
     }
     // Rotated X tick labels can overhang the plot ends (e.g. right-anchored labels extend left
     // of the first tick); widen the side reserves to keep them inside the panel.

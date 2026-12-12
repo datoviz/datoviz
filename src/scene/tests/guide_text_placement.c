@@ -117,10 +117,11 @@ static DvzRect _gt_outer(const DvzPanel* panel)
  *
  * @param axis the axis
  * @param index text item index
+ * @param tick_bounds measure the tick line without the font's blank vertical padding
  * @param out_box output box as x0, y0, x1, y1
  * @return whether the item could be measured
  */
-static bool _gt_item_box(DvzAxis* axis, uint32_t index, float out_box[4])
+static bool _gt_item_bounds(DvzAxis* axis, uint32_t index, bool tick_bounds, float out_box[4])
 {
     if (index >= axis->text_count)
         return false;
@@ -137,17 +138,19 @@ static bool _gt_item_box(DvzAxis* axis, uint32_t index, float out_box[4])
         return false;
     bool endpoint_label = index == axis->text_count - 1 && axis->label[0] != '\0' &&
                           axis->label_position != DVZ_GUIDE_LABEL_POSITION_CENTRE;
-    DvzTextLineBox endpoint_box = {0};
-    if (endpoint_label)
+    // Tick labels and endpoint labels anchor on the line's ascent and descent. The
+    // font's full layout rectangle includes blank vertical padding beyond those edges.
+    const bool line_bounds = endpoint_label || (tick_bounds && axis->text_tick_valid[index]);
+    DvzTextLineBox line = {0};
+    if (line_bounds)
     {
-        DvzTextLineBox box = {0};
         if (!_text_visual_measure_line_box_markup(
-                figure, axis->text_visual, axis->text_labels[index], axis->label_markup,
-                axis->text_sizes[index], sizes_max, &box))
+                figure, axis->text_visual, axis->text_labels[index],
+                endpoint_label ? axis->label_markup : DVZ_TEXT_MARKUP_PLAIN,
+                axis->text_sizes[index], sizes_max, &line))
             return false;
-        w = box.layout_width;
-        h = box.layout_height;
-        endpoint_box = box;
+        w = line.layout_width;
+        h = line.layout_height;
     }
     float user = _scene_scale_or_one(figure->user_scale);
     w *= user;
@@ -158,10 +161,10 @@ static bool _gt_item_box(DvzAxis* axis, uint32_t index, float out_box[4])
     float ax = axis->text_anchors[index][0], ay = axis->text_anchors[index][1];
     float lx[2] = {-ax * w, (1.0f - ax) * w};
     float ly[2] = {-ay * h, (1.0f - ay) * h};
-    if (endpoint_label)
+    if (line_bounds)
     {
-        ly[0] = (endpoint_box.baseline - endpoint_box.ascent) * user - ay * h;
-        ly[1] = (endpoint_box.baseline + endpoint_box.descent) * user - ay * h;
+        ly[0] = (line.baseline - line.ascent) * user - ay * h;
+        ly[1] = (line.baseline + line.descent) * user - ay * h;
     }
     out_box[0] = out_box[1] = +INFINITY;
     out_box[2] = out_box[3] = -INFINITY;
@@ -176,6 +179,21 @@ static bool _gt_item_box(DvzAxis* axis, uint32_t index, float out_box[4])
             out_box[3] = fmaxf(out_box[3], y);
         }
     return true;
+}
+
+
+
+/**
+ * Return the layout rectangle used for guide spacing checks.
+ *
+ * @param axis the axis
+ * @param index text item index
+ * @param out_box output box as x0, y0, x1, y1
+ * @return whether the item could be measured
+ */
+static bool _gt_item_box(DvzAxis* axis, uint32_t index, float out_box[4])
+{
+    return _gt_item_bounds(axis, index, false, out_box);
 }
 
 
@@ -889,6 +907,110 @@ static int test_guide_text_title_glyph_scale(TstContext* suite, const TstCase* i
     AC(metric_h[2], 2.0f * metric_h[0], 0.05f * metric_h[0]);
     return 0;
 }
+
+
+/**
+ * Check endpoint containment and margin stability as each Cartesian guide is hidden.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_guide_text_single_visible_axis(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t aligned = 0; aligned < 2; aligned++)
+        for (uint32_t scaled = 0; scaled < 2; scaled++)
+            for (uint32_t mode = 0; mode < 3; mode++)
+            {
+                DvzScene* scene = dvz_scene();
+                DvzFigure* figure = dvz_figure(scene, 1000, 600, 0);
+                figure->user_scale = scaled ? 2.0f : 1.0f;
+                DvzGrid* grid = dvz_figure_grid(figure, 1, 1);
+                if (aligned)
+                    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+                DvzPanel* panel = _gt_panel(grid, 0, 0, NULL);
+                AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 0.0, 1.0) == DVZ_OK);
+                DvzAxis* x = dvz_panel_axis(panel, DVZ_DIM_X);
+                DvzAxis* y = dvz_panel_axis(panel, DVZ_DIM_Y);
+                DvzAxis* shown = mode == 0 ? y : x;
+                DvzAxis* hidden = mode == 0 ? x : y;
+                DvzAxisTicks ticks = {
+                    .struct_size = sizeof(DvzAxisTicks),
+                    .count = 3,
+                    .values = GT_WIDE_VALUES,
+                    .labels = GT_WIDE_LABELS};
+                AT(dvz_axis_set_ticks(shown, &ticks) == DVZ_OK);
+                if (mode == 2)
+                {
+                    DvzAxisStyle style = x->style;
+                    style.tick_label_angle = (float)(M_PI / 4.0);
+                    style.tick_label_anchor = DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT;
+                    AT(dvz_axis_set_style(x, &style) == DVZ_OK);
+                }
+                _gt_frame(figure);
+                DvzRect before = _gt_plot(panel);
+                DvzAxisStyle original = hidden->style;
+                DvzAxisStyle bare = original;
+                bare.show_major_ticks = bare.show_minor_ticks = bare.show_tick_labels = false;
+                bare.show_grid = false;
+                bare.show_spine = true;
+                for (uint32_t spine = 0; spine < 2; spine++)
+                {
+                    if (spine)
+                    {
+                        AT(dvz_axis_set_style(hidden, &bare) == DVZ_OK);
+                    }
+                    AT(dvz_axis_set_visible(hidden, spine != 0) == DVZ_OK);
+                    _scene_prepare_axis_visuals(figure);
+                    DvzRect plot = _gt_plot(panel);
+                    DvzRect outer = _gt_outer(panel);
+                    AT(hidden->text_count == 0 && shown->text_count == 3);
+                    for (uint32_t i = 0; i < shown->text_count; i++)
+                    {
+                        float box[4] = {0};
+                        AT(_gt_item_bounds(shown, i, true, box));
+                        AT(box[0] >= outer.x - GT_EPS);
+                        AT(box[1] >= outer.y - GT_EPS);
+                        AT(box[2] <= outer.x + outer.width + GT_EPS);
+                        AT(box[3] <= outer.y + outer.height + GT_EPS);
+                    }
+                    if (aligned)
+                        continue;
+                    if (shown == x)
+                    {
+                        AC(plot.y, before.y, GT_EPS);
+                    }
+                    else
+                    {
+                        AC(plot.x + plot.width, before.x + before.width, GT_EPS);
+                    }
+                }
+                DvzRect outer = _gt_outer(panel);
+                AT(dvz_axis_set_style(hidden, &original) == DVZ_OK);
+                AT(dvz_axis_set_visible(hidden, false) == DVZ_OK);
+                AT(dvz_axis_set_visible(shown, false) == DVZ_OK);
+                _gt_frame(figure);
+                AT(x->text_count == 0 && y->text_count == 0);
+                if (!aligned)
+                {
+                    AC(_gt_plot(panel).width, outer.width, GT_EPS);
+                    AC(_gt_plot(panel).height, outer.height, GT_EPS);
+                }
+                AT(dvz_axis_set_visible(x, true) == DVZ_OK);
+                AT(dvz_axis_set_visible(y, true) == DVZ_OK);
+                _gt_frame(figure);
+                DvzRect restored = _gt_plot(panel);
+                AC(restored.x, before.x, GT_EPS);
+                AC(restored.y, before.y, GT_EPS);
+                AC(restored.width, before.width, GT_EPS);
+                AC(restored.height, before.height, GT_EPS);
+                dvz_scene_destroy(scene);
+            }
+    return 0;
+}
+
 
 
 /**
@@ -2622,6 +2744,7 @@ int test_scene_guide_text_placement(TstSuite* suite)
     TST_CASE(test_guide_text_title_glyph_scale);
     TST_CASE(test_guide_text_title_font_line_box);
     TST_CASE(test_guide_text_title_band_collapse);
+    TST_CASE(test_guide_text_single_visible_axis);
     TST_CASE(test_guide_text_nonaligned_ylabel);
     TST_CASE(test_guide_text_colorbar_end_labels);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
