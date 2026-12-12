@@ -1925,7 +1925,7 @@ DVZ_EXPORT DvzResult dvz_axes3d_set_parts(DvzAxes3D* axes, DvzDim dim, uint32_t 
 
 
 /**
- * Set the label of one 3D axis.
+ * Set the label of one 3D axis. Labels longer than 127 UTF-8 bytes are rejected.
  *
  * @param axes the 3D axes
  * @param dim DVZ_DIM_X, DVZ_DIM_Y or DVZ_DIM_Z
@@ -1933,6 +1933,21 @@ DVZ_EXPORT DvzResult dvz_axes3d_set_parts(DvzAxes3D* axes, DvzDim dim, uint32_t 
  * @return DVZ_OK on success, DVZ_ERROR on invalid input
  */
 DVZ_EXPORT DvzResult dvz_axes3d_set_label(DvzAxes3D* axes, DvzDim dim, const char* label);
+
+
+/**
+ * Set the markup of one 3D axis label.
+ *
+ * The default is DVZ_TEXT_MARKUP_PLAIN. With DVZ_TEXT_MARKUP_MATHTEXT, the label's
+ * `$...$` segments use the formula engine. Tick labels and numeric offsets stay plain.
+ *
+ * @param axes the 3D axes
+ * @param dim DVZ_DIM_X, DVZ_DIM_Y or DVZ_DIM_Z
+ * @param markup the label markup
+ * @return DVZ_OK on success, DVZ_ERROR on invalid input
+ */
+DVZ_EXPORT DvzResult dvz_axes3d_set_label_markup(
+    DvzAxes3D* axes, DvzDim dim, DvzTextMarkup markup);
 
 
 /**
@@ -1955,6 +1970,7 @@ dvz_axes3d_set_tick_policy(DvzAxes3D* axes, DvzDim dim, const DvzAxisTickPolicy*
  * Set explicit ticks for one 3D axis.
  *
  * Values outside the DATA box limits are not drawn. `labels` may be NULL to format the values.
+ * Explicit tick labels retain up to 127 bytes, ending at a UTF-8 character boundary.
  * The tick-edge length still hides labels on a foreshortened axis.
  *
  * @param axes the 3D axes

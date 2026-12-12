@@ -25,6 +25,7 @@
 #include "_scene.h"
 #include "annotation/axes3d_internal.h"
 #include "annotation/prepare_internal.h"
+#include "annotation/text_internal.h"
 #include "datoviz/math/_cglm.h"
 #include "datoviz/scene.h"
 #include "test_scene.h"
@@ -1024,6 +1025,148 @@ int test_axes3d_guide_panel_guards(TstContext* suite, const TstCase* item)
 }
 
 
+/** A single rotated formula, mixed tick culling and plain reset on a reused text visual. */
+int test_axes3d_guide_label_markup(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzPanel* panel = _ag_panel(scene, 1000, 750, false, true);
+    ANN(panel);
+    DvzAxes3D* axes = dvz_panel_axes3d(panel);
+    ANN(axes);
+    DvzTextVisualState* text = &_visual_family_state(axes->text)->text;
+    const char* formula = "$\\frac{x^2}{y_1}$";
+    AT(dvz_axes3d_set_parts(axes, DVZ_DIM_Y, 0) == DVZ_OK);
+    AT(dvz_axes3d_set_parts(axes, DVZ_DIM_Z, 0) == DVZ_OK);
+    DvzAxisTicks ticks = {.struct_size = sizeof(DvzAxisTicks)};
+    AT(dvz_axes3d_set_ticks(axes, DVZ_DIM_X, &ticks) == DVZ_OK);
+    panel->figure->user_scale = 1.5f;
+    AT(dvz_axes3d_set_label(axes, DVZ_DIM_X, formula) == DVZ_OK);
+    _scene_prepare_axes3d_visuals(panel->figure);
+    AT(text->string_count == 1 && text->item_markup == NULL);
+    AT(dvz_axes3d_set_label_markup(axes, DVZ_DIM_X, DVZ_TEXT_MARKUP_MATHTEXT) == DVZ_OK);
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_axes3d_set_label_markup(NULL, DVZ_DIM_X, DVZ_TEXT_MARKUP_PLAIN) == DVZ_ERROR);
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_axes3d_set_label_markup(axes, (DvzDim)3, DVZ_TEXT_MARKUP_PLAIN) == DVZ_ERROR);
+    AT_EXPECTED_ERROR_STRICT(
+        suite, dvz_axes3d_set_label_markup(axes, DVZ_DIM_X, (DvzTextMarkup)-1) == DVZ_ERROR);
+    _scene_prepare_axes3d_visuals(panel->figure);
+    AT(text->string_count == 1 &&
+       _text_visual_item_markup(axes->text, 0) == DVZ_TEXT_MARKUP_MATHTEXT);
+    float w = 0, h = 0;
+    float size = axes->style.axis_label_size_px;
+    AT(_text_visual_measure_markup(
+        panel->figure, axes->text, formula, DVZ_TEXT_MARKUP_MATHTEXT, size,
+        fmaxf(size, axes->style.tick_label_size_px), &w, &h));
+    const DvzVisualAttr* angles = _attr_get_or_create(axes->text, "angle", sizeof(float));
+    const float rad = ((const float*)angles->data)[0];
+    AC(rad, (float)(axes->selection[0].label_angle_deg * GLM_PI / 180.0), 1e-5f);
+    AT(fabsf(rad) > 0.01f);
+    float c = fabsf(cosf(rad)), s = fabsf(sinf(rad));
+    AC(axes->text_bounds[2] - axes->text_bounds[0], 1.5f * (c * w + s * h), 0.01f);
+    AC(axes->text_bounds[3] - axes->text_bounds[1], 1.5f * (s * w + c * h), 0.01f);
+
+    double values[] = {0, 0.0001};
+    const char* labels[] = {"$tick$", "culled"};
+    ticks.values = values;
+    ticks.labels = labels;
+    ticks.count = 2;
+    AT(dvz_axes3d_set_ticks(axes, DVZ_DIM_X, &ticks) == DVZ_OK);
+    AT(dvz_axes3d_set_parts(axes, DVZ_DIM_Y, DVZ_AXES3D_PART_AXIS) == DVZ_OK);
+    DvzAxisTicks empty = {.struct_size = sizeof(DvzAxisTicks)};
+    AT(dvz_axes3d_set_ticks(axes, DVZ_DIM_Y, &empty) == DVZ_OK);
+    AT(dvz_axes3d_set_label(axes, DVZ_DIM_Y, "$plain$") == DVZ_OK);
+    _scene_prepare_axes3d_visuals(panel->figure);
+    AT(axes->selection[0].culled_labels == 1 && text->string_count == 3);
+    AT(strcmp(text->strings[0], "$tick$") == 0 && strcmp(text->strings[1], formula) == 0 &&
+       strcmp(text->strings[2], "$plain$") == 0);
+    AT(_text_visual_item_markup(axes->text, 0) == DVZ_TEXT_MARKUP_PLAIN);
+    AT(_text_visual_item_markup(axes->text, 1) == DVZ_TEXT_MARKUP_MATHTEXT);
+    AT(_text_visual_item_markup(axes->text, 2) == DVZ_TEXT_MARKUP_PLAIN);
+    _scene_prepare_text_visuals(panel->figure);
+    AT(text->formula_visual != NULL && text->formula_visual->visible);
+    AT(dvz_axes3d_set_parts(axes, DVZ_DIM_X, 0) == DVZ_OK);
+    AT(dvz_axes3d_set_parts(axes, DVZ_DIM_Y, 0) == DVZ_OK);
+    _scene_prepare_axes3d_visuals(panel->figure);
+    AT(!axes->text->visible && !text->formula_visual->visible);
+    AT(dvz_axes3d_set_parts(axes, DVZ_DIM_X, DVZ_AXES3D_PART_AXIS) == DVZ_OK);
+    AT(dvz_axes3d_set_label_markup(axes, DVZ_DIM_X, DVZ_TEXT_MARKUP_PLAIN) == DVZ_OK);
+    _scene_prepare_axes3d_visuals(panel->figure);
+    _scene_prepare_text_visuals(panel->figure);
+    AT(axes->text->visible && text->item_markup == NULL && !text->formula_visual->visible);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/** Numeric suffixes remain literal and never consume storage from an axis label. */
+int test_axes3d_guide_label_markup_offset(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzPanel* panel = _ag_panel(scene, 1000, 750, false, false);
+    ANN(panel);
+    DvzPanelDataBox3D box = _ag_box();
+    box.limits[0][0] = 1e7;
+    box.limits[0][1] = 1e7 + 1;
+    AT(dvz_panel_set_data_box3d(panel, &box) == DVZ_OK);
+    DvzAxes3D* axes = dvz_panel_axes3d(panel);
+    ANN(axes);
+    const DvzTextVisualState* text = &_visual_family_state(axes->text)->text;
+    const char* formula = "$x^2$";
+    AT(dvz_axes3d_set_label(axes, DVZ_DIM_X, formula) == DVZ_OK);
+    AT(dvz_axes3d_set_label_markup(axes, DVZ_DIM_X, DVZ_TEXT_MARKUP_MATHTEXT) == DVZ_OK);
+    _scene_prepare_axes3d_visuals(panel->figure);
+    const char* offset = axes->ticks[0].offset_label;
+    AT(offset[0] != '\0' && text->string_count >= 2);
+    uint32_t i = text->string_count - 2;
+    AT(strcmp(text->strings[i], formula) == 0 && strcmp(text->strings[i + 1], offset) == 0);
+    AT(_text_visual_item_markup(axes->text, i) == DVZ_TEXT_MARKUP_MATHTEXT);
+    AT(_text_visual_item_markup(axes->text, i + 1) == DVZ_TEXT_MARKUP_PLAIN);
+    const float* angle = _attr_get_or_create(axes->text, "angle", sizeof(float))->data;
+    const vec3* pos = _attr_get_or_create(axes->text, "position", sizeof(vec3))->data;
+    AC(angle[i], angle[i + 1], 1e-6f);
+    float dx = pos[i + 1][0] - pos[i][0], dy = pos[i + 1][1] - pos[i][1];
+    AC(dx * sinf(angle[i]) + dy * cosf(angle[i]), 0.0f, 0.001f);
+    AT(dx * cosf(angle[i]) - dy * sinf(angle[i]) > 0);
+
+    AT(dvz_axes3d_set_label(axes, DVZ_DIM_X, NULL) == DVZ_OK);
+    _scene_prepare_axes3d_visuals(panel->figure);
+    AT(text->item_markup == NULL && strcmp(text->strings[i], offset) == 0);
+
+    char label[DVZ_AXES3D_LABEL_SIZE + 1];
+    memset(label, 'x', sizeof(label));
+    memcpy(label + sizeof(label) - 3, "\xce\xb1", 3);
+    AT(dvz_axes3d_set_label(axes, DVZ_DIM_X, label + 1) == DVZ_OK);
+    AT_EXPECTED_ERROR_STRICT(suite, dvz_axes3d_set_label(axes, DVZ_DIM_X, label) == DVZ_ERROR);
+    AT(dvz_axes3d_set_label_markup(axes, DVZ_DIM_X, DVZ_TEXT_MARKUP_PLAIN) == DVZ_OK);
+    _scene_prepare_axes3d_visuals(panel->figure);
+    AT(text->string_count == i + 1 && offset[0] != '\0');
+    AT(strncmp(text->strings[i], label + 1, strlen(label + 1)) == 0);
+    AT(text->strings[i][strlen(label + 1)] == ' ');
+    AT(strcmp(text->strings[i] + DVZ_AXES3D_LABEL_SIZE, offset) == 0);
+
+    // Plain explicit ticks retain the legacy bounded prefix, including at a UTF-8 boundary.
+    double value = 1e7;
+    const char* labels[] = {label};
+    DvzAxisTicks ticks = {
+        .struct_size = sizeof(DvzAxisTicks), .count = 1, .values = &value, .labels = labels};
+    AT(dvz_axes3d_set_ticks(axes, DVZ_DIM_X, &ticks) == DVZ_OK);
+    AT(strlen(axes->explicit_text[DVZ_DIM_X][0]) == DVZ_AXES3D_LABEL_SIZE - 2);
+    AT(strncmp(axes->explicit_text[DVZ_DIM_X][0], label, DVZ_AXES3D_LABEL_SIZE - 2) == 0);
+    labels[0] = label + 1;
+    AT(dvz_axes3d_set_ticks(axes, DVZ_DIM_X, &ticks) == DVZ_OK);
+    AT(strcmp(axes->explicit_text[DVZ_DIM_X][0], label + 1) == 0);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
 /*************************************************************************************************/
 /*  Suite                                                                                        */
 /*************************************************************************************************/
@@ -1041,6 +1184,8 @@ int test_scene_axes3d_guide(TstSuite* suite)
     TST_CASE(test_axes3d_guide_drag_rebuilds);
     TST_CASE(test_axes3d_guide_resize_and_scale);
     TST_CASE(test_axes3d_guide_ticks_policy_style);
+    TST_CASE(test_axes3d_guide_label_markup);
+    TST_CASE(test_axes3d_guide_label_markup_offset);
     TST_CASE(test_axes3d_guide_panel_destroy);
     TST_CASE(test_axes3d_guide_user_scale_text);
     TST_CASE(test_axes3d_guide_offset_range_grids);

@@ -40,6 +40,10 @@ Tick marks extend along the outward vector. Tick labels start one tick length pl
 
 The axis label is centred on the tick edge and rotated to its label angle. Its outward distance includes the tick length, tick-label gap, the maximum tick-label extent along the outward vector, the axis-label gap and half the rotated axis-label extent. Use the drawing font's measurements where available. Screen offsets remain fixed on screen; a text backend that rotates offsets must counter-rotate them before placement.
 
+Each dimension starts with plain axis-label text. `dvz_axes3d_set_label_markup()` selects `DVZ_TEXT_MARKUP_MATHTEXT` for mixed text and `$...$` formulas or restores `DVZ_TEXT_MARKUP_PLAIN`. Markup persists when the label changes. The rotated extent uses the measured formula box, including its ascent and descent. Tick labels always stay plain. With markup enabled, a numeric offset follows the label as a separate plain item along the same rotated baseline direction, with a gap of 0.3 times the scaled axis-label size. The pair is centred as one box. An offset without an axis label remains plain.
+
+Axis labels accept up to 127 UTF-8 bytes. Longer axis labels are rejected without changing the prior configuration. Plain explicit tick labels retain their bounded prefix of up to 127 bytes, ending at a UTF-8 character boundary. Numeric offsets do not consume this allowance. Clients loading older runtimes must check for the setter before requesting axis-label markup.
+
 Cull overlapping tick labels greedily in X, Y, Z order and then tick order. Grow each candidate text box by two logical pixels and discard it if it overlaps a previously retained box. Axis labels are never culled by this rule. Selection and culling remain deterministic.
 
 ## Geometry, Paint And Invalidation

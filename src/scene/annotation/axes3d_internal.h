@@ -96,6 +96,7 @@ struct DvzAxes3D
     bool visible;
     uint32_t parts[3];
     char labels[3][DVZ_AXES3D_LABEL_SIZE];
+    uint8_t label_markup[3];
     DvzAxisTickPolicy tick_policy[3];
     bool explicit_ticks[3];
     bool explicit_labels[3];

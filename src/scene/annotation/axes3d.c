@@ -57,7 +57,7 @@
 #define DVZ_AXIS_TICK_POLICY_3D_KNOWN_FLAGS 0u
 #define DVZ_AXIS_TICKS_3D_KNOWN_FLAGS       0u
 #define DVZ_AXES3D_CHAR_WIDTH               0.58f /* advance / size when text cannot be measured */
-#define DVZ_AXES3D_TEXT_MAX                 (3u * (DVZ_AXES3D_MAX_TICKS + 1u))
+#define DVZ_AXES3D_TEXT_MAX                 (3u * (DVZ_AXES3D_MAX_TICKS + 2u))
 #define DVZ_AXES3D_SEGMENT_MAX              (3u * (DVZ_AXES3D_MAX_TICKS + 1u))
 #define DVZ_AXES3D_GRID_MAX                 (6u * DVZ_AXES3D_MAX_TICKS)
 
@@ -509,8 +509,32 @@ DvzResult dvz_axes3d_set_label(DvzAxes3D* axes, DvzDim dim, const char* label)
 {
     if (!_axes3d_dim_valid(axes, dim, "dvz_axes3d_set_label"))
         return DVZ_ERROR;
+    if (label != NULL && strlen(label) >= DVZ_AXES3D_LABEL_SIZE)
+    {
+        log_error("dvz_axes3d_set_label: label exceeds 127 bytes");
+        return DVZ_ERROR;
+    }
     dvz_strlcpy(axes->labels[dim], label != NULL ? label : "", DVZ_AXES3D_LABEL_SIZE);
     _axes3d_mark_dirty(axes);
+    return DVZ_OK;
+}
+
+
+
+DvzResult dvz_axes3d_set_label_markup(DvzAxes3D* axes, DvzDim dim, DvzTextMarkup markup)
+{
+    if (!_axes3d_dim_valid(axes, dim, "dvz_axes3d_set_label_markup"))
+        return DVZ_ERROR;
+    if ((uint32_t)markup > DVZ_TEXT_MARKUP_MATHTEXT)
+    {
+        log_error("dvz_axes3d_set_label_markup: unknown markup %u", (uint32_t)markup);
+        return DVZ_ERROR;
+    }
+    if (axes->label_markup[dim] != (uint8_t)markup)
+    {
+        axes->label_markup[dim] = (uint8_t)markup;
+        _axes3d_mark_dirty(axes);
+    }
     return DVZ_OK;
 }
 
@@ -576,8 +600,17 @@ DvzResult dvz_axes3d_set_ticks(DvzAxes3D* axes, DvzDim dim, const DvzAxisTicks* 
     {
         axes->explicit_values[dim][i] = ticks->values[i];
         const char* label = ticks->labels != NULL ? ticks->labels[i] : NULL;
-        dvz_strlcpy(
-            axes->explicit_text[dim][i], label != NULL ? label : "", DVZ_AXES3D_LABEL_SIZE);
+        // Preserve the plain tick API's bounded prefix without splitting a UTF-8 code point.
+        const char* source = label != NULL ? label : "";
+        size_t length = strlen(source);
+        if (length >= DVZ_AXES3D_LABEL_SIZE)
+        {
+            length = DVZ_AXES3D_LABEL_SIZE - 1;
+            while (length > 0 && ((uint8_t)source[length] & 0xc0) == 0x80)
+                length--;
+        }
+        memcpy(axes->explicit_text[dim][i], source, length);
+        axes->explicit_text[dim][i][length] = '\0';
     }
     _axes3d_mark_dirty(axes);
     return DVZ_OK;
@@ -891,11 +924,13 @@ static void _axes3d_rebuild_geometry(
  * like every other overlay length.
  */
 static void _axes3d_measure(
-    const DvzAxes3D* axes, const char* text, float size, float spec_size, float* w, float* h)
+    const DvzAxes3D* axes, const char* text, uint8_t markup, float size, float spec_size, float* w,
+    float* h)
 {
     ANN(axes);
     const float us = axes->user_scale;
-    if (!_text_visual_measure(axes->panel->figure, axes->text, text, size, spec_size, w, h) ||
+    if (!_text_visual_measure_markup(
+            axes->panel->figure, axes->text, text, markup, size, spec_size, w, h) ||
         !(*w > 0.0f) || !(*h > 0.0f))
     {
         *w = DVZ_AXES3D_CHAR_WIDTH * size * (float)strlen(text);
@@ -910,7 +945,8 @@ static void _axes3d_measure(
 typedef struct
 {
     uint32_t count;
-    char (*labels)[DVZ_AXES3D_LABEL_SIZE];
+    uint8_t markup[DVZ_AXES3D_TEXT_MAX];
+    bool has_markup;
     const char** strings;
     float (*positions)[3];
     float (*anchors)[2];
@@ -923,13 +959,14 @@ typedef struct
 
 static void _axes3d_text_push(
     DvzAxes3DTextItems* items, const char* text, const double pos[2], const float anchor[2],
-    float size, const uint8_t color[4], float angle)
+    float size, const uint8_t color[4], float angle, uint8_t markup)
 {
     if (items->count >= DVZ_AXES3D_TEXT_MAX)
         return;
     uint32_t i = items->count++;
-    dvz_strlcpy(items->labels[i], text, DVZ_AXES3D_LABEL_SIZE);
-    items->strings[i] = items->labels[i];
+    items->strings[i] = text;
+    items->markup[i] = markup;
+    items->has_markup |= markup != DVZ_TEXT_MARKUP_PLAIN;
     items->positions[i][0] = (float)pos[0];
     items->positions[i][1] = (float)pos[1];
     items->positions[i][2] = 0.0f;
@@ -985,7 +1022,8 @@ static void _axes3d_rebuild_overlay(DvzAxes3D* axes, const DvzAxes3DRuleAxis rul
     DvzColor* seg_col = (DvzColor*)dvz_calloc(DVZ_AXES3D_SEGMENT_MAX, sizeof(DvzColor));
     float* seg_w = (float*)dvz_calloc(DVZ_AXES3D_SEGMENT_MAX, sizeof(float));
     DvzAxes3DTextItems items = {0};
-    items.labels = dvz_calloc(DVZ_AXES3D_TEXT_MAX, sizeof(*items.labels));
+    // Each combined string can hold both full plain strings, one space and the terminator.
+    char combined[3][2 * DVZ_AXES3D_LABEL_SIZE];
     items.strings = (const char**)dvz_calloc(DVZ_AXES3D_TEXT_MAX, sizeof(char*));
     items.positions = dvz_calloc(DVZ_AXES3D_TEXT_MAX, sizeof(*items.positions));
     items.anchors = dvz_calloc(DVZ_AXES3D_TEXT_MAX, sizeof(*items.anchors));
@@ -999,10 +1037,10 @@ static void _axes3d_rebuild_overlay(DvzAxes3D* axes, const DvzAxes3DRuleAxis rul
     uint32_t* tick_axis = (uint32_t*)dvz_calloc(DVZ_AXES3D_TEXT_MAX, sizeof(uint32_t));
     float(*tick_anchor)[2] = dvz_calloc(DVZ_AXES3D_TEXT_MAX, sizeof(*tick_anchor));
     if (starts == NULL || ends == NULL || seg_col == NULL || seg_w == NULL ||
-        items.labels == NULL || items.strings == NULL || items.positions == NULL ||
-        items.anchors == NULL || items.sizes == NULL || items.colors == NULL ||
-        items.angles == NULL || boxes == NULL || candidate == NULL || kept == NULL ||
-        tick_pos == NULL || tick_axis == NULL || tick_anchor == NULL)
+        items.strings == NULL || items.positions == NULL || items.anchors == NULL ||
+        items.sizes == NULL || items.colors == NULL || items.angles == NULL || boxes == NULL ||
+        candidate == NULL || kept == NULL || tick_pos == NULL || tick_axis == NULL ||
+        tick_anchor == NULL)
         goto cleanup;
 
     axes->has_text_bounds = false;
@@ -1061,7 +1099,8 @@ static void _axes3d_rebuild_overlay(DvzAxes3D* axes, const DvzAxes3DRuleAxis rul
             double pos[2] = {
                 q[0] + o[0] * (tick_len + tick_gap), q[1] + o[1] * (tick_len + tick_gap)};
             float w = 0.0f, h = 0.0f;
-            _axes3d_measure(axes, text, st->tick_label_size_px, spec_size, &w, &h);
+            _axes3d_measure(
+                axes, text, DVZ_TEXT_MARKUP_PLAIN, st->tick_label_size_px, spec_size, &w, &h);
             float x0 = (float)pos[0] - anchor[0] * w;
             float y0 = (float)pos[1] - anchor[1] * h;
             // The cull margin is a fixed logical pad; the measured box carries the user scale.
@@ -1094,7 +1133,7 @@ static void _axes3d_rebuild_overlay(DvzAxes3D* axes, const DvzAxes3DRuleAxis rul
         }
         _axes3d_text_push(
             &items, axes->ticks[i].labels[tick_index[k]], tick_pos[k], tick_anchor[k],
-            st->tick_label_size_px, ac, 0.0f);
+            st->tick_label_size_px, ac, 0.0f, DVZ_TEXT_MARKUP_PLAIN);
         const float g = DVZ_AXES3D_LABEL_CULL_GROW_PX;
         _axes3d_bounds_add(
             axes, boxes[k][0] + g, boxes[k][1] + g, boxes[k][2] - g, boxes[k][3] - g);
@@ -1106,13 +1145,19 @@ static void _axes3d_rebuild_overlay(DvzAxes3D* axes, const DvzAxes3DRuleAxis rul
     {
         if ((axes->parts[i] & DVZ_AXES3D_PART_AXIS) == 0)
             continue;
-        char label[DVZ_AXES3D_LABEL_SIZE];
-        if (axes->ticks[i].offset_label[0] != '\0')
-            dvz_snprintf(
-                label, sizeof(label), "%s%s%s", axes->labels[i],
-                axes->labels[i][0] != '\0' ? " " : "", axes->ticks[i].offset_label);
-        else
-            dvz_strlcpy(label, axes->labels[i], sizeof(label));
+        const char* label = axes->labels[i];
+        const char* offset = axes->ticks[i].offset_label;
+        uint8_t markup = axes->label_markup[i];
+        if (label[0] == '\0')
+        {
+            label = offset;
+            markup = DVZ_TEXT_MARKUP_PLAIN;
+        }
+        else if (offset[0] != '\0' && markup == DVZ_TEXT_MARKUP_PLAIN)
+        {
+            dvz_snprintf(combined[i], sizeof(combined[i]), "%s %s", label, offset);
+            label = combined[i];
+        }
         if (label[0] == '\0')
             continue;
         uint32_t b = (i + 1) % 3 < (i + 2) % 3 ? (i + 1) % 3 : (i + 2) % 3;
@@ -1124,7 +1169,20 @@ static void _axes3d_rebuild_overlay(DvzAxes3D* axes, const DvzAxes3DRuleAxis rul
         if (!_axes3d_project_px(&axes->input, p, q))
             continue;
         float lw = 0.0f, lh = 0.0f;
-        _axes3d_measure(axes, label, st->axis_label_size_px, spec_size, &lw, &lh);
+        const float size = st->axis_label_size_px;
+        _axes3d_measure(axes, label, markup, size, spec_size, &lw, &lh);
+        // Keep the numeric suffix out of the formula parser. Centre both items as one box.
+        const bool split = markup != DVZ_TEXT_MARKUP_PLAIN && offset[0] != '\0';
+        const float gap = 0.3f * size * us;
+        const float label_w = lw;
+        float offset_w = 0.0f, offset_h = 0.0f;
+        if (split)
+        {
+            _axes3d_measure(
+                axes, offset, DVZ_TEXT_MARKUP_PLAIN, size, spec_size, &offset_w, &offset_h);
+            lw += gap + offset_w;
+            lh = fmaxf(lh, offset_h);
+        }
         double dist = _axes3d_axis_label_distance(
             rule[i].outward_px, rule[i].label_angle_deg, lw, lh, max_w[i],
             (double)(st->tick_label_size_px * us), tick_len, tick_gap, label_gap);
@@ -1137,9 +1195,22 @@ static void _axes3d_rebuild_overlay(DvzAxes3D* axes, const DvzAxes3DRuleAxis rul
         float hy = 0.5f * (float)(fabs(sin(rad)) * lw + fabs(cos(rad)) * lh);
         _axes3d_bounds_add(
             axes, (float)pos[0] - hx, (float)pos[1] - hy, (float)pos[0] + hx, (float)pos[1] + hy);
-        _axes3d_text_push(
-            &items, label, pos, center, st->axis_label_size_px, ac,
-            (float)(rule[i].label_angle_deg * 3.14159265358979323846 / 180.0));
+        if (split)
+        {
+            // Positive rotation is counterclockwise in a panel with y down.
+            double shift = 0.5 * (offset_w + gap);
+            pos[0] -= shift * cos(rad);
+            pos[1] += shift * sin(rad);
+        }
+        _axes3d_text_push(&items, label, pos, center, size, ac, (float)rad, markup);
+        if (split)
+        {
+            double advance = 0.5 * (label_w + offset_w) + gap;
+            pos[0] += advance * cos(rad);
+            pos[1] -= advance * sin(rad);
+            _axes3d_text_push(
+                &items, offset, pos, center, size, ac, (float)rad, DVZ_TEXT_MARKUP_PLAIN);
+        }
     }
 
     bool lines_ok = false;
@@ -1165,7 +1236,10 @@ static void _axes3d_rebuild_overlay(DvzAxes3D* axes, const DvzAxes3DRuleAxis rul
             {.attr_name = "color", .data = items.colors, .item_count = items.count},
             {.attr_name = "angle", .data = items.angles, .item_count = items.count},
         };
-        text_ok = dvz_visual_set_strings(axes->text, "text", items.strings, items.count) == 0 &&
+        const uint8_t* markup = items.has_markup ? items.markup : NULL;
+        text_ok = _scene_text_visual_set_markup(
+                      axes->text, DVZ_TEXT_MARKUP_PLAIN, markup, items.count) == 0 &&
+                  dvz_visual_set_strings(axes->text, "text", items.strings, items.count) == 0 &&
                   dvz_visual_set_data_many(axes->text, updates, 5) == 0;
     }
     _axes3d_show_text(axes, text_ok);
@@ -1176,7 +1250,6 @@ cleanup:
     dvz_free(ends);
     dvz_free(seg_col);
     dvz_free(seg_w);
-    dvz_free(items.labels);
     dvz_free(items.strings);
     dvz_free(items.positions);
     dvz_free(items.anchors);

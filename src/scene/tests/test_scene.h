@@ -98,6 +98,8 @@ int test_axes3d_guide_resize_and_scale(TstContext* suite, const TstCase* item);
 
 int test_axes3d_guide_ticks_policy_style(TstContext* suite, const TstCase* item);
 
+int test_axes3d_guide_label_markup(TstContext* suite, const TstCase* item);
+int test_axes3d_guide_label_markup_offset(TstContext* suite, const TstCase* item);
 int test_axes3d_guide_panel_destroy(TstContext* suite, const TstCase* item);
 
 int test_axes3d_guide_user_scale_text(TstContext* suite, const TstCase* item);
