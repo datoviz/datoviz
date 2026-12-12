@@ -87,6 +87,7 @@ bool _scene_annotation_prepare_visual(DvzFigure* figure, DvzAnnotation* annotati
             : annotation->title_slot == DVZ_PANEL_TITLE_SLOT_RIGHT ? DVZ_TEXT_ALIGN_RIGHT
                                                                    : DVZ_TEXT_ALIGN_CENTER;
         proxy.line_spacing_em = DVZ_PANEL_TITLE_LINE_SPACING;
+        proxy.font_line_box = true;
     }
     proxy.flags = annotation->flags;
     proxy.dirty_flags = annotation->dirty_flags;

@@ -620,6 +620,89 @@ static int test_guide_text_title_placement(TstContext* suite, const TstCase* ite
 
 
 /**
+ * Plain and mixed-math titles share a font line box; multi-line advance and ordinary text
+ * retain their contracts through resize, device scale and user scale.
+ */
+static int test_guide_text_title_font_line_box(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const char* strings[4] = {"Plain gyp", "Power $x$", "Plain gyp\nSecond", "$\\frac{1}{x}$"};
+    for (uint32_t k = 0; k < 8; k++)
+    {
+        float user = (k & 1u) ? 2.0f : 1.0f;
+        float device = (k & 2u) ? 2.0f : 1.0f;
+        float size = (k & 4u) ? 36.0f : 18.0f;
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 1800, 900, 0);
+        DvzGrid* grid = dvz_figure_grid(figure, 1, 4);
+        AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+        DvzPanelTitle* titles[4] = {0};
+        DvzPanel* panels[4] = {0};
+        DvzTextStyle style = dvz_text_style();
+        style.size_px = size;
+        style.renderer = DVZ_TEXT_RENDERER_MSDF_ATLAS;
+        for (uint32_t j = 0; j < 4; j++)
+        {
+            panels[j] = _gt_panel(grid, 0, j, NULL);
+            DvzPanelTitleDesc desc = dvz_panel_title_desc();
+            desc.text = strings[j];
+            titles[j] = dvz_panel_title(panels[j], &desc);
+            ANN(titles[j]);
+            style.markup = (j == 1 || j == 3) ? DVZ_TEXT_MARKUP_MATHTEXT : DVZ_TEXT_MARKUP_PLAIN;
+            AT(dvz_panel_title_set_style(titles[j], &style) == DVZ_OK);
+        }
+        // Ordinary text keeps its historical one-em box.
+        DvzLabelDesc label = dvz_label_desc();
+        label.text = "Plain gyp";
+        DvzAnnotation* ordinary = dvz_annotation_label(panels[0], &label);
+        ANN(ordinary);
+        style.markup = DVZ_TEXT_MARKUP_PLAIN;
+        AT(dvz_annotation_set_style(ordinary, &style) == DVZ_OK);
+        for (uint32_t pass = 0; pass < 2; pass++)
+        {
+            if (pass == 1)
+                AT(dvz_figure_resize(figure, 1600, 800) == DVZ_OK);
+            DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+            caps.shader_format_glsl = true;
+            caps.supports_color_blending = true;
+            DvzDiagnosticReport report;
+            dvz_diagnostic_report_init(&report);
+            DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+            cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+            cfg.device_scale_x = device;
+            cfg.device_scale_y = device;
+            cfg.user_scale = user;
+            DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+            ANN(stream);
+            AT(dvz_diagnostic_report_count(&report) == 0);
+            float baseline[2] = {0};
+            for (uint32_t j = 0; j < 4; j++)
+            {
+                DvzPanelTitle* title = titles[j];
+                float height = title->metrics.layout_bounds[3] - title->metrics.layout_bounds[1];
+                DvzRect outer = _gt_outer(panels[j]), plot = _gt_plot(panels[j]);
+                float bottom = outer.y + (float)title->placement.position[1];
+                AT(bottom - height >= outer.y - 0.01f);
+                AC(bottom, plot.y - title->title_gap_px * user, 0.01f);
+                if (j < 2)
+                    baseline[j] = bottom - height + title->metrics.baseline;
+            }
+            AC(baseline[0], baseline[1], 0.01f);
+            float plain_h = titles[0]->metrics.layout_bounds[3];
+            float multiline_h = titles[2]->metrics.layout_bounds[3];
+            AC(multiline_h - plain_h, DVZ_PANEL_TITLE_LINE_SPACING * size * user, 0.01f);
+            AC(ordinary->metrics.layout_bounds[3], size * user, 0.01f);
+            _test_scene_stream_destroy(stream);
+        }
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
  * Create a title band panel like the GSP figure title: reserve = band height - 1 px.
  *
  * @param figure the figure (400 x 300)
@@ -1098,6 +1181,70 @@ static int test_guide_text_gpu_aligned_ylabel(TstContext* suite, const TstCase* 
 
 #define GT_TI_W 480
 #define GT_TI_H 320
+
+/**
+ * The common plain-text prefix of plain and mixed-math titles has the same rendered vertical
+ * position, at DPR 1/2 and user scale 2, using the ordinary native offscreen path.
+ */
+static int test_guide_text_gpu_title_font_line_box(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    const float devices[3] = {1, 2, 1};
+    const float users[3] = {1, 1, 2};
+    const char* names[3] = {"guide_text_title_font_box_dpr1.png",
+                            "guide_text_title_font_box_dpr2.png",
+                            "guide_text_title_font_box_user2.png"};
+    for (uint32_t k = 0; k < 3; k++)
+    {
+        float d = devices[k], u = users[k];
+        uint32_t width = (uint32_t)(900 * d), height = (uint32_t)(400 * d);
+        uint8_t* rgba = (uint8_t*)dvz_calloc((size_t)width * height, 4);
+        ANN(rgba);
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 900, 400, 0);
+        DvzGrid* grid = dvz_figure_grid(figure, 1, 2);
+        AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+        DvzPanel* panels[2] = {0};
+        for (uint32_t j = 0; j < 2; j++)
+        {
+            panels[j] = _gt_panel(grid, 0, j, NULL);
+            DvzPanelTitleDesc desc = dvz_panel_title_desc();
+            desc.text = j == 0 ? "Plain gyp" : "Plain gyp $x$";
+            desc.title_flags = DVZ_PANEL_TITLE_ALIGN_LEFT;
+            DvzPanelTitle* title = dvz_panel_title(panels[j], &desc);
+            ANN(title);
+            DvzTextStyle style = dvz_text_style();
+            style.size_px = 18;
+            style.renderer = DVZ_TEXT_RENDERER_MSDF_ATLAS;
+            style.markup = j == 0 ? DVZ_TEXT_MARKUP_PLAIN : DVZ_TEXT_MARKUP_MATHTEXT;
+            const uint8_t color[4] = {j == 0 ? 255 : 0, 0, j == 1 ? 255 : 0, 255};
+            dvz_memcpy(style.color, 4, color, 4);
+            AT(dvz_panel_title_set_style(title, &style) == DVZ_OK);
+        }
+        int rc = _gt_render(suite, scene, figure, 900, 400, d, u, names[k], rgba);
+        int boxes[2][4] = {{0}};
+        bool found[2] = {false};
+        for (uint32_t j = 0; rc == 1 && j < 2; j++)
+        {
+            DvzRect plot = _gt_plot(panels[j]);
+            // Inspect the same initial letters only, before the extra math glyph.
+            found[j] = _gt_ink(rgba, width, (int)ceilf(plot.x * d), 0,
+                               (int)floorf((plot.x + 3 * 18 * u) * d),
+                               (int)floorf(plot.y * d), j == 0 ? 0 : 2, boxes[j]);
+        }
+        dvz_free(rgba);
+        dvz_scene_destroy(scene);
+        if (rc == 0)
+            return 0;
+        AT(rc == 1);
+        AT(found[0] && found[1]);
+        AC(boxes[0][1], boxes[1][1], 1);
+        AC(boxes[0][3], boxes[1][3], 1);
+    }
+    return 0;
+}
+
+
 
 /**
  * Rendered titles (red) scale once with device and user scale, stay centred on the plot and end
@@ -1696,19 +1843,22 @@ int test_scene_guide_text_placement(TstSuite* suite)
     TST_CASE(test_guide_text_aligned_offset_text);
     TST_CASE(test_guide_text_title_placement);
     TST_CASE(test_guide_text_title_glyph_scale);
+    TST_CASE(test_guide_text_title_font_line_box);
     TST_CASE(test_guide_text_title_band_collapse);
     TST_CASE(test_guide_text_nonaligned_ylabel);
     TST_CASE(test_guide_text_colorbar_end_labels);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
-    const char* gpu_names[6] = {
+    const char* gpu_names[7] = {
         "test_guide_text_gpu_aligned_ylabel",     "test_guide_text_gpu_title",
         "test_guide_text_gpu_figure_title",       "test_guide_text_gpu_tick_label_alignment",
-        "test_guide_text_gpu_nonaligned_ylabel", "test_guide_text_gpu_colorbar_end_label"};
-    TstFunction gpu_fns[6] = {
+        "test_guide_text_gpu_nonaligned_ylabel", "test_guide_text_gpu_colorbar_end_label",
+        "test_guide_text_gpu_title_font_line_box"};
+    TstFunction gpu_fns[7] = {
         test_guide_text_gpu_aligned_ylabel,    test_guide_text_gpu_title,
         test_guide_text_gpu_figure_title,      test_guide_text_gpu_tick_label_alignment,
-        test_guide_text_gpu_nonaligned_ylabel, test_guide_text_gpu_colorbar_end_label};
-    for (uint32_t i = 0; i < 6; i++)
+        test_guide_text_gpu_nonaligned_ylabel, test_guide_text_gpu_colorbar_end_label,
+        test_guide_text_gpu_title_font_line_box};
+    for (uint32_t i = 0; i < 7; i++)
     {
         TstCaseDesc desc = tst_case_desc(gpu_names[i], gpu_names[i], gpu_fns[i]);
         desc.tags = "scene";

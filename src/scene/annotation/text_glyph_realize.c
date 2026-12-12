@@ -960,6 +960,10 @@ bool _text_prepare_visual(DvzFigure* figure, DvzText* text)
         atlas_generation = font_atlas->generation;
         scale = _text_sdf_layout_scale(&style, font_atlas);
         _text_sdf_measure(string, font_atlas, scale, &width, &height, &visible);
+        // Ordinary text retains its one-em final line; titles include the font descent so
+        // bottom-anchored plain and mixed-math titles have the same baseline.
+        if (text->font_line_box)
+            height += (font_atlas->ascent - font_atlas->descent - font_atlas->em_px) * scale;
         line_h = font_atlas->line_height * scale;
     }
     else

@@ -104,9 +104,9 @@ static bool _title_slot_from_flags(uint32_t title_flags, uint32_t* out_slot)
 /**
  * Resolve a title's top reserve from its line count, font size and gaps.
  *
- * Each line takes DVZ_PANEL_TITLE_LINE_SPACING times the font size, matching the realized line
- * advance, so extra lines grow the band upward from the plot edge. A mathtext formula title takes
- * at least its measured formula box.
+ * The final line includes the measured font box (or a taller formula box). Earlier lines add
+ * DVZ_PANEL_TITLE_LINE_SPACING times the font size, matching realization. Keep the historical
+ * per-line allocation as a lower bound.
  *
  * @param panel owning panel, used to measure formula titles (may be NULL)
  * @param style text style
@@ -124,13 +124,25 @@ static float _title_reserve(
         return 0.0f;
     float size_px = _text_style_size_px(style, 18.0f);
     float text_px = DVZ_PANEL_TITLE_LINE_SPACING * size_px * (float)lines;
-    DvzTextFormulaExtent extent = {0};
-    if (panel != NULL && panel->figure != NULL && style != NULL &&
-        _text_markup_is_formula(text, style->markup) &&
-        _text_formula_extent(
-            panel->figure->scene, style->font, style->renderer, text,
-            size_px * _scene_screen_scale(panel->figure), &extent, NULL))
-        text_px = fmaxf(text_px, (extent.box_ascent + extent.box_descent) * size_px);
+    if (panel != NULL && panel->figure != NULL && style != NULL)
+    {
+        float screen_scale = _scene_screen_scale(panel->figure);
+        DvzTextStyle measured_style = *style;
+        measured_style.size_px = size_px * screen_scale;
+        DvzTextAtlasBackend backend = _text_renderer_backend(
+            style->renderer, &measured_style, panel->figure->scene->font_defaults.text_size_px);
+        DvzTextExtent extent = {DVZ_STRUCT_INIT_FIELDS(DvzTextExtent)};
+        // Match the realized final line box; the fixed advance applies only between lines.
+        // Built-in bitmap titles retain their historical cell layout and reserve.
+        if ((backend != DVZ_TEXT_ATLAS_BACKEND_BUILTIN_BITMAP ||
+             _text_markup_is_formula(text, style->markup)) &&
+            dvz_text_measure(panel->figure->scene, &measured_style, text, &extent) == DVZ_OK)
+        {
+            float box = (extent.box_ascent_px + extent.box_descent_px) / screen_scale;
+            text_px = fmaxf(text_px, box + (float)(lines - 1u) *
+                                             DVZ_PANEL_TITLE_LINE_SPACING * size_px);
+        }
+    }
     return fmaxf(reserve_px, text_px + 2.0f * gap_px);
 }
 

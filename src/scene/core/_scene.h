@@ -1346,6 +1346,8 @@ struct DvzText
     // Internal line advance as a multiple of the font size for single-string text; 0 keeps the
     // layout-driven advance.
     float line_spacing_em;
+    // Panel titles anchor the full font line box, including descent, like mixed math titles.
+    bool font_line_box;
     uint32_t flags;
     uint32_t dirty_flags;
     uint64_t version;
