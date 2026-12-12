@@ -8,13 +8,9 @@ they are not ordinary visual families or backend concepts.
 
 ## Active Implementation Status
 
-The active first 2D slice includes finite linear X/Y panel domains, panzoom-aware visible-domain
-queries, data-to-visual mapping helpers, panel-owned axis handles, cached linear tick generation,
-primitive-backed spine/tick/grid geometry, rendered tick labels and axis labels through the current
-text visual path, focused scene tests, and a `scatter_axes` example.
+The active implementation includes linear, log and symlog 2D axes, primary and twin domains, secondary guides, top/right guide sides, explicit and automatic minor ticks, and aligned guide reserves. Polar guides follow the panel projection described below. Scientific 3D axes are a separate panel-owned object specified in [AXES_3D.md](AXES_3D.md).
 
-Label collision avoidance, richer formatter policy, log, inverted, categorical, datetime, and 3D
-scientific axes are deferred unless explicitly activated.
+Broader formatter and collision policies, geographic guides, and scale families outside the documented contracts remain deferred. A native API declaration alone does not establish support in an importer or browser transport.
 
 
 ## Purpose
@@ -122,8 +118,7 @@ A shown spine lies just outside the plot. The outward part of a tick starts on t
 
 Tick labels use the major tick color and the axis label the spine color, unless `has_tick_label_color` or `has_axis_label_color` selects an explicit color. The offset text follows an explicit tick-label color, as in Matplotlib, and otherwise keeps the spine color.
 
-Linear, log and symlog scales are implemented for 2D panels. Categorical, datetime, polar, geographic, and
-full 3D placement behavior are deferred until implementation pressure justifies their contracts.
+Linear, log and symlog scales use the [per-axis scale contract](../pipeline/TRANSFORM_PIPELINE.md#per-axis-scales). Polar guides use the projected-panel contract below; 3D placement follows [AXES_3D.md](AXES_3D.md). Other locator and formatter combinations require their own documented contract.
 
 
 ### Minor Ticks
@@ -143,9 +138,21 @@ An axis draws at most `DVZ_AXIS_MAX_MINOR_TICKS` (128) minor ticks per view. Whe
 
 | Object | Contract |
 |---|---|
-| 2D axes | first target; visible data range comes from panzoom |
-| 3D axes | conceptual support; camera-aware orientation/scale and possibly simplified ticks |
+| 2D axes | domain-based guides; visible data ranges follow the resolved panel view |
+| polar axes | projected angle/radius guides; replace Cartesian guides while the projection is active |
+| 3D axes | separate object; see [AXES_3D.md](AXES_3D.md) |
 | colorbars | related annotation objects for scalar-to-color mappings; see [LEGENDS_AND_COLORBARS.md](LEGENDS_AND_COLORBARS.md) |
+
+
+## Polar Guides
+
+`dvz_panel_polar_axes()` creates or returns the panel-owned guides of a `POLAR` projection. Projection validation, coordinate mapping, source-data preservation, tessellation, image sampling and named refusals follow [Coordinate Transform Stage](../pipeline/TRANSFORM_PIPELINE.md#coordinate-transform-stage). A projected panel keeps its Cartesian axes hidden without destroying their settings; clearing the projection restores those settings and hides the polar guides.
+
+Angle values are radians. Automatic angle ticks use 45-degree steps from the angle-domain minimum on a full circle, or the 2D nice-step generator in degrees on a sector. Labels are formatted in degrees and thinned to fit the arc. Radius ticks use the linear, log or symlog generator over the drawn radius and regenerate after zoom. Explicit values and labels are supported through `dvz_polar_axes_set_ticks()`; values outside the drawn range stay hidden.
+
+The spine comprises the outer arc, sector boundaries and an inner arc when the radius origin lies below the domain minimum. It is drawn above data. Grid rings and rays are drawn below data, using the shared GPU dash primitive. Angle labels stay upright outside the spine; radius labels are anchored in DATA coordinates along the radius-label ray, at 22.5 degrees by default. Label, tick and spine measurements contribute to the [aligned reserve bands](../core/PANEL_LAYOUT.md#aligned-reserves), including their antialiased edge padding. The final plot keeps the projection's equal aspect and sector bounds.
+
+Guide visibility, grids, tick policy, labels and style belong to the polar axes object. Projection parameters and navigation state belong to the panel. Native gesture controls do not establish support for projected navigation in a GSP or VisPy2 session; adapters must advertise and validate that route separately.
 
 
 ## Panel Linking
@@ -164,12 +171,11 @@ whether the layout cache was reused, and why regeneration occurred.
 
 ## Remaining Polish Queue
 
-Keep near-term axes work focused on the 2D linear path before adding new scale families:
+Keep further axes work within the documented scale and guide contracts:
 
 1. preserve the deterministic 1/2/5 tick ladder and formatter policy in tests;
 2. add label collision handling, edge clipping, and panel-edge reserve before richer styling;
-3. decide inverted-domain semantics before log or nonlinear axes become public;
+3. keep reversed-domain support explicit for each scale and projection;
 4. let linked panels share domains and controllers while keeping per-panel axis layout caches;
 5. add richer text style only through the shared text/label stack;
-6. defer categorical, datetime, polar, geographic, and full 3D axes until the linear cache and
-   invalidation model is stable.
+6. add further categorical, datetime and geographic behavior only with a locator, formatter, invalidation and diagnostic contract; polar and scientific 3D guides follow their existing contracts above.

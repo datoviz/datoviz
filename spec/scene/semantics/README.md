@@ -16,7 +16,7 @@ transparency, clipping, transforms, or geometry utilities.
 5. [SCALES.md](SCALES.md): scale and colormap semantics.
 6. [SAMPLED_FIELD_INTERPRETATION.md](SAMPLED_FIELD_INTERPRETATION.md): sampled-field format,
    semantic, colorizer, visual-technique, and query behavior.
-7. [AXES.md](AXES.md): axes, ticks, labels, and domain behavior.
+7. [AXES.md](AXES.md): 2D and polar guides, ticks, labels, and domain behavior; [AXES_3D.md](AXES_3D.md) specifies scientific 3D axes.
 8. [ANNOTATIONS.md](ANNOTATIONS.md): labels, guides, probes, overlays, and callouts.
 9. [LEGENDS_AND_COLORBARS.md](LEGENDS_AND_COLORBARS.md): explanatory mapping objects.
 10. [LIGHTING.md](LIGHTING.md): scene lighting model and ray-tracing forward compatibility.

@@ -44,6 +44,8 @@ families and interactions are already implemented.
 
 ## Directory Layout
 
+Axis contracts cover [2D and polar guides](semantics/AXES.md) and [scientific 3D axes](semantics/AXES_3D.md).
+
 The scene spec is split by kind of authority:
 
 1. [core](core/README.md): foundational ownership, object model, runtime boundary, and use cases.

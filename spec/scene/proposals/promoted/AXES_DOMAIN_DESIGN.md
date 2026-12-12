@@ -165,7 +165,7 @@ Recommended split:
 
 1. 2D axes are domain-semantic objects,
 2. early 3D helpers are orientation/measurement aids,
-3. full 3D scientific axis semantics can come later if a concrete need appears.
+3. full 3D scientific axes are a separate object specified in [AXES_3D.md](../../semantics/AXES_3D.md). Matplotlib `mplot3d` import and the VisPy2 3D API supply the concrete need. They share tick generation and text rendering with 2D axes while keeping their own model.
 
 For the active roadmap, the first useful 3D aids are:
 
