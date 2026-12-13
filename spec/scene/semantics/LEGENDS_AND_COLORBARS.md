@@ -61,7 +61,7 @@ The installed colorbar and legend APIs support two placement modes:
 2. detached explanatory objects do not reserve plot space and use explicit `DvzPlacement` anchored in panel
    or figure pixel space.
 
-A vertical colorbar title is rotated by +90 degrees and reads bottom-to-top on either side of the plot, as in Matplotlib. Horizontal colorbar titles are not rotated.
+The default title direction is forward. A vertical title reads bottom-to-top at +90 degrees on either side of the plot. A horizontal title reads left-to-right. `dvz_colorbar_set_title_direction()` accepts `DVZ_COLORBAR_TITLE_DIRECTION_REVERSE` for attached and detached vertical bars, rotating the title to −90 degrees. Physical endpoints remain fixed across reading direction and scale inversion. `dvz_colorbar_get_title_direction()` returns the current direction. Orientation, anchor and layout changes that would make a reversed bar horizontal fail without mutation. Restore forward direction first.
 
 `dvz_colorbar_set_title_position()` and `dvz_colorbar_get_title_position()` use the shared [`DvzGuideLabelPosition` contract](AXES.md#axis-label-position) along the ramp. Start means left for horizontal ramps and bottom for vertical ramps. End means right or top. Centre remains the zero default. The position survives title, markup, tick and layout updates. Tall formula titles use their measured height for both reserve and drawing. Endpoint measurement, invalid values and impossible-panel diagnostics follow the same contract as axis labels.
 

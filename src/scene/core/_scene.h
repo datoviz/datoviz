@@ -1098,6 +1098,7 @@ struct DvzColorbar
     // DvzTextMarkup of the title, independent of plan tick labels.
     uint32_t title_markup;
     DvzGuideLabelPosition title_position;
+    DvzColorbarTitleDirection title_direction;
 };
 
 

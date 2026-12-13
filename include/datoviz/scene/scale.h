@@ -680,6 +680,31 @@ DVZ_EXPORT DvzResult
 dvz_colorbar_get_title_position(const DvzColorbar* colorbar, DvzGuideLabelPosition* out_position);
 
 
+/**
+ * Set the reading direction while retaining the physical title position.
+ *
+ * Forward reads left-to-right or bottom-to-top. Reverse reads top-to-bottom on vertical bars.
+ * Changing a reversed bar to horizontal requires restoring forward direction first.
+ *
+ * @param colorbar the attached or detached colorbar
+ * @param direction the title direction
+ * @return DVZ_OK on success, DVZ_ERROR for invalid arguments or orientation
+ */
+DVZ_EXPORT DvzResult
+dvz_colorbar_set_title_direction(DvzColorbar* colorbar, DvzColorbarTitleDirection direction);
+
+
+/**
+ * Read the direction of a colorbar title.
+ *
+ * @param colorbar the attached or detached colorbar
+ * @param out_direction output direction
+ * @return DVZ_OK on success, DVZ_ERROR for null arguments
+ */
+DVZ_EXPORT DvzResult dvz_colorbar_get_title_direction(
+    const DvzColorbar* colorbar, DvzColorbarTitleDirection* out_direction);
+
+
 
 /*************************************************************************************************/
 /*  Legends                                                                                      */

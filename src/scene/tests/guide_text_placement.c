@@ -2567,6 +2567,37 @@ static int test_guide_label_position_colorbar_layout(TstContext* suite, const Ts
             float expected = vertical ? (k == 0 ? hi : lo) : (k == 0 ? lo : hi);
             AC(colorbar->text_positions[title][vertical ? 1 : 0], expected, GT_EPS);
             AC(colorbar->text_anchors[title][0], (float)k, 1e-6f);
+            DvzColorbarTitleDirection direction = DVZ_COLORBAR_TITLE_DIRECTION_REVERSE;
+            AT(dvz_colorbar_get_title_direction(colorbar, &direction) == DVZ_OK);
+            AT(direction == DVZ_COLORBAR_TITLE_DIRECTION_FORWARD);
+            DvzColorbarTitleDirection reverse = DVZ_COLORBAR_TITLE_DIRECTION_REVERSE;
+            AT(dvz_colorbar_set_title_direction(colorbar, (DvzColorbarTitleDirection)-1) ==
+               DVZ_ERROR);
+            if (!vertical)
+            {
+                AT(dvz_colorbar_set_title_direction(colorbar, reverse) == DVZ_ERROR);
+                continue;
+            }
+            AT(dvz_colorbar_set_title_direction(colorbar, reverse) == DVZ_OK);
+            uint64_t version = colorbar->version;
+            AT(dvz_colorbar_set_title_direction(colorbar, reverse) == DVZ_OK);
+            AT(dvz_colorbar_set_anchor(colorbar, DVZ_SCENE_ANCHOR_PANEL_TOP) == DVZ_ERROR);
+            AT(dvz_colorbar_set_orientation(colorbar, DVZ_COLORBAR_ORIENTATION_HORIZONTAL) ==
+               DVZ_ERROR);
+            DvzColorbarDesc desc = dvz_colorbar_desc();
+            desc.orientation = DVZ_COLORBAR_ORIENTATION_HORIZONTAL;
+            desc.anchor = DVZ_SCENE_ANCHOR_PANEL_BOTTOM;
+            AT(dvz_colorbar_set_layout(colorbar, &desc) == DVZ_ERROR);
+            AT(colorbar->version == version);
+            AT(dvz_colorbar_get_title_direction(colorbar, &direction) == DVZ_OK);
+            AT(direction == reverse);
+            _gt_frame_colorbar(figure);
+            title = colorbar->text_count - 1;
+            AC(colorbar->text_positions[title][1], expected, GT_EPS);
+            AC(colorbar->text_anchors[title][0], 1.0f - (float)k, 1e-6f);
+            AC(colorbar->text_angles[title], -1.57079633f, 1e-6f);
+            AT(dvz_colorbar_set_title_direction(
+                   colorbar, DVZ_COLORBAR_TITLE_DIRECTION_FORWARD) == DVZ_OK);
         }
         AT(dvz_colorbar_set_title_position(colorbar, DVZ_GUIDE_LABEL_POSITION_CENTRE) == DVZ_OK);
         _gt_frame_colorbar(figure);

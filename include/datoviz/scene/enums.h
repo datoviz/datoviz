@@ -937,6 +937,15 @@ typedef enum
 
 
 
+/** Direction of the text along a colorbar ramp, independent of scale inversion. */
+typedef enum
+{
+    DVZ_COLORBAR_TITLE_DIRECTION_FORWARD = 0,
+    DVZ_COLORBAR_TITLE_DIRECTION_REVERSE = 1,
+} DvzColorbarTitleDirection;
+
+
+
 /** Step of a secondary-axis converter chain (ARCH-AXES-2 tier-1D registry). */
 typedef enum
 {

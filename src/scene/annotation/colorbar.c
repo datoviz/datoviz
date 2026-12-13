@@ -1464,10 +1464,13 @@ static void _colorbar_update_title(
         }
         float y = title_fraction == 0.5f ? 0.5f * (ramp_y0 + ramp_y1)
                                          : ramp_y1 - title_fraction * (ramp_y1 - ramp_y0);
-        // As in Matplotlib, a vertical title reads bottom-to-top on either side.
+        // The physical anchor stays put when reversing the glyph-local reading direction.
+        bool reverse = colorbar->title_direction == DVZ_COLORBAR_TITLE_DIRECTION_REVERSE;
+        float anchor = reverse ? 1.0f - title_fraction : title_fraction;
+        float angle = reverse ? -COLORBAR_TITLE_VERTICAL_ANGLE : COLORBAR_TITLE_VERTICAL_ANGLE;
         _colorbar_append_text(
-            colorbar, colorbar->title, x, y, title_fraction, 0.5f, COLORBAR_TITLE_TEXT_SIZE_PX,
-            COLORBAR_TITLE_VERTICAL_ANGLE, foreground);
+            colorbar, colorbar->title, x, y, anchor, 0.5f, COLORBAR_TITLE_TEXT_SIZE_PX, angle,
+            foreground);
     }
     else
     {
@@ -2125,6 +2128,9 @@ DvzResult dvz_colorbar_set_format(DvzColorbar* colorbar, const DvzFormatDesc* fo
 DvzResult dvz_colorbar_set_orientation(DvzColorbar* colorbar, DvzColorbarOrientation orientation)
 {
     ANN(colorbar);
+    if (colorbar->title_direction == DVZ_COLORBAR_TITLE_DIRECTION_REVERSE &&
+        orientation != DVZ_COLORBAR_ORIENTATION_VERTICAL)
+        return DVZ_ERROR;
     if (colorbar->orientation == orientation)
         return DVZ_OK;
     colorbar->orientation = orientation;
@@ -2156,6 +2162,8 @@ DvzResult dvz_colorbar_set_anchor(DvzColorbar* colorbar, DvzSceneAnchor anchor)
     bool changed = colorbar->anchor != anchor;
     if (!_colorbar_anchor_matches_orientation(colorbar->orientation, anchor))
     {
+        if (colorbar->title_direction == DVZ_COLORBAR_TITLE_DIRECTION_REVERSE)
+            return DVZ_ERROR;
         colorbar->orientation =
             anchor == DVZ_SCENE_ANCHOR_PANEL_TOP || anchor == DVZ_SCENE_ANCHOR_PANEL_BOTTOM ?
                 DVZ_COLORBAR_ORIENTATION_HORIZONTAL :
@@ -2188,6 +2196,9 @@ DvzResult dvz_colorbar_set_layout(DvzColorbar* colorbar, const DvzColorbarDesc* 
         return DVZ_ERROR;
     DvzColorbarPlacementMode placement_mode = desc->placement_mode;
     DvzColorbarOrientation orientation = desc->orientation;
+    if (colorbar->title_direction == DVZ_COLORBAR_TITLE_DIRECTION_REVERSE &&
+        orientation != DVZ_COLORBAR_ORIENTATION_VERTICAL)
+        return DVZ_ERROR;
     DvzSceneAnchor anchor =
         desc->anchor != DVZ_SCENE_ANCHOR_NONE ? desc->anchor : _colorbar_default_anchor(orientation);
     if (placement_mode == DVZ_COLORBAR_PLACEMENT_ATTACHED && !_colorbar_anchor_supported(anchor))
@@ -2346,6 +2357,49 @@ dvz_colorbar_get_title_position(const DvzColorbar* colorbar, DvzGuideLabelPositi
     if (colorbar == NULL || out_position == NULL)
         return DVZ_ERROR;
     *out_position = colorbar->title_position;
+    return DVZ_OK;
+}
+
+
+
+/**
+ * Set the reading direction while retaining the physical title position.
+ *
+ * Forward reads left-to-right or bottom-to-top. Reverse reads top-to-bottom on vertical bars.
+ * Changing a reversed bar to horizontal requires restoring forward direction first.
+ *
+ * @param colorbar the attached or detached colorbar
+ * @param direction the title direction
+ * @return DVZ_OK on success, DVZ_ERROR for invalid arguments or orientation
+ */
+DvzResult
+dvz_colorbar_set_title_direction(DvzColorbar* colorbar, DvzColorbarTitleDirection direction)
+{
+    if (colorbar == NULL || (uint32_t)direction > DVZ_COLORBAR_TITLE_DIRECTION_REVERSE ||
+        (direction == DVZ_COLORBAR_TITLE_DIRECTION_REVERSE && !_colorbar_vertical(colorbar)))
+        return DVZ_ERROR;
+    if (colorbar->title_direction == direction)
+        return DVZ_OK;
+    colorbar->title_direction = direction;
+    _scene_mark_colorbar_dirty(colorbar);
+    return DVZ_OK;
+}
+
+
+
+/**
+ * Read the direction of a colorbar title.
+ *
+ * @param colorbar the attached or detached colorbar
+ * @param out_direction output direction
+ * @return DVZ_OK on success, DVZ_ERROR for null arguments
+ */
+DvzResult dvz_colorbar_get_title_direction(
+    const DvzColorbar* colorbar, DvzColorbarTitleDirection* out_direction)
+{
+    if (colorbar == NULL || out_direction == NULL)
+        return DVZ_ERROR;
+    *out_direction = colorbar->title_direction;
     return DVZ_OK;
 }
 

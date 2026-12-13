@@ -112,6 +112,7 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzColorbarPlacementMode`](scene.md#type-dvzcolorbarplacementmode) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzColorbarPlan`](scene.md#type-dvzcolorbarplan) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzColorbarTicks`](scene.md#type-dvzcolorbarticks) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzColorbarTitleDirection`](scene.md#type-dvzcolorbartitledirection) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzColorf`](runtime-utilities.md#type-dvzcolorf) | record | Common And Utility API | `include/datoviz/common/types.h` |
 | [`DvzColormap`](scene.md#type-dvzcolormap) | typedef | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzColormapDesc`](scene.md#type-dvzcolormapdesc) | record | Scene API | `include/datoviz/scene/types.h` |
