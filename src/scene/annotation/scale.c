@@ -143,7 +143,10 @@ void _scene_mark_scale_dirty(DvzScale* scale)
     {
         DvzColorbar* colorbar = &scene->colorbars[i];
         if (colorbar->scene == scene && colorbar->scale == scale)
+        {
+            colorbar->plan_stale = colorbar->rows != NULL;
             _scene_mark_colorbar_dirty(colorbar);
+        }
     }
     for (uint32_t i = 0; i < scene->legend_count; i++)
     {

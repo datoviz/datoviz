@@ -1886,6 +1886,31 @@ struct DvzColorbarTicks
 typedef struct DvzColorbarTicks DvzColorbarTicks;
 
 
+/** Flat color intervals and positioned ticks. All pointers are copied by dvz_colorbar_set_plan. */
+struct DvzColorbarPlan
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    uint32_t count;                 /* 1..65536 rows */
+    const double* edges;            /* count + 1 strictly increasing fractions, 0 to 1 */
+    const DvzColor* colors;         /* count straight RGBA8 rows */
+    uint32_t tick_count;            /* up to 16 labeled ticks */
+    const double* tick_values;      /* original data values */
+    const double* tick_positions;   /* body fractions, independent of data values */
+    const char* const* tick_labels; /* optional labels */
+    const uint8_t* tick_markup;     /* optional DvzTextMarkup per label */
+    uint32_t minor_count;           /* up to 256 unlabeled ticks */
+    const double* minor_positions;  /* body fractions */
+    double low_fraction;            /* end length relative to body, zero disables */
+    double high_fraction;
+    DvzColor low_color;
+    DvzColor high_color;
+    bool rectangular;
+    bool inverted;
+};
+typedef struct DvzColorbarPlan DvzColorbarPlan;
+
+
 struct DvzLegendDesc
 {
     uint32_t struct_size;

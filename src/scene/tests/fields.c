@@ -1721,6 +1721,81 @@ static int test_scene_colorbar_explicit_ticks_and_labels(TstContext* suite, cons
 }
 
 
+/** Verify flat table ownership, positioned ticks, extension triangles and plan invalidation. */
+static int test_scene_colorbar_plan(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0, 0, 1, 1});
+    DvzScaleDesc desc = dvz_scale_desc();
+    DvzScale* scale = dvz_scale(scene, &desc);
+    AT(dvz_scale_set_domain(scale, 0, 10) == DVZ_OK);
+    DvzColorbar* bar = dvz_colorbar(panel, scale, NULL);
+    ANN(bar);
+    DvzColorbarPlan plan = dvz_colorbar_plan();
+    AT(dvz_colorbar_set_plan(bar, &plan) == DVZ_ERROR);
+    DvzColor colors[] = {{255, 0, 0, 255}, {0, 0, 255, 128}};
+    double edges[] = {0, 0.25, 1};
+    double values[] = {1};
+    double positions[] = {0.25};
+    const char* labels[] = {"one"};
+    plan.edges = edges;
+    plan.colors = colors;
+    plan.count = 2;
+    plan.tick_count = 1;
+    plan.tick_values = values;
+    plan.tick_positions = positions;
+    plan.tick_labels = labels;
+    plan.minor_count = 1;
+    plan.minor_positions = (double[]){0.5};
+    plan.low_fraction = 0.1;
+    plan.low_color = (DvzColor){0, 255, 0, 255};
+    AT(dvz_colorbar_set_plan(bar, &plan) == DVZ_OK);
+    colors[0].r = 0;
+    edges[1] = 0;
+    AT(dvz_colorbar_set_plan(bar, &plan) == DVZ_ERROR);
+    edges[1] = 0.25;
+    positions[0] = NAN;
+    AT(dvz_colorbar_set_plan(bar, &plan) == DVZ_ERROR);
+    positions[0] = 0.25;
+    AT(dvz_colorbar_clear_ticks(bar) == DVZ_ERROR);
+    _scene_prepare_colorbar_visuals(figure, NULL);
+    AT(bar->tick_count == 1 && bar->text_count == 1);
+    AT(strcmp(bar->text_labels[0], "one") == 0);
+    DvzVisualDataView c = {0}, p = {0}, t = {0};
+    AT(dvz_visual_data(bar->ramp_visual, "color", &c) == 0);
+    AT(dvz_visual_data(bar->ramp_visual, "position", &p) == 0);
+    AT(dvz_visual_data(bar->tick_visual, "position_start", &t) == 0);
+    AT(c.item_count == 15 && p.item_count == 15 && t.item_count == 2);
+    const DvzColor* rows = (const DvzColor*)c.data;
+    for (uint32_t j = 0; j < 6; j++)
+    {
+        AT(rows[j].r == 255);
+        AT(rows[6 + j].b == 255 && rows[6 + j].a == 128);
+    }
+    AT(rows[14].g == 255);
+    AC(((const float*)p.data)[7], ((const float*)t.data)[1], 1e-6f);
+    AT(dvz_scale_set_domain(scale, 0, 20) == DVZ_OK);
+    AT(bar->plan_stale);
+    plan.rectangular = true;
+    plan.inverted = true;
+    AT(dvz_colorbar_set_plan(bar, &plan) == DVZ_OK);
+    AT(!bar->plan_stale);
+    _scene_prepare_colorbar_visuals(figure, NULL);
+    AT(dvz_visual_data(bar->ramp_visual, "color", &c) == 0);
+    AT(c.item_count == 18);
+    AT(dvz_colorbar_set_plan(bar, NULL) == DVZ_OK);
+    AT(dvz_colorbar_clear_ticks(bar) == DVZ_OK);
+    AT(dvz_colorbar_set_plan(bar, &plan) == DVZ_OK);
+    dvz_colorbar_destroy(bar);
+    AT(bar->rows == NULL);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
 /**
  * Verify colorbars emit ramp, tick, and glyph-derived DRP2 work.
  *
@@ -5449,6 +5524,7 @@ int test_scene_fields(TstSuite* suite)
     TST_CASE(test_scene_colorbar_detached_placement);
     TST_CASE(test_scene_colorbar_updates_retained_visuals);
     TST_CASE(test_scene_colorbar_explicit_ticks_and_labels);
+    TST_CASE(test_scene_colorbar_plan);
     TST_CASE(test_scene_colorbar_emit_stream_contains_derived_visuals);
     TST_CASE(test_scene_colorbar_invalid_domain_reports_diagnostic);
     TST_CASE(test_scene_colorbar_rejects_unsupported_requests);

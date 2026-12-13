@@ -502,6 +502,27 @@ DVZ_EXPORT DvzColorbarTicks dvz_colorbar_ticks(void);
 
 
 /**
+ * Initialize a colorbar plan descriptor for an exact, flat lookup table.
+ *
+ * @return default descriptor with no rows
+ */
+DVZ_EXPORT DvzColorbarPlan dvz_colorbar_plan(void);
+
+
+/**
+ * Replace the ramp and ticks with an owned plan, or restore automatic ticks and ramp with NULL.
+ *
+ * Positions are fractions of the body before inversion. Set the plan again after a scale change.
+ * Legacy explicit tick setters are unavailable while a plan is attached.
+ *
+ * @param colorbar the colorbar
+ * @param plan validated and copied before return, or NULL to reset
+ * @return DVZ_OK on success or DVZ_ERROR with the previous plan unchanged
+ */
+DVZ_EXPORT DvzResult dvz_colorbar_set_plan(DvzColorbar* colorbar, const DvzColorbarPlan* plan);
+
+
+/**
  * Create a panel-attached colorbar bound to a scale.
  *
  * @param panel the panel

@@ -1023,8 +1023,28 @@ struct DvzColormap
 };
 
 
+typedef struct DvzColorbarRow
+{
+    double edge;
+    DvzColor color;
+} DvzColorbarRow;
+
+
 struct DvzColorbar
 {
+    DvzColorbarRow* rows;
+    uint32_t row_count;
+    bool plan_stale;
+    bool inverted;
+    bool rectangular;
+    double low_fraction;
+    double high_fraction;
+    DvzColor low_color;
+    DvzColor high_color;
+    double tick_positions[DVZ_SCENE_MAX_COLORBAR_TICKS];
+    uint8_t tick_markup[DVZ_SCENE_MAX_COLORBAR_TICKS];
+    uint32_t minor_count;
+    double minor_positions[256];
     DvzScene* scene;
     DvzId id;
     DvzPanel* panel;
@@ -1067,7 +1087,7 @@ struct DvzColorbar
     uint8_t text_colors[DVZ_SCENE_MAX_COLORBAR_TEXTS][4];
     float text_angles[DVZ_SCENE_MAX_COLORBAR_TEXTS];
     uint8_t text_markup[DVZ_SCENE_MAX_COLORBAR_TEXTS];
-    // DvzTextMarkup of the title; tick labels are always plain.
+    // DvzTextMarkup of the title, independent of plan tick labels.
     uint32_t title_markup;
     DvzGuideLabelPosition title_position;
 };

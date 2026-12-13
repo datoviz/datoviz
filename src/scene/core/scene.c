@@ -468,6 +468,8 @@ void dvz_scene_destroy(DvzScene* scene)
         _scene_visual_reset(&scene->visuals[i], true);
     for (uint32_t i = 0; i < scene->scale_count; i++)
         dvz_scale_destroy(&scene->scales[i]);
+    for (uint32_t i = 0; i < scene->colorbar_count; i++)
+        dvz_free(scene->colorbars[i].rows);
     for (uint32_t i = 0; i < scene->colormap_count; i++)
         dvz_colormap_destroy(&scene->colormaps[i]);
     _math_scene_destroy(scene);
