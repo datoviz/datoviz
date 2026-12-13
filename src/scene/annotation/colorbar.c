@@ -1046,7 +1046,7 @@ static double _colorbar_tick_position(const DvzColorbar* bar, uint32_t i, double
  * measured axis overhang.
  *
  * @param panel the panel
- * @param out output overhang in unscaled logical pixels (top and bottom only)
+ * @param out output overhang in unscaled logical pixels
  */
 void _scene_panel_colorbar_overhang(DvzPanel* panel, DvzPanelReserve* out)
 {
@@ -1107,11 +1107,17 @@ void _scene_panel_colorbar_overhang(DvzPanel* panel, DvzPanelReserve* out)
                 }
             }
         }
-        if (!_colorbar_vertical(colorbar))
+        const bool vertical = _colorbar_vertical(colorbar);
+        if (!vertical && colorbar->rows == NULL)
             continue;
         _colorbar_resolve_ticks(colorbar, min, max);
-        // The ramp spans the plot height inset by the edge offset (_colorbar_ramp_rect()).
-        float ramp = fmaxf(0.0f, plot_height - 2.0f * colorbar->edge_offset_px);
+        const float span = vertical ? plot_height : plot_width;
+        const float available = fmaxf(0.0f, span - 2.0f * colorbar->edge_offset_px);
+        const float ramp = colorbar->rows == NULL ? available :
+            (float)fmin(available, fmax(colorbar->min_length_px,
+                                       available * colorbar->length_fraction));
+        const float start = colorbar->edge_offset_px +
+                            (available - ramp) * (float)colorbar->anchor_fraction;
         for (uint32_t k = 0; k < colorbar->tick_count && k < DVZ_SCENE_MAX_COLORBAR_TICKS; k++)
         {
             char label[DVZ_SCENE_LABEL_SIZE] = {0};
@@ -1122,11 +1128,20 @@ void _scene_panel_colorbar_overhang(DvzPanel* panel, DvzPanelReserve* out)
             if (!(height > 0.0f))
                 continue;
             float t = (float)_colorbar_tick_position(colorbar, k, min, max);
-            // Tick distances to the plot top and bottom, in unscaled pixels.
-            float to_top = (colorbar->edge_offset_px + (1.0f - t) * ramp) / scale;
-            float to_bottom = (colorbar->edge_offset_px + t * ramp) / scale;
-            out->top_px = fmaxf(out->top_px, 0.5f * height - to_top);
-            out->bottom_px = fmaxf(out->bottom_px, 0.5f * height - to_bottom);
+            // Positions include end lengths and inversion. Anchor is measured from
+            // the bottom or left of the available plot span.
+            const float distance = start + t * ramp;
+            const float lo = distance / scale, hi = (span - distance) / scale;
+            if (vertical)
+            {
+                out->top_px = fmaxf(out->top_px, 0.5f * height - hi);
+                out->bottom_px = fmaxf(out->bottom_px, 0.5f * height - lo);
+            }
+            else
+            {
+                out->left_px = fmaxf(out->left_px, 0.5f * width - lo);
+                out->right_px = fmaxf(out->right_px, 0.5f * width - hi);
+            }
         }
     }
 }
