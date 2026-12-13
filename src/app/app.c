@@ -1503,16 +1503,48 @@ static uint32_t _view_layout_dimension(uint32_t value, uint32_t minimum)
 
 
 /**
- * Return whether a figure uses retained layout machinery that needs a minimum solve size.
+ * Keep the legacy minimum for unaligned grids or cells that cannot resolve at the view size.
+ * Aligned grids can compress their own guide bands. Enlarging their logical extent instead
+ * would shrink panel clips relative to the text drawn at the actual device scale.
  *
  * @param figure figure to inspect
- * @return whether app/view sizing should clamp retained layout dimensions
+ * @param width requested logical width
+ * @param height requested logical height
+ * @return whether the retained layout needs the minimum size
  */
-static bool _view_figure_needs_layout_clamp(const DvzFigure* figure)
+static bool _view_figure_needs_layout_clamp(
+    const DvzFigure* figure, uint32_t width, uint32_t height)
 {
     ANN(figure);
-    if (figure->grid_count > 0)
-        return true;
+    if (figure->grid_count == 0 ||
+        (width >= DVZ_APP_MIN_LAYOUT_WIDTH && height >= DVZ_APP_MIN_LAYOUT_HEIGHT))
+        return false;
+
+    // Match _scene_figure_content_size rounding at the proposed size, before mutating the
+    // figure. A reserve that consumes the content rectangle cannot support a literal solve.
+    const DvzPanelReserve inset = figure->reserve;
+    const float w = (float)width - (inset.left_px + inset.right_px);
+    const float h = (float)height - (inset.top_px + inset.bottom_px);
+    const uint32_t content_width = _view_round_size(w);
+    const uint32_t content_height = _view_round_size(h);
+    for (uint32_t i = 0; i < figure->grid_count; i++)
+    {
+        const DvzGrid* grid = &figure->grids[i];
+        if (grid->figure != figure)
+            continue;
+        if (dvz_grid_get_align(grid) != DVZ_GRID_ALIGN_RESERVES || w <= 1.0f || h <= 1.0f)
+            return true;
+        // A whole-grid span can hide a zero-sized weighted cell next to a fixed track.
+        for (uint32_t j = 0; j < grid->panel_count; j++)
+        {
+            const DvzGridPanel* attachment = &grid->panels[j];
+            if (attachment->panel == NULL || attachment->panel->grid != grid)
+                continue;
+            DvzPanelDesc rect = {0};
+            if (!dvz_grid_resolve(grid, content_width, content_height, attachment->cell, &rect))
+                return true;
+        }
+    }
     return false;
 }
 
@@ -1531,7 +1563,7 @@ static void _view_sync_figure_layout_size(DvzView* win)
 
     uint32_t layout_width = win->logical_width;
     uint32_t layout_height = win->logical_height;
-    if (_view_figure_needs_layout_clamp(win->figure))
+    if (_view_figure_needs_layout_clamp(win->figure, layout_width, layout_height))
     {
         layout_width = _view_layout_dimension(layout_width, DVZ_APP_MIN_LAYOUT_WIDTH);
         layout_height = _view_layout_dimension(layout_height, DVZ_APP_MIN_LAYOUT_HEIGHT);

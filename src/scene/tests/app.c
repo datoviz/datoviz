@@ -2192,6 +2192,142 @@ int test_app_offscreen_small_view_clamps_layout(TstContext* suite, const TstCase
 
 
 /**
+ * Keep a compact aligned chart at the requested logical size across resizes and device scales.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_app_offscreen_small_aligned_grid(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    DvzScene* scene = dvz_scene();
+    AT(scene != NULL);
+    DvzFigure* figure = dvz_figure(scene, 640, 96, 0);
+    AT(figure != NULL);
+    DvzGrid* grid = dvz_figure_grid(figure, 2, 1);
+    AT(grid != NULL);
+    const DvzPanelReserve margins = {11, 11, 11, 11};
+    AT(dvz_grid_set_margins(grid, &margins) == DVZ_OK);
+    AT(dvz_grid_set_gutter(grid, 0, 4) == DVZ_OK);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* rows[2] = {0};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        rows[i] = dvz_grid_panel(grid, i, 0);
+        AT(rows[i] != NULL);
+        const DvzPanelReserve minimum = {
+            .left_px = 117, .top_px = i == 0 ? 24 : 0, .bottom_px = i == 0 ? 0 : 4};
+        AT(dvz_panel_set_min_reserve(rows[i], &minimum) == DVZ_OK);
+        // Attach data so the title follows the first plot's edges.
+        DvzVisual* point = dvz_point(scene, 0);
+        AT(point != NULL);
+        vec3 position = {0};
+        DvzColor color = {0, 255, 0, 255};
+        float size = 5.0f;
+        AT(dvz_visual_set_data(point, "position", position, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(point, "color", &color, 1) == DVZ_OK);
+        AT(dvz_visual_set_data(point, "size", &size, 1) == DVZ_OK);
+        AT(dvz_panel_add_visual(rows[i], point, NULL) == DVZ_OK);
+    }
+    DvzPanelTitleDesc desc = dvz_panel_title_desc();
+    desc.text = "Original and reversed colormaps";
+    DvzPanelTitle* title = dvz_panel_title(rows[0], &desc);
+    AT(title != NULL);
+    DvzTextStyle style = dvz_text_style();
+    style.size_px = 18.75f;
+    style.color[0] = style.color[3] = 255;
+    style.color[1] = style.color[2] = 0;
+    AT(dvz_panel_title_set_style(title, &style) == DVZ_OK);
+
+    DvzApp* app = _app_test_create(suite, scene);
+    if (app == NULL)
+    {
+        tst_skip(suite, "GPU context creation failed");
+        dvz_scene_destroy(scene);
+        return 0;
+    }
+    DvzView* view = dvz_view_offscreen(app, figure, 640, 96);
+    AT(view != NULL);
+    uint32_t width = 0, height = 0;
+    const uint32_t heights[] = {96, 240, 96, 96};
+    const uint32_t scales[] = {1, 1, 2, 1};
+    for (uint32_t i = 0; i < 4; i++)
+    {
+        if (i != 0)
+            AT(dvz_view_resize_scaled(view, 640, heights[i], (float)scales[i]) == DVZ_OK);
+        dvz_figure_size(figure, &width, &height);
+        AT(width == 640 && height == heights[i]);
+        AT(dvz_view_render_once(view) == DVZ_CANVAS_FRAME_READY);
+        dvz_figure_size(figure, &width, &height);
+        AT(width == 640 && height == heights[i]);
+        DvzRect first = {0}, second = {0};
+        AT(dvz_panel_plot_rect_px(rows[0], &first));
+        AT(dvz_panel_plot_rect_px(rows[1], &second));
+        AT(first.y >= 35 && first.height > 0);
+        AC(first.height, second.height, 0.01f);
+        AC(second.y - first.y - first.height, 4, 0.01f);
+        AT((dvz_panel_layout_flags(rows[0]) & DVZ_PANEL_LAYOUT_BAND_COMPRESSED) == 0);
+
+        // Only the title paints red. Its ink must clear the top clip and the first plot.
+        uint8_t* rgba = NULL;
+        AT(dvz_canvas_capture_rgba(dvz_view_canvas(view), &width, &height, &rgba) == DVZ_OK);
+        AT(width == 640 * scales[i] && height == heights[i] * scales[i]);
+        uint32_t top = height, bottom = 0;
+        for (uint32_t y = 0; y < height; y++)
+        {
+            for (uint32_t x = 0; x < width; x++)
+            {
+                const uint8_t* pixel = &rgba[4 * (y * width + x)];
+                if (pixel[0] > pixel[1] + 60 && pixel[0] > pixel[2] + 60)
+                {
+                    if (top == height)
+                        top = y;
+                    bottom = y;
+                    break;
+                }
+            }
+        }
+        dvz_free(rgba);
+        AT(top < bottom && top > 11 * scales[i]);
+        AT((float)bottom < first.y * (float)scales[i]);
+    }
+
+    // With an 8 px figure inset, only 62 px remain after the grid margins and gutter.
+    // The fixed first row fits exactly, but the second row has no height.
+    AT(dvz_figure_set_reserve(figure, &(DvzPanelReserve){.top_px = 8}) == DVZ_OK);
+    AT(dvz_grid_set_row_size(grid, 0, DVZ_GRID_SIZE_FIXED_PX, 62) == DVZ_OK);
+    AT(dvz_view_resize(view, 640, 96) == DVZ_OK);
+    dvz_figure_size(figure, &width, &height);
+    AT(width == 640 && height == 200);
+    AT(dvz_grid_set_row_size(grid, 0, DVZ_GRID_SIZE_WEIGHT, 1) == DVZ_OK);
+    AT(dvz_view_resize(view, 640, 96) == DVZ_OK);
+    dvz_figure_size(figure, &width, &height);
+    AT(width == 640 && height == 96);
+
+    // One unaligned grid requires the old minimum. A destroyed grid slot must not retain it.
+    DvzGrid* other = dvz_figure_grid(figure, 1, 1);
+    AT(other != NULL);
+    AT(dvz_grid_panel(other, 0, 0) != NULL);
+    AT(dvz_view_resize(view, 640, 96) == DVZ_OK);
+    dvz_figure_size(figure, &width, &height);
+    AT(width == 640 && height == 200);
+    dvz_grid_destroy(other);
+    AT(dvz_view_resize(view, 180, 96) == DVZ_OK);
+    dvz_figure_size(figure, &width, &height);
+    AT(width == 180 && height == 96);
+
+    dvz_app_destroy(app);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
  * Ensure on-demand scheduling sees retained scene mutations without an explicit frame request.
  *
  * @param suite the test suite
@@ -16303,6 +16439,7 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_view_desc_offscreen_scale);
     TST_SCENE_APP_SHARED_CASE(test_app_view_desc_offscreen_exact_pixels);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_small_view_clamps_layout);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_small_aligned_grid);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_scheduler_sees_scene_dirty_without_request);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_frame_callback_enables_continuous_scheduler);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_paused_view_does_not_exhaust_frames);

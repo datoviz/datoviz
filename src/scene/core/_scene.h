@@ -535,6 +535,7 @@ bool _scene_panel_title_style_valid(const DvzAnnotation* title, const DvzTextSty
 
 void _scene_panel_title_anchor_offset(const DvzAnnotation* title, double* out_x, double* out_y);
 bool _scene_panel_title_only(const DvzPanel* panel);
+float _scene_panel_center_title_width(const DvzPanel* panel);
 void _scene_panel_title_resolve_anchor(DvzAnnotation* title);
 
 void _scene_panel_set_legend_reserve(DvzPanel* panel, const DvzPanelReserve* reserve);
@@ -938,6 +939,7 @@ bool _scene_panel_panzoom_extent(const DvzPanel* panel, float out[4]);
 void _scene_panel_panzoom_zoom(const DvzPanel* panel, double out[2]);
 void _scene_panel_pixel_size(const DvzPanel* panel, float* out_width, float* out_height);
 bool _panel_padding_valid(const DvzPanel* panel, const DvzPanelReserve* padding);
+DvzPanelReserve _scene_panel_scaled_reserve(const DvzPanel* panel, const DvzPanelReserve* reserve);
 bool _panel_reserve_valid(const DvzPanel* panel, const DvzPanelReserve* reserve);
 float _scene_scale_or_one(float scale);
 void _scene_figure_mark_screen_space_dirty(DvzFigure* figure);

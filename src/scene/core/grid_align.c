@@ -296,6 +296,105 @@ static bool _grid_align_axis(
 
 
 
+/** Width in grid geometry pixels for a centred title on a single weighted plot cell. */
+static float _grid_align_title_width(const DvzGrid* grid, const DvzGridPanel* attachment)
+{
+    const DvzPanel* panel = attachment->panel;
+    const DvzGridCell cell = attachment->cell;
+    if (cell.col_span != 1 || cell.row_span != 1 ||
+        grid->col_sizes[cell.col].mode == DVZ_GRID_SIZE_FIXED_PX || panel->plot_aspect > 0.0f ||
+        panel->titles[DVZ_PANEL_TITLE_SLOT_CENTER] == NULL || _scene_panel_title_only(panel))
+        return 0.0f;
+    return _scene_panel_center_title_width(panel) * _grid_align_user_scale(grid);
+}
+
+
+
+/**
+ * Grow temporary column bands only if a centred title would cross a panel edge.
+ *
+ * A plot of width p with title width t needs max(0, (t-p)/2) on each side, shared with
+ * the ordinary guide bands. Its outer width is monotone in p: each side can release
+ * at most half of any plot growth. Bisect the common width per unit of weight using
+ * arithmetic only, without laying out any guides or changing the retained bands.
+ *
+ * @param grid aligned grid
+ * @param sizes ordinary column widths including the guide bands
+ * @param bands temporary copy of the hysteresis-resolved guide bands
+ * @return whether the effective bands changed and the columns need placing again
+ */
+static bool _grid_align_title_bands(const DvzGrid* grid, const float* sizes, DvzGridBands* bands)
+{
+    float titles[DVZ_SCENE_MAX_GRID_COLS] = {0};
+    for (uint32_t i = 0; i < grid->panel_count; i++)
+    {
+        const DvzGridPanel* a = &grid->panels[i];
+        if (_grid_align_attached(grid, a))
+            titles[a->cell.col] = fmaxf(titles[a->cell.col], _grid_align_title_width(grid, a));
+    }
+    bool clipped = false;
+    double available = 0.0, weight = 0.0, plots = 0.0;
+    for (uint32_t c = 0; c < grid->cols; c++)
+    {
+        if (grid->col_sizes[c].mode == DVZ_GRID_SIZE_FIXED_PX)
+            continue;
+        if (grid->col_band_scale[c] < 1.0f)
+            return false;
+        const double plot = (double)sizes[c] - bands->col_lo[c] - bands->col_hi[c];
+        available += sizes[c];
+        weight += grid->col_sizes[c].value;
+        plots += plot;
+        if (titles[c] > plot + 2.0 * fminf(bands->col_lo[c], bands->col_hi[c]))
+            clipped = true;
+    }
+    if (!clipped || weight <= 0.0)
+        return false;
+
+    double lo = GRID_ALIGN_MIN_PLOT_FRACTION * available / weight;
+    double hi = plots / weight;
+    double share = 1.0;
+    // At the feasibility threshold, release extra clearance gradually as the shortfall
+    // grows. Jumping straight to the ordinary bands can quadruple plot width in one pixel.
+    for (uint32_t step = 0; step <= 32; step++)
+    {
+        const double unit = step == 0 ? lo : 0.5 * (lo + hi);
+        double used = 0.0;
+        for (uint32_t c = 0; c < grid->cols; c++)
+        {
+            if (grid->col_sizes[c].mode == DVZ_GRID_SIZE_FIXED_PX)
+                continue;
+            const double plot = unit * grid->col_sizes[c].value;
+            const double side = 0.5 * (titles[c] - plot);
+            used += plot + fmax(side, bands->col_lo[c]) + fmax(side, bands->col_hi[c]);
+        }
+        if (used <= available)
+            lo = unit;
+        else if (step == 0)
+        {
+            const double floor_px = lo * weight;
+            const double spare = plots - floor_px;
+            const double shortfall = used - available;
+            if (floor_px <= shortfall || spare <= 0.0)
+                return false;
+            share = (spare / (spare + shortfall)) * (1.0 - shortfall / floor_px);
+            break;
+        }
+        else
+            hi = unit;
+    }
+    for (uint32_t c = 0; c < grid->cols; c++)
+    {
+        if (titles[c] <= 0.0f)
+            continue;
+        const float side = (float)(0.5 * (titles[c] - lo * grid->col_sizes[c].value));
+        bands->col_lo[c] += (float)share * fmaxf(0.0f, side - bands->col_lo[c]);
+        bands->col_hi[c] += (float)share * fmaxf(0.0f, side - bands->col_hi[c]);
+    }
+    return true;
+}
+
+
+
 /*************************************************************************************************/
 /*  Functions                                                                                    */
 /*************************************************************************************************/
@@ -466,12 +565,19 @@ bool _scene_grid_apply_aligned(DvzGrid* grid, uint32_t content_width, uint32_t c
     float col_sizes[DVZ_SCENE_MAX_GRID_COLS] = {0};
     float row_starts[DVZ_SCENE_MAX_GRID_ROWS] = {0};
     float row_sizes[DVZ_SCENE_MAX_GRID_ROWS] = {0};
-    const DvzGridBands* bands = &grid->bands;
+    DvzGridBands effective = grid->bands;
+    const DvzGridBands* bands = &effective;
+    for (uint32_t pass = 0; pass < 2; pass++)
+    {
+        if (!_grid_align_axis(
+                grid->col_sizes, grid->cols, (float)content_width, grid->margins.left_px,
+                grid->margins.right_px, grid->gutter_x_px, bands->col_lo, bands->col_hi,
+                col_starts, col_sizes, grid->col_band_scale))
+            return false;
+        if (pass == 0 && !_grid_align_title_bands(grid, col_sizes, &effective))
+            break;
+    }
     if (!_grid_align_axis(
-            grid->col_sizes, grid->cols, (float)content_width, grid->margins.left_px,
-            grid->margins.right_px, grid->gutter_x_px, bands->col_lo, bands->col_hi, col_starts,
-            col_sizes, grid->col_band_scale) ||
-        !_grid_align_axis(
             grid->row_sizes, grid->rows, (float)content_height, grid->margins.top_px,
             grid->margins.bottom_px, grid->gutter_y_px, bands->row_lo, bands->row_hi, row_starts,
             row_sizes, grid->row_band_scale))
@@ -636,11 +742,22 @@ bool _scene_grid_align_check(DvzGrid* grid)
                         need.top_px > bands->row_lo[cell.row] + GRID_ALIGN_GROW_EPS_PX ||
                         need.bottom_px > bands->row_hi[r1] + GRID_ALIGN_GROW_EPS_PX;
         DvzPanel* panel = attachment->panel;
+        // An infeasible title is diagnostic only. Another guide pass cannot make it fit.
+        grow = grow || overflow;
+        const float title = _grid_align_title_width(grid, attachment);
+        if (title > 0.0f)
+        {
+            float x, y, w, h, px, py, pw, ph;
+            _scene_panel_pixel_rect(panel, &x, &y, &w, &h);
+            _scene_panel_plot_pixel_rect(panel, &px, &py, &pw, &ph);
+            const float center = px + 0.5f * pw;
+            overflow = overflow ||
+                       0.5f * title > fminf(center - x, x + w - center) + GRID_ALIGN_GROW_EPS_PX;
+        }
         if (overflow)
             panel->layout_flags |= DVZ_PANEL_LAYOUT_CONTENT_OVERFLOW;
         else
             panel->layout_flags &= ~(uint32_t)DVZ_PANEL_LAYOUT_CONTENT_OVERFLOW;
-        grow = grow || overflow;
     }
     return grow;
 }

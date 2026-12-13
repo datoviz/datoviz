@@ -239,6 +239,13 @@ The scene does not enforce this, but overlapping spans produce undefined visual 
 
 `dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES)` makes a grid an alignment group. The default, `DVZ_GRID_ALIGN_NONE`, keeps the per-panel reserves described above.
 
+App views solve small figures at their logical view size when all live grids use aligned
+reserves and their attached cells resolve within the figure content area. This keeps guide
+sizes and panel clipping in the same logical coordinates at every device scale. If any grid
+is unaligned or a cell cannot resolve after figure insets, grid margins, gutters and fixed
+tracks, the retained layout keeps its 200 logical pixel minimum per dimension. The view and
+framebuffer sizes remain unchanged.
+
 In an aligned grid:
 
 - Every row and column boundary has one band: the largest space that the panels starting or ending there need. Plots in one row share their top and bottom edges; plots in one column share their left and right edges. A spanning panel takes the bands of its first and last track. A title-only panel has a title and no plot content: no enabled axis, view, controller, colorbar, legend or readout, and no attached visual other than its generated decorations and title glyphs. It keeps its own side bands and does not widen the column bands, so a figure-title strip is centred on the cells it spans. An axis-off panel with data visuals is a plot panel and keeps its column bands.
@@ -249,6 +256,7 @@ In an aligned grid:
 - `dvz_panel_set_min_reserve()` sets a per-edge lower bound on the band. The band starts after the grid margin and the panel padding. To keep an explicit source margin of `m` pixels on one figure edge, set that grid margin to 0 and the minimum on the panels along that edge to `m` minus their padding. An axis with an explicit style `reserve_px` contributes exactly that value.
 - A fixed plot aspect (see [Panel Fixed Aspect Ratio](#panel-fixed-aspect-ratio)) shrinks the plot inside the space the bands leave. Its shrunk edges no longer line up with its neighbours.
 - A rotated Y label or offset text starts where its band expects: the edge facing the plot is one label gap past the tick labels, so the whole label stays inside the measured band.
+- A centred title in a single weighted column can widen the side bands so that it stays inside the panel. The solver measures the widest line and finds the largest common plot width per unit of column weight that leaves enough room on each side. The added space is temporary and does not feed back into the next frame's measurements. This adjustment excludes spanning cells, title strips and fixed-aspect plots. Compressed columns keep their ordinary allocation. When a title no longer fits above the quarter-width plot floor, the extra bands recede continuously to zero as the width shortfall reaches that floor. The grid reports any remaining title overflow.
 - A panel title sits just above its plot. Its bottom is the title gap above the plot top, or above whatever sits between them: a top axis guide, a top colorbar or legend, or the top band of polar axes (angle labels and spine). A centred title is centred on the plot, and left or right titles line up with the plot's left or right edge. With a fixed aspect, the title follows the shrunk plot. The same rule applies outside aligned grids. When a panel is too small for its scaled reserve, the reserve collapses and the plot fills the panel; the title then keeps its own slot from the top of the panel and never ends below it, so it stays visible.
 
 The engine resolves an aligned grid in every emitted frame, before guide lines and spans, colorbars, legends, text and uploads:

@@ -326,8 +326,13 @@ static DvzPanelReserve _panel_resolve_reserve(const DvzPanel* panel)
 {
     ANN(panel);
     // An aligned grid panel uses the band its grid applied to each edge (minimums included).
-    if (panel->align_active && _panel_reserve_valid(panel, &panel->align_reserve))
-        return panel->align_reserve;
+    if (panel->align_active)
+    {
+        // Stored bands are unscaled. Compare the same geometry that the plot will consume.
+        DvzPanelReserve applied = _scene_panel_scaled_reserve(panel, &panel->align_reserve);
+        if (_panel_reserve_valid(panel, &applied))
+            return panel->align_reserve;
+    }
     DvzPanelReserve reserve = panel->base_reserve;
     _panel_reserve_add(&reserve, &panel->axis_reserve);
     _panel_reserve_add(&reserve, &panel->colorbar_reserve);

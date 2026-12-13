@@ -387,6 +387,137 @@ static int _ga_title_xlabel_bands(float user_scale)
 
 
 /**
+ * A long title above an asymmetric plot in a 600 x 250 two-column grid.
+ * Use fixed cell advances and explicit left bands to isolate the horizontal solve
+ * from local fonts, tick density and vertical title measurements.
+ *
+ * @return zero on success
+ */
+static int _ga_center_title_clearance(void)
+{
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 600, 250, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 2);
+    AT(dvz_grid_set_gutter(grid, 8.0f, 0.0f) == DVZ_OK);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* a = dvz_grid_panel(grid, 0, 0);
+    DvzPanel* b = dvz_grid_panel(grid, 0, 1);
+    DvzPanelView2DDesc view = dvz_panel_view2d_desc();
+    AT(dvz_panel_set_view2d(a, &view) == DVZ_OK);
+    AT(dvz_panel_set_view2d(b, &view) == DVZ_OK);
+    DvzPanelReserve minimum = {.left_px = 32.0f};
+    AT(dvz_panel_set_min_reserve(a, &minimum) == DVZ_OK);
+    AT(dvz_panel_set_min_reserve(b, &minimum) == DVZ_OK);
+    DvzPanelTitleDesc desc = dvz_panel_title_desc();
+    desc.text = "Short";
+    DvzPanelTitle* title = dvz_panel_title(a, &desc);
+    ANN(title);
+    DvzTextStyle style = dvz_text_style();
+    style.size_px = 32.0f / 3.0f; // 8 logical pixels per bitmap cell.
+    AT(dvz_panel_title_set_style(title, &style) == DVZ_OK);
+    _ga_frame(figure);
+    DvzRect ordinary = _ga_plot(a);
+    AC(ordinary.width, 264.0f, GA_EPS);
+    AC(_ga_plot(b).width, ordinary.width, GA_EPS);
+
+    const char* text = "Ticks seem out of order / misplaced";
+    AT(dvz_panel_title_set_text(title, text) == DVZ_OK);
+    // The title needs 280 px. Its right band is (280 - p)/2, so the two
+    // equal plots share 528 px minus that band. DPR must not alter the solve.
+    const uint32_t widths[] = {600, 800, 600, 600};
+    const float dpr[] = {1.0f, 2.0f, 2.0f, 1.0f};
+    for (uint32_t k = 0; k < 4; k++)
+    {
+        figure->device_scale_x = figure->device_scale_y = dpr[k];
+        AT(dvz_figure_resize(figure, widths[k], 250) == DVZ_OK);
+        _ga_frame(figure);
+        DvzRect plot = _ga_plot(a), outer = _ga_outer(a);
+        float center = plot.x + 0.5f * plot.width;
+        float expected = widths[k] == 600 ? 388.0f / 1.5f : 364.0f;
+        AC(_scene_panel_center_title_width(a), 280.0f, GA_EPS);
+        AC(plot.width, expected, GA_EPS);
+        AC(_ga_plot(b).width, expected, GA_EPS);
+        AC(_ga_outer(b).x - outer.x - outer.width, 8.0f, GA_EPS);
+        AT(center - 140.0f >= outer.x - GA_EPS);
+        AT(center + 140.0f <= outer.x + outer.width + GA_EPS);
+        AC(outer.x + 0.5f * outer.width + (float)title->placement.position[0], center, GA_EPS);
+        AT((dvz_panel_layout_flags(a) & DVZ_PANEL_LAYOUT_CONTENT_OVERFLOW) == 0);
+        AC(grid->bands.col_hi[0], 0.0f, GA_EPS);
+        _ga_frame(figure);
+        AT(_ga_rect_eq(_ga_plot(a), plot));
+        AT(_ga_rect_eq(_ga_outer(a), outer));
+    }
+
+    // A fixed column keeps its outer width. A fixed-aspect plot keeps its own
+    // alignment, without imposing its title on the other column.
+    AT(dvz_grid_set_col_size(grid, 0, DVZ_GRID_SIZE_FIXED_PX, 296.0f) == DVZ_OK);
+    _ga_frame(figure);
+    AC(_ga_outer(a).width, 296.0f, GA_EPS);
+    AC(_ga_plot(a).width, ordinary.width, GA_EPS);
+    AT(dvz_grid_set_col_size(grid, 0, DVZ_GRID_SIZE_WEIGHT, 1.0f) == DVZ_OK);
+    AT(dvz_panel_set_plot_aspect(a, 1.0f, 0.5f, 0.5f) == DVZ_OK);
+    _ga_frame(figure);
+    AC(_ga_plot(b).width, ordinary.width, GA_EPS);
+    AT(dvz_panel_set_plot_aspect(a, 0.0f, 0.5f, 0.5f) == DVZ_OK);
+
+    // With no guide bands the feasibility boundary is 280 + 40 = 320 pixels.
+    AT(dvz_panel_set_min_reserve(a, NULL) == DVZ_OK);
+    AT(dvz_panel_set_min_reserve(b, NULL) == DVZ_OK);
+    AT(dvz_grid_set_gutter(grid, 0.0f, 0.0f) == DVZ_OK);
+    const uint32_t crossing[] = {320, 319, 320};
+    for (uint32_t j = 0; j < 3; j++)
+    {
+        AT(dvz_figure_resize(figure, crossing[j], 250) == DVZ_OK);
+        _ga_frame(figure);
+        AC(_ga_plot(a).width, _ga_plot(b).width, GA_EPS);
+        AC(_ga_plot(a).width, 40.0f, 2.0f);
+        AT(((dvz_panel_layout_flags(a) & DVZ_PANEL_LAYOUT_CONTENT_OVERFLOW) != 0) == (j == 1));
+    }
+    AT(dvz_figure_resize(figure, 600, 250) == DVZ_OK);
+    AT(dvz_grid_set_gutter(grid, 8.0f, 0.0f) == DVZ_OK);
+    AT(dvz_panel_set_min_reserve(a, &minimum) == DVZ_OK);
+    AT(dvz_panel_set_min_reserve(b, &minimum) == DVZ_OK);
+    // An impossible title leaves the ordinary tracks alone and reports overflow.
+    style.size_px = 32.0f;
+    AT(dvz_panel_title_set_style(title, &style) == DVZ_OK);
+    _ga_frame(figure);
+    AC(_ga_plot(a).width, ordinary.width, GA_EPS);
+    AC(_ga_plot(b).width, ordinary.width, GA_EPS);
+    AT((dvz_panel_layout_flags(a) & DVZ_PANEL_LAYOUT_CONTENT_OVERFLOW) != 0);
+    AT(!_scene_grid_align_check(grid));
+    AT(dvz_figure_resize(figure, 80, 250) == DVZ_OK);
+    _ga_frame(figure);
+    AT((dvz_panel_layout_flags(a) & DVZ_PANEL_LAYOUT_BAND_COMPRESSED) != 0);
+    AC(_ga_plot(a).width, 9.0f, GA_EPS);
+    AC(_ga_plot(b).width, 9.0f, GA_EPS);
+
+    AT(dvz_figure_resize(figure, 600, 250) == DVZ_OK);
+    AT(dvz_panel_title_set_text(title, "Short") == DVZ_OK);
+    scene->font_defaults.text_size_px = 32.0f;
+    style.size_px = 0;
+    AT(dvz_panel_title_set_style(title, &style) == DVZ_OK);
+    _ga_frame(figure);
+    AT(a->title_reserve.top_px >= 32.0f + 2 * title->title_gap_px);
+
+    figure->user_scale = 0.5f;
+    minimum.left_px = 144;
+    AT(dvz_panel_set_min_reserve(a, &minimum) == DVZ_OK);
+    AT(dvz_panel_set_min_reserve(b, &minimum) == DVZ_OK);
+    const uint32_t scaled[] = {408, 248, 408};
+    for (uint32_t j = 0; j < 3; j++)
+    {
+        AT(dvz_figure_resize(figure, scaled[j], 250) == DVZ_OK);
+        _ga_frame(figure);
+        AC(_ga_plot(a).x - _ga_outer(a).x, 72.0f, GA_EPS);
+        AC(_ga_plot(b).width, _ga_plot(a).width, GA_EPS);
+    }
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
  * A title in one panel and an x label in another give the whole row the same bands,
  * at user scale 1 and 2.
  */
@@ -396,6 +527,7 @@ static int test_grid_align_title_xlabel_bands(TstContext* suite, const TstCase* 
     (void)item;
     AT(_ga_title_xlabel_bands(1.0f) == 0);
     AT(_ga_title_xlabel_bands(2.0f) == 0);
+    AT(_ga_center_title_clearance() == 0);
     return 0;
 }
 

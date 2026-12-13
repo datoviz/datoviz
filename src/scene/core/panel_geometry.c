@@ -138,8 +138,7 @@ static float _scene_panel_user_scale(const DvzPanel* panel)
  * @param reserve input reserve
  * @return scaled reserve
  */
-static DvzPanelReserve
-_scene_panel_scaled_reserve(const DvzPanel* panel, const DvzPanelReserve* reserve)
+DvzPanelReserve _scene_panel_scaled_reserve(const DvzPanel* panel, const DvzPanelReserve* reserve)
 {
     ANN(panel);
     ANN(reserve);
