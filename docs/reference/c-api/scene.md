@@ -17,7 +17,7 @@ Common workflows:
 - [Configure cameras](../../how-to/configure-cameras.md)
 - [Pick items](../../how-to/pick-items.md)
 
-Functions: 468
+Functions: 469
 Types: 243
 
 ## Symbol Groups
@@ -35,7 +35,7 @@ Types: 243
 | [Camera](#camera) | 1 | 2 | `include/datoviz/scene/animation.h` |
 | [Category](#category) | 0 | 1 | `include/datoviz/scene/types.h` |
 | [Color](#color) | 0 | 1 | `include/datoviz/scene/enums.h` |
-| [Colorbar](#colorbar) | 17 | 6 | 3 headers |
+| [Colorbar](#colorbar) | 18 | 6 | 3 headers |
 | [Colormap](#colormap) | 10 | 5 | 3 headers |
 | [Controller](#controller) | 9 | 6 | 3 headers |
 | [Coord](#coord) | 3 | 5 | 3 headers |
@@ -191,6 +191,7 @@ Types: 243
     | Function | Header |
     | --- | --- |
     | [`dvz_colorbar()`](#dvz_colorbar) | `include/datoviz/scene/scale.h` |
+    | [`dvz_colorbar_body_rect_px()`](#dvz_colorbar_body_rect_px) | `include/datoviz/scene/scale.h` |
     | [`dvz_colorbar_clear_ticks()`](#dvz_colorbar_clear_ticks) | `include/datoviz/scene/scale.h` |
     | [`dvz_colorbar_desc()`](#dvz_colorbar_desc) | `include/datoviz/scene/scale.h` |
     | [`dvz_colorbar_destroy()`](#dvz_colorbar_destroy) | `include/datoviz/scene/scale.h` |
@@ -1334,7 +1335,7 @@ _Declared in `include/datoviz/scene/annotation.h`:173._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:2124._
+    _Declared in `include/datoviz/scene/types.h`:2131._
 
 <a id="type-dvzannotationkind"></a>
 
@@ -2704,7 +2705,26 @@ DvzColorbar * dvz_colorbar(
 | `scale` | [`DvzScale`](scene.md#type-dvzscale) * | the scale |
 | `desc` | `const` [`DvzColorbarDesc`](scene.md#type-dvzcolorbardesc) * | the colorbar descriptor, or NULL for defaults |
 
-_Declared in `include/datoviz/scene/scale.h`:533._
+_Declared in `include/datoviz/scene/scale.h`:543._
+
+#### `dvz_colorbar_body_rect_px()` { #dvz_colorbar_body_rect_px .dvz-api-function }
+
+Read the last realized colorbar body in panel-local pixels, excluding extension ends.
+
+```c
+_Bool dvz_colorbar_body_rect_px(
+    const DvzColorbar * colorbar,
+    DvzRect * out_rect
+);
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| return | `_Bool` | true for current realized geometry, false before drawing or after invalidation |
+| `colorbar` | `const` [`DvzColorbar`](scene.md#type-dvzcolorbar) * | the retained colorbar |
+| `out_rect` | [`DvzRect`](scene.md#type-dvzrect) * | output rectangle with origin at the top left |
+
+_Declared in `include/datoviz/scene/scale.h`:532._
 
 #### `dvz_colorbar_clear_ticks()` { #dvz_colorbar_clear_ticks .dvz-api-function }
 
@@ -2721,7 +2741,7 @@ DvzResult dvz_colorbar_clear_ticks(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK when the colorbar was updated, DVZ_ERROR on error |
 | `colorbar` | [`DvzColorbar`](scene.md#type-dvzcolorbar) * | the colorbar |
 
-_Declared in `include/datoviz/scene/scale.h`:623._
+_Declared in `include/datoviz/scene/scale.h`:633._
 
 #### `dvz_colorbar_desc()` { #dvz_colorbar_desc .dvz-api-function }
 
@@ -2753,7 +2773,7 @@ void dvz_colorbar_destroy(
 | --- | --- | --- |
 | `colorbar` | [`DvzColorbar`](scene.md#type-dvzcolorbar) * | the colorbar |
 
-_Declared in `include/datoviz/scene/scale.h`:551._
+_Declared in `include/datoviz/scene/scale.h`:561._
 
 #### `dvz_colorbar_get_title_position()` { #dvz_colorbar_get_title_position .dvz-api-function }
 
@@ -2772,7 +2792,7 @@ DvzResult dvz_colorbar_get_title_position(
 | `colorbar` | `const` [`DvzColorbar`](scene.md#type-dvzcolorbar) * | the colorbar |
 | `out_position` | [`DvzGuideLabelPosition`](scene.md#type-dvzguidelabelposition) * | output position |
 
-_Declared in `include/datoviz/scene/scale.h`:670._
+_Declared in `include/datoviz/scene/scale.h`:680._
 
 #### `dvz_colorbar_id()` { #dvz_colorbar_id .dvz-api-function }
 
@@ -2789,7 +2809,7 @@ DvzId dvz_colorbar_id(
 | return | [`DvzId`](runtime-math.md#type-dvzid) | the scene-local identity, or DVZ_ID_NONE when colorbar is NULL or destroyed |
 | `colorbar` | `const` [`DvzColorbar`](scene.md#type-dvzcolorbar) * | the colorbar |
 
-_Declared in `include/datoviz/scene/scale.h`:543._
+_Declared in `include/datoviz/scene/scale.h`:553._
 
 #### `dvz_colorbar_plan()` { #dvz_colorbar_plan .dvz-api-function }
 
@@ -2824,7 +2844,7 @@ DvzResult dvz_colorbar_set_anchor(
 | `colorbar` | [`DvzColorbar`](scene.md#type-dvzcolorbar) * | the colorbar |
 | `anchor` | [`DvzSceneAnchor`](scene.md#type-dvzsceneanchor) | the panel-edge anchor |
 
-_Declared in `include/datoviz/scene/scale.h`:586._
+_Declared in `include/datoviz/scene/scale.h`:596._
 
 #### `dvz_colorbar_set_format()` { #dvz_colorbar_set_format .dvz-api-function }
 
@@ -2843,7 +2863,7 @@ DvzResult dvz_colorbar_set_format(
 | `colorbar` | [`DvzColorbar`](scene.md#type-dvzcolorbar) * | the colorbar |
 | `format` | `const` [`DvzFormatDesc`](scene.md#type-dvzformatdesc) * | the format descriptor, or NULL to clear the override |
 
-_Declared in `include/datoviz/scene/scale.h`:561._
+_Declared in `include/datoviz/scene/scale.h`:571._
 
 #### `dvz_colorbar_set_layout()` { #dvz_colorbar_set_layout .dvz-api-function }
 
@@ -2864,7 +2884,7 @@ DvzResult dvz_colorbar_set_layout(
 | `colorbar` | [`DvzColorbar`](scene.md#type-dvzcolorbar) * | the colorbar |
 | `desc` | `const` [`DvzColorbarDesc`](scene.md#type-dvzcolorbardesc) * | layout descriptor |
 
-_Declared in `include/datoviz/scene/scale.h`:600._
+_Declared in `include/datoviz/scene/scale.h`:610._
 
 #### `dvz_colorbar_set_orientation()` { #dvz_colorbar_set_orientation .dvz-api-function }
 
@@ -2883,7 +2903,7 @@ DvzResult dvz_colorbar_set_orientation(
 | `colorbar` | [`DvzColorbar`](scene.md#type-dvzcolorbar) * | the colorbar |
 | `orientation` | [`DvzColorbarOrientation`](scene.md#type-dvzcolorbarorientation) | the orientation |
 
-_Declared in `include/datoviz/scene/scale.h`:572._
+_Declared in `include/datoviz/scene/scale.h`:582._
 
 #### `dvz_colorbar_set_plan()` { #dvz_colorbar_set_plan .dvz-api-function }
 
@@ -2925,7 +2945,7 @@ DvzResult dvz_colorbar_set_ticks(
 | `colorbar` | [`DvzColorbar`](scene.md#type-dvzcolorbar) * | the colorbar |
 | `ticks` | `const` [`DvzColorbarTicks`](scene.md#type-dvzcolorbarticks) * | explicit tick descriptor |
 
-_Declared in `include/datoviz/scene/scale.h`:613._
+_Declared in `include/datoviz/scene/scale.h`:623._
 
 #### `dvz_colorbar_set_title()` { #dvz_colorbar_set_title .dvz-api-function }
 
@@ -2944,7 +2964,7 @@ DvzResult dvz_colorbar_set_title(
 | `colorbar` | [`DvzColorbar`](scene.md#type-dvzcolorbar) * | the colorbar |
 | `title` | `const` `char` * | the title, or NULL to clear |
 
-_Declared in `include/datoviz/scene/scale.h`:633._
+_Declared in `include/datoviz/scene/scale.h`:643._
 
 #### `dvz_colorbar_set_title_markup()` { #dvz_colorbar_set_title_markup .dvz-api-function }
 
@@ -2965,7 +2985,7 @@ DvzResult dvz_colorbar_set_title_markup(
 | `colorbar` | [`DvzColorbar`](scene.md#type-dvzcolorbar) * | the colorbar |
 | `markup` | [`DvzTextMarkup`](scene.md#type-dvztextmarkup) | the title markup |
 
-_Declared in `include/datoviz/scene/scale.h`:646._
+_Declared in `include/datoviz/scene/scale.h`:656._
 
 #### `dvz_colorbar_set_title_position()` { #dvz_colorbar_set_title_position .dvz-api-function }
 
@@ -2986,7 +3006,7 @@ DvzResult dvz_colorbar_set_title_position(
 | `colorbar` | [`DvzColorbar`](scene.md#type-dvzcolorbar) * | the colorbar |
 | `position` | [`DvzGuideLabelPosition`](scene.md#type-dvzguidelabelposition) | the title position; centre is the default |
 
-_Declared in `include/datoviz/scene/scale.h`:659._
+_Declared in `include/datoviz/scene/scale.h`:669._
 
 #### `dvz_colorbar_ticks()` { #dvz_colorbar_ticks .dvz-api-function }
 
@@ -3090,6 +3110,13 @@ _Declared in `include/datoviz/scene/scale.h`:501._
         DvzColor high_color;
         _Bool rectangular;
         _Bool inverted;
+        double length_fraction;
+        double anchor_fraction;
+        double min_length_px;
+        float minor_tick_length_px;
+        float minor_tick_width_px;
+        float minor_tick_label_size_px;
+        const uint8_t * tick_is_minor;
     };
     ```
 
@@ -5998,7 +6025,7 @@ _Declared in `include/datoviz/scene/annotation.h`:44._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:2135._
+    _Declared in `include/datoviz/scene/types.h`:2142._
 
 ## Legend { #legend }
 
@@ -6023,7 +6050,7 @@ DvzLegend * dvz_legend(
 | `scale` | [`DvzScale`](scene.md#type-dvzscale) * | the categorical scale |
 | `desc` | `const` [`DvzLegendDesc`](scene.md#type-dvzlegenddesc) * | the legend descriptor, or NULL for defaults |
 
-_Declared in `include/datoviz/scene/scale.h`:694._
+_Declared in `include/datoviz/scene/scale.h`:704._
 
 #### `dvz_legend_clear_highlight()` { #dvz_legend_clear_highlight .dvz-api-function }
 
@@ -6040,7 +6067,7 @@ DvzResult dvz_legend_clear_highlight(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK when the highlight state was accepted, DVZ_ERROR on error |
 | `legend` | [`DvzLegend`](scene.md#type-dvzlegend) * | the legend |
 
-_Declared in `include/datoviz/scene/scale.h`:778._
+_Declared in `include/datoviz/scene/scale.h`:788._
 
 #### `dvz_legend_desc()` { #dvz_legend_desc .dvz-api-function }
 
@@ -6056,7 +6083,7 @@ DvzLegendDesc dvz_legend_desc(void);
 
 Related: [`dvz_legend()`](#dvz_legend).
 
-_Declared in `include/datoviz/scene/scale.h`:683._
+_Declared in `include/datoviz/scene/scale.h`:693._
 
 #### `dvz_legend_destroy()` { #dvz_legend_destroy .dvz-api-function }
 
@@ -6072,7 +6099,7 @@ void dvz_legend_destroy(
 | --- | --- | --- |
 | `legend` | [`DvzLegend`](scene.md#type-dvzlegend) * | the legend |
 
-_Declared in `include/datoviz/scene/scale.h`:712._
+_Declared in `include/datoviz/scene/scale.h`:722._
 
 #### `dvz_legend_id()` { #dvz_legend_id .dvz-api-function }
 
@@ -6089,7 +6116,7 @@ DvzId dvz_legend_id(
 | return | [`DvzId`](runtime-math.md#type-dvzid) | the scene-local identity, or DVZ_ID_NONE when legend is NULL or destroyed |
 | `legend` | `const` [`DvzLegend`](scene.md#type-dvzlegend) * | the legend |
 
-_Declared in `include/datoviz/scene/scale.h`:704._
+_Declared in `include/datoviz/scene/scale.h`:714._
 
 #### `dvz_legend_set_entry_markup()` { #dvz_legend_set_entry_markup .dvz-api-function }
 
@@ -6112,7 +6139,7 @@ DvzResult dvz_legend_set_entry_markup(
 | `id` | [`DvzCategoryId`](scene.md#type-dvzcategoryid) | the category id |
 | `markup` | [`DvzTextMarkup`](scene.md#type-dvztextmarkup) | the entry markup |
 
-_Declared in `include/datoviz/scene/scale.h`:757._
+_Declared in `include/datoviz/scene/scale.h`:767._
 
 #### `dvz_legend_set_highlight()` { #dvz_legend_set_highlight .dvz-api-function }
 
@@ -6133,7 +6160,7 @@ DvzResult dvz_legend_set_highlight(
 | `legend` | [`DvzLegend`](scene.md#type-dvzlegend) * | the legend |
 | `id` | [`DvzCategoryId`](scene.md#type-dvzcategoryid) | category id to highlight |
 
-_Declared in `include/datoviz/scene/scale.h`:769._
+_Declared in `include/datoviz/scene/scale.h`:779._
 
 #### `dvz_legend_set_highlights()` { #dvz_legend_set_highlights .dvz-api-function }
 
@@ -6156,7 +6183,7 @@ DvzResult dvz_legend_set_highlights(
 | `ids` | `const` [`DvzCategoryId`](scene.md#type-dvzcategoryid) * | category ids to highlight |
 | `count` | `uint32_t` | number of highlighted category ids |
 
-_Declared in `include/datoviz/scene/scale.h`:792._
+_Declared in `include/datoviz/scene/scale.h`:802._
 
 #### `dvz_legend_set_layout()` { #dvz_legend_set_layout .dvz-api-function }
 
@@ -6175,7 +6202,7 @@ DvzResult dvz_legend_set_layout(
 | `legend` | [`DvzLegend`](scene.md#type-dvzlegend) * | the legend |
 | `desc` | `const` [`DvzLegendDesc`](scene.md#type-dvzlegenddesc) * | layout descriptor |
 
-_Declared in `include/datoviz/scene/scale.h`:722._
+_Declared in `include/datoviz/scene/scale.h`:732._
 
 #### `dvz_legend_set_title()` { #dvz_legend_set_title .dvz-api-function }
 
@@ -6194,7 +6221,7 @@ DvzResult dvz_legend_set_title(
 | `legend` | [`DvzLegend`](scene.md#type-dvzlegend) * | the legend |
 | `title` | `const` `char` * | the title, or NULL to clear |
 
-_Declared in `include/datoviz/scene/scale.h`:732._
+_Declared in `include/datoviz/scene/scale.h`:742._
 
 #### `dvz_legend_set_title_markup()` { #dvz_legend_set_title_markup .dvz-api-function }
 
@@ -6213,7 +6240,7 @@ DvzResult dvz_legend_set_title_markup(
 | `legend` | [`DvzLegend`](scene.md#type-dvzlegend) * | the legend |
 | `markup` | [`DvzTextMarkup`](scene.md#type-dvztextmarkup) | the title markup |
 
-_Declared in `include/datoviz/scene/scale.h`:742._
+_Declared in `include/datoviz/scene/scale.h`:752._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -6250,7 +6277,7 @@ _Declared in `include/datoviz/scene/scale.h`:742._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1914._
+    _Declared in `include/datoviz/scene/types.h`:1921._
 
 <a id="type-dvzlegendplacementmode"></a>
 
@@ -9346,7 +9373,7 @@ _Declared in `include/datoviz/scene.h`:2535._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:2111._
+    _Declared in `include/datoviz/scene/types.h`:2118._
 
 <a id="type-dvzpaneltitleflags"></a>
 
@@ -11348,7 +11375,7 @@ _Declared in `include/datoviz/scene/annotation.h`:228._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:2145._
+    _Declared in `include/datoviz/scene/types.h`:2152._
 
 <a id="type-dvzscalebarlabelposition"></a>
 
@@ -13035,7 +13062,7 @@ _Declared in `include/datoviz/scene/text.h`:41._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1984._
+    _Declared in `include/datoviz/scene/types.h`:1991._
 
 <a id="type-dvztextitem"></a>
 
@@ -13055,7 +13082,7 @@ _Declared in `include/datoviz/scene/text.h`:41._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:2084._
+    _Declared in `include/datoviz/scene/types.h`:2091._
 
 <a id="type-dvztextlayout"></a>
 
@@ -13072,7 +13099,7 @@ _Declared in `include/datoviz/scene/text.h`:41._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:2099._
+    _Declared in `include/datoviz/scene/types.h`:2106._
 
 <a id="type-dvztextmarkup"></a>
 
@@ -13103,7 +13130,7 @@ _Declared in `include/datoviz/scene/text.h`:41._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1965._
+    _Declared in `include/datoviz/scene/types.h`:1972._
 
 <a id="type-dvztextplacement"></a>
 
@@ -13126,7 +13153,7 @@ _Declared in `include/datoviz/scene/text.h`:41._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:2062._
+    _Declared in `include/datoviz/scene/types.h`:2069._
 
 <a id="type-dvztextplacementflags"></a>
 
@@ -13192,7 +13219,7 @@ _Declared in `include/datoviz/scene/text.h`:41._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1934._
+    _Declared in `include/datoviz/scene/types.h`:1941._
 
 ## Text Atlas { #text-atlas }
 
@@ -13333,7 +13360,7 @@ _Declared in `include/datoviz/scene/text.h`:108._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:2038._
+    _Declared in `include/datoviz/scene/types.h`:2045._
 
 <a id="type-dvztextatlasinfo"></a>
 
@@ -13359,7 +13386,7 @@ _Declared in `include/datoviz/scene/text.h`:108._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:2017._
+    _Declared in `include/datoviz/scene/types.h`:2024._
 
 <a id="type-dvztextatlasspec"></a>
 
@@ -13374,7 +13401,7 @@ _Declared in `include/datoviz/scene/text.h`:108._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:2007._
+    _Declared in `include/datoviz/scene/types.h`:2014._
 
 ## Time { #time }
 

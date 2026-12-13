@@ -523,6 +523,16 @@ DVZ_EXPORT DvzResult dvz_colorbar_set_plan(DvzColorbar* colorbar, const DvzColor
 
 
 /**
+ * Read the last realized colorbar body in panel-local pixels, excluding extension ends.
+ *
+ * @param colorbar the retained colorbar
+ * @param out_rect output rectangle with origin at the top left
+ * @return true for current realized geometry, false before drawing or after invalidation
+ */
+DVZ_EXPORT bool dvz_colorbar_body_rect_px(const DvzColorbar* colorbar, DvzRect* out_rect);
+
+
+/**
  * Create a panel-attached colorbar bound to a scale.
  *
  * @param panel the panel

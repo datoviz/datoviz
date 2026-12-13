@@ -686,17 +686,19 @@ _colorbar_label_box_px(DvzColorbar* colorbar, const char* label, uint32_t index,
     if (label == NULL || label[0] == '\0')
         return;
     DvzPanel* panel = colorbar->panel;
-    if (panel != NULL && _scene_panel_is_aligned(panel) &&
+    const float size = colorbar->rows != NULL && colorbar->tick_is_minor[index] ?
+                           colorbar->minor_tick_label_size_px : COLORBAR_TICK_TEXT_SIZE_PX;
+    if (panel != NULL && (_scene_panel_is_aligned(panel) || colorbar->rows != NULL) &&
         (colorbar->text_visual != NULL || _colorbar_ensure_visuals(colorbar)))
     {
         float spec_size =
-            colorbar->title[0] != '\0' ? COLORBAR_TITLE_TEXT_SIZE_PX : COLORBAR_TICK_TEXT_SIZE_PX;
+            colorbar->title[0] != '\0' ? COLORBAR_TITLE_TEXT_SIZE_PX : size;
         float width = 0.0f;
         float height = 0.0f;
         const uint32_t markup = colorbar->rows == NULL ? DVZ_TEXT_MARKUP_PLAIN :
                                                         colorbar->tick_markup[index];
         if (_text_visual_measure_markup(
-                panel->figure, colorbar->text_visual, label, markup, COLORBAR_TICK_TEXT_SIZE_PX, spec_size,
+                panel->figure, colorbar->text_visual, label, markup, size, spec_size,
                 &width, &height) &&
             isfinite(width) && width >= 0.0f && isfinite(height) && height >= 0.0f)
         {
@@ -705,8 +707,8 @@ _colorbar_label_box_px(DvzColorbar* colorbar, const char* label, uint32_t index,
             return;
         }
     }
-    *out_w = _colorbar_text_width_px(label, COLORBAR_TICK_TEXT_SIZE_PX);
-    *out_h = COLORBAR_TICK_TEXT_SIZE_PX;
+    *out_w = _colorbar_text_width_px(label, size);
+    *out_h = size;
 }
 
 
@@ -1270,16 +1272,18 @@ static void _colorbar_update_ticks_and_text(
     ANN(colorbar);
     ANN(colorbar->tick_visual);
     colorbar->text_count = 0;
-    float starts[DVZ_SCENE_MAX_COLORBAR_TICKS + 256][3] = {{0}};
-    float ends[DVZ_SCENE_MAX_COLORBAR_TICKS + 256][3] = {{0}};
-    DvzColor colors[DVZ_SCENE_MAX_COLORBAR_TICKS + 256] = {{0}};
-    float widths[DVZ_SCENE_MAX_COLORBAR_TICKS + 256] = {0};
+    float starts[DVZ_SCENE_MAX_COLORBAR_TICKS + 256 + 6][3] = {{0}};
+    float ends[DVZ_SCENE_MAX_COLORBAR_TICKS + 256 + 6][3] = {{0}};
+    DvzColor colors[DVZ_SCENE_MAX_COLORBAR_TICKS + 256 + 6] = {{0}};
+    float widths[DVZ_SCENE_MAX_COLORBAR_TICKS + 256 + 6] = {0};
     uint32_t count = 0;
     bool vertical = _colorbar_vertical(colorbar);
     for (uint32_t i = 0; i < colorbar->tick_count + colorbar->minor_count; i++)
     {
         const bool minor = i >= colorbar->tick_count;
-        const float tick_length = colorbar->tick_length_px * (minor ? 0.6f : 1.0f);
+        const bool short_tick = minor || (colorbar->rows != NULL && colorbar->tick_is_minor[i]);
+        const float tick_length =
+            short_tick ? colorbar->minor_tick_length_px : colorbar->tick_length_px;
         double t = minor ? _colorbar_plan_position(
                                colorbar, colorbar->minor_positions[i - colorbar->tick_count]) :
                            _colorbar_tick_position(colorbar, i, min, max);
@@ -1332,7 +1336,7 @@ static void _colorbar_update_ticks_and_text(
         _colorbar_pixel_to_visual(width, height, x0, y0, 0.0f, starts[count]);
         _colorbar_pixel_to_visual(width, height, x1, y1, 0.0f, ends[count]);
         colors[count] = foreground;
-        widths[count] = COLORBAR_TICK_WIDTH_PX;
+        widths[count] = short_tick ? colorbar->minor_tick_width_px : COLORBAR_TICK_WIDTH_PX;
 
         count++;
         if (minor)
@@ -1340,10 +1344,39 @@ static void _colorbar_update_ticks_and_text(
         char label[DVZ_SCENE_LABEL_SIZE] = {0};
         _colorbar_tick_label(colorbar, i, colorbar->ticks[i], label, sizeof(label));
         _colorbar_append_text(
-            colorbar, label, label_x, label_y, anchor_x, anchor_y, COLORBAR_TICK_TEXT_SIZE_PX,
+            colorbar, label, label_x, label_y, anchor_x, anchor_y,
+            short_tick ? colorbar->minor_tick_label_size_px : COLORBAR_TICK_TEXT_SIZE_PX,
             0.0f, foreground);
         if (colorbar->rows != NULL)
             colorbar->text_markup[colorbar->text_count - 1] = colorbar->tick_markup[i];
+    }
+    // A continuous outline keeps pale or transparent end rows visible against the canvas.
+    if (colorbar->rows != NULL)
+    {
+        const double low = -colorbar->low_fraction;
+        const double high = 1 + colorbar->high_fraction;
+        const double a = colorbar->rectangular ? low : 0;
+        const double b = colorbar->rectangular ? high : 1;
+        const double along[] = {a, low, a, b, high, b, a};
+        const float across[] = {0, 0.5f, 1, 1, 0.5f, 0, 0};
+        for (uint32_t i = 0; i < 6; i++)
+        {
+            if ((i == 1 && a == low) || (i == 4 && b == high))
+                continue;
+            uint32_t end = i + (((i == 0 && a == low) || (i == 3 && b == high)) ? 2 : 1);
+            for (uint32_t j = 0; j < 2; j++)
+            {
+                const uint32_t k = j == 0 ? i : end;
+                const float t = (float)_colorbar_plan_position(colorbar, along[k]);
+                float x = ramp_x0 + (ramp_x1 - ramp_x0) * (vertical ? across[k] : t);
+                float y = vertical ? ramp_y1 + (ramp_y0 - ramp_y1) * t :
+                                     ramp_y0 + (ramp_y1 - ramp_y0) * across[k];
+                _colorbar_pixel_to_visual(
+                    width, height, x, y, 0, j == 0 ? starts[count] : ends[count]);
+            }
+            colors[count] = foreground;
+            widths[count++] = COLORBAR_TICK_WIDTH_PX;
+        }
     }
     if (count > 0)
     {
@@ -1597,6 +1630,7 @@ static void _colorbar_ramp_rect(
 static void _colorbar_update_visuals(DvzColorbar* colorbar, DvzDiagnosticReport* report)
 {
     ANN(colorbar);
+    colorbar->body_rect_px = (DvzRect){0};
     if (colorbar->scene == NULL || colorbar->panel == NULL || colorbar->scale == NULL)
         return;
     if (colorbar->placement_mode == DVZ_COLORBAR_PLACEMENT_ATTACHED &&
@@ -1658,6 +1692,16 @@ static void _colorbar_update_visuals(DvzColorbar* colorbar, DvzDiagnosticReport*
 
     float ramp[4] = {0};
     _colorbar_ramp_rect(colorbar, panel_x, panel_y, width, height, ramp);
+    if (colorbar->rows != NULL && colorbar->placement_mode == DVZ_COLORBAR_PLACEMENT_ATTACHED)
+    {
+        const uint32_t axis = _colorbar_vertical(colorbar) ? 1 : 0;
+        const double span = ramp[axis + 2] - ramp[axis];
+        const double length =
+            fmin(span, fmax(colorbar->min_length_px, colorbar->length_fraction * span));
+        const double anchor = colorbar->anchor_fraction;
+        ramp[axis] += (float)((span - length) * (axis == 1 ? 1 - anchor : anchor));
+        ramp[axis + 2] = ramp[axis] + (float)length;
+    }
     float ramp_x0 = ramp[0];
     float ramp_y0 = ramp[1];
     float ramp_x1 = ramp[2];
@@ -1684,6 +1728,13 @@ static void _colorbar_update_visuals(DvzColorbar* colorbar, DvzDiagnosticReport*
         colorbar, width, height, ramp_x0, ramp_y0, ramp_x1, ramp_y1, min, max, foreground);
     _colorbar_update_title(colorbar, width, height, ramp_x0, ramp_y0, ramp_x1, ramp_y1, foreground);
     _colorbar_update_text(colorbar);
+    float a = (float)_colorbar_plan_position(colorbar, 0);
+    float b = (float)_colorbar_plan_position(colorbar, 1);
+    float dx = ramp_x1 - ramp_x0, dy = ramp_y1 - ramp_y0;
+    colorbar->body_rect_px =
+        _colorbar_vertical(colorbar) ?
+            (DvzRect){ramp_x0, ramp_y0 + dy * (1 - fmaxf(a, b)), dx, dy * fabsf(a - b)} :
+            (DvzRect){ramp_x0 + dx * fminf(a, b), ramp_y0, dx * fabsf(a - b), dy};
     colorbar->dirty = false;
 }
 
@@ -1760,16 +1811,40 @@ DvzColorbarTicks dvz_colorbar_ticks(void)
 }
 
 
+/** Return the realized panel-local body, omitting both end patches. */
+bool dvz_colorbar_body_rect_px(const DvzColorbar* colorbar, DvzRect* out_rect)
+{
+    if (colorbar == NULL || out_rect == NULL || colorbar->panel == NULL || colorbar->plan_stale ||
+        _colorbar_needs_visual_update(colorbar) || !(colorbar->body_rect_px.width > 0) ||
+        !(colorbar->body_rect_px.height > 0))
+        return false;
+    *out_rect = colorbar->body_rect_px;
+    return true;
+}
+
+
 /** Initialize the exact colorbar plan descriptor. */
 DvzColorbarPlan dvz_colorbar_plan(void)
 {
-    return (DvzColorbarPlan){DVZ_STRUCT_INIT_FIELDS(DvzColorbarPlan)};
+    DvzColorbarPlan plan = {DVZ_STRUCT_INIT_FIELDS(DvzColorbarPlan)};
+    plan.minor_tick_length_px = 3.0f;
+    plan.minor_tick_width_px = 0.8f;
+    plan.minor_tick_label_size_px = 8.0f;
+    plan.length_fraction = 1;
+    plan.anchor_fraction = 0.5;
+    return plan;
 }
 
 
 static bool _colorbar_plan_valid(const DvzColorbarPlan* plan)
 {
     if (!DVZ_STRUCT_VALID(plan, DvzColorbarPlan, 0u) || plan->count == 0 ||
+        !(plan->minor_tick_length_px > 0 && isfinite(plan->minor_tick_length_px)) ||
+        !(plan->minor_tick_width_px > 0 && isfinite(plan->minor_tick_width_px)) ||
+        !(plan->minor_tick_label_size_px > 0 && isfinite(plan->minor_tick_label_size_px)) ||
+        !(plan->length_fraction > 0 && plan->length_fraction <= 1) ||
+        !(plan->anchor_fraction >= 0 && plan->anchor_fraction <= 1) ||
+        !isfinite(plan->min_length_px) || plan->min_length_px < 0 ||
         plan->count > 65536 || plan->edges == NULL || plan->colors == NULL ||
         plan->edges[0] != 0 || plan->edges[plan->count] != 1 ||
         !isfinite(plan->low_fraction) || !isfinite(plan->high_fraction) ||
@@ -1791,6 +1866,7 @@ static bool _colorbar_plan_valid(const DvzColorbarPlan* plan)
     {
         double t = plan->tick_positions[i];
         if (!(t >= 0 && t <= 1) ||
+            (plan->tick_is_minor != NULL && plan->tick_is_minor[i] > 1) ||
             (plan->tick_markup != NULL &&
              (plan->tick_labels == NULL || plan->tick_markup[i] > DVZ_TEXT_MARKUP_MATHTEXT)))
             return false;
@@ -1836,6 +1912,12 @@ DvzResult dvz_colorbar_set_plan(DvzColorbar* colorbar, const DvzColorbarPlan* pl
     colorbar->high_color = plan->high_color;
     colorbar->rectangular = plan->rectangular;
     colorbar->inverted = plan->inverted;
+    colorbar->minor_tick_length_px = plan->minor_tick_length_px;
+    colorbar->minor_tick_width_px = plan->minor_tick_width_px;
+    colorbar->minor_tick_label_size_px = plan->minor_tick_label_size_px;
+    colorbar->length_fraction = plan->length_fraction;
+    colorbar->anchor_fraction = plan->anchor_fraction;
+    colorbar->min_length_px = plan->min_length_px;
     colorbar->explicit_ticks_enabled = true;
     colorbar->explicit_tick_count = plan->tick_count;
     colorbar->explicit_tick_labels_set = plan->tick_labels != NULL;
@@ -1843,6 +1925,7 @@ DvzResult dvz_colorbar_set_plan(DvzColorbar* colorbar, const DvzColorbarPlan* pl
     {
         colorbar->explicit_ticks[i] = plan->tick_values[i];
         colorbar->tick_positions[i] = plan->tick_positions[i];
+        colorbar->tick_is_minor[i] = plan->tick_is_minor != NULL && plan->tick_is_minor[i];
         colorbar->tick_markup[i] =
             plan->tick_markup != NULL ? plan->tick_markup[i] : DVZ_TEXT_MARKUP_PLAIN;
         if (plan->tick_labels != NULL)

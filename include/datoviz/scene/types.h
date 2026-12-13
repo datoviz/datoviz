@@ -1907,6 +1907,13 @@ struct DvzColorbarPlan
     DvzColor high_color;
     bool rectangular;
     bool inverted;
+    double length_fraction;         /* attached total length as a fraction of available span */
+    double anchor_fraction;         /* offset within free space from bottom or left */
+    double min_length_px;           /* lower bound, capped at available span */
+    float minor_tick_length_px;
+    float minor_tick_width_px;
+    float minor_tick_label_size_px;
+    const uint8_t* tick_is_minor;   /* optional 0/1 marker for each labeled tick */
 };
 typedef struct DvzColorbarPlan DvzColorbarPlan;
 

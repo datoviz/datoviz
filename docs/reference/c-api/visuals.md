@@ -6092,7 +6092,7 @@ DvzResult dvz_visual_set_scale(
 | `slot_name` | `const` `char` * | the semantic slot name |
 | `scale` | `const` [`DvzScale`](scene.md#type-dvzscale) * | the scale, or NULL to clear the binding |
 
-_Declared in `include/datoviz/scene/scale.h`:815._
+_Declared in `include/datoviz/scene/scale.h`:825._
 
 #### `dvz_visual_set_shader_desc()` { #dvz_visual_set_shader_desc .dvz-api-function }
 

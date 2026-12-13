@@ -1039,6 +1039,14 @@ struct DvzColorbar
     bool rectangular;
     double low_fraction;
     double high_fraction;
+    double length_fraction;
+    double anchor_fraction;
+    double min_length_px;
+    DvzRect body_rect_px;
+    float minor_tick_length_px;
+    float minor_tick_width_px;
+    float minor_tick_label_size_px;
+    bool tick_is_minor[DVZ_SCENE_MAX_COLORBAR_TICKS];
     DvzColor low_color;
     DvzColor high_color;
     double tick_positions[DVZ_SCENE_MAX_COLORBAR_TICKS];

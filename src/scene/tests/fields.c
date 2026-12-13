@@ -1734,6 +1734,8 @@ static int test_scene_colorbar_plan(TstContext* suite, const TstCase* item)
     AT(dvz_scale_set_domain(scale, 0, 10) == DVZ_OK);
     DvzColorbar* bar = dvz_colorbar(panel, scale, NULL);
     ANN(bar);
+    DvzRect full = {0}, half = {0};
+    AT(!dvz_colorbar_body_rect_px(bar, &full));
     DvzColorbarPlan plan = dvz_colorbar_plan();
     AT(dvz_colorbar_set_plan(bar, &plan) == DVZ_ERROR);
     DvzColor colors[] = {{255, 0, 0, 255}, {0, 0, 255, 128}};
@@ -1764,11 +1766,13 @@ static int test_scene_colorbar_plan(TstContext* suite, const TstCase* item)
     _scene_prepare_colorbar_visuals(figure, NULL);
     AT(bar->tick_count == 1 && bar->text_count == 1);
     AT(strcmp(bar->text_labels[0], "one") == 0);
+    AT(dvz_colorbar_body_rect_px(bar, &full));
+    AT(full.width > 0 && full.height > 0);
     DvzVisualDataView c = {0}, p = {0}, t = {0};
     AT(dvz_visual_data(bar->ramp_visual, "color", &c) == 0);
     AT(dvz_visual_data(bar->ramp_visual, "position", &p) == 0);
     AT(dvz_visual_data(bar->tick_visual, "position_start", &t) == 0);
-    AT(c.item_count == 15 && p.item_count == 15 && t.item_count == 2);
+    AT(c.item_count == 15 && p.item_count == 15 && t.item_count == 7);
     const DvzColor* rows = (const DvzColor*)c.data;
     for (uint32_t j = 0; j < 6; j++)
     {
@@ -1779,6 +1783,14 @@ static int test_scene_colorbar_plan(TstContext* suite, const TstCase* item)
     AC(((const float*)p.data)[7], ((const float*)t.data)[1], 1e-6f);
     AT(dvz_scale_set_domain(scale, 0, 20) == DVZ_OK);
     AT(bar->plan_stale);
+    AT(!dvz_colorbar_body_rect_px(bar, &half));
+    plan.length_fraction = NAN;
+    AT(dvz_colorbar_set_plan(bar, &plan) == DVZ_ERROR);
+    plan.length_fraction = 0.5;
+    plan.anchor_fraction = 1.5;
+    AT(dvz_colorbar_set_plan(bar, &plan) == DVZ_ERROR);
+    plan.anchor_fraction = 1;
+    plan.tick_is_minor = (uint8_t[]){1};
     plan.rectangular = true;
     plan.inverted = true;
     AT(dvz_colorbar_set_plan(bar, &plan) == DVZ_OK);
@@ -1786,7 +1798,11 @@ static int test_scene_colorbar_plan(TstContext* suite, const TstCase* item)
     _scene_prepare_colorbar_visuals(figure, NULL);
     AT(dvz_visual_data(bar->ramp_visual, "color", &c) == 0);
     AT(c.item_count == 18);
+    AT(dvz_colorbar_body_rect_px(bar, &half));
+    AC(half.height * 2, full.height, 1e-4);
+    AC(half.y, full.y + half.height * 0.1, 1e-4);
     AT(dvz_colorbar_set_plan(bar, NULL) == DVZ_OK);
+    AT(!dvz_colorbar_body_rect_px(bar, &half));
     AT(dvz_colorbar_clear_ticks(bar) == DVZ_OK);
     AT(dvz_colorbar_set_plan(bar, &plan) == DVZ_OK);
     dvz_colorbar_destroy(bar);
