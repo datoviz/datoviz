@@ -765,8 +765,10 @@ static float _colorbar_tick_label_width_px(DvzColorbar* colorbar, double min, do
 static float _colorbar_title_lane(DvzColorbar* colorbar)
 {
     float title_lane = colorbar->title[0] != '\0' ? COLORBAR_TITLE_TEXT_SIZE_PX : 0.0f;
-    // A formula title takes its measured formula box height (tall fractions grow the lane).
-    if (colorbar->title[0] != '\0' && colorbar->title_markup == DVZ_TEXT_MARKUP_MATHTEXT &&
+    // A rotated multiline title consumes the full block height across its lane.
+    if (colorbar->title[0] != '\0' &&
+        (colorbar->title_markup == DVZ_TEXT_MARKUP_MATHTEXT ||
+         strchr(colorbar->title, '\n') != NULL) &&
         colorbar->panel != NULL &&
         (colorbar->text_visual != NULL || _colorbar_ensure_visuals(colorbar)))
     {
@@ -774,7 +776,7 @@ static float _colorbar_title_lane(DvzColorbar* colorbar)
         float height = 0.0f;
         if (_text_visual_measure_markup(
                 colorbar->panel->figure, colorbar->text_visual, colorbar->title,
-                DVZ_TEXT_MARKUP_MATHTEXT, COLORBAR_TITLE_TEXT_SIZE_PX, COLORBAR_TITLE_TEXT_SIZE_PX,
+                colorbar->title_markup, COLORBAR_TITLE_TEXT_SIZE_PX, COLORBAR_TITLE_TEXT_SIZE_PX,
                 &width, &height) &&
             isfinite(height) && height > title_lane)
             title_lane = height;

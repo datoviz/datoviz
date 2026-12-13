@@ -1221,6 +1221,12 @@ int test_scene_colorbar_left_title_uses_content_lane(TstContext* suite, const Ts
     for (uint32_t i = 0; i < colorbar->tick_count; i++)
         AT(title_x + 8.0f < colorbar->text_positions[i][0]);
 
+    const float single_line = reserve.left_px;
+    AT(dvz_colorbar_set_title(colorbar, "BoundaryNorm\n[-1, -0.5, 0, 2.5, 5]") == DVZ_OK);
+    _scene_prepare_colorbar_visuals(figure, NULL);
+    AT(dvz_panel_get_reserve(panel, &reserve));
+    AT(reserve.left_px > single_line + 8.0f);
+
     dvz_scene_destroy(scene);
     return 0;
 }
