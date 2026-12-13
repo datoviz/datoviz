@@ -4,6 +4,8 @@ Status: RC3 is published and RC4 is open as of 2026-12-06. [STATUS.md](STATUS.md
 
 ## Active Release Sequence
 
+The [RC4 and VisPy2/GSP preview intent](RC4_VISPY2_PREVIEW.md) records the maintainer's 2026-12-14 direction for a milestone this week: an explicit RC4 scope and freeze decision, exact-candidate validation, then compatible developer previews, websites and outreach. Scope, candidate identity and publication remain undecided; the existing required gates below still apply.
+
 1. Deliver the required RC4 scientific 3D composition, course/API acceptance, official Qt/PyQt provider packages, composed paint queries, WebGPU device lifecycle and scoped WebGPU GTAO parity. Keep optional measurement, dependency and performance work separate from release gates.
 2. Select the next exact candidate only through the normal maintainer freeze decision. Rebuild and validate affected artifacts and documentation under [the distribution checklist](DISTRIBUTION_RELEASE_CHECKLIST.md); published RC3 checks apply to their recorded source and bytes.
 3. Resolve or record RC4 feedback before final v0.4.0. Complete scientific-profile acceptance, final media and documentation, physical proof or explicit exceptions, citation/Zenodo metadata and JOSS disposition. Publish only after approval of the exact final content and action.
