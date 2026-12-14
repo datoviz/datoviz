@@ -398,13 +398,26 @@ DVZ_AXIS_CONVERT_LOG10 = DvzAxisConvertKind.DVZ_AXIS_CONVERT_LOG10
 DVZ_AXIS_CONVERT_EXP10 = DvzAxisConvertKind.DVZ_AXIS_CONVERT_EXP10
 
 
+class DvzAxisLabelFormat(CtypesEnum):
+    DVZ_AXIS_LABEL_FORMAT_DEFAULT = 0
+    DVZ_AXIS_LABEL_FORMAT_FIXED_V1 = 1
+    DVZ_AXIS_LABEL_FORMAT_PERCENT_V1 = 2
+
+
+DVZ_AXIS_LABEL_FORMAT_DEFAULT = DvzAxisLabelFormat.DVZ_AXIS_LABEL_FORMAT_DEFAULT
+DVZ_AXIS_LABEL_FORMAT_FIXED_V1 = DvzAxisLabelFormat.DVZ_AXIS_LABEL_FORMAT_FIXED_V1
+DVZ_AXIS_LABEL_FORMAT_PERCENT_V1 = DvzAxisLabelFormat.DVZ_AXIS_LABEL_FORMAT_PERCENT_V1
+
+
 class DvzAxisMajorLocator(CtypesEnum):
     DVZ_AXIS_MAJOR_LOCATOR_NICE = 0
     DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1 = 1
+    DVZ_AXIS_MAJOR_LOCATOR_MULTIPLE_V1 = 2
 
 
 DVZ_AXIS_MAJOR_LOCATOR_NICE = DvzAxisMajorLocator.DVZ_AXIS_MAJOR_LOCATOR_NICE
 DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1 = DvzAxisMajorLocator.DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1
+DVZ_AXIS_MAJOR_LOCATOR_MULTIPLE_V1 = DvzAxisMajorLocator.DVZ_AXIS_MAJOR_LOCATOR_MULTIPLE_V1
 
 
 class DvzAxisMajorReason(CtypesEnum):
@@ -416,6 +429,7 @@ class DvzAxisMajorReason(CtypesEnum):
     DVZ_AXIS_MAJOR_REASON_LABEL = 5
     DVZ_AXIS_MAJOR_REASON_LOCALE = 6
     DVZ_AXIS_MAJOR_REASON_PARAMETERS = 7
+    DVZ_AXIS_MAJOR_REASON_FORMAT = 8
 
 
 DVZ_AXIS_MAJOR_REASON_NONE = DvzAxisMajorReason.DVZ_AXIS_MAJOR_REASON_NONE
@@ -426,6 +440,7 @@ DVZ_AXIS_MAJOR_REASON_COUNT = DvzAxisMajorReason.DVZ_AXIS_MAJOR_REASON_COUNT
 DVZ_AXIS_MAJOR_REASON_LABEL = DvzAxisMajorReason.DVZ_AXIS_MAJOR_REASON_LABEL
 DVZ_AXIS_MAJOR_REASON_LOCALE = DvzAxisMajorReason.DVZ_AXIS_MAJOR_REASON_LOCALE
 DVZ_AXIS_MAJOR_REASON_PARAMETERS = DvzAxisMajorReason.DVZ_AXIS_MAJOR_REASON_PARAMETERS
+DVZ_AXIS_MAJOR_REASON_FORMAT = DvzAxisMajorReason.DVZ_AXIS_MAJOR_REASON_FORMAT
 
 
 class DvzAxisMajorStatus(CtypesEnum):
@@ -444,10 +459,12 @@ DVZ_AXIS_MAJOR_STATUS_PENDING = DvzAxisMajorStatus.DVZ_AXIS_MAJOR_STATUS_PENDING
 class DvzAxisMinorLocator(CtypesEnum):
     DVZ_AXIS_MINOR_LOCATOR_SUBDIVIDE = 0
     DVZ_AXIS_MINOR_LOCATOR_AUTO = 1
+    DVZ_AXIS_MINOR_LOCATOR_MULTIPLE = 2
 
 
 DVZ_AXIS_MINOR_LOCATOR_SUBDIVIDE = DvzAxisMinorLocator.DVZ_AXIS_MINOR_LOCATOR_SUBDIVIDE
 DVZ_AXIS_MINOR_LOCATOR_AUTO = DvzAxisMinorLocator.DVZ_AXIS_MINOR_LOCATOR_AUTO
+DVZ_AXIS_MINOR_LOCATOR_MULTIPLE = DvzAxisMinorLocator.DVZ_AXIS_MINOR_LOCATOR_MULTIPLE
 
 
 class DvzAxisMinorStatus(CtypesEnum):
@@ -5925,6 +5942,7 @@ DvzAxisMinorTickState._fields_ = [
     ('count', ctypes.c_uint32),
     ('requested', ctypes.c_uint32),
     ('capacity', ctypes.c_uint32),
+    ('values', (ctypes.c_double * 128)),
 ]
 
 
@@ -6008,7 +6026,14 @@ DvzAxisTickPolicy._fields_ = [
     ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
     ('minor_subs', (ctypes.c_double * 16)),
     ('major_locator', ctypes.c_uint32),
-    ('_ctypes_padding_1', (ctypes.c_uint8 * 4)),
+    ('label_format', ctypes.c_uint32),
+    ('label_decimals', ctypes.c_int32),
+    ('label_ascii_minus', ctypes.c_uint32),
+    ('label_symbol', (ctypes.c_char * 8)),
+    ('label_xmax', ctypes.c_double),
+    ('major_base', ctypes.c_double),
+    ('major_offset', ctypes.c_double),
+    ('minor_base', ctypes.c_double),
 ]
 
 

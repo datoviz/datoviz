@@ -548,20 +548,25 @@ DvzResult dvz_axes3d_set_tick_policy(DvzAxes3D* axes, DvzDim dim, const DvzAxisT
     DvzAxisTickPolicy resolved = _axes3d_default_tick_policy();
     if (policy != NULL)
     {
-        // Callers built before major_locator was appended pass the previous size.
+        // Callers built before major_locator (V3) or label_format (V4) was appended pass the
+        // previous size.
         const bool v3 =
             policy->struct_size == (uint32_t)offsetof(DvzAxisTickPolicy, major_locator) &&
             !DVZ_STRUCT_UNKNOWN_FLAGS(policy, DVZ_AXIS_TICK_POLICY_3D_KNOWN_FLAGS);
-        if (!v3 &&
-            DVZ_STRUCT_VALID(policy, DvzAxisTickPolicy, DVZ_AXIS_TICK_POLICY_3D_KNOWN_FLAGS) &&
-            policy->major_locator != DVZ_AXIS_MAJOR_LOCATOR_NICE)
+        const bool v4 =
+            policy->struct_size == (uint32_t)offsetof(DvzAxisTickPolicy, label_format) &&
+            !DVZ_STRUCT_UNKNOWN_FLAGS(policy, DVZ_AXIS_TICK_POLICY_3D_KNOWN_FLAGS);
+        const bool full =
+            DVZ_STRUCT_VALID(policy, DvzAxisTickPolicy, DVZ_AXIS_TICK_POLICY_3D_KNOWN_FLAGS);
+        if (((v4 || full) && policy->major_locator != DVZ_AXIS_MAJOR_LOCATOR_NICE) ||
+            (full && (policy->label_format != DVZ_AXIS_LABEL_FORMAT_DEFAULT ||
+                      policy->minor_locator == DVZ_AXIS_MINOR_LOCATOR_MULTIPLE)))
         {
-            log_error("axis.maxn_unsupported: 3D axes take the NICE major locator only");
+            log_error("axis.maxn_unsupported: 3D axes take the NICE major locator and default "
+                      "labels only");
             return DVZ_ERROR;
         }
-        if (!(v3 ||
-              DVZ_STRUCT_VALID(policy, DvzAxisTickPolicy, DVZ_AXIS_TICK_POLICY_3D_KNOWN_FLAGS)) ||
-            policy->target_count < DVZ_AXES3D_TICK_TARGET_MIN ||
+        if (!(v3 || v4 || full) || policy->target_count < DVZ_AXES3D_TICK_TARGET_MIN ||
             policy->target_count > DVZ_AXES3D_MAX_TICKS || !isfinite(policy->min_pixel_spacing) ||
             !(policy->min_pixel_spacing > 0.0f))
         {

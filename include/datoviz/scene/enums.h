@@ -877,6 +877,8 @@ typedef enum
 {
     DVZ_AXIS_MINOR_LOCATOR_SUBDIVIDE = 0,
     DVZ_AXIS_MINOR_LOCATOR_AUTO,
+    /* Matplotlib `MultipleLocator(minor_base)` minors; needs the MULTIPLE_V1 major locator. */
+    DVZ_AXIS_MINOR_LOCATOR_MULTIPLE,
 } DvzAxisMinorLocator;
 
 
@@ -909,7 +911,30 @@ typedef enum
 {
     DVZ_AXIS_MAJOR_LOCATOR_NICE = 0,
     DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1 = 1,
+    /* Matplotlib 3.11 `MultipleLocator(major_base, major_offset)`: the ticks Matplotlib draws
+     * for the view (locator output inside the view, 1e-10 relative slack). Needs a non-default
+     * label format; same axis restrictions as MAXN_INTEGER_V1. */
+    DVZ_AXIS_MAJOR_LOCATOR_MULTIPLE_V1 = 2,
 } DvzAxisMajorLocator;
+
+
+
+/**
+ * Major tick label format of a 2D linear axis (see DvzAxisTickPolicy).
+ *
+ * `FIXED_V1` is Python's `format(x, ".Nf")` (Matplotlib `StrMethodFormatter('{x:.Nf}')`) with
+ * `label_decimals` = N. `PERCENT_V1` is Matplotlib `PercentFormatter(xmax, decimals, symbol)`:
+ * `100.0 * (x / xmax)` with `label_decimals` places, or with -1 its automatic rule from the
+ * view span. Both replace '-' with U+2212 unless `label_ascii_minus` is set
+ * (`axes.unicode_minus` False). A formatted axis commits its major ticks and labels (see
+ * dvz_axis_major_tick_state()).
+ */
+typedef enum
+{
+    DVZ_AXIS_LABEL_FORMAT_DEFAULT = 0,
+    DVZ_AXIS_LABEL_FORMAT_FIXED_V1 = 1,
+    DVZ_AXIS_LABEL_FORMAT_PERCENT_V1 = 2,
+} DvzAxisLabelFormat;
 
 
 
@@ -939,6 +964,7 @@ typedef enum
     DVZ_AXIS_MAJOR_REASON_LABEL,      /* labels need an offset, scientific form or > 7 places */
     DVZ_AXIS_MAJOR_REASON_LOCALE,     /* the C decimal point is not "." */
     DVZ_AXIS_MAJOR_REASON_PARAMETERS, /* the axis state is incompatible with the locator */
+    DVZ_AXIS_MAJOR_REASON_FORMAT,     /* a label is not finite or does not fit the label size */
 } DvzAxisMajorReason;
 
 

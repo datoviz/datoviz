@@ -49,12 +49,117 @@
 #define AXIS_TICK_POLICY_SIZE_V1 ((uint32_t)offsetof(DvzAxisTickPolicy, log_numticks))
 #define AXIS_TICK_POLICY_SIZE_V2 ((uint32_t)offsetof(DvzAxisTickPolicy, minor_locator))
 // ... and before the major locator was appended.
-#define AXIS_TICK_POLICY_SIZE_V3         ((uint32_t)offsetof(DvzAxisTickPolicy, major_locator))
+#define AXIS_TICK_POLICY_SIZE_V3 ((uint32_t)offsetof(DvzAxisTickPolicy, major_locator))
+// ... and before the label format and the MULTIPLE locator parameters were appended.
+#define AXIS_TICK_POLICY_SIZE_V4 ((uint32_t)offsetof(DvzAxisTickPolicy, label_format))
+// Largest fixed or percent label decimal count.
+#define AXIS_LABEL_DECIMALS_MAX          15
 #define DVZ_AXIS_MIRROR_DESC_KNOWN_FLAGS 0u
 #define DVZ_AXIS_MIRROR_KNOWN_PARTS                                                               \
     ((uint32_t)(DVZ_AXIS_MIRROR_MAJOR_MARKS | DVZ_AXIS_MIRROR_SPINE))
 // Largest explicit AutoMinorLocator division count.
 #define AXIS_MINOR_NDIVS_MAX 100u
+
+
+/**
+ * Check the MULTIPLE_V1 major and MULTIPLE minor locator parameters of a tick policy.
+ *
+ * MULTIPLE_V1 takes a finite positive base, a finite offset and a non-default label format;
+ * the NICE-only fields must keep their defaults so no input is ignored. Other locators take a
+ * zero base and offset. MULTIPLE minors need the MULTIPLE_V1 major and a finite positive base.
+ *
+ * @param policy the policy
+ * @return whether the parameters are valid
+ */
+static bool _axis_tick_policy_check_multiple(const DvzAxisTickPolicy* policy)
+{
+    ANN(policy);
+    const bool multiple = policy->major_locator == DVZ_AXIS_MAJOR_LOCATOR_MULTIPLE_V1;
+    const bool minor_multiple = policy->minor_locator == DVZ_AXIS_MINOR_LOCATOR_MULTIPLE;
+    if (multiple)
+    {
+        const DvzAxisTickPolicy def = _axis_default_tick_policy();
+        if (!isfinite(policy->major_base) || !(policy->major_base > 0.0) ||
+            !isfinite(policy->major_offset) ||
+            policy->label_format == DVZ_AXIS_LABEL_FORMAT_DEFAULT ||
+            policy->target_count != def.target_count ||
+            policy->min_pixel_spacing != def.min_pixel_spacing ||
+            policy->minor_per_interval != def.minor_per_interval ||
+            policy->log_numticks != def.log_numticks || policy->minor_ndivs != def.minor_ndivs ||
+            policy->minor_sub_count != def.minor_sub_count ||
+            (policy->minor_locator != DVZ_AXIS_MINOR_LOCATOR_SUBDIVIDE && !minor_multiple))
+        {
+            log_error("axis.multiple_parameters: MULTIPLE_V1 takes a finite positive base, a "
+                      "finite offset and a label format, with SUBDIVIDE or MULTIPLE minors");
+            return false;
+        }
+    }
+    else if (policy->major_base != 0.0 || policy->major_offset != 0.0)
+    {
+        log_error("axis.multiple_parameters: major_base and major_offset need MULTIPLE_V1");
+        return false;
+    }
+    if (minor_multiple)
+    {
+        if (!multiple || !isfinite(policy->minor_base) || !(policy->minor_base > 0.0))
+        {
+            log_error("axis.multiple_parameters: MULTIPLE minors need the MULTIPLE_V1 major "
+                      "locator and a finite positive minor_base");
+            return false;
+        }
+    }
+    else if (policy->minor_base != 0.0)
+    {
+        log_error("axis.multiple_parameters: minor_base needs MULTIPLE minors");
+        return false;
+    }
+    return true;
+}
+
+
+
+/**
+ * Check the label format fields of a tick policy.
+ *
+ * DEFAULT keeps every format field at zero. FIXED_V1 takes 0..15 decimals; PERCENT_V1 takes
+ * -1 (automatic) or 0..15 decimals, a finite nonzero xmax and a NUL-terminated symbol.
+ *
+ * @param policy the policy
+ * @return whether the format is valid
+ */
+static bool _axis_tick_policy_check_format(const DvzAxisTickPolicy* policy)
+{
+    ANN(policy);
+    const bool symbol_terminated =
+        memchr(policy->label_symbol, '\0', sizeof(policy->label_symbol)) != NULL;
+    const bool symbol_empty = policy->label_symbol[0] == '\0';
+    bool ok = policy->label_ascii_minus <= 1u;
+    switch (policy->label_format)
+    {
+    case DVZ_AXIS_LABEL_FORMAT_DEFAULT:
+        ok = ok && policy->label_decimals == 0 && policy->label_ascii_minus == 0 && symbol_empty &&
+             policy->label_xmax == 0.0;
+        break;
+    case DVZ_AXIS_LABEL_FORMAT_FIXED_V1:
+        ok = ok && policy->label_decimals >= 0 &&
+             policy->label_decimals <= AXIS_LABEL_DECIMALS_MAX && symbol_empty &&
+             policy->label_xmax == 0.0;
+        break;
+    case DVZ_AXIS_LABEL_FORMAT_PERCENT_V1:
+        ok = ok && policy->label_decimals >= -1 &&
+             policy->label_decimals <= AXIS_LABEL_DECIMALS_MAX && symbol_terminated &&
+             isfinite(policy->label_xmax) && policy->label_xmax != 0.0;
+        break;
+    default:
+        ok = false;
+        break;
+    }
+    if (!ok)
+        log_error(
+            "axis.label_format_parameters: invalid label format %u fields", policy->label_format);
+    return ok;
+}
+
 
 
 /**
@@ -80,14 +185,15 @@ static bool _axis_tick_policy_resolve(const DvzAxisTickPolicy* policy, DvzAxisTi
         return true;
     }
     DvzAxisTickPolicy upgraded = {0};
-    if (policy->struct_size == AXIS_TICK_POLICY_SIZE_V3 &&
+    if ((policy->struct_size == AXIS_TICK_POLICY_SIZE_V3 ||
+         policy->struct_size == AXIS_TICK_POLICY_SIZE_V4) &&
         !DVZ_STRUCT_UNKNOWN_FLAGS(policy, DVZ_AXIS_TICK_POLICY_KNOWN_FLAGS))
     {
-        // V3 callers (before major_locator) keep the NICE locator and the full minor checks.
+        // V3 callers (before major_locator) keep the NICE locator, V4 callers (before
+        // label_format) the default labels; both get the full checks below.
         upgraded = _axis_default_tick_policy();
-        memcpy(&upgraded, policy, AXIS_TICK_POLICY_SIZE_V3);
+        memcpy(&upgraded, policy, policy->struct_size);
         upgraded.struct_size = DVZ_STRUCT_SIZE(DvzAxisTickPolicy);
-        upgraded.major_locator = DVZ_AXIS_MAJOR_LOCATOR_NICE;
         policy = &upgraded;
     }
     else if (!DVZ_STRUCT_VALID(policy, DvzAxisTickPolicy, DVZ_AXIS_TICK_POLICY_KNOWN_FLAGS))
@@ -96,7 +202,8 @@ static bool _axis_tick_policy_resolve(const DvzAxisTickPolicy* policy, DvzAxisTi
         return false;
     }
     if (policy->major_locator != DVZ_AXIS_MAJOR_LOCATOR_NICE &&
-        policy->major_locator != DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1)
+        policy->major_locator != DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1 &&
+        policy->major_locator != DVZ_AXIS_MAJOR_LOCATOR_MULTIPLE_V1)
     {
         log_error("invalid axis major locator %u", policy->major_locator);
         return false;
@@ -110,14 +217,18 @@ static bool _axis_tick_policy_resolve(const DvzAxisTickPolicy* policy, DvzAxisTi
             policy->minor_per_interval != def.minor_per_interval ||
             policy->log_numticks != def.log_numticks ||
             policy->minor_locator != def.minor_locator || policy->minor_ndivs != def.minor_ndivs ||
-            policy->minor_sub_count != def.minor_sub_count)
+            policy->minor_sub_count != def.minor_sub_count ||
+            policy->label_format != DVZ_AXIS_LABEL_FORMAT_DEFAULT)
         {
             log_error("axis.maxn_parameters: MAXN_INTEGER_V1 takes no tick policy parameters");
             return false;
         }
     }
+    if (!_axis_tick_policy_check_multiple(policy) || !_axis_tick_policy_check_format(policy))
+        return false;
     if (policy->minor_locator != DVZ_AXIS_MINOR_LOCATOR_SUBDIVIDE &&
-        policy->minor_locator != DVZ_AXIS_MINOR_LOCATOR_AUTO)
+        policy->minor_locator != DVZ_AXIS_MINOR_LOCATOR_AUTO &&
+        policy->minor_locator != DVZ_AXIS_MINOR_LOCATOR_MULTIPLE)
     {
         log_error("invalid axis minor locator %d", (int)policy->minor_locator);
         return false;
@@ -290,6 +401,15 @@ DvzAxisTickPolicy _axis_default_tick_policy(void)
  * @param axis the axis
  * @return whether the axis is a primary linear 2D axis without conflicting tick authority
  */
+bool _axis_committed_mode(const DvzAxis* axis)
+{
+    ANN(axis);
+    return axis->tick_policy.major_locator != DVZ_AXIS_MAJOR_LOCATOR_NICE ||
+           axis->tick_policy.label_format != DVZ_AXIS_LABEL_FORMAT_DEFAULT;
+}
+
+
+
 bool _axis_maxn_axis_supported(const DvzAxis* axis)
 {
     ANN(axis);
@@ -311,9 +431,8 @@ bool _axis_maxn_axis_supported(const DvzAxis* axis)
 void _axis_maxn_reset(DvzAxis* axis)
 {
     ANN(axis);
-    axis->maxn_status = axis->tick_policy.major_locator == DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1
-                            ? DVZ_AXIS_MAJOR_STATUS_PENDING
-                            : DVZ_AXIS_MAJOR_STATUS_NOT_APPLICABLE;
+    axis->maxn_status = _axis_committed_mode(axis) ? DVZ_AXIS_MAJOR_STATUS_PENDING
+                                                   : DVZ_AXIS_MAJOR_STATUS_NOT_APPLICABLE;
     axis->maxn_reason = DVZ_AXIS_MAJOR_REASON_NONE;
     axis->maxn_count = 0;
     memset(axis->maxn_values, 0, sizeof(axis->maxn_values));
@@ -989,6 +1108,8 @@ DvzResult dvz_axis_set_tick_policy(DvzAxis* axis, const DvzAxisTickPolicy* polic
     DvzAxisTickPolicy resolved = {0};
     if (!_axis_tick_policy_resolve(policy, &resolved))
         return DVZ_ERROR;
+    const bool committed = resolved.major_locator != DVZ_AXIS_MAJOR_LOCATOR_NICE ||
+                           resolved.label_format != DVZ_AXIS_LABEL_FORMAT_DEFAULT;
     if (resolved.major_locator == DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1 &&
         !_axis_maxn_axis_supported(axis))
     {
@@ -996,9 +1117,15 @@ DvzResult dvz_axis_set_tick_policy(DvzAxis* axis, const DvzAxisTickPolicy* polic
                   "explicit or minor ticks, units, datetime or calendar authority");
         return DVZ_ERROR;
     }
-    const bool locator_changed = resolved.major_locator != axis->tick_policy.major_locator;
+    if (committed && !_axis_maxn_axis_supported(axis))
+    {
+        log_error("axis.committed_unsupported: MULTIPLE_V1 and label formats need a primary "
+                  "linear 2D axis without explicit ticks, units, datetime or calendar authority");
+        return DVZ_ERROR;
+    }
+    const bool was_committed = _axis_committed_mode(axis);
     axis->tick_policy = resolved;
-    if (locator_changed || resolved.major_locator == DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1)
+    if (was_committed || committed)
         _axis_maxn_reset(axis);
     axis->tick_lstep = 0.0;
     _axis_mark_dirty(axis);
@@ -1017,9 +1144,10 @@ DvzResult dvz_axis_set_ticks(DvzAxis* axis, const DvzAxisTicks* ticks)
 {
     if (axis == NULL || axis->calendar_enabled || !_axis_ticks_validate(ticks))
         return DVZ_ERROR;
-    if (axis->tick_policy.major_locator == DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1)
+    if (_axis_committed_mode(axis))
     {
-        log_error("axis.maxn_explicit: explicit ticks are refused on a MAXN_INTEGER_V1 axis");
+        log_error("axis.maxn_explicit: explicit ticks are refused on an axis with a committed "
+                  "locator or label format");
         return DVZ_ERROR;
     }
 
@@ -1093,8 +1221,7 @@ DvzResult dvz_axis_set_minor_ticks(DvzAxis* axis, const DvzAxisTicks* ticks)
         }
         if (axis->calendar_enabled && ticks->count > 0)
             return DVZ_CALENDAR_UNSUPPORTED;
-        if (axis->tick_policy.major_locator == DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1 &&
-            ticks->count > 0)
+        if (_axis_committed_mode(axis) && ticks->count > 0)
         {
             log_error("axis.maxn_minor: minor ticks are refused on a MAXN_INTEGER_V1 axis");
             return DVZ_ERROR;
@@ -1137,7 +1264,10 @@ DvzResult dvz_axis_minor_tick_state(DvzAxis* axis, DvzAxisMinorTickState* out)
 {
     if (axis == NULL || out == NULL)
         return DVZ_ERROR;
-    if (out->struct_size < sizeof(DvzAxisMinorTickState))
+    // Callers before the values array keep the counts only.
+    const uint32_t size_v1 = (uint32_t)offsetof(DvzAxisMinorTickState, values);
+    const bool with_values = out->struct_size >= sizeof(DvzAxisMinorTickState);
+    if (out->struct_size != size_v1 && !with_values)
     {
         log_error("invalid DvzAxisMinorTickState struct_size %u", out->struct_size);
         return DVZ_ERROR;
@@ -1145,12 +1275,18 @@ DvzResult dvz_axis_minor_tick_state(DvzAxis* axis, DvzAxisMinorTickState* out)
     // Same computation as the next frame: panel domain, scale and pan/zoom state.
     _axis_compute_ticks(axis);
     const bool resolved = axis->minor_ticks_resolved;
-    out->struct_size = (uint32_t)sizeof(DvzAxisMinorTickState);
+    out->struct_size = with_values ? (uint32_t)sizeof(DvzAxisMinorTickState) : size_v1;
     out->status = axis->minor_status;
     out->resolved = resolved ? 1u : 0u;
     out->count = resolved ? axis->minor_tick_count : 0u;
     out->requested = resolved ? axis->minor_requested : 0u;
     out->capacity = DVZ_AXIS_MAX_MINOR_TICKS;
+    if (with_values)
+    {
+        memset(out->values, 0, sizeof(out->values));
+        for (uint32_t i = 0; i < out->count && i < DVZ_AXIS_MAX_MINOR_TICKS; i++)
+            out->values[i] = axis->minor_ticks[i];
+    }
     return DVZ_OK;
 }
 
@@ -1175,7 +1311,7 @@ DvzResult dvz_axis_major_tick_state(const DvzAxis* axis, DvzAxisMajorTickState* 
     memset(out, 0, sizeof(*out));
     out->struct_size = (uint32_t)sizeof(DvzAxisMajorTickState);
     out->locator = axis->tick_policy.major_locator;
-    if (axis->tick_policy.major_locator != DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1)
+    if (!_axis_committed_mode(axis))
     {
         out->status = DVZ_AXIS_MAJOR_STATUS_NOT_APPLICABLE;
         return DVZ_OK;

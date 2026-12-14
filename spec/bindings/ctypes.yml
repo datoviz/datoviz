@@ -132,6 +132,7 @@ layout_records:
     - DvzCalendarResolverInput
     - DvzCalendarReadings
     - DvzAxisMajorTickState
+    - DvzAxisMinorTickState
     - DvzCapabilitySnapshot
     - DvzCanvasConfig
     - DvzBounds

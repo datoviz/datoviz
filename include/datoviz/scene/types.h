@@ -957,6 +957,20 @@ struct DvzAxisTickPolicy
     double minor_subs[DVZ_AXIS_MAX_MINOR_SUBS];
     /* Major locator (DvzAxisMajorLocator); NICE for callers of the previous sizes. */
     uint32_t major_locator;
+    /* Major label format (DvzAxisLabelFormat); DEFAULT for callers of the previous sizes. */
+    uint32_t label_format;
+    /* FIXED_V1 and PERCENT_V1 decimal places (0..15); -1 for PERCENT_V1's automatic rule. */
+    int32_t label_decimals;
+    /* Nonzero keeps the ASCII hyphen-minus ('-'); 0 uses U+2212 (axes.unicode_minus). */
+    uint32_t label_ascii_minus;
+    /* PERCENT_V1 symbol appended to each label, NUL-terminated (Matplotlib default "%"). */
+    char label_symbol[8];
+    /* PERCENT_V1 value shown as 100 percent (Matplotlib `xmax`), finite and nonzero. */
+    double label_xmax;
+    /* MULTIPLE_V1 major step (> 0) and offset; MULTIPLE minor step (> 0). 0 otherwise. */
+    double major_base;
+    double major_offset;
+    double minor_base;
 };
 typedef struct DvzAxisTickPolicy DvzAxisTickPolicy;
 
@@ -989,6 +1003,9 @@ struct DvzAxisMinorTickState
     uint32_t requested;
     /* Maximum visible minor ticks per axis (DVZ_AXIS_MAX_MINOR_TICKS). */
     uint32_t capacity;
+    /* Resolved minor tick values drawn for the current view, ascending (first `count`); filled
+     * only when `struct_size` covers this field. */
+    double values[DVZ_AXIS_MAX_MINOR_TICKS];
 };
 typedef struct DvzAxisMinorTickState DvzAxisMinorTickState;
 

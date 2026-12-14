@@ -1265,6 +1265,291 @@ bool _axis_maxn_resolve(DvzAxis* axis, double start, double end)
 
 
 
+/*************************************************************************************************/
+/*  MultipleLocator(base, offset) and the FIXED_V1 / PERCENT_V1 label formats                    */
+/*************************************************************************************************/
+
+/* Python's float divmod(x, step) quotient for step > 0 (Objects/floatobject.c). */
+static double _axis_py_divmod(double x, double step, double* out_mod)
+{
+    double mod = fmod(x, step);
+    double div = (x - mod) / step;
+    if (mod != 0.0)
+    {
+        if (mod < 0.0)
+        {
+            mod += step;
+            div -= 1.0;
+        }
+    }
+    else
+    {
+        mod = 0.0;
+    }
+    double floordiv = 0.0;
+    if (div != 0.0)
+    {
+        floordiv = floor(div);
+        if (div - floordiv > 0.5)
+            floordiv += 1.0;
+    }
+    else
+    {
+        floordiv = copysign(0.0, x / step);
+    }
+    *out_mod = mod;
+    return floordiv;
+}
+
+
+
+/**
+ * Return Matplotlib 3.11 `MultipleLocator(base, offset).tick_values(vmin, vmax)`.
+ *
+ * `_Edge_integer(base, 0).ge` with its 1e-10 closeness tolerance, then
+ * `vmin - step + arange(n + 3) * step + offset` evaluated in numpy's order.
+ *
+ * @param base the step (> 0)
+ * @param offset the offset
+ * @param vmin view minimum
+ * @param vmax view maximum
+ * @param out output values
+ * @param capacity output capacity
+ * @param[out] out_total number of locator values (may exceed `capacity`)
+ * @return number of values written, 0 when the total exceeds `capacity` or is not finite
+ */
+static uint32_t _axis_multiple_tick_values(
+    double base, double offset, double vmin, double vmax, double* out, uint32_t capacity,
+    double* out_total)
+{
+    *out_total = 0.0;
+    if (vmax < vmin)
+    {
+        double tmp = vmin;
+        vmin = vmax;
+        vmax = tmp;
+    }
+    const double step = base;
+    vmin -= offset;
+    vmax -= offset;
+    double m = 0.0;
+    double d = _axis_py_divmod(vmin, step, &m);
+    if (!(fabs(m / step - 0.0) < 1e-10))
+        d += 1.0;
+    vmin = d * step;
+    double r = 0.0;
+    const double n = _axis_py_divmod(vmax - vmin + 0.001 * step, step, &r);
+    if (!isfinite(vmin) || !isfinite(n) || n + 3.0 < 1.0)
+        return 0;
+    *out_total = n + 3.0;
+    if (*out_total > (double)capacity)
+        return 0;
+    const uint32_t total = (uint32_t)*out_total;
+    for (uint32_t i = 0; i < total; i++)
+        out[i] = ((vmin - step) + (double)i * step) + offset;
+    return total;
+}
+
+
+
+/* Matplotlib `transforms._interval_contains_close(view, x)` on a linear axis. */
+static bool _axis_in_view_close(double lo, double hi, double x)
+{
+    const double rtol = (hi - lo) * 1e-10;
+    return lo - rtol <= x && x <= hi + rtol;
+}
+
+
+
+/**
+ * Format one value as Python's `format(value, f".{decimals}f")` with the axis minus choice.
+ *
+ * glibc's `%.*f` rounds the exact binary value half-to-even, as Python's float formatting does,
+ * and keeps the sign of negative zero and of values that round to zero ("-0").
+ *
+ * @param value the value (finite)
+ * @param decimals decimal places
+ * @param ascii_minus whether to keep '-' instead of U+2212
+ * @param suffix appended string, or NULL
+ * @param out output label
+ * @return whether the label fits DVZ_AXIS_MAJOR_LABEL_SIZE
+ */
+static bool _axis_format_fixed(
+    double value, int decimals, bool ascii_minus, const char* suffix,
+    char out[DVZ_AXIS_MAJOR_LABEL_SIZE])
+{
+    char tmp[DVZ_AXIS_MAJOR_LABEL_SIZE * 2] = {0};
+    int n = snprintf(tmp, sizeof(tmp), "%.*f%s", decimals, value, suffix != NULL ? suffix : "");
+    if (n <= 0 || n >= (int)sizeof(tmp))
+        return false;
+    // Matplotlib's fix_minus replaces every '-' of the formatted string, suffix included.
+    uint32_t k = 0;
+    for (int i = 0; i < n; i++)
+    {
+        const bool minus = tmp[i] == '-' && !ascii_minus;
+        const uint32_t need = minus ? 3u : 1u;
+        if (k + need >= DVZ_AXIS_MAJOR_LABEL_SIZE)
+            return false;
+        if (minus)
+        {
+            out[k++] = (char)0xE2;
+            out[k++] = (char)0x88;
+            out[k++] = (char)0x92;
+        }
+        else
+        {
+            out[k++] = tmp[i];
+        }
+    }
+    out[k] = '\0';
+    return true;
+}
+
+
+
+/**
+ * Return Matplotlib 3.11 `PercentFormatter(xmax, decimals=None)` decimals for a view.
+ *
+ * @param xmax the value shown as 100 percent
+ * @param vmin view start
+ * @param vmax view end
+ * @return decimal places in [0, 5]
+ */
+int _axis_percent_auto_decimals(double xmax, double vmin, double vmax)
+{
+    const double display_range = fabs(vmax - vmin);
+    const double scaled_range = 100.0 * (display_range / xmax);
+    if (scaled_range <= 0)
+        return 0;
+    double decimals = ceil(2.0 - log10(2.0 * scaled_range));
+    if (decimals > 5)
+        decimals = 5;
+    else if (decimals < 0)
+        decimals = 0;
+    return (int)decimals;
+}
+
+
+
+/**
+ * Label one committed major tick with the axis label format.
+ *
+ * @param policy the tick policy (FIXED_V1 or PERCENT_V1)
+ * @param value the tick value
+ * @param vmin view start
+ * @param vmax view end
+ * @param out output label
+ * @return whether the label is finite and fits
+ */
+bool _axis_format_label(
+    const DvzAxisTickPolicy* policy, double value, double vmin, double vmax,
+    char out[DVZ_AXIS_MAJOR_LABEL_SIZE])
+{
+    ANN(policy);
+    const bool ascii_minus = policy->label_ascii_minus != 0;
+    if (policy->label_format == DVZ_AXIS_LABEL_FORMAT_FIXED_V1)
+        return isfinite(value) &&
+               _axis_format_fixed(value, policy->label_decimals, ascii_minus, NULL, out);
+    if (policy->label_format != DVZ_AXIS_LABEL_FORMAT_PERCENT_V1)
+        return false;
+    const double pct = 100.0 * (value / policy->label_xmax);
+    if (!isfinite(pct))
+        return false;
+    const int decimals = policy->label_decimals >= 0
+                             ? policy->label_decimals
+                             : _axis_percent_auto_decimals(policy->label_xmax, vmin, vmax);
+    return _axis_format_fixed(pct, decimals, ascii_minus, policy->label_symbol, out);
+}
+
+
+
+/**
+ * Commit the current major ticks of a FIXED_V1 / PERCENT_V1 axis with their labels.
+ *
+ * The committed values are `axis->ticks` as they are drawn. A tick count above
+ * DVZ_AXIS_MAX_MAJOR_STATE or a label that is not finite or does not fit refuses the view:
+ * the axis then draws no major tick.
+ *
+ * @param axis the axis
+ * @param vmin view start
+ * @param vmax view end
+ */
+static void _axis_format_commit_view(DvzAxis* axis, double vmin, double vmax)
+{
+    ANN(axis);
+    axis->maxn_generation++;
+    axis->maxn_count = 0;
+    memset(axis->maxn_values, 0, sizeof(axis->maxn_values));
+    memset(axis->maxn_labels, 0, sizeof(axis->maxn_labels));
+    axis->maxn_status = DVZ_AXIS_MAJOR_STATUS_REFUSED;
+    axis->maxn_reason = DVZ_AXIS_MAJOR_REASON_NONE;
+    if (!_axis_maxn_axis_supported(axis))
+    {
+        axis->maxn_reason = DVZ_AXIS_MAJOR_REASON_PARAMETERS;
+        axis->tick_count = 0;
+        return;
+    }
+    if (axis->tick_count > DVZ_AXIS_MAX_MAJOR_STATE)
+    {
+        axis->maxn_reason = DVZ_AXIS_MAJOR_REASON_COUNT;
+        axis->tick_count = 0;
+        return;
+    }
+    for (uint32_t i = 0; i < axis->tick_count; i++)
+    {
+        if (!_axis_format_label(
+                &axis->tick_policy, axis->ticks[i], vmin, vmax, axis->maxn_labels[i]))
+        {
+            axis->maxn_reason = DVZ_AXIS_MAJOR_REASON_FORMAT;
+            memset(axis->maxn_labels, 0, sizeof(axis->maxn_labels));
+            axis->tick_count = 0;
+            return;
+        }
+        axis->maxn_values[i] = axis->ticks[i];
+    }
+    axis->maxn_count = axis->tick_count;
+    axis->maxn_status = DVZ_AXIS_MAJOR_STATUS_OK;
+}
+
+
+
+/**
+ * Compute the MULTIPLE_V1 major ticks Matplotlib draws for the view and commit their labels.
+ *
+ * @param axis the axis
+ * @param vmin sorted view minimum
+ * @param vmax sorted view maximum
+ */
+static void _axis_compute_multiple_ticks(DvzAxis* axis, double vmin, double vmax)
+{
+    ANN(axis);
+    double raw[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+    double total = 0.0;
+    const uint32_t count = _axis_multiple_tick_values(
+        axis->tick_policy.major_base, axis->tick_policy.major_offset, vmin, vmax, raw,
+        DVZ_SCENE_MAX_AXIS_TICKS, &total);
+    axis->tick_count = 0;
+    if (count == 0)
+    {
+        // More locator values than the axis holds: refuse rather than clip.
+        axis->tick_count = DVZ_AXIS_MAX_MAJOR_STATE + 1;
+        _axis_format_commit_view(axis, vmin, vmax);
+        return;
+    }
+    for (uint32_t i = 0; i < count; i++)
+        if (_axis_in_view_close(vmin, vmax, raw[i]))
+            axis->ticks[axis->tick_count++] = raw[i];
+    _axis_format_commit_view(axis, vmin, vmax);
+    if (axis->tick_count > 0)
+    {
+        axis->tick_lmin = axis->ticks[0];
+        axis->tick_lmax = axis->ticks[axis->tick_count - 1];
+        axis->tick_lstep = axis->tick_policy.major_base;
+    }
+}
+
+
+
 /**
  * Compute major tick values for one axis (and the LogLocator minors of a log axis).
  *
@@ -1307,8 +1592,31 @@ static void _axis_compute_major_ticks(DvzAxis* axis)
         }
         return;
     }
-    if (!_axis_visible_sorted_interval(axis, &min, &max))
+    if (axis->tick_policy.major_locator == DVZ_AXIS_MAJOR_LOCATOR_MULTIPLE_V1)
+    {
+        axis->tick_cache_valid = false;
+        if (!_axis_visible_sorted_interval(axis, &min, &max))
+        {
+            _axis_format_commit_view(axis, NAN, NAN);
+            axis->maxn_reason = DVZ_AXIS_MAJOR_REASON_DOMAIN;
+            axis->maxn_status = DVZ_AXIS_MAJOR_STATUS_REFUSED;
+            axis->maxn_count = 0;
+            axis->tick_count = 0;
+            return;
+        }
+        _axis_compute_multiple_ticks(axis, min, max);
         return;
+    }
+    if (!_axis_visible_sorted_interval(axis, &min, &max))
+    {
+        if (axis->tick_policy.label_format != DVZ_AXIS_LABEL_FORMAT_DEFAULT)
+        {
+            _axis_format_commit_view(axis, NAN, NAN);
+            axis->maxn_reason = DVZ_AXIS_MAJOR_REASON_DOMAIN;
+            axis->maxn_status = DVZ_AXIS_MAJOR_STATUS_REFUSED;
+        }
+        return;
+    }
 
     float pixel_span = 0.0f;
     uint32_t target = _axis_target_tick_count(axis, &pixel_span);
@@ -1611,6 +1919,48 @@ static uint32_t _axis_auto_minor_linear(
 
 
 /**
+ * Compute `MultipleLocator(minor_base)` minors on a MULTIPLE_V1 axis, as Matplotlib draws them.
+ *
+ * Minors coinciding with a major locator value (unfiltered `tick_values`, as
+ * `Axis.get_minorticklocs` uses) within 1e-5 of the view span are removed, then the rest are
+ * kept inside the view. A refused major view draws no minor either.
+ *
+ * @param axis the axis
+ */
+static void _axis_compute_multiple_minor_ticks(DvzAxis* axis)
+{
+    ANN(axis);
+    axis->minor_ticks_resolved = true;
+    axis->minor_tick_count = 0;
+    axis->minor_status = DVZ_AXIS_MINOR_STATUS_OK;
+    axis->minor_requested = 0;
+    double vmin = 0.0, vmax = 0.0;
+    if (axis->maxn_status != DVZ_AXIS_MAJOR_STATUS_OK ||
+        !_axis_visible_sorted_interval(axis, &vmin, &vmax))
+        return;
+    double majors[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+    double total = 0.0;
+    const uint32_t major_count = _axis_multiple_tick_values(
+        axis->tick_policy.major_base, axis->tick_policy.major_offset, vmin, vmax, majors,
+        DVZ_SCENE_MAX_AXIS_TICKS, &total);
+    double candidates[AXIS_MINOR_CANDIDATES] = {0};
+    const uint32_t capacity = (uint32_t)(sizeof(candidates) / sizeof(candidates[0]));
+    const uint32_t count = _axis_multiple_tick_values(
+        axis->tick_policy.minor_base, 0.0, vmin, vmax, candidates, capacity, &total);
+    if (count == 0)
+    {
+        _axis_minor_finish(
+            axis, total >= (double)UINT32_MAX ? UINT32_MAX : (uint32_t)fmax(total, 0.0));
+        return;
+    }
+    _axis_minor_finish(
+        axis,
+        _axis_push_minor_ticks(axis, NULL, vmin, vmax, candidates, count, majors, major_count));
+}
+
+
+
+/**
  * Resolve the minor ticks of one axis after its majors.
  *
  * Fixed minors win on every scale. The AUTO locator gives `AutoMinorLocator` minors on linear
@@ -1627,6 +1977,11 @@ static void _axis_compute_minor_ticks(DvzAxis* axis)
     const bool fixed = axis->explicit_minor_enabled;
     const bool use_auto =
         axis->tick_policy.minor_locator == DVZ_AXIS_MINOR_LOCATOR_AUTO && !datetime;
+    if (axis->tick_policy.minor_locator == DVZ_AXIS_MINOR_LOCATOR_MULTIPLE && !fixed)
+    {
+        _axis_compute_multiple_minor_ticks(axis);
+        return;
+    }
     const bool is_log = scale != NULL && scale->kind == DVZ_AXIS_SCALE_LOG;
     const bool is_symlog = scale != NULL && scale->kind == DVZ_AXIS_SCALE_SYMLOG;
     if (!fixed && (!use_auto || is_log))
@@ -1725,5 +2080,21 @@ void _axis_compute_ticks(DvzAxis* axis)
         return;
     }
     _axis_compute_major_ticks(axis);
+    if (axis->tick_policy.major_locator == DVZ_AXIS_MAJOR_LOCATOR_NICE &&
+        axis->tick_policy.label_format != DVZ_AXIS_LABEL_FORMAT_DEFAULT &&
+        !axis->explicit_ticks_enabled)
+    {
+        // Formatted NICE ticks: commit the ticks drawn in the view, as Matplotlib draws them.
+        double vmin = 0.0, vmax = 0.0;
+        if (_axis_visible_sorted_interval(axis, &vmin, &vmax))
+        {
+            uint32_t kept = 0;
+            for (uint32_t i = 0; i < axis->tick_count; i++)
+                if (_axis_in_view_close(vmin, vmax, axis->ticks[i]))
+                    axis->ticks[kept++] = axis->ticks[i];
+            axis->tick_count = kept;
+            _axis_format_commit_view(axis, vmin, vmax);
+        }
+    }
     _axis_compute_minor_ticks(axis);
 }

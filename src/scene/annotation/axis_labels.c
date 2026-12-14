@@ -462,9 +462,10 @@ bool _axis_label_plan(
         out->has_offset_label = readings->offset[0] != 0;
         return true;
     }
-    if (axis->tick_policy.major_locator == DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1)
+    if (_axis_committed_mode(axis))
     {
-        // Labels come only from the committed readings, by exact location; no offset text.
+        // Labels come only from the committed readings (MAXN_INTEGER_V1, MULTIPLE_V1 or a
+        // label format), by exact location; no offset text.
         if (axis->maxn_status != DVZ_AXIS_MAJOR_STATUS_OK)
             return false;
         for (uint32_t i = 0; i < tick_count; i++)

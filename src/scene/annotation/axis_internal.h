@@ -99,7 +99,12 @@ DvzAxisSide _axis_resolved_side(const DvzAxis* axis);
 bool _axis_side_valid(DvzDim dim, DvzAxisSide side);
 bool _axis_far_side(const DvzAxis* axis);
 DvzAxisSide _axis_opposite_side(const DvzAxis* axis);
+bool _axis_committed_mode(const DvzAxis* axis);
 bool _axis_maxn_axis_supported(const DvzAxis* axis);
+int _axis_percent_auto_decimals(double xmax, double vmin, double vmax);
+bool _axis_format_label(
+    const DvzAxisTickPolicy* policy, double value, double vmin, double vmax,
+    char out[DVZ_AXIS_MAJOR_LABEL_SIZE]);
 void _axis_maxn_reset(DvzAxis* axis);
 bool _axis_maxn_resolve(DvzAxis* axis, double start, double end);
 const DvzAxis* _scene_panel_axis_on_side(const DvzPanel* panel, DvzAxisSide side);

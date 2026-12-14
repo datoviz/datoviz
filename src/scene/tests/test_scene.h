@@ -1961,6 +1961,7 @@ int test_scene_point_large_count_executes(TstContext* suite, const TstCase* item
 int test_scene(TstSuite* suite);
 int test_scene_axis_calendar(TstSuite* suite);
 int test_scene_axis_maxn(TstSuite* suite);
+int test_scene_axis_multiple(TstSuite* suite);
 
 int test_scene_wboit_wgsl_composition(TstContext* suite, const TstCase* item);
 int test_scene_dense_geometry_empty_restore(TstContext* suite, const TstCase* item);

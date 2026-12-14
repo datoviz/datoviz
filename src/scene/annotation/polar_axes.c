@@ -540,6 +540,15 @@ dvz_polar_axes_set_tick_policy(DvzPolarAxes* axes, DvzDim dim, const DvzAxisTick
     }
     DvzAxisTickPolicy resolved = helper->tick_policy;
     helper->tick_policy = saved;
+    _axis_maxn_reset(helper);
+    if (resolved.major_locator != DVZ_AXIS_MAJOR_LOCATOR_NICE ||
+        resolved.label_format != DVZ_AXIS_LABEL_FORMAT_DEFAULT ||
+        resolved.minor_locator == DVZ_AXIS_MINOR_LOCATOR_MULTIPLE)
+    {
+        log_error("axis.maxn_unsupported: polar axes take the NICE major locator and default "
+                  "labels only");
+        return DVZ_ERROR;
+    }
     if (resolved.target_count < 2 || resolved.target_count > DVZ_POLAR_MAX_TICKS ||
         !isfinite(resolved.min_pixel_spacing) || resolved.min_pixel_spacing < 0.0f)
     {
