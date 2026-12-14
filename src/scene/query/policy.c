@@ -195,7 +195,7 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_family_ops_for_attach(
     // neither an unsupported one nor one whose derived geometry exceeded the vertex or byte
     // budget (PA4: the render draws nothing, so a query must not hit it).
     const DvzPanelAttach* attach = _scene_query_resolve_attach(panel, visual, routed);
-    // Infinite lines are never query or pick targets.
+    // Infinite lines are never query targets (DESIGN A4).
     if (attach != NULL && attach->infinite_line)
         return NULL;
     if (attach != NULL)
