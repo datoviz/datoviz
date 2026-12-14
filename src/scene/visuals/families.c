@@ -1099,16 +1099,20 @@ static bool _mixed_source_valid(
         return false;
     DvzDim data_dim = fraction_axis == DVZ_PLOT_FRACTION_AXIS_X ? DVZ_DIM_Y : DVZ_DIM_X;
     const DvzAxisScaleDesc* scale = _panel_axis_scale(panel, data_dim);
-    const vec3* xy = (const vec3*)positions.data;
+    const uint8_t* bytes = positions.data;
     for (uint64_t i = 0; i < positions.item_count; i++)
     {
-        if (!isfinite(xy[i][0]) || !isfinite(xy[i][1]) || xy[i][2] != 0.0f ||
-            (scale != NULL && scale->kind == DVZ_AXIS_SCALE_LOG && xy[i][data_dim] <= 0.0f) ||
-            !isfinite((float)_axis_scale_forward(scale, xy[i][data_dim])))
+        vec3 position = {0};
+        memcpy(position, bytes + i * sizeof(vec3), sizeof(vec3));
+        if (!isfinite(position[0]) || !isfinite(position[1]) || position[2] != 0.0f ||
+            (scale != NULL && scale->kind == DVZ_AXIS_SCALE_LOG && position[data_dim] <= 0.0f) ||
+            !isfinite((float)_axis_scale_forward(scale, position[data_dim])))
             return false;
     }
     if (!span)
         return true;
+    vec3 xy[6];
+    memcpy(xy, positions.data, sizeof(xy));
     DvzVisualDataView colors = {0};
     if (_visual_family_state(visual)->buffer != NULL ||
         dvz_visual_data(visual, "color", &colors) != DVZ_OK || colors.data == NULL ||

@@ -373,6 +373,60 @@ static int test_path_rectangle_face(TstContext* suite, const TstCase* item)
 
 
 /**
+ * Exercise independent scene allocations and panel attachments without publishing a frame.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return test status
+ */
+static int test_path_rectangle_slots(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    AT(dvz_scene_visual_slots_remaining(NULL) == 0);
+    AT(dvz_panel_visual_slots_remaining(NULL) == 0);
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 128, 128, 0);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0, 0, 1, 1});
+    AT(dvz_scene_visual_slots_remaining(scene) == DVZ_SCENE_MAX_VISUALS);
+    AT(dvz_panel_visual_slots_remaining(panel) == DVZ_SCENE_MAX_VISUALS);
+    const vec2 p[] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    const DvzColor color = {255, 0, 0, 128};
+    DvzVisual* path = dvz_path_rectangle(scene, p, color, 3, 4);
+    AT(path != NULL);
+    AT(dvz_visual_set_visible(path, false) == DVZ_OK);
+    for (uint32_t i = 0; i < DVZ_SCENE_MAX_VISUALS; i++)
+    {
+        AT(dvz_panel_visual_slots_remaining(panel) == DVZ_SCENE_MAX_VISUALS - i);
+        AT(dvz_panel_add_visual(panel, path, NULL) == DVZ_OK);
+    }
+    const uint64_t generation = scene->query_content_generation;
+    const uint64_t frame = figure->frame_revision;
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        AT(dvz_scene_visual_slots_remaining(scene) == DVZ_SCENE_MAX_VISUALS - 1);
+        AT(dvz_panel_visual_slots_remaining(panel) == 0);
+    }
+    AT(scene->query_content_generation == generation);
+    AT(figure->frame_revision == frame);
+    _scene_panel_remove_attach(panel, 0);
+    AT(dvz_panel_visual_slots_remaining(panel) == 1);
+    dvz_visual_destroy(path);
+    AT(dvz_scene_visual_slots_remaining(scene) == DVZ_SCENE_MAX_VISUALS - 1);
+    for (uint32_t i = 1; i < DVZ_SCENE_MAX_VISUALS; i++)
+    {
+        AT(dvz_scene_visual_slots_remaining(scene) == DVZ_SCENE_MAX_VISUALS - i);
+        AT(dvz_path_rectangle(scene, p, color, 3, 4) != NULL);
+    }
+    AT(dvz_scene_visual_slots_remaining(scene) == 0);
+    dvz_panel_destroy(panel);
+    AT(dvz_panel_visual_slots_remaining(panel) == 0);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
  * Register rectangle paint controls.
  *
  * @param suite test suite
@@ -382,6 +436,10 @@ void _test_path_rectangle_register(TstSuite* suite, const char* tags)
 {
     TstCaseDesc desc = tst_case_desc(
         "path_rectangle_profile", "test_path_rectangle_profile", test_path_rectangle_profile);
+    desc.tags = tags;
+    tst_suite_add_case(suite, desc);
+    desc = tst_case_desc(
+        "path_rectangle_slots", "test_path_rectangle_slots", test_path_rectangle_slots);
     desc.tags = tags;
     tst_suite_add_case(suite, desc);
     desc = tst_case_desc(

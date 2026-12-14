@@ -17,7 +17,7 @@ Common workflows:
 - [Configure cameras](../../how-to/configure-cameras.md)
 - [Pick items](../../how-to/pick-items.md)
 
-Functions: 477
+Functions: 479
 Types: 249
 
 ## Symbol Groups
@@ -65,7 +65,7 @@ Types: 249
 | [Orientation](#orientation) | 4 | 2 | `include/datoviz/scene.h`, `include/datoviz/scene/types.h` |
 | [Overlay](#overlay) | 3 | 2 | `include/datoviz/scene/overlay.h`, `include/datoviz/scene/types.h` |
 | [Overlay Card](#overlay-card) | 11 | 5 | `include/datoviz/scene/overlay.h`, `include/datoviz/scene/types.h` |
-| [Panel](#panel) | 98 | 25 | 6 headers |
+| [Panel](#panel) | 99 | 25 | 6 headers |
 | [Panzoom](#panzoom) | 1 | 0 | `include/datoviz/scene/panzoom.h` |
 | [Pinned](#pinned) | 3 | 1 | `include/datoviz/scene/interaction.h`, `include/datoviz/scene/types.h` |
 | [Placement](#placement) | 3 | 2 | 3 headers |
@@ -79,7 +79,7 @@ Types: 249
 | [Sampled Field](#sampled-field) | 11 | 13 | `include/datoviz/scene/field.h`, `include/datoviz/scene/types.h` |
 | [Scale](#scale) | 15 | 4 | 3 headers |
 | [Scale Bar](#scale-bar) | 9 | 4 | 3 headers |
-| [Scene](#scene) | 34 | 13 | 5 headers |
+| [Scene](#scene) | 35 | 13 | 5 headers |
 | [Select](#select) | 0 | 1 | `include/datoviz/scene/enums.h` |
 | [Selection](#selection) | 9 | 5 | `include/datoviz/scene/interaction.h`, `include/datoviz/scene/types.h` |
 | [Text](#text) | 23 | 12 | 3 headers |
@@ -581,6 +581,7 @@ Types: 249
     | [`dvz_panel_visual_coord_state()`](#dvz_panel_visual_coord_state) | `include/datoviz/scene.h` |
     | [`dvz_panel_visual_coord_supported()`](#dvz_panel_visual_coord_supported) | `include/datoviz/scene.h` |
     | [`dvz_panel_visual_domains()`](#dvz_panel_visual_domains) | `include/datoviz/scene.h` |
+    | [`dvz_panel_visual_slots_remaining()`](#dvz_panel_visual_slots_remaining) | `include/datoviz/scene.h` |
 
     **Panzoom**
 
@@ -720,6 +721,7 @@ Types: 249
     | [`dvz_scene_set_font_defaults()`](#dvz_scene_set_font_defaults) | `include/datoviz/scene.h` |
     | [`dvz_scene_set_fps()`](#dvz_scene_set_fps) | `include/datoviz/scene/animation.h` |
     | [`dvz_scene_step_external()`](#dvz_scene_step_external) | `include/datoviz/scene/animation.h` |
+    | [`dvz_scene_visual_slots_remaining()`](#dvz_scene_visual_slots_remaining) | `include/datoviz/scene.h` |
 
     **Selection**
 
@@ -1490,7 +1492,7 @@ _Bool dvz_axes3d_selection(
 | `dim` | [`DvzDim`](runtime-math.md#type-dvzdim) | DVZ_DIM_X, DVZ_DIM_Y or DVZ_DIM_Z |
 | `out` | [`DvzAxes3DSelection`](scene.md#type-dvzaxes3dselection) * | output selection (`struct_size` must be set) |
 
-_Declared in `include/datoviz/scene.h`:2031._
+_Declared in `include/datoviz/scene.h`:2053._
 
 #### `dvz_axes3d_set_label()` { #dvz_axes3d_set_label .dvz-api-function }
 
@@ -1511,7 +1513,7 @@ DvzResult dvz_axes3d_set_label(
 | `dim` | [`DvzDim`](runtime-math.md#type-dvzdim) | DVZ_DIM_X, DVZ_DIM_Y or DVZ_DIM_Z |
 | `label` | `const` `char` * | UTF-8 label, or NULL or "" for none |
 
-_Declared in `include/datoviz/scene.h`:1955._
+_Declared in `include/datoviz/scene.h`:1977._
 
 #### `dvz_axes3d_set_label_markup()` { #dvz_axes3d_set_label_markup .dvz-api-function }
 
@@ -1534,7 +1536,7 @@ DvzResult dvz_axes3d_set_label_markup(
 | `dim` | [`DvzDim`](runtime-math.md#type-dvzdim) | DVZ_DIM_X, DVZ_DIM_Y or DVZ_DIM_Z |
 | `markup` | [`DvzTextMarkup`](scene.md#type-dvztextmarkup) | the label markup |
 
-_Declared in `include/datoviz/scene.h`:1969._
+_Declared in `include/datoviz/scene.h`:1991._
 
 #### `dvz_axes3d_set_parts()` { #dvz_axes3d_set_parts .dvz-api-function }
 
@@ -1555,7 +1557,7 @@ DvzResult dvz_axes3d_set_parts(
 | `dim` | [`DvzDim`](runtime-math.md#type-dvzdim) | DVZ_DIM_X, DVZ_DIM_Y or DVZ_DIM_Z |
 | `parts` | `uint32_t` | a mask of `DvzAxes3DPart` values (all parts by default) |
 
-_Declared in `include/datoviz/scene.h`:1944._
+_Declared in `include/datoviz/scene.h`:1966._
 
 #### `dvz_axes3d_set_style()` { #dvz_axes3d_set_style .dvz-api-function }
 
@@ -1574,7 +1576,7 @@ DvzResult dvz_axes3d_set_style(
 | `axes` | [`DvzAxes3D`](scene.md#type-dvzaxes3d) * | the 3D axes |
 | `style` | `const` [`DvzAxes3DStyle`](scene.md#type-dvzaxes3dstyle) * | the style, or NULL for the default |
 
-_Declared in `include/datoviz/scene.h`:2019._
+_Declared in `include/datoviz/scene.h`:2041._
 
 #### `dvz_axes3d_set_tick_policy()` { #dvz_axes3d_set_tick_policy .dvz-api-function }
 
@@ -1597,7 +1599,7 @@ DvzResult dvz_axes3d_set_tick_policy(
 | `dim` | [`DvzDim`](runtime-math.md#type-dvzdim) | DVZ_DIM_X, DVZ_DIM_Y or DVZ_DIM_Z |
 | `policy` | `const` [`DvzAxisTickPolicy`](scene.md#type-dvzaxistickpolicy) * | the tick policy, or NULL for the default |
 
-_Declared in `include/datoviz/scene.h`:1986._
+_Declared in `include/datoviz/scene.h`:2008._
 
 #### `dvz_axes3d_set_ticks()` { #dvz_axes3d_set_ticks .dvz-api-function }
 
@@ -1620,7 +1622,7 @@ DvzResult dvz_axes3d_set_ticks(
 | `dim` | [`DvzDim`](runtime-math.md#type-dvzdim) | DVZ_DIM_X, DVZ_DIM_Y or DVZ_DIM_Z |
 | `ticks` | `const` [`DvzAxisTicks`](scene.md#type-dvzaxisticks) * | explicit ticks, or NULL to return to automatic ticks |
 
-_Declared in `include/datoviz/scene.h`:2001._
+_Declared in `include/datoviz/scene.h`:2023._
 
 #### `dvz_axes3d_set_visible()` { #dvz_axes3d_set_visible .dvz-api-function }
 
@@ -1639,7 +1641,7 @@ DvzResult dvz_axes3d_set_visible(
 | `axes` | [`DvzAxes3D`](scene.md#type-dvzaxes3d) * | the 3D axes |
 | `visible` | `_Bool` | whether the axes draw |
 
-_Declared in `include/datoviz/scene.h`:1933._
+_Declared in `include/datoviz/scene.h`:1955._
 
 #### `dvz_axes3d_style()` { #dvz_axes3d_style .dvz-api-function }
 
@@ -1653,7 +1655,7 @@ DvzAxes3DStyle dvz_axes3d_style(void);
 | --- | --- | --- |
 | return | [`DvzAxes3DStyle`](scene.md#type-dvzaxes3dstyle) | the default style |
 
-_Declared in `include/datoviz/scene.h`:2009._
+_Declared in `include/datoviz/scene.h`:2031._
 
 ## Axis { #axis }
 
@@ -1675,7 +1677,7 @@ DvzResult dvz_axis_calendar_readings(
 | `axis` | `const` [`DvzAxis`](scene.md#type-dvzaxis) * |  |
 | `readings` | [`DvzCalendarReadings`](scene.md#type-dvzcalendarreadings) * |  |
 
-_Declared in `include/datoviz/scene.h`:2753._
+_Declared in `include/datoviz/scene.h`:2775._
 
 #### `dvz_axis_clear_ticks()` { #dvz_axis_clear_ticks .dvz-api-function }
 
@@ -1694,7 +1696,7 @@ DvzResult dvz_axis_clear_ticks(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK if the axis was updated, DVZ_ERROR otherwise |
 | `axis` | [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 
-_Declared in `include/datoviz/scene.h`:2766._
+_Declared in `include/datoviz/scene.h`:2788._
 
 #### `dvz_axis_convert_desc()` { #dvz_axis_convert_desc .dvz-api-function }
 
@@ -1708,7 +1710,7 @@ DvzAxisConvertDesc dvz_axis_convert_desc(void);
 | --- | --- | --- |
 | return | [`DvzAxisConvertDesc`](scene.md#type-dvzaxisconvertdesc) | converter descriptor |
 
-_Declared in `include/datoviz/scene.h`:2404._
+_Declared in `include/datoviz/scene.h`:2426._
 
 #### `dvz_axis_convert_forward()` { #dvz_axis_convert_forward .dvz-api-function }
 
@@ -1733,7 +1735,7 @@ DvzResult dvz_axis_convert_forward(
 | `in` | `const` `double` * | input values |
 | `out` | `double` * | output values (may alias `in`) |
 
-_Declared in `include/datoviz/scene.h`:2463._
+_Declared in `include/datoviz/scene.h`:2485._
 
 #### `dvz_axis_convert_inverse()` { #dvz_axis_convert_inverse .dvz-api-function }
 
@@ -1756,7 +1758,7 @@ DvzResult dvz_axis_convert_inverse(
 | `in` | `const` `double` * | input values |
 | `out` | `double` * | output values (may alias `in`) |
 
-_Declared in `include/datoviz/scene.h`:2476._
+_Declared in `include/datoviz/scene.h`:2498._
 
 #### `dvz_axis_desc()` { #dvz_axis_desc .dvz-api-function }
 
@@ -1770,7 +1772,7 @@ DvzAxisDesc dvz_axis_desc(void);
 | --- | --- | --- |
 | return | [`DvzAxisDesc`](scene.md#type-dvzaxisdesc) | extra-axis descriptor |
 
-_Declared in `include/datoviz/scene.h`:2396._
+_Declared in `include/datoviz/scene.h`:2418._
 
 #### `dvz_axis_domain_index()` { #dvz_axis_domain_index .dvz-api-function }
 
@@ -1787,7 +1789,7 @@ uint32_t dvz_axis_domain_index(
 | return | `uint32_t` | 0 for a primary axis, 1 for a twin axis, UINT32_MAX for a secondary axis or NULL |
 | `axis` | `const` [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 
-_Declared in `include/datoviz/scene.h`:2428._
+_Declared in `include/datoviz/scene.h`:2450._
 
 #### `dvz_axis_get_label_position()` { #dvz_axis_get_label_position .dvz-api-function }
 
@@ -1806,7 +1808,7 @@ DvzResult dvz_axis_get_label_position(
 | `axis` | `const` [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 | `out_position` | [`DvzGuideLabelPosition`](scene.md#type-dvzguidelabelposition) * | output position |
 
-_Declared in `include/datoviz/scene.h`:2699._
+_Declared in `include/datoviz/scene.h`:2721._
 
 #### `dvz_axis_grid_paint_state()` { #dvz_axis_grid_paint_state .dvz-api-function }
 
@@ -1825,7 +1827,7 @@ _Bool dvz_axis_grid_paint_state(
 | `axis` | `const` [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 | `out` | [`DvzGridPaintState`](scene.md#type-dvzgridpaintstate) * |  |
 
-_Declared in `include/datoviz/scene.h`:2651._
+_Declared in `include/datoviz/scene.h`:2673._
 
 #### `dvz_axis_minor_tick_state()` { #dvz_axis_minor_tick_state .dvz-api-function }
 
@@ -1846,7 +1848,7 @@ DvzResult dvz_axis_minor_tick_state(
 | `axis` | [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 | `out` | [`DvzAxisMinorTickState`](scene.md#type-dvzaxisminortickstate) * | minor tick state, with `struct_size` set to sizeof(DvzAxisMinorTickState) |
 
-_Declared in `include/datoviz/scene.h`:2795._
+_Declared in `include/datoviz/scene.h`:2817._
 
 #### `dvz_axis_scale_desc()` { #dvz_axis_scale_desc .dvz-api-function }
 
@@ -1862,7 +1864,7 @@ DvzAxisScaleDesc dvz_axis_scale_desc(void);
 | --- | --- | --- |
 | return | [`DvzAxisScaleDesc`](scene.md#type-dvzaxisscaledesc) | axis scale descriptor |
 
-_Declared in `include/datoviz/scene.h`:2207._
+_Declared in `include/datoviz/scene.h`:2229._
 
 #### `dvz_axis_scale_forward()` { #dvz_axis_scale_forward .dvz-api-function }
 
@@ -1887,7 +1889,7 @@ DvzResult dvz_axis_scale_forward(
 | `values` | `const` `double` * | input DATA values |
 | `out` | `double` * | output scaled values |
 
-_Declared in `include/datoviz/scene.h`:2257._
+_Declared in `include/datoviz/scene.h`:2279._
 
 #### `dvz_axis_scale_inverse()` { #dvz_axis_scale_inverse .dvz-api-function }
 
@@ -1912,7 +1914,7 @@ DvzResult dvz_axis_scale_inverse(
 | `values` | `const` `double` * | input scaled values |
 | `out` | `double` * | output DATA values |
 
-_Declared in `include/datoviz/scene.h`:2272._
+_Declared in `include/datoviz/scene.h`:2294._
 
 #### `dvz_axis_set_calendar()` { #dvz_axis_set_calendar .dvz-api-function }
 
@@ -1932,7 +1934,7 @@ DvzResult dvz_axis_set_calendar(
 | `spec` | `const` [`DvzCalendarTickSpec`](scene.md#type-dvzcalendartickspec) * |  |
 | `input` | `const` [`DvzCalendarResolverInput`](scene.md#type-dvzcalendarresolverinput) * |  |
 
-_Declared in `include/datoviz/scene.h`:2749._
+_Declared in `include/datoviz/scene.h`:2771._
 
 #### `dvz_axis_set_datetime()` { #dvz_axis_set_datetime .dvz-api-function }
 
@@ -1951,7 +1953,7 @@ DvzResult dvz_axis_set_datetime(
 | `axis` | [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 | `format` | [`DvzDateTimeFormat`](scene.md#type-dvzdatetimeformat) * | datetime format, or NULL to restore numeric/unit formatting |
 
-_Declared in `include/datoviz/scene.h`:2872._
+_Declared in `include/datoviz/scene.h`:2894._
 
 #### `dvz_axis_set_datetime_range()` { #dvz_axis_set_datetime_range .dvz-api-function }
 
@@ -1976,7 +1978,7 @@ DvzResult dvz_axis_set_datetime_range(
 | `t0` | [`DvzTimestamp`](scene.md#type-dvztimestamp) | timestamp corresponding to data0, in microseconds since Unix epoch UTC |
 | `t1` | [`DvzTimestamp`](scene.md#type-dvztimestamp) | timestamp corresponding to data1, in microseconds since Unix epoch UTC |
 
-_Declared in `include/datoviz/scene.h`:2885._
+_Declared in `include/datoviz/scene.h`:2907._
 
 #### `dvz_axis_set_grid()` { #dvz_axis_set_grid .dvz-api-function }
 
@@ -1995,7 +1997,7 @@ DvzResult dvz_axis_set_grid(
 | `axis` | [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 | `visible` | `_Bool` | whether grid lines are visible |
 
-_Declared in `include/datoviz/scene.h`:2617._
+_Declared in `include/datoviz/scene.h`:2639._
 
 #### `dvz_axis_set_grid_paint()` { #dvz_axis_set_grid_paint .dvz-api-function }
 
@@ -2016,7 +2018,7 @@ DvzResult dvz_axis_set_grid_paint(
 | `axis` | [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 | `desc` | `const` [`DvzGridPaintDesc`](scene.md#type-dvzgridpaintdesc) * | the placement, or NULL to restore the default |
 
-_Declared in `include/datoviz/scene.h`:2641._
+_Declared in `include/datoviz/scene.h`:2663._
 
 #### `dvz_axis_set_label()` { #dvz_axis_set_label .dvz-api-function }
 
@@ -2037,7 +2039,7 @@ DvzResult dvz_axis_set_label(
 | `axis` | [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 | `label` | `const` `char` * | label string, or NULL to clear |
 
-_Declared in `include/datoviz/scene.h`:2663._
+_Declared in `include/datoviz/scene.h`:2685._
 
 #### `dvz_axis_set_label_markup()` { #dvz_axis_set_label_markup .dvz-api-function }
 
@@ -2058,7 +2060,7 @@ DvzResult dvz_axis_set_label_markup(
 | `axis` | [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 | `markup` | [`DvzTextMarkup`](scene.md#type-dvztextmarkup) | the label markup |
 
-_Declared in `include/datoviz/scene.h`:2676._
+_Declared in `include/datoviz/scene.h`:2698._
 
 #### `dvz_axis_set_label_position()` { #dvz_axis_set_label_position .dvz-api-function }
 
@@ -2079,7 +2081,7 @@ DvzResult dvz_axis_set_label_position(
 | `axis` | [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 | `position` | [`DvzGuideLabelPosition`](scene.md#type-dvzguidelabelposition) | the label position; centre is the default |
 
-_Declared in `include/datoviz/scene.h`:2688._
+_Declared in `include/datoviz/scene.h`:2710._
 
 #### `dvz_axis_set_minor_ticks()` { #dvz_axis_set_minor_ticks .dvz-api-function }
 
@@ -2100,7 +2102,7 @@ DvzResult dvz_axis_set_minor_ticks(
 | `axis` | [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 | `ticks` | `const` [`DvzAxisTicks`](scene.md#type-dvzaxisticks) * | fixed minor tick descriptor, or NULL to clear |
 
-_Declared in `include/datoviz/scene.h`:2781._
+_Declared in `include/datoviz/scene.h`:2803._
 
 #### `dvz_axis_set_plot_margins()` { #dvz_axis_set_plot_margins .dvz-api-function }
 
@@ -2127,7 +2129,7 @@ DvzResult dvz_axis_set_plot_margins(
 | `bottom` | `float` | bottom margin |
 | `top` | `float` | top margin |
 
-_Declared in `include/datoviz/scene.h`:2849._
+_Declared in `include/datoviz/scene.h`:2871._
 
 #### `dvz_axis_set_side()` { #dvz_axis_set_side .dvz-api-function }
 
@@ -2148,7 +2150,7 @@ DvzResult dvz_axis_set_side(
 | `axis` | [`DvzAxis`](scene.md#type-dvzaxis) * | a primary, twin or secondary axis |
 | `side` | [`DvzAxisSide`](scene.md#type-dvzaxisside) | the side |
 
-_Declared in `include/datoviz/scene.h`:2446._
+_Declared in `include/datoviz/scene.h`:2468._
 
 #### `dvz_axis_set_style()` { #dvz_axis_set_style .dvz-api-function }
 
@@ -2177,7 +2179,7 @@ DvzResult dvz_axis_set_style(
 | `axis` | [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 | `style` | `const` [`DvzAxisStyle`](scene.md#type-dvzaxisstyle) * | axis style, or NULL for defaults |
 
-_Declared in `include/datoviz/scene.h`:2832._
+_Declared in `include/datoviz/scene.h`:2854._
 
 #### `dvz_axis_set_tick_policy()` { #dvz_axis_set_tick_policy .dvz-api-function }
 
@@ -2200,7 +2202,7 @@ DvzResult dvz_axis_set_tick_policy(
 | `axis` | [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 | `policy` | `const` [`DvzAxisTickPolicy`](scene.md#type-dvzaxistickpolicy) * | tick policy, or NULL for defaults |
 
-_Declared in `include/datoviz/scene.h`:2724._
+_Declared in `include/datoviz/scene.h`:2746._
 
 #### `dvz_axis_set_ticks()` { #dvz_axis_set_ticks .dvz-api-function }
 
@@ -2221,7 +2223,7 @@ DvzResult dvz_axis_set_ticks(
 | `axis` | [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 | `ticks` | `const` [`DvzAxisTicks`](scene.md#type-dvzaxisticks) * | explicit tick descriptor |
 
-_Declared in `include/datoviz/scene.h`:2738._
+_Declared in `include/datoviz/scene.h`:2760._
 
 #### `dvz_axis_set_units()` { #dvz_axis_set_units .dvz-api-function }
 
@@ -2242,7 +2244,7 @@ DvzResult dvz_axis_set_units(
 | `axis` | [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 | `units` | [`DvzUnits`](scene.md#type-dvzunits) * | units object, or NULL to restore plain numeric formatting |
 
-_Declared in `include/datoviz/scene.h`:2862._
+_Declared in `include/datoviz/scene.h`:2884._
 
 #### `dvz_axis_set_visible()` { #dvz_axis_set_visible .dvz-api-function }
 
@@ -2261,7 +2263,7 @@ DvzResult dvz_axis_set_visible(
 | `axis` | [`DvzAxis`](scene.md#type-dvzaxis) * | the axis |
 | `visible` | `_Bool` | whether the axis is visible |
 
-_Declared in `include/datoviz/scene.h`:2607._
+_Declared in `include/datoviz/scene.h`:2629._
 
 #### `dvz_axis_style()` { #dvz_axis_style .dvz-api-function }
 
@@ -2275,7 +2277,7 @@ DvzAxisStyle dvz_axis_style(void);
 | --- | --- | --- |
 | return | [`DvzAxisStyle`](scene.md#type-dvzaxisstyle) | default axis style |
 
-_Declared in `include/datoviz/scene.h`:2597._
+_Declared in `include/datoviz/scene.h`:2619._
 
 #### `dvz_axis_tick_policy()` { #dvz_axis_tick_policy .dvz-api-function }
 
@@ -2289,7 +2291,7 @@ DvzAxisTickPolicy dvz_axis_tick_policy(void);
 | --- | --- | --- |
 | return | [`DvzAxisTickPolicy`](scene.md#type-dvzaxistickpolicy) | default axis tick policy |
 
-_Declared in `include/datoviz/scene.h`:2589._
+_Declared in `include/datoviz/scene.h`:2611._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -3664,7 +3666,7 @@ DvzArcball * dvz_controller_arcball(
 | return | [`DvzArcball`](runtime-controllers.md#type-dvzarcball) * | the borrowed arcball payload, or NULL for the wrong family |
 | `controller` | [`DvzController`](scene.md#type-dvzcontroller) * | the controller |
 
-_Declared in `include/datoviz/scene.h`:572._
+_Declared in `include/datoviz/scene.h`:583._
 
 #### `dvz_controller_destroy()` { #dvz_controller_destroy .dvz-api-function }
 
@@ -3682,7 +3684,7 @@ void dvz_controller_destroy(
 | --- | --- | --- |
 | `controller` | [`DvzController`](scene.md#type-dvzcontroller) * | the controller |
 
-_Declared in `include/datoviz/scene.h`:523._
+_Declared in `include/datoviz/scene.h`:534._
 
 #### `dvz_controller_fly()` { #dvz_controller_fly .dvz-api-function }
 
@@ -3699,7 +3701,7 @@ DvzFly * dvz_controller_fly(
 | return | [`DvzFly`](runtime-controllers.md#type-dvzfly) * | the borrowed fly payload, or NULL for the wrong family |
 | `controller` | [`DvzController`](scene.md#type-dvzcontroller) * | the controller |
 
-_Declared in `include/datoviz/scene.h`:581._
+_Declared in `include/datoviz/scene.h`:592._
 
 #### `dvz_controller_id()` { #dvz_controller_id .dvz-api-function }
 
@@ -3716,7 +3718,7 @@ DvzId dvz_controller_id(
 | return | [`DvzId`](runtime-math.md#type-dvzid) | the scene-local identity, or DVZ_ID_NONE when controller is NULL or destroyed |
 | `controller` | `const` [`DvzController`](scene.md#type-dvzcontroller) * | the controller |
 
-_Declared in `include/datoviz/scene.h`:1334._
+_Declared in `include/datoviz/scene.h`:1356._
 
 #### `dvz_controller_link()` { #dvz_controller_link .dvz-api-function }
 
@@ -3745,7 +3747,7 @@ DvzControllerLink * dvz_controller_link(
 | `components` | `uint32_t` | bitmask of DvzControllerLinkComponent values |
 | `mode` | [`DvzControllerLinkMode`](scene.md#type-dvzcontrollerlinkmode) | link propagation mode |
 
-_Declared in `include/datoviz/scene.h`:544._
+_Declared in `include/datoviz/scene.h`:555._
 
 #### `dvz_controller_link_destroy()` { #dvz_controller_link_destroy .dvz-api-function }
 
@@ -3761,7 +3763,7 @@ void dvz_controller_link_destroy(
 | --- | --- | --- |
 | `link` | [`DvzControllerLink`](scene.md#type-dvzcontrollerlink) * | the link |
 
-_Declared in `include/datoviz/scene.h`:554._
+_Declared in `include/datoviz/scene.h`:565._
 
 #### `dvz_controller_panzoom()` { #dvz_controller_panzoom .dvz-api-function }
 
@@ -3778,7 +3780,7 @@ DvzPanzoom * dvz_controller_panzoom(
 | return | [`DvzPanzoom`](runtime-controllers.md#type-dvzpanzoom) * | the borrowed panzoom payload, or NULL for the wrong family |
 | `controller` | [`DvzController`](scene.md#type-dvzcontroller) * | the controller |
 
-_Declared in `include/datoviz/scene.h`:563._
+_Declared in `include/datoviz/scene.h`:574._
 
 #### `dvz_controller_turntable()` { #dvz_controller_turntable .dvz-api-function }
 
@@ -3795,7 +3797,7 @@ DvzTurntable * dvz_controller_turntable(
 | return | [`DvzTurntable`](runtime-controllers.md#type-dvzturntable) * | the borrowed turntable payload, or NULL for the wrong family |
 | `controller` | [`DvzController`](scene.md#type-dvzcontroller) * | the controller |
 
-_Declared in `include/datoviz/scene.h`:590._
+_Declared in `include/datoviz/scene.h`:601._
 
 #### `dvz_controller_type()` { #dvz_controller_type .dvz-api-function }
 
@@ -3812,7 +3814,7 @@ DvzControllerType dvz_controller_type(
 | return | [`DvzControllerType`](scene.md#type-dvzcontrollertype) | the controller type, or DVZ_CONTROLLER_TYPE_NONE |
 | `controller` | `const` [`DvzController`](scene.md#type-dvzcontroller) * | the controller |
 
-_Declared in `include/datoviz/scene.h`:512._
+_Declared in `include/datoviz/scene.h`:523._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -3916,7 +3918,7 @@ DvzCoordTransformDesc dvz_coord_transform_desc(void);
 | --- | --- | --- |
 | return | [`DvzCoordTransformDesc`](scene.md#type-dvzcoordtransformdesc) | coordinate projection descriptor |
 
-_Declared in `include/datoviz/scene.h`:2284._
+_Declared in `include/datoviz/scene.h`:2306._
 
 #### `dvz_coord_transform_forward()` { #dvz_coord_transform_forward .dvz-api-function }
 
@@ -3941,7 +3943,7 @@ DvzResult dvz_coord_transform_forward(
 | `in_xy` | `const` `double` * | input points, 2 doubles each |
 | `out_xy` | `double` * | output points, 2 doubles each |
 
-_Declared in `include/datoviz/scene.h`:2358._
+_Declared in `include/datoviz/scene.h`:2380._
 
 #### `dvz_coord_transform_inverse()` { #dvz_coord_transform_inverse .dvz-api-function }
 
@@ -3966,7 +3968,7 @@ DvzResult dvz_coord_transform_inverse(
 | `in_xy` | `const` `double` * | input projected points, 2 doubles each |
 | `out_xy` | `double` * | output (theta, r) points, 2 doubles each |
 
-_Declared in `include/datoviz/scene.h`:2375._
+_Declared in `include/datoviz/scene.h`:2397._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -4296,7 +4298,7 @@ DvzFigure * dvz_figure(
 | `height` | `uint32_t` | height in logical pixels (0 = inherit from window) |
 | `flags` | `uint32_t` | creation flags |
 
-_Declared in `include/datoviz/scene.h`:241._
+_Declared in `include/datoviz/scene.h`:252._
 
 #### `dvz_figure_add_compute()` { #dvz_figure_add_compute .dvz-api-function }
 
@@ -4317,7 +4319,7 @@ DvzResult dvz_figure_add_compute(
 | `figure` | [`DvzFigure`](scene.md#type-dvzfigure) * | the figure |
 | `compute` | [`DvzSceneCompute`](scene.md#type-dvzscenecompute) * | the compute pass |
 
-_Declared in `include/datoviz/scene.h`:3629._
+_Declared in `include/datoviz/scene.h`:3651._
 
 #### `dvz_figure_color_pipeline()` { #dvz_figure_color_pipeline .dvz-api-function }
 
@@ -4334,7 +4336,7 @@ DvzColorPipeline dvz_figure_color_pipeline(
 | return | [`DvzColorPipeline`](scene.md#type-dvzcolorpipeline) | the figure color pipeline |
 | `figure` | `const` [`DvzFigure`](scene.md#type-dvzfigure) * | the figure |
 
-_Declared in `include/datoviz/scene.h`:353._
+_Declared in `include/datoviz/scene.h`:364._
 
 #### `dvz_figure_destroy()` { #dvz_figure_destroy .dvz-api-function }
 
@@ -4350,7 +4352,7 @@ void dvz_figure_destroy(
 | --- | --- | --- |
 | `figure` | [`DvzFigure`](scene.md#type-dvzfigure) * | the figure |
 
-_Declared in `include/datoviz/scene.h`:503._
+_Declared in `include/datoviz/scene.h`:514._
 
 #### `dvz_figure_emit_frame()` { #dvz_figure_emit_frame .dvz-api-function }
 
@@ -4375,7 +4377,7 @@ DvzSceneFrameArtifact * dvz_figure_emit_frame(
 | `report` | [`DvzDiagnosticReport`](frame-plan.md#type-dvzdiagnosticreport) * | output diagnostic report (nullable) |
 | `cfg` | `const` [`DvzFramePlanEmitConfig`](frame-plan.md#type-dvzframeplanemitconfig) * | the emission configuration (nullable — defaults applied if NULL) |
 
-_Declared in `include/datoviz/scene.h`:622._
+_Declared in `include/datoviz/scene.h`:633._
 
 #### `dvz_figure_get_reserve()` { #dvz_figure_get_reserve .dvz-api-function }
 
@@ -4394,7 +4396,7 @@ _Bool dvz_figure_get_reserve(
 | `figure` | `const` [`DvzFigure`](scene.md#type-dvzfigure) * | the figure |
 | `out` | [`DvzPanelReserve`](scene.md#type-dvzpanelreserve) * | output pixel reservation |
 
-_Declared in `include/datoviz/scene.h`:305._
+_Declared in `include/datoviz/scene.h`:316._
 
 #### `dvz_figure_grid()` { #dvz_figure_grid .dvz-api-function }
 
@@ -4417,7 +4419,7 @@ DvzGrid * dvz_figure_grid(
 | `rows` | `uint32_t` | number of rows |
 | `cols` | `uint32_t` | number of columns |
 
-_Declared in `include/datoviz/scene.h`:367._
+_Declared in `include/datoviz/scene.h`:378._
 
 #### `dvz_figure_id()` { #dvz_figure_id .dvz-api-function }
 
@@ -4434,7 +4436,7 @@ DvzId dvz_figure_id(
 | return | [`DvzId`](runtime-math.md#type-dvzid) | the scene-local identity, or DVZ_ID_NONE when figure is NULL |
 | `figure` | `const` [`DvzFigure`](scene.md#type-dvzfigure) * | the figure |
 
-_Declared in `include/datoviz/scene.h`:251._
+_Declared in `include/datoviz/scene.h`:262._
 
 #### `dvz_figure_process_queries()` { #dvz_figure_process_queries .dvz-api-function }
 
@@ -4455,7 +4457,7 @@ uint32_t dvz_figure_process_queries(
 | `runtime` | [`DvzDrp2Runtime`](drp2.md#type-dvzdrp2runtime) * | the DRP2 runtime |
 | `caps` | `const` [`DvzCapabilitySnapshot`](frame-plan.md#type-dvzcapabilitysnapshot) * | the capability snapshot, or NULL for defaults |
 
-_Declared in `include/datoviz/scene.h`:715._
+_Declared in `include/datoviz/scene.h`:726._
 
 #### `dvz_figure_remove_compute()` { #dvz_figure_remove_compute .dvz-api-function }
 
@@ -4474,7 +4476,7 @@ DvzResult dvz_figure_remove_compute(
 | `figure` | [`DvzFigure`](scene.md#type-dvzfigure) * | the figure |
 | `compute` | [`DvzSceneCompute`](scene.md#type-dvzscenecompute) * | the compute pass |
 
-_Declared in `include/datoviz/scene.h`:3639._
+_Declared in `include/datoviz/scene.h`:3661._
 
 #### `dvz_figure_resize()` { #dvz_figure_resize .dvz-api-function }
 
@@ -4495,7 +4497,7 @@ DvzResult dvz_figure_resize(
 | `width` | `uint32_t` | width in logical pixels |
 | `height` | `uint32_t` | height in logical pixels |
 
-_Declared in `include/datoviz/scene.h`:271._
+_Declared in `include/datoviz/scene.h`:282._
 
 #### `dvz_figure_scene()` { #dvz_figure_scene .dvz-api-function }
 
@@ -4512,7 +4514,7 @@ DvzScene * dvz_figure_scene(
 | return | [`DvzScene`](scene.md#type-dvzscene) * | the owning scene, or NULL |
 | `figure` | [`DvzFigure`](scene.md#type-dvzfigure) * | the figure |
 
-_Declared in `include/datoviz/scene.h`:260._
+_Declared in `include/datoviz/scene.h`:271._
 
 #### `dvz_figure_set_color_pipeline()` { #dvz_figure_set_color_pipeline .dvz-api-function }
 
@@ -4533,7 +4535,7 @@ DvzResult dvz_figure_set_color_pipeline(
 | `figure` | [`DvzFigure`](scene.md#type-dvzfigure) * | the figure |
 | `pipeline` | [`DvzColorPipeline`](scene.md#type-dvzcolorpipeline) | the color pipeline |
 
-_Declared in `include/datoviz/scene.h`:343._
+_Declared in `include/datoviz/scene.h`:354._
 
 #### `dvz_figure_set_reserve()` { #dvz_figure_set_reserve .dvz-api-function }
 
@@ -4554,7 +4556,7 @@ DvzResult dvz_figure_set_reserve(
 | `figure` | [`DvzFigure`](scene.md#type-dvzfigure) * | the figure |
 | `reserve` | `const` [`DvzPanelReserve`](scene.md#type-dvzpanelreserve) * | pixel reservation descriptor, or NULL for zero reserve |
 
-_Declared in `include/datoviz/scene.h`:295._
+_Declared in `include/datoviz/scene.h`:306._
 
 #### `dvz_figure_size()` { #dvz_figure_size .dvz-api-function }
 
@@ -4574,7 +4576,7 @@ void dvz_figure_size(
 | `out_width` | `uint32_t` * | output width in logical pixels, may be NULL |
 | `out_height` | `uint32_t` * | output height in logical pixels, may be NULL |
 
-_Declared in `include/datoviz/scene.h`:282._
+_Declared in `include/datoviz/scene.h`:293._
 
 #### `dvz_figure_validate()` { #dvz_figure_validate .dvz-api-function }
 
@@ -4597,7 +4599,7 @@ _Bool dvz_figure_validate(
 | `caps` | `const` [`DvzCapabilitySnapshot`](frame-plan.md#type-dvzcapabilitysnapshot) * | optional capability snapshot |
 | `report` | [`DvzDiagnosticReport`](frame-plan.md#type-dvzdiagnosticreport) * | output diagnostic report (nullable) |
 
-_Declared in `include/datoviz/scene.h`:605._
+_Declared in `include/datoviz/scene.h`:616._
 
 #### `dvz_figure_window_to_layout()` { #dvz_figure_window_to_layout .dvz-api-function }
 
@@ -4632,7 +4634,7 @@ _Bool dvz_figure_window_to_layout(
 | `out_x` | `float` * | output x position in figure layout coordinates |
 | `out_y` | `float` * | output y position in figure layout coordinates |
 
-_Declared in `include/datoviz/scene.h`:327._
+_Declared in `include/datoviz/scene.h`:338._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -4872,7 +4874,7 @@ void dvz_grid_destroy(
 | --- | --- | --- |
 | `grid` | [`DvzGrid`](scene.md#type-dvzgrid) * | the grid |
 
-_Declared in `include/datoviz/scene.h`:378._
+_Declared in `include/datoviz/scene.h`:389._
 
 #### `dvz_grid_get_align()` { #dvz_grid_get_align .dvz-api-function }
 
@@ -4889,7 +4891,7 @@ DvzGridAlign dvz_grid_get_align(
 | return | [`DvzGridAlign`](scene.md#type-dvzgridalign) | grid layout mode, or DVZ_GRID_ALIGN_NONE for NULL |
 | `grid` | `const` [`DvzGrid`](scene.md#type-dvzgrid) * | the grid |
 
-_Declared in `include/datoviz/scene.h`:470._
+_Declared in `include/datoviz/scene.h`:481._
 
 #### `dvz_grid_paint_desc()` { #dvz_grid_paint_desc .dvz-api-function }
 
@@ -4903,7 +4905,7 @@ DvzGridPaintDesc dvz_grid_paint_desc(void);
 | --- | --- | --- |
 | return | [`DvzGridPaintDesc`](scene.md#type-dvzgridpaintdesc) | the default descriptor, with struct_size set |
 
-_Declared in `include/datoviz/scene.h`:2625._
+_Declared in `include/datoviz/scene.h`:2647._
 
 #### `dvz_grid_panel()` { #dvz_grid_panel .dvz-api-function }
 
@@ -4924,7 +4926,7 @@ DvzPanel * dvz_grid_panel(
 | `row` | `uint32_t` | zero-based row index |
 | `col` | `uint32_t` | zero-based column index |
 
-_Declared in `include/datoviz/scene.h`:481._
+_Declared in `include/datoviz/scene.h`:492._
 
 #### `dvz_grid_panel_span()` { #dvz_grid_panel_span .dvz-api-function }
 
@@ -4949,7 +4951,7 @@ DvzPanel * dvz_grid_panel_span(
 | `row_span` | `uint32_t` | number of rows covered by the panel |
 | `col_span` | `uint32_t` | number of columns covered by the panel |
 
-_Declared in `include/datoviz/scene.h`:494._
+_Declared in `include/datoviz/scene.h`:505._
 
 #### `dvz_grid_resolve()` { #dvz_grid_resolve .dvz-api-function }
 
@@ -4974,7 +4976,7 @@ _Bool dvz_grid_resolve(
 | `cell` | [`DvzGridCell`](scene.md#type-dvzgridcell) | zero-based cell and span |
 | `out` | [`DvzPanelDesc`](scene.md#type-dvzpaneldesc) * | output normalized panel rectangle |
 
-_Declared in `include/datoviz/scene.h`:438._
+_Declared in `include/datoviz/scene.h`:449._
 
 #### `dvz_grid_set_align()` { #dvz_grid_set_align .dvz-api-function }
 
@@ -4995,7 +4997,7 @@ DvzResult dvz_grid_set_align(
 | `grid` | [`DvzGrid`](scene.md#type-dvzgrid) * | the grid |
 | `align` | [`DvzGridAlign`](scene.md#type-dvzgridalign) | grid layout mode |
 
-_Declared in `include/datoviz/scene.h`:461._
+_Declared in `include/datoviz/scene.h`:472._
 
 #### `dvz_grid_set_col_size()` { #dvz_grid_set_col_size .dvz-api-function }
 
@@ -5018,7 +5020,7 @@ DvzResult dvz_grid_set_col_size(
 | `mode` | [`DvzGridSizeMode`](scene.md#type-dvzgridsizemode) | size mode |
 | `value` | `float` | weight or fixed logical-pixel size |
 
-_Declared in `include/datoviz/scene.h`:412._
+_Declared in `include/datoviz/scene.h`:423._
 
 #### `dvz_grid_set_gutter()` { #dvz_grid_set_gutter .dvz-api-function }
 
@@ -5039,7 +5041,7 @@ DvzResult dvz_grid_set_gutter(
 | `x_px` | `float` | horizontal gutter in logical pixels |
 | `y_px` | `float` | vertical gutter in logical pixels |
 
-_Declared in `include/datoviz/scene.h`:399._
+_Declared in `include/datoviz/scene.h`:410._
 
 #### `dvz_grid_set_margins()` { #dvz_grid_set_margins .dvz-api-function }
 
@@ -5058,7 +5060,7 @@ DvzResult dvz_grid_set_margins(
 | `grid` | [`DvzGrid`](scene.md#type-dvzgrid) * | the grid |
 | `margins` | `const` [`DvzPanelReserve`](scene.md#type-dvzpanelreserve) * | grid margins, or NULL for zero margins |
 
-_Declared in `include/datoviz/scene.h`:388._
+_Declared in `include/datoviz/scene.h`:399._
 
 #### `dvz_grid_set_row_size()` { #dvz_grid_set_row_size .dvz-api-function }
 
@@ -5081,7 +5083,7 @@ DvzResult dvz_grid_set_row_size(
 | `mode` | [`DvzGridSizeMode`](scene.md#type-dvzgridsizemode) | size mode |
 | `value` | `float` | weight or fixed logical-pixel size |
 
-_Declared in `include/datoviz/scene.h`:425._
+_Declared in `include/datoviz/scene.h`:436._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -6546,7 +6548,7 @@ DvzLight * dvz_light(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the owning scene |
 | `desc` | `const` [`DvzLightDesc`](scene.md#type-dvzlightdesc) * | the light descriptor |
 
-_Declared in `include/datoviz/scene.h`:136._
+_Declared in `include/datoviz/scene.h`:147._
 
 #### `dvz_light_desc()` { #dvz_light_desc .dvz-api-function }
 
@@ -6567,7 +6569,7 @@ DvzLightDesc dvz_light_desc(
 
 Related: [`dvz_light()`](#dvz_light).
 
-_Declared in `include/datoviz/scene.h`:123._
+_Declared in `include/datoviz/scene.h`:134._
 
 #### `dvz_light_destroy()` { #dvz_light_destroy .dvz-api-function }
 
@@ -6583,7 +6585,7 @@ void dvz_light_destroy(
 | --- | --- | --- |
 | `light` | [`DvzLight`](scene.md#type-dvzlight) * | the light |
 
-_Declared in `include/datoviz/scene.h`:186._
+_Declared in `include/datoviz/scene.h`:197._
 
 #### `dvz_light_set_color()` { #dvz_light_set_color .dvz-api-function }
 
@@ -6602,7 +6604,7 @@ DvzResult dvz_light_set_color(
 | `light` | [`DvzLight`](scene.md#type-dvzlight) * | the light |
 | `color` | `const` `float`[3] | finite nonnegative linear RGB values |
 
-_Declared in `include/datoviz/scene.h`:158._
+_Declared in `include/datoviz/scene.h`:169._
 
 #### `dvz_light_set_desc()` { #dvz_light_set_desc .dvz-api-function }
 
@@ -6623,7 +6625,7 @@ DvzResult dvz_light_set_desc(
 | `light` | [`DvzLight`](scene.md#type-dvzlight) * | the light |
 | `desc` | `const` [`DvzLightDesc`](scene.md#type-dvzlightdesc) * | the replacement descriptor |
 
-_Declared in `include/datoviz/scene.h`:148._
+_Declared in `include/datoviz/scene.h`:159._
 
 #### `dvz_light_set_direction()` { #dvz_light_set_direction .dvz-api-function }
 
@@ -6642,7 +6644,7 @@ DvzResult dvz_light_set_direction(
 | `light` | [`DvzLight`](scene.md#type-dvzlight) * | the directional light |
 | `direction` | `const` `float`[3] | finite nonzero world-space direction |
 
-_Declared in `include/datoviz/scene.h`:178._
+_Declared in `include/datoviz/scene.h`:189._
 
 #### `dvz_light_set_intensity()` { #dvz_light_set_intensity .dvz-api-function }
 
@@ -6661,7 +6663,7 @@ DvzResult dvz_light_set_intensity(
 | `light` | [`DvzLight`](scene.md#type-dvzlight) * | the light |
 | `intensity` | `float` | finite nonnegative intensity |
 
-_Declared in `include/datoviz/scene.h`:168._
+_Declared in `include/datoviz/scene.h`:179._
 
 #### `dvz_panel_reset_lights()` { #dvz_panel_reset_lights .dvz-api-function }
 
@@ -6678,7 +6680,7 @@ DvzResult dvz_panel_reset_lights(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK on success, DVZ_ERROR when the panel is inactive |
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 
-_Declared in `include/datoviz/scene.h`:816._
+_Declared in `include/datoviz/scene.h`:838._
 
 #### `dvz_panel_set_lights()` { #dvz_panel_set_lights .dvz-api-function }
 
@@ -6701,7 +6703,7 @@ DvzResult dvz_panel_set_lights(
 | `lights` | [`DvzLight`](scene.md#type-dvzlight) *`const` * | ordered light handles, or NULL when count is zero |
 | `count` | `uint32_t` | number of light handles |
 
-_Declared in `include/datoviz/scene.h`:807._
+_Declared in `include/datoviz/scene.h`:829._
 
 #### `dvz_scene_default_ambient()` { #dvz_scene_default_ambient .dvz-api-function }
 
@@ -6718,7 +6720,7 @@ DvzLight * dvz_scene_default_ambient(
 | return | [`DvzLight`](scene.md#type-dvzlight) * | the default ambient light, or NULL |
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 
-_Declared in `include/datoviz/scene.h`:195._
+_Declared in `include/datoviz/scene.h`:206._
 
 #### `dvz_scene_default_directional()` { #dvz_scene_default_directional .dvz-api-function }
 
@@ -6735,7 +6737,7 @@ DvzLight * dvz_scene_default_directional(
 | return | [`DvzLight`](scene.md#type-dvzlight) * | the default directional light, or NULL |
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 
-_Declared in `include/datoviz/scene.h`:204._
+_Declared in `include/datoviz/scene.h`:215._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -6872,7 +6874,7 @@ DvzOrientationGizmo * dvz_orientation_gizmo(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | source panel |
 | `desc` | `const` [`DvzOrientationGizmoDesc`](scene.md#type-dvzorientationgizmodesc) * | descriptor, or NULL for defaults |
 
-_Declared in `include/datoviz/scene.h`:1218._
+_Declared in `include/datoviz/scene.h`:1240._
 
 #### `dvz_orientation_gizmo_desc()` { #dvz_orientation_gizmo_desc .dvz-api-function }
 
@@ -6888,7 +6890,7 @@ DvzOrientationGizmoDesc dvz_orientation_gizmo_desc(void);
 
 Related: [`dvz_orientation_gizmo()`](#dvz_orientation_gizmo).
 
-_Declared in `include/datoviz/scene.h`:1205._
+_Declared in `include/datoviz/scene.h`:1227._
 
 #### `dvz_orientation_gizmo_destroy()` { #dvz_orientation_gizmo_destroy .dvz-api-function }
 
@@ -6904,7 +6906,7 @@ void dvz_orientation_gizmo_destroy(
 | --- | --- | --- |
 | `gizmo` | [`DvzOrientationGizmo`](scene.md#type-dvzorientationgizmo) * | the orientation gizmo |
 
-_Declared in `include/datoviz/scene.h`:1227._
+_Declared in `include/datoviz/scene.h`:1249._
 
 #### `dvz_orientation_gizmo_set_visible()` { #dvz_orientation_gizmo_set_visible .dvz-api-function }
 
@@ -6923,7 +6925,7 @@ DvzResult dvz_orientation_gizmo_set_visible(
 | `gizmo` | [`DvzOrientationGizmo`](scene.md#type-dvzorientationgizmo) * | the orientation gizmo |
 | `visible` | `_Bool` | whether the gizmo should be visible |
 
-_Declared in `include/datoviz/scene.h`:1237._
+_Declared in `include/datoviz/scene.h`:1259._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -7348,7 +7350,7 @@ DvzPanel * dvz_panel(
 | `figure` | [`DvzFigure`](scene.md#type-dvzfigure) * | the figure |
 | `desc` | `const` [`DvzPanelDesc`](scene.md#type-dvzpaneldesc) * | panel position and size in normalized [0, 1] figure coordinates, or NULL for defaults |
 
-_Declared in `include/datoviz/scene.h`:760._
+_Declared in `include/datoviz/scene.h`:771._
 
 #### `dvz_panel_add_axis()` { #dvz_panel_add_axis .dvz-api-function }
 
@@ -7369,7 +7371,7 @@ DvzAxis * dvz_panel_add_axis(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `desc` | `const` [`DvzAxisDesc`](scene.md#type-dvzaxisdesc) * | extra-axis descriptor |
 
-_Declared in `include/datoviz/scene.h`:2419._
+_Declared in `include/datoviz/scene.h`:2441._
 
 #### `dvz_panel_add_composite()` { #dvz_panel_add_composite .dvz-api-function }
 
@@ -7392,7 +7394,7 @@ DvzResult dvz_panel_add_composite(
 | `composite` | [`DvzComposite`](visuals.md#type-dvzcomposite) * | the composite |
 | `desc` | `const` [`DvzVisualAttachDesc`](visuals.md#type-dvzvisualattachdesc) * | attachment options applied to the composite roles |
 
-_Declared in `include/datoviz/scene.h`:1462._
+_Declared in `include/datoviz/scene.h`:1484._
 
 #### `dvz_panel_add_visual()` { #dvz_panel_add_visual .dvz-api-function }
 
@@ -7413,7 +7415,7 @@ DvzResult dvz_panel_add_visual(
 | `visual` | [`DvzVisual`](visuals.md#type-dvzvisual) * | the visual |
 | `desc` | `const` [`DvzVisualAttachDesc`](visuals.md#type-dvzvisualattachdesc) * | per-visual attachment options (z_layer, controller_mode, coord_space, clip_rect, viewport_rect); pass NULL for defaults (z_layer=0, controller_mode=DVZ_CONTROLLER_APPLY, coord_space=DVZ_VISUAL_COORD_DATA, clip_rect=DVZ_VISUAL_CLIP_AUTO, viewport_rect=DVZ_VISUAL_VIEWPORT_AUTO) |
 
-_Declared in `include/datoviz/scene.h`:1381._
+_Declared in `include/datoviz/scene.h`:1403._
 
 #### `dvz_panel_add_visual_mixed()` { #dvz_panel_add_visual_mixed .dvz-api-function }
 
@@ -7438,7 +7440,7 @@ DvzResult dvz_panel_add_visual_mixed(
 | `desc` | `const` [`DvzVisualAttachDesc`](visuals.md#type-dvzvisualattachdesc) * | DATA attachment with plot viewport and clipping, or NULL for defaults |
 | `fraction_axis` | [`DvzPlotFractionAxis`](scene.md#type-dvzplotfractionaxis) | X for a horizontal reference or Y for a vertical reference |
 
-_Declared in `include/datoviz/scene.h`:1399._
+_Declared in `include/datoviz/scene.h`:1421._
 
 #### `dvz_panel_axes3d()` { #dvz_panel_axes3d .dvz-api-function }
 
@@ -7457,7 +7459,7 @@ DvzAxes3D * dvz_panel_axes3d(
 | return | [`DvzAxes3D`](scene.md#type-dvzaxes3d) * | the panel-owned 3D axes, or NULL when refused (the panel is unchanged) |
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 
-_Declared in `include/datoviz/scene.h`:1923._
+_Declared in `include/datoviz/scene.h`:1945._
 
 #### `dvz_panel_axes_2d_desc()` { #dvz_panel_axes_2d_desc .dvz-api-function }
 
@@ -7473,7 +7475,7 @@ DvzPanelAxes2DDesc dvz_panel_axes_2d_desc(void);
 | --- | --- | --- |
 | return | [`DvzPanelAxes2DDesc`](scene.md#type-dvzpanelaxes2ddesc) | default 2D axes descriptor |
 
-_Declared in `include/datoviz/scene.h`:2566._
+_Declared in `include/datoviz/scene.h`:2588._
 
 #### `dvz_panel_axis()` { #dvz_panel_axis .dvz-api-function }
 
@@ -7494,7 +7496,7 @@ DvzAxis * dvz_panel_axis(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `dim` | [`DvzDim`](runtime-math.md#type-dvzdim) | axis dimension |
 
-_Declared in `include/datoviz/scene.h`:2388._
+_Declared in `include/datoviz/scene.h`:2410._
 
 #### `dvz_panel_background()` { #dvz_panel_background .dvz-api-function }
 
@@ -7515,7 +7517,7 @@ _Bool dvz_panel_background(
 | `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `out` | [`DvzPanelBackgroundDesc`](scene.md#type-dvzpanelbackgrounddesc) * | output background descriptor |
 
-_Declared in `include/datoviz/scene.h`:1502._
+_Declared in `include/datoviz/scene.h`:1524._
 
 #### `dvz_panel_background_desc()` { #dvz_panel_background_desc .dvz-api-function }
 
@@ -7531,7 +7533,7 @@ DvzPanelBackgroundDesc dvz_panel_background_desc(void);
 
 Related: [`dvz_panel_background()`](#dvz_panel_background).
 
-_Declared in `include/datoviz/scene.h`:1471._
+_Declared in `include/datoviz/scene.h`:1493._
 
 #### `dvz_panel_bind_controller()` { #dvz_panel_bind_controller .dvz-api-function }
 
@@ -7554,7 +7556,7 @@ DvzResult dvz_panel_bind_controller(
 | `controller` | [`DvzController`](scene.md#type-dvzcontroller) * | the scene-owned controller |
 | `dims` | [`DvzDimMask`](scene.md#type-dvzdimmask) | dimension mask |
 
-_Declared in `include/datoviz/scene.h`:1302._
+_Declared in `include/datoviz/scene.h`:1324._
 
 #### `dvz_panel_border()` { #dvz_panel_border .dvz-api-function }
 
@@ -7573,7 +7575,7 @@ _Bool dvz_panel_border(
 | `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `out` | [`DvzPanelBorderDesc`](scene.md#type-dvzpanelborderdesc) * | output border descriptor |
 
-_Declared in `include/datoviz/scene.h`:1596._
+_Declared in `include/datoviz/scene.h`:1618._
 
 #### `dvz_panel_border_desc()` { #dvz_panel_border_desc .dvz-api-function }
 
@@ -7591,7 +7593,7 @@ DvzPanelBorderDesc dvz_panel_border_desc(void);
 
 Related: [`dvz_panel_border()`](#dvz_panel_border).
 
-_Declared in `include/datoviz/scene.h`:1573._
+_Declared in `include/datoviz/scene.h`:1595._
 
 #### `dvz_panel_bounds()` { #dvz_panel_bounds .dvz-api-function }
 
@@ -7614,7 +7616,7 @@ DvzResult dvz_panel_bounds(
 | `space` | [`DvzBoundsSpace`](scene.md#type-dvzboundsspace) | target bounds space |
 | `out` | [`DvzBounds`](scene.md#type-dvzbounds) * | output bounding box |
 
-_Declared in `include/datoviz/scene.h`:3420._
+_Declared in `include/datoviz/scene.h`:3442._
 
 #### `dvz_panel_bounds_visible()` { #dvz_panel_bounds_visible .dvz-api-function }
 
@@ -7631,7 +7633,7 @@ _Bool dvz_panel_bounds_visible(
 | return | `_Bool` | whether bounds boxes should be shown |
 | `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 
-_Declared in `include/datoviz/scene.h`:1759._
+_Declared in `include/datoviz/scene.h`:1781._
 
 #### `dvz_panel_camera()` { #dvz_panel_camera .dvz-api-function }
 
@@ -7667,7 +7669,7 @@ DvzResult dvz_panel_clear_background(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK if the background was cleared, DVZ_ERROR otherwise |
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 
-_Declared in `include/datoviz/scene.h`:1512._
+_Declared in `include/datoviz/scene.h`:1534._
 
 #### `dvz_panel_clear_border()` { #dvz_panel_clear_border .dvz-api-function }
 
@@ -7684,7 +7686,7 @@ DvzResult dvz_panel_clear_border(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK if the border was cleared, DVZ_ERROR otherwise |
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 
-_Declared in `include/datoviz/scene.h`:1605._
+_Declared in `include/datoviz/scene.h`:1627._
 
 #### `dvz_panel_clear_plot_background()` { #dvz_panel_clear_plot_background .dvz-api-function }
 
@@ -7701,7 +7703,7 @@ DvzResult dvz_panel_clear_plot_background(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK if the face was cleared or there was none, DVZ_ERROR otherwise |
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 
-_Declared in `include/datoviz/scene.h`:1563._
+_Declared in `include/datoviz/scene.h`:1585._
 
 #### `dvz_panel_clear_view2d()` { #dvz_panel_clear_view2d .dvz-api-function }
 
@@ -7718,7 +7720,7 @@ DvzResult dvz_panel_clear_view2d(
 | return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK if the 2D view policy was cleared, DVZ_ERROR otherwise |
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 
-_Declared in `include/datoviz/scene.h`:1811._
+_Declared in `include/datoviz/scene.h`:1833._
 
 #### `dvz_panel_connect_input()` { #dvz_panel_connect_input .dvz-api-function }
 
@@ -7739,7 +7741,7 @@ DvzResult dvz_panel_connect_input(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `router` | [`DvzInputRouter`](app.md#type-dvzinputrouter) * | input router to subscribe to, or NULL to disconnect |
 
-_Declared in `include/datoviz/scene.h`:1315._
+_Declared in `include/datoviz/scene.h`:1337._
 
 #### `dvz_panel_controller()` { #dvz_panel_controller .dvz-api-function }
 
@@ -7758,7 +7760,7 @@ DvzController * dvz_panel_controller(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `dim` | [`DvzDim`](runtime-math.md#type-dvzdim) | the dimension |
 
-_Declared in `include/datoviz/scene.h`:1325._
+_Declared in `include/datoviz/scene.h`:1347._
 
 #### `dvz_panel_coord_transform()` { #dvz_panel_coord_transform .dvz-api-function }
 
@@ -7777,7 +7779,7 @@ _Bool dvz_panel_coord_transform(
 | `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `out` | [`DvzCoordTransformDesc`](scene.md#type-dvzcoordtransformdesc) * | output descriptor; kind NONE when the panel has no projection |
 
-_Declared in `include/datoviz/scene.h`:2341._
+_Declared in `include/datoviz/scene.h`:2363._
 
 #### `dvz_panel_data_box3d()` { #dvz_panel_data_box3d .dvz-api-function }
 
@@ -7796,7 +7798,7 @@ _Bool dvz_panel_data_box3d(
 | `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `out` | [`DvzPanelDataBox3D`](scene.md#type-dvzpaneldatabox3d) * | output DATA box |
 
-_Declared in `include/datoviz/scene.h`:1904._
+_Declared in `include/datoviz/scene.h`:1926._
 
 #### `dvz_panel_data_box3d_desc()` { #dvz_panel_data_box3d_desc .dvz-api-function }
 
@@ -7814,7 +7816,7 @@ DvzPanelDataBox3D dvz_panel_data_box3d_desc(void);
 
 Related: [`dvz_panel_data_box3d()`](#dvz_panel_data_box3d).
 
-_Declared in `include/datoviz/scene.h`:1873._
+_Declared in `include/datoviz/scene.h`:1895._
 
 #### `dvz_panel_data_to_position()` { #dvz_panel_data_to_position .dvz-api-function }
 
@@ -7839,7 +7841,7 @@ _Bool dvz_panel_data_to_position(
 | `data` | `const` `double`[2] | input data point |
 | `out` | `double`[2] | output point |
 
-_Declared in `include/datoviz/scene.h`:1134._
+_Declared in `include/datoviz/scene.h`:1156._
 
 #### `dvz_panel_desc()` { #dvz_panel_desc .dvz-api-function }
 
@@ -7855,7 +7857,7 @@ DvzPanelDesc dvz_panel_desc(void);
 
 Related: [`dvz_panel()`](#dvz_panel).
 
-_Declared in `include/datoviz/scene.h`:750._
+_Declared in `include/datoviz/scene.h`:761._
 
 #### `dvz_panel_destroy()` { #dvz_panel_destroy .dvz-api-function }
 
@@ -7871,7 +7873,7 @@ void dvz_panel_destroy(
 | --- | --- | --- |
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 
-_Declared in `include/datoviz/scene.h`:1288._
+_Declared in `include/datoviz/scene.h`:1310._
 
 #### `dvz_panel_frame_contribution()` { #dvz_panel_frame_contribution .dvz-api-function }
 
@@ -7892,7 +7894,7 @@ _Bool dvz_panel_frame_contribution(
 | `index` | `uint32_t` | rendered contribution index |
 | `out` | [`DvzRenderedContribution`](scene.md#type-dvzrenderedcontribution) * | output contribution |
 
-_Declared in `include/datoviz/scene.h`:1065._
+_Declared in `include/datoviz/scene.h`:1087._
 
 #### `dvz_panel_frame_contribution_count()` { #dvz_panel_frame_contribution_count .dvz-api-function }
 
@@ -7911,7 +7913,7 @@ uint32_t dvz_panel_frame_contribution_count(
 | return | `uint32_t` | contribution count, or 0 when snapshot is NULL |
 | `snapshot` | `const` [`DvzPanelFrameSnapshot`](scene.md#type-dvzpanelframesnapshot) * | the panel frame snapshot |
 
-_Declared in `include/datoviz/scene.h`:1054._
+_Declared in `include/datoviz/scene.h`:1076._
 
 #### `dvz_panel_frame_guide_count()` { #dvz_panel_frame_guide_count .dvz-api-function }
 
@@ -7930,7 +7932,7 @@ uint32_t dvz_panel_frame_guide_count(
 | return | `uint32_t` | guide layout count, or 0 when snapshot is NULL |
 | `snapshot` | `const` [`DvzPanelFrameSnapshot`](scene.md#type-dvzpanelframesnapshot) * | the panel frame snapshot |
 
-_Declared in `include/datoviz/scene.h`:1011._
+_Declared in `include/datoviz/scene.h`:1033._
 
 #### `dvz_panel_frame_guide_hit()` { #dvz_panel_frame_guide_hit .dvz-api-function }
 
@@ -7955,7 +7957,7 @@ _Bool dvz_panel_frame_guide_hit(
 | `y_px` | `float` | y coordinate in figure logical pixels |
 | `out` | [`DvzGuideHit`](scene.md#type-dvzguidehit) * | output hit record |
 
-_Declared in `include/datoviz/scene.h`:1042._
+_Declared in `include/datoviz/scene.h`:1064._
 
 #### `dvz_panel_frame_guide_layout()` { #dvz_panel_frame_guide_layout .dvz-api-function }
 
@@ -7978,7 +7980,7 @@ _Bool dvz_panel_frame_guide_layout(
 | `index` | `uint32_t` | guide layout index |
 | `out` | [`DvzGuideLayout`](scene.md#type-dvzguidelayout) * | output guide layout |
 
-_Declared in `include/datoviz/scene.h`:1026._
+_Declared in `include/datoviz/scene.h`:1048._
 
 #### `dvz_panel_frame_id()` { #dvz_panel_frame_id .dvz-api-function }
 
@@ -7995,7 +7997,7 @@ DvzId dvz_panel_frame_id(
 | return | [`DvzId`](runtime-math.md#type-dvzid) | scene-local snapshot identity, or DVZ_ID_NONE when snapshot is NULL |
 | `snapshot` | `const` [`DvzPanelFrameSnapshot`](scene.md#type-dvzpanelframesnapshot) * | the panel frame snapshot |
 
-_Declared in `include/datoviz/scene.h`:988._
+_Declared in `include/datoviz/scene.h`:1010._
 
 #### `dvz_panel_frame_info()` { #dvz_panel_frame_info .dvz-api-function }
 
@@ -8014,7 +8016,7 @@ _Bool dvz_panel_frame_info(
 | `snapshot` | `const` [`DvzPanelFrameSnapshot`](scene.md#type-dvzpanelframesnapshot) * | the panel frame snapshot |
 | `out` | [`DvzPanelFrameInfo`](scene.md#type-dvzpanelframeinfo) * | output frame information |
 
-_Declared in `include/datoviz/scene.h`:998._
+_Declared in `include/datoviz/scene.h`:1020._
 
 #### `dvz_panel_frame_ref()` { #dvz_panel_frame_ref .dvz-api-function }
 
@@ -8030,7 +8032,7 @@ void dvz_panel_frame_ref(
 | --- | --- | --- |
 | `snapshot` | [`DvzPanelFrameSnapshot`](scene.md#type-dvzpanelframesnapshot) * | the panel frame snapshot |
 
-_Declared in `include/datoviz/scene.h`:1074._
+_Declared in `include/datoviz/scene.h`:1096._
 
 #### `dvz_panel_frame_unref()` { #dvz_panel_frame_unref .dvz-api-function }
 
@@ -8046,7 +8048,7 @@ void dvz_panel_frame_unref(
 | --- | --- | --- |
 | `snapshot` | [`DvzPanelFrameSnapshot`](scene.md#type-dvzpanelframesnapshot) * | the panel frame snapshot |
 
-_Declared in `include/datoviz/scene.h`:1082._
+_Declared in `include/datoviz/scene.h`:1104._
 
 #### `dvz_panel_full()` { #dvz_panel_full .dvz-api-function }
 
@@ -8063,7 +8065,7 @@ DvzPanel * dvz_panel_full(
 | return | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `figure` | [`DvzFigure`](scene.md#type-dvzfigure) * | the figure |
 
-_Declared in `include/datoviz/scene.h`:791._
+_Declared in `include/datoviz/scene.h`:813._
 
 #### `dvz_panel_get_min_reserve()` { #dvz_panel_get_min_reserve .dvz-api-function }
 
@@ -8082,7 +8084,7 @@ _Bool dvz_panel_get_min_reserve(
 | `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `out` | [`DvzPanelReserve`](scene.md#type-dvzpanelreserve) * | output minimum reserve |
 
-_Declared in `include/datoviz/scene.h`:869._
+_Declared in `include/datoviz/scene.h`:891._
 
 #### `dvz_panel_get_padding()` { #dvz_panel_get_padding .dvz-api-function }
 
@@ -8101,7 +8103,7 @@ _Bool dvz_panel_get_padding(
 | `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `out` | [`DvzPanelReserve`](scene.md#type-dvzpanelreserve) * | output pixel padding |
 
-_Declared in `include/datoviz/scene.h`:938._
+_Declared in `include/datoviz/scene.h`:960._
 
 #### `dvz_panel_get_reserve()` { #dvz_panel_get_reserve .dvz-api-function }
 
@@ -8122,7 +8124,7 @@ _Bool dvz_panel_get_reserve(
 | `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `out` | [`DvzPanelReserve`](scene.md#type-dvzpanelreserve) * | output pixel reservation |
 
-_Declared in `include/datoviz/scene.h`:844._
+_Declared in `include/datoviz/scene.h`:866._
 
 #### `dvz_panel_id()` { #dvz_panel_id .dvz-api-function }
 
@@ -8139,7 +8141,7 @@ DvzId dvz_panel_id(
 | return | [`DvzId`](runtime-math.md#type-dvzid) | the scene-local identity, or DVZ_ID_NONE when panel is NULL |
 | `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 
-_Declared in `include/datoviz/scene.h`:769._
+_Declared in `include/datoviz/scene.h`:780._
 
 #### `dvz_panel_inner_rect_px()` { #dvz_panel_inner_rect_px .dvz-api-function }
 
@@ -8160,7 +8162,7 @@ _Bool dvz_panel_inner_rect_px(
 | `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `out` | [`DvzRect`](scene.md#type-dvzrect) * | output inner rectangle in logical pixels |
 
-_Declared in `include/datoviz/scene.h`:951._
+_Declared in `include/datoviz/scene.h`:973._
 
 #### `dvz_panel_layout_flags()` { #dvz_panel_layout_flags .dvz-api-function }
 
@@ -8177,7 +8179,7 @@ uint32_t dvz_panel_layout_flags(
 | return | `uint32_t` | a bitmask of DvzPanelLayoutFlags, or 0 for NULL |
 | `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 
-_Declared in `include/datoviz/scene.h`:914._
+_Declared in `include/datoviz/scene.h`:936._
 
 #### `dvz_panel_natural_reserve()` { #dvz_panel_natural_reserve .dvz-api-function }
 
@@ -8200,7 +8202,7 @@ _Bool dvz_panel_natural_reserve(
 | `out_band` | [`DvzPanelReserve`](scene.md#type-dvzpanelreserve) * | output band per edge, or NULL |
 | `out_overhang` | [`DvzPanelReserve`](scene.md#type-dvzpanelreserve) * | output end-label overhang per edge, or NULL |
 
-_Declared in `include/datoviz/scene.h`:886._
+_Declared in `include/datoviz/scene.h`:908._
 
 #### `dvz_panel_paint_order()` { #dvz_panel_paint_order .dvz-api-function }
 
@@ -8217,7 +8219,7 @@ DvzPanelPaintOrder dvz_panel_paint_order(
 | return | [`DvzPanelPaintOrder`](scene.md#type-dvzpanelpaintorder) | the panel paint order, `DVZ_PANEL_PAINT_ORDER_PHASED` when panel is NULL |
 | `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 
-_Declared in `include/datoviz/scene.h`:1672._
+_Declared in `include/datoviz/scene.h`:1694._
 
 #### `dvz_panel_path_line_status()` { #dvz_panel_path_line_status .dvz-api-function }
 
@@ -8240,7 +8242,7 @@ DvzResult dvz_panel_path_line_status(
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | the path visual attached once to `panel` |
 | `out` | [`DvzPathLineStatus`](visuals.md#type-dvzpathlinestatus) * | output status, fully written on success |
 
-_Declared in `include/datoviz/scene.h`:5080._
+_Declared in `include/datoviz/scene.h`:5102._
 
 #### `dvz_panel_plot_background_color()` { #dvz_panel_plot_background_color .dvz-api-function }
 
@@ -8259,7 +8261,7 @@ _Bool dvz_panel_plot_background_color(
 | `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `out` | [`DvzColor`](runtime-utilities.md#type-dvzcolor) * | output face color |
 
-_Declared in `include/datoviz/scene.h`:1554._
+_Declared in `include/datoviz/scene.h`:1576._
 
 #### `dvz_panel_plot_rect_px()` { #dvz_panel_plot_rect_px .dvz-api-function }
 
@@ -8280,7 +8282,7 @@ _Bool dvz_panel_plot_rect_px(
 | `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `out` | [`DvzRect`](scene.md#type-dvzrect) * | output plot rectangle in logical pixels |
 
-_Declared in `include/datoviz/scene.h`:965._
+_Declared in `include/datoviz/scene.h`:987._
 
 #### `dvz_panel_polar_axes()` { #dvz_panel_polar_axes .dvz-api-function }
 
@@ -8308,7 +8310,7 @@ DvzPolarAxes * dvz_panel_polar_axes(
 | return | [`DvzPolarAxes`](scene.md#type-dvzpolaraxes) * | the panel-owned polar axes, or NULL when refused (the panel is unchanged) |
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 
-_Declared in `include/datoviz/scene.h`:2065._
+_Declared in `include/datoviz/scene.h`:2087._
 
 #### `dvz_panel_position_to_data()` { #dvz_panel_position_to_data .dvz-api-function }
 
@@ -8333,7 +8335,7 @@ _Bool dvz_panel_position_to_data(
 | `in` | `const` `double`[2] | input point |
 | `out_data` | `double`[2] | output data point |
 
-_Declared in `include/datoviz/scene.h`:1118._
+_Declared in `include/datoviz/scene.h`:1140._
 
 #### `dvz_panel_position_to_domains()` { #dvz_panel_position_to_domains .dvz-api-function }
 
@@ -8362,7 +8364,7 @@ _Bool dvz_panel_position_to_domains(
 | `y_index` | `uint32_t` | Y domain index |
 | `out` | `double`[2] | output DATA point |
 
-_Declared in `include/datoviz/scene.h`:2539._
+_Declared in `include/datoviz/scene.h`:2561._
 
 #### `dvz_panel_query_data()` { #dvz_panel_query_data .dvz-api-function }
 
@@ -8385,7 +8387,7 @@ DvzResult dvz_panel_query_data(
 | `y` | `double` | data y coordinate |
 | `request` | `const` [`DvzQueryRequest`](scene.md#type-dvzqueryrequest) * | the request descriptor, or NULL for defaults |
 
-_Declared in `include/datoviz/scene.h`:1147._
+_Declared in `include/datoviz/scene.h`:1169._
 
 #### `dvz_panel_query_now_px()` { #dvz_panel_query_now_px .dvz-api-function }
 
@@ -8454,7 +8456,7 @@ DvzPanelFrameSnapshot * dvz_panel_resolve_frame(
 | return | [`DvzPanelFrameSnapshot`](scene.md#type-dvzpanelframesnapshot) * | owned panel frame snapshot, or NULL on validation/allocation error |
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 
-_Declared in `include/datoviz/scene.h`:979._
+_Declared in `include/datoviz/scene.h`:1001._
 
 #### `dvz_panel_scale()` { #dvz_panel_scale .dvz-api-function }
 
@@ -8475,7 +8477,7 @@ _Bool dvz_panel_scale(
 | `dim` | [`DvzDim`](runtime-math.md#type-dvzdim) | DVZ_DIM_X or DVZ_DIM_Y |
 | `out` | [`DvzAxisScaleDesc`](scene.md#type-dvzaxisscaledesc) * | output scale descriptor |
 
-_Declared in `include/datoviz/scene.h`:2242._
+_Declared in `include/datoviz/scene.h`:2264._
 
 #### `dvz_panel_set_axes_2d()` { #dvz_panel_set_axes_2d .dvz-api-function }
 
@@ -8496,7 +8498,7 @@ DvzResult dvz_panel_set_axes_2d(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `desc` | `const` [`DvzPanelAxes2DDesc`](scene.md#type-dvzpanelaxes2ddesc) * | axes descriptor, or NULL for defaults |
 
-_Declared in `include/datoviz/scene.h`:2581._
+_Declared in `include/datoviz/scene.h`:2603._
 
 #### `dvz_panel_set_background()` { #dvz_panel_set_background .dvz-api-function }
 
@@ -8517,7 +8519,7 @@ DvzResult dvz_panel_set_background(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `background` | `const` [`DvzPanelBackgroundDesc`](scene.md#type-dvzpanelbackgrounddesc) * | the background descriptor, or NULL to clear |
 
-_Declared in `include/datoviz/scene.h`:1489._
+_Declared in `include/datoviz/scene.h`:1511._
 
 #### `dvz_panel_set_background_color()` { #dvz_panel_set_background_color .dvz-api-function }
 
@@ -8538,7 +8540,7 @@ DvzResult dvz_panel_set_background_color(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `color` | [`DvzColor`](runtime-utilities.md#type-dvzcolor) | RGBA8 background color |
 
-_Declared in `include/datoviz/scene.h`:1527._
+_Declared in `include/datoviz/scene.h`:1549._
 
 #### `dvz_panel_set_border()` { #dvz_panel_set_border .dvz-api-function }
 
@@ -8559,7 +8561,7 @@ DvzResult dvz_panel_set_border(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `border` | `const` [`DvzPanelBorderDesc`](scene.md#type-dvzpanelborderdesc) * | border descriptor, or NULL to clear |
 
-_Declared in `include/datoviz/scene.h`:1586._
+_Declared in `include/datoviz/scene.h`:1608._
 
 #### `dvz_panel_set_bounds_visible()` { #dvz_panel_set_bounds_visible .dvz-api-function }
 
@@ -8580,7 +8582,7 @@ DvzResult dvz_panel_set_bounds_visible(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `visible` | `_Bool` | whether bounds boxes should be shown |
 
-_Declared in `include/datoviz/scene.h`:1750._
+_Declared in `include/datoviz/scene.h`:1772._
 
 #### `dvz_panel_set_camera_desc()` { #dvz_panel_set_camera_desc .dvz-api-function }
 
@@ -8622,7 +8624,7 @@ DvzResult dvz_panel_set_coord_transform(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `desc` | `const` [`DvzCoordTransformDesc`](scene.md#type-dvzcoordtransformdesc) * | projection descriptor, or NULL (or kind NONE) to clear |
 
-_Declared in `include/datoviz/scene.h`:2331._
+_Declared in `include/datoviz/scene.h`:2353._
 
 #### `dvz_panel_set_data_box3d()` { #dvz_panel_set_data_box3d .dvz-api-function }
 
@@ -8643,7 +8645,7 @@ DvzResult dvz_panel_set_data_box3d(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the 3D panel |
 | `box` | `const` [`DvzPanelDataBox3D`](scene.md#type-dvzpaneldatabox3d) * | the DATA box, or NULL to clear it |
 
-_Declared in `include/datoviz/scene.h`:1894._
+_Declared in `include/datoviz/scene.h`:1916._
 
 #### `dvz_panel_set_desc()` { #dvz_panel_set_desc .dvz-api-function }
 
@@ -8664,7 +8666,7 @@ DvzResult dvz_panel_set_desc(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `desc` | `const` [`DvzPanelDesc`](scene.md#type-dvzpaneldesc) * | panel position and size in normalized [0, 1] figure-content coordinates |
 
-_Declared in `include/datoviz/scene.h`:782._
+_Declared in `include/datoviz/scene.h`:804._
 
 #### `dvz_panel_set_domain()` { #dvz_panel_set_domain .dvz-api-function }
 
@@ -8689,7 +8691,7 @@ DvzResult dvz_panel_set_domain(
 | `min` | `double` | data minimum |
 | `max` | `double` | data maximum |
 
-_Declared in `include/datoviz/scene.h`:1776._
+_Declared in `include/datoviz/scene.h`:1798._
 
 #### `dvz_panel_set_domain_at()` { #dvz_panel_set_domain_at .dvz-api-function }
 
@@ -8716,7 +8718,7 @@ DvzResult dvz_panel_set_domain_at(
 | `min` | `double` | first endpoint |
 | `max` | `double` | second endpoint |
 
-_Declared in `include/datoviz/scene.h`:2493._
+_Declared in `include/datoviz/scene.h`:2515._
 
 #### `dvz_panel_set_min_reserve()` { #dvz_panel_set_min_reserve .dvz-api-function }
 
@@ -8737,7 +8739,7 @@ DvzResult dvz_panel_set_min_reserve(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `min_reserve` | `const` [`DvzPanelReserve`](scene.md#type-dvzpanelreserve) * | per-edge minimum reserve in logical pixels, or NULL for zero |
 
-_Declared in `include/datoviz/scene.h`:859._
+_Declared in `include/datoviz/scene.h`:881._
 
 #### `dvz_panel_set_padding()` { #dvz_panel_set_padding .dvz-api-function }
 
@@ -8758,7 +8760,7 @@ DvzResult dvz_panel_set_padding(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `padding` | `const` [`DvzPanelReserve`](scene.md#type-dvzpanelreserve) * | pixel padding descriptor, or NULL for zero padding |
 
-_Declared in `include/datoviz/scene.h`:928._
+_Declared in `include/datoviz/scene.h`:950._
 
 #### `dvz_panel_set_paint_order()` { #dvz_panel_set_paint_order .dvz-api-function }
 
@@ -8779,7 +8781,7 @@ DvzResult dvz_panel_set_paint_order(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `order` | [`DvzPanelPaintOrder`](scene.md#type-dvzpanelpaintorder) | the panel paint order |
 
-_Declared in `include/datoviz/scene.h`:1663._
+_Declared in `include/datoviz/scene.h`:1685._
 
 #### `dvz_panel_set_plot_aspect()` { #dvz_panel_set_plot_aspect .dvz-api-function }
 
@@ -8804,7 +8806,7 @@ DvzResult dvz_panel_set_plot_aspect(
 | `anchor_x` | `float` | horizontal anchor in [0, 1]: 0 left, 0.5 centre, 1 right |
 | `anchor_y` | `float` | vertical anchor in [0, 1]: 0 top, 0.5 centre, 1 bottom |
 
-_Declared in `include/datoviz/scene.h`:904._
+_Declared in `include/datoviz/scene.h`:926._
 
 #### `dvz_panel_set_plot_background_color()` { #dvz_panel_set_plot_background_color .dvz-api-function }
 
@@ -8825,7 +8827,7 @@ DvzResult dvz_panel_set_plot_background_color(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `color` | [`DvzColor`](runtime-utilities.md#type-dvzcolor) | opaque RGBA8 face color (sRGB) |
 
-_Declared in `include/datoviz/scene.h`:1544._
+_Declared in `include/datoviz/scene.h`:1566._
 
 #### `dvz_panel_set_reserve()` { #dvz_panel_set_reserve .dvz-api-function }
 
@@ -8846,7 +8848,7 @@ DvzResult dvz_panel_set_reserve(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `reserve` | `const` [`DvzPanelReserve`](scene.md#type-dvzpanelreserve) * | pixel reservation descriptor, or NULL for zero reserve |
 
-_Declared in `include/datoviz/scene.h`:830._
+_Declared in `include/datoviz/scene.h`:852._
 
 #### `dvz_panel_set_scale()` { #dvz_panel_set_scale .dvz-api-function }
 
@@ -8871,7 +8873,7 @@ DvzResult dvz_panel_set_scale(
 | `dim` | [`DvzDim`](runtime-math.md#type-dvzdim) | DVZ_DIM_X or DVZ_DIM_Y |
 | `desc` | `const` [`DvzAxisScaleDesc`](scene.md#type-dvzaxisscaledesc) * | scale descriptor, or NULL for linear |
 
-_Declared in `include/datoviz/scene.h`:2231._
+_Declared in `include/datoviz/scene.h`:2253._
 
 #### `dvz_panel_set_scale_at()` { #dvz_panel_set_scale_at .dvz-api-function }
 
@@ -8896,7 +8898,7 @@ DvzResult dvz_panel_set_scale_at(
 | `index` | `uint32_t` | domain index |
 | `desc` | `const` [`DvzAxisScaleDesc`](scene.md#type-dvzaxisscaledesc) * | scale descriptor, or NULL for linear |
 
-_Declared in `include/datoviz/scene.h`:2507._
+_Declared in `include/datoviz/scene.h`:2529._
 
 #### `dvz_panel_set_view2d()` { #dvz_panel_set_view2d .dvz-api-function }
 
@@ -8917,7 +8919,7 @@ DvzResult dvz_panel_set_view2d(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `desc` | `const` [`DvzPanelView2DDesc`](scene.md#type-dvzpanelview2ddesc) * | panel 2D view descriptor, or NULL to clear |
 
-_Declared in `include/datoviz/scene.h`:1802._
+_Declared in `include/datoviz/scene.h`:1824._
 
 #### `dvz_panel_set_view3d_desc()` { #dvz_panel_set_view3d_desc .dvz-api-function }
 
@@ -8938,7 +8940,7 @@ DvzResult dvz_panel_set_view3d_desc(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `desc` | `const` [`DvzPanelView3DDesc`](scene.md#type-dvzpanelview3ddesc) * | panel 3D view descriptor, or NULL to clear |
 
-_Declared in `include/datoviz/scene.h`:1850._
+_Declared in `include/datoviz/scene.h`:1872._
 
 #### `dvz_panel_title()` { #dvz_panel_title .dvz-api-function }
 
@@ -9113,7 +9115,7 @@ _Bool dvz_panel_transform_point(
 | `in` | `const` `double`[2] | input point |
 | `out` | `double`[2] | output point |
 
-_Declared in `include/datoviz/scene.h`:1100._
+_Declared in `include/datoviz/scene.h`:1122._
 
 #### `dvz_panel_view2d_desc()` { #dvz_panel_view2d_desc .dvz-api-function }
 
@@ -9129,7 +9131,7 @@ DvzPanelView2DDesc dvz_panel_view2d_desc(void);
 | --- | --- | --- |
 | return | [`DvzPanelView2DDesc`](scene.md#type-dvzpanelview2ddesc) | panel 2D view descriptor |
 
-_Declared in `include/datoviz/scene.h`:1787._
+_Declared in `include/datoviz/scene.h`:1809._
 
 #### `dvz_panel_view2d_extent()` { #dvz_panel_view2d_extent .dvz-api-function }
 
@@ -9148,7 +9150,7 @@ _Bool dvz_panel_view2d_extent(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `out` | `float`[4] | output extent as xmin, xmax, ymin, ymax |
 
-_Declared in `include/datoviz/scene.h`:1820._
+_Declared in `include/datoviz/scene.h`:1842._
 
 #### `dvz_panel_view2d_state()` { #dvz_panel_view2d_state .dvz-api-function }
 
@@ -9167,7 +9169,7 @@ _Bool dvz_panel_view2d_state(
 | `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `out` | [`DvzPanelView2DState`](scene.md#type-dvzpanelview2dstate) * | output 2D view state |
 
-_Declared in `include/datoviz/scene.h`:1830._
+_Declared in `include/datoviz/scene.h`:1852._
 
 #### `dvz_panel_view3d_desc()` { #dvz_panel_view3d_desc .dvz-api-function }
 
@@ -9181,7 +9183,7 @@ DvzPanelView3DDesc dvz_panel_view3d_desc(void);
 | --- | --- | --- |
 | return | [`DvzPanelView3DDesc`](scene.md#type-dvzpanelview3ddesc) | panel 3D view descriptor |
 
-_Declared in `include/datoviz/scene.h`:1838._
+_Declared in `include/datoviz/scene.h`:1860._
 
 #### `dvz_panel_view3d_state()` { #dvz_panel_view3d_state .dvz-api-function }
 
@@ -9202,7 +9204,7 @@ _Bool dvz_panel_view3d_state(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `out` | [`DvzPanelView3DState`](scene.md#type-dvzpanelview3dstate) * | output 3D view state |
 
-_Declared in `include/datoviz/scene.h`:1863._
+_Declared in `include/datoviz/scene.h`:1885._
 
 #### `dvz_panel_visible_domain()` { #dvz_panel_visible_domain .dvz-api-function }
 
@@ -9227,7 +9229,7 @@ _Bool dvz_panel_visible_domain(
 | `out_min` | `double` * | output visible data minimum |
 | `out_max` | `double` * | output visible data maximum |
 
-_Declared in `include/datoviz/scene.h`:2196._
+_Declared in `include/datoviz/scene.h`:2218._
 
 #### `dvz_panel_visible_domain_at()` { #dvz_panel_visible_domain_at .dvz-api-function }
 
@@ -9252,7 +9254,7 @@ _Bool dvz_panel_visible_domain_at(
 | `out_min` | `double` * | output first visible value |
 | `out_max` | `double` * | output second visible value |
 
-_Declared in `include/datoviz/scene.h`:2521._
+_Declared in `include/datoviz/scene.h`:2543._
 
 #### `dvz_panel_visual_bounds()` { #dvz_panel_visual_bounds .dvz-api-function }
 
@@ -9277,7 +9279,7 @@ DvzResult dvz_panel_visual_bounds(
 | `space` | [`DvzBoundsSpace`](scene.md#type-dvzboundsspace) | target bounds space |
 | `out` | [`DvzBounds`](scene.md#type-dvzbounds) * | output bounding box |
 
-_Declared in `include/datoviz/scene.h`:3403._
+_Declared in `include/datoviz/scene.h`:3425._
 
 #### `dvz_panel_visual_coord_state()` { #dvz_panel_visual_coord_state .dvz-api-function }
 
@@ -9300,7 +9302,7 @@ _Bool dvz_panel_visual_coord_state(
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | a visual attached to the panel |
 | `out` | [`DvzCoordAttachState`](scene.md#type-dvzcoordattachstate) * | the state; `struct_size` must be at least `sizeof(DvzCoordAttachState)` |
 
-_Declared in `include/datoviz/scene.h`:1447._
+_Declared in `include/datoviz/scene.h`:1469._
 
 #### `dvz_panel_visual_coord_supported()` { #dvz_panel_visual_coord_supported .dvz-api-function }
 
@@ -9323,7 +9325,7 @@ _Bool dvz_panel_visual_coord_supported(
 | `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | a visual attached to the panel |
 
-_Declared in `include/datoviz/scene.h`:1428._
+_Declared in `include/datoviz/scene.h`:1450._
 
 #### `dvz_panel_visual_domains()` { #dvz_panel_visual_domains .dvz-api-function }
 
@@ -9346,7 +9348,26 @@ _Bool dvz_panel_visual_domains(
 | `visual` | `const` [`DvzVisual`](visuals.md#type-dvzvisual) * | a visual attached to the panel |
 | `out` | `uint32_t`[2] | output X then Y domain index |
 
-_Declared in `include/datoviz/scene.h`:2555._
+_Declared in `include/datoviz/scene.h`:2577._
+
+#### `dvz_panel_visual_slots_remaining()` { #dvz_panel_visual_slots_remaining .dvz-api-function }
+
+Return the number of unoccupied visual attachment slots.
+
+The caller must serialize access to the live panel. This read reserves no slots.
+
+```c
+uint32_t dvz_panel_visual_slots_remaining(
+    const DvzPanel * panel
+);
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| return | `uint32_t` | the available slot count or zero for a null or detached owner |
+| `panel` | `const` [`DvzPanel`](scene.md#type-dvzpanel) * | the panel |
+
+_Declared in `include/datoviz/scene.h`:791._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -9883,7 +9904,7 @@ DvzPlacement dvz_placement(void);
 | --- | --- | --- |
 | return | [`DvzPlacement`](scene.md#type-dvzplacement) | default placement descriptor |
 
-_Declared in `include/datoviz/scene.h`:1159._
+_Declared in `include/datoviz/scene.h`:1181._
 
 #### `dvz_placement_panel_corner()` { #dvz_placement_panel_corner .dvz-api-function }
 
@@ -9910,7 +9931,7 @@ DvzPlacement dvz_placement_panel_corner(
 | `offset_x_px` | `float` | horizontal offset from the anchor in logical pixels |
 | `offset_y_px` | `float` | vertical offset from the anchor in logical pixels |
 
-_Declared in `include/datoviz/scene.h`:1173._
+_Declared in `include/datoviz/scene.h`:1195._
 
 #### `dvz_placement_resolve()` { #dvz_placement_resolve .dvz-api-function }
 
@@ -9935,7 +9956,7 @@ _Bool dvz_placement_resolve(
 | `figure_rect` | `const` [`DvzRect`](scene.md#type-dvzrect) * | figure rectangle in figure pixels, or NULL to use the panel rectangle |
 | `out` | [`DvzRect`](scene.md#type-dvzrect) * | output panel-local rectangle |
 
-_Declared in `include/datoviz/scene.h`:1191._
+_Declared in `include/datoviz/scene.h`:1213._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -10074,7 +10095,7 @@ DvzResult dvz_polar_axes_set_grid(
 | `dim` | [`DvzDim`](runtime-math.md#type-dvzdim) | DVZ_DIM_X (rays) or DVZ_DIM_Y (rings) |
 | `visible` | `_Bool` | whether the grid draws |
 
-_Declared in `include/datoviz/scene.h`:2120._
+_Declared in `include/datoviz/scene.h`:2142._
 
 #### `dvz_polar_axes_set_navigation()` { #dvz_polar_axes_set_navigation .dvz-api-function }
 
@@ -10095,7 +10116,7 @@ DvzResult dvz_polar_axes_set_navigation(
 | `axes` | [`DvzPolarAxes`](scene.md#type-dvzpolaraxes) * | the polar axes |
 | `gestures` | `uint32_t` | a mask of `DvzPolarNavigation` values (all by default) |
 
-_Declared in `include/datoviz/scene.h`:2166._
+_Declared in `include/datoviz/scene.h`:2188._
 
 #### `dvz_polar_axes_set_rlabel_angle()` { #dvz_polar_axes_set_rlabel_angle .dvz-api-function }
 
@@ -10114,7 +10135,7 @@ DvzResult dvz_polar_axes_set_rlabel_angle(
 | `axes` | [`DvzPolarAxes`](scene.md#type-dvzpolaraxes) * | the polar axes |
 | `theta` | `double` | the angle, in radians of the angle domain (Matplotlib default: 22.5 degrees) |
 
-_Declared in `include/datoviz/scene.h`:2149._
+_Declared in `include/datoviz/scene.h`:2171._
 
 #### `dvz_polar_axes_set_style()` { #dvz_polar_axes_set_style .dvz-api-function }
 
@@ -10137,7 +10158,7 @@ DvzResult dvz_polar_axes_set_style(
 | `dim` | [`DvzDim`](runtime-math.md#type-dvzdim) | DVZ_DIM_X (angle) or DVZ_DIM_Y (radius) |
 | `style` | `const` [`DvzAxisStyle`](scene.md#type-dvzaxisstyle) * | the style, or NULL for the default |
 
-_Declared in `include/datoviz/scene.h`:2139._
+_Declared in `include/datoviz/scene.h`:2161._
 
 #### `dvz_polar_axes_set_tick_policy()` { #dvz_polar_axes_set_tick_policy .dvz-api-function }
 
@@ -10160,7 +10181,7 @@ DvzResult dvz_polar_axes_set_tick_policy(
 | `dim` | [`DvzDim`](runtime-math.md#type-dvzdim) | DVZ_DIM_X (angle) or DVZ_DIM_Y (radius) |
 | `policy` | `const` [`DvzAxisTickPolicy`](scene.md#type-dvzaxistickpolicy) * | the tick policy, or NULL for the default |
 
-_Declared in `include/datoviz/scene.h`:2094._
+_Declared in `include/datoviz/scene.h`:2116._
 
 #### `dvz_polar_axes_set_ticks()` { #dvz_polar_axes_set_ticks .dvz-api-function }
 
@@ -10183,7 +10204,7 @@ DvzResult dvz_polar_axes_set_ticks(
 | `dim` | [`DvzDim`](runtime-math.md#type-dvzdim) | DVZ_DIM_X (angle) or DVZ_DIM_Y (radius) |
 | `ticks` | `const` [`DvzAxisTicks`](scene.md#type-dvzaxisticks) * | explicit ticks, or NULL to return to automatic ticks |
 
-_Declared in `include/datoviz/scene.h`:2109._
+_Declared in `include/datoviz/scene.h`:2131._
 
 #### `dvz_polar_axes_set_visible()` { #dvz_polar_axes_set_visible .dvz-api-function }
 
@@ -10202,7 +10223,7 @@ DvzResult dvz_polar_axes_set_visible(
 | `axes` | [`DvzPolarAxes`](scene.md#type-dvzpolaraxes) * | the polar axes |
 | `visible` | `_Bool` | whether the polar axes draw |
 
-_Declared in `include/datoviz/scene.h`:2075._
+_Declared in `include/datoviz/scene.h`:2097._
 
 #### `dvz_polar_axes_state()` { #dvz_polar_axes_state .dvz-api-function }
 
@@ -10221,7 +10242,7 @@ _Bool dvz_polar_axes_state(
 | `axes` | `const` [`DvzPolarAxes`](scene.md#type-dvzpolaraxes) * | the polar axes |
 | `out` | [`DvzPolarAxesState`](scene.md#type-dvzpolaraxesstate) * | output state (`struct_size` must be set) |
 
-_Declared in `include/datoviz/scene.h`:2176._
+_Declared in `include/datoviz/scene.h`:2198._
 
 ## Query { #query }
 
@@ -10453,7 +10474,7 @@ DvzReferenceGrid * dvz_reference_grid(
 | `panel` | [`DvzPanel`](scene.md#type-dvzpanel) * | panel receiving the grid |
 | `desc` | `const` [`DvzReferenceGridDesc`](scene.md#type-dvzreferencegriddesc) * | descriptor, or NULL for defaults |
 
-_Declared in `include/datoviz/scene.h`:1261._
+_Declared in `include/datoviz/scene.h`:1283._
 
 #### `dvz_reference_grid_desc()` { #dvz_reference_grid_desc .dvz-api-function }
 
@@ -10469,7 +10490,7 @@ DvzReferenceGridDesc dvz_reference_grid_desc(void);
 
 Related: [`dvz_reference_grid()`](#dvz_reference_grid).
 
-_Declared in `include/datoviz/scene.h`:1249._
+_Declared in `include/datoviz/scene.h`:1271._
 
 #### `dvz_reference_grid_destroy()` { #dvz_reference_grid_destroy .dvz-api-function }
 
@@ -10485,7 +10506,7 @@ void dvz_reference_grid_destroy(
 | --- | --- | --- |
 | `grid` | [`DvzReferenceGrid`](scene.md#type-dvzreferencegrid) * | the reference grid |
 
-_Declared in `include/datoviz/scene.h`:1270._
+_Declared in `include/datoviz/scene.h`:1292._
 
 #### `dvz_reference_grid_set_visible()` { #dvz_reference_grid_set_visible .dvz-api-function }
 
@@ -10504,7 +10525,7 @@ DvzResult dvz_reference_grid_set_visible(
 | `grid` | [`DvzReferenceGrid`](scene.md#type-dvzreferencegrid) * | the reference grid |
 | `visible` | `_Bool` | whether the grid should be visible |
 
-_Declared in `include/datoviz/scene.h`:1280._
+_Declared in `include/datoviz/scene.h`:1302._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -11711,7 +11732,7 @@ DvzSceneBuffer * dvz_scene_buffer(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `desc` | `const` [`DvzSceneBufferDesc`](scene.md#type-dvzscenebufferdesc) * | the buffer descriptor |
 
-_Declared in `include/datoviz/scene.h`:3499._
+_Declared in `include/datoviz/scene.h`:3521._
 
 #### `dvz_scene_buffer_desc()` { #dvz_scene_buffer_desc .dvz-api-function }
 
@@ -11727,7 +11748,7 @@ DvzSceneBufferDesc dvz_scene_buffer_desc(void);
 
 Related: [`dvz_scene_buffer()`](#dvz_scene_buffer).
 
-_Declared in `include/datoviz/scene.h`:3507._
+_Declared in `include/datoviz/scene.h`:3529._
 
 #### `dvz_scene_buffer_destroy()` { #dvz_scene_buffer_destroy .dvz-api-function }
 
@@ -11743,7 +11764,7 @@ void dvz_scene_buffer_destroy(
 | --- | --- | --- |
 | `buffer` | [`DvzSceneBuffer`](scene.md#type-dvzscenebuffer) * | the buffer |
 
-_Declared in `include/datoviz/scene.h`:3515._
+_Declared in `include/datoviz/scene.h`:3537._
 
 #### `dvz_scene_buffer_info()` { #dvz_scene_buffer_info .dvz-api-function }
 
@@ -11762,7 +11783,7 @@ _Bool dvz_scene_buffer_info(
 | `buffer` | `const` [`DvzSceneBuffer`](scene.md#type-dvzscenebuffer) * | the buffer |
 | `out` | [`DvzSceneBufferDesc`](scene.md#type-dvzscenebufferdesc) * | output buffer descriptor |
 
-_Declared in `include/datoviz/scene.h`:3539._
+_Declared in `include/datoviz/scene.h`:3561._
 
 #### `dvz_scene_buffer_resource_key()` { #dvz_scene_buffer_resource_key .dvz-api-function }
 
@@ -11785,7 +11806,7 @@ _Bool dvz_scene_buffer_resource_key(
 | `out` | `char` * | output string buffer |
 | `out_size` | `size_t` | output string capacity |
 
-_Declared in `include/datoviz/scene.h`:3555._
+_Declared in `include/datoviz/scene.h`:3577._
 
 #### `dvz_scene_buffer_set_data()` { #dvz_scene_buffer_set_data .dvz-api-function }
 
@@ -11806,7 +11827,7 @@ DvzResult dvz_scene_buffer_set_data(
 | `data` | `const` `void` * | the packed byte payload borrowed for the duration of the call |
 | `byte_size` | `uint64_t` | the payload size in bytes |
 
-_Declared in `include/datoviz/scene.h`:3530._
+_Declared in `include/datoviz/scene.h`:3552._
 
 #### `dvz_scene_clock_dt()` { #dvz_scene_clock_dt .dvz-api-function }
 
@@ -11861,7 +11882,7 @@ DvzSceneCompute * dvz_scene_compute(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `desc` | `const` [`DvzSceneComputeDesc`](scene.md#type-dvzscenecomputedesc) * | the compute descriptor |
 
-_Declared in `include/datoviz/scene.h`:3569._
+_Declared in `include/datoviz/scene.h`:3591._
 
 #### `dvz_scene_compute_desc()` { #dvz_scene_compute_desc .dvz-api-function }
 
@@ -11877,7 +11898,7 @@ DvzSceneComputeDesc dvz_scene_compute_desc(void);
 
 Related: [`dvz_scene_compute()`](#dvz_scene_compute).
 
-_Declared in `include/datoviz/scene.h`:3577._
+_Declared in `include/datoviz/scene.h`:3599._
 
 #### `dvz_scene_compute_destroy()` { #dvz_scene_compute_destroy .dvz-api-function }
 
@@ -11893,7 +11914,7 @@ void dvz_scene_compute_destroy(
 | --- | --- | --- |
 | `compute` | [`DvzSceneCompute`](scene.md#type-dvzscenecompute) * | the compute pass |
 
-_Declared in `include/datoviz/scene.h`:3585._
+_Declared in `include/datoviz/scene.h`:3607._
 
 #### `dvz_scene_compute_set_buffer()` { #dvz_scene_compute_set_buffer .dvz-api-function }
 
@@ -11922,7 +11943,7 @@ DvzResult dvz_scene_compute_set_buffer(
 | `byte_offset` | `uint64_t` | byte offset into the buffer |
 | `byte_size` | `uint64_t` | bound byte range, or 0 for the remaining buffer range |
 
-_Declared in `include/datoviz/scene.h`:3615._
+_Declared in `include/datoviz/scene.h`:3637._
 
 #### `dvz_scene_compute_set_dispatch()` { #dvz_scene_compute_set_dispatch .dvz-api-function }
 
@@ -11945,7 +11966,7 @@ DvzResult dvz_scene_compute_set_dispatch(
 | `y` | `uint32_t` | workgroup count in Y |
 | `z` | `uint32_t` | workgroup count in Z |
 
-_Declared in `include/datoviz/scene.h`:3598._
+_Declared in `include/datoviz/scene.h`:3620._
 
 #### `dvz_scene_destroy()` { #dvz_scene_destroy .dvz-api-function }
 
@@ -11961,7 +11982,7 @@ void dvz_scene_destroy(
 | --- | --- | --- |
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 
-_Declared in `include/datoviz/scene.h`:111._
+_Declared in `include/datoviz/scene.h`:122._
 
 #### `dvz_scene_font_defaults()` { #dvz_scene_font_defaults .dvz-api-function }
 
@@ -11978,7 +11999,7 @@ DvzFontDefaults dvz_scene_font_defaults(
 | return | [`DvzFontDefaults`](runtime-utilities.md#type-dvzfontdefaults) | the scene font defaults, or dvz_font_defaults() when scene is NULL |
 | `scene` | `const` [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 
-_Declared in `include/datoviz/scene.h`:93._
+_Declared in `include/datoviz/scene.h`:104._
 
 #### `dvz_scene_frame_artifact_destroy()` { #dvz_scene_frame_artifact_destroy .dvz-api-function }
 
@@ -11994,7 +12015,7 @@ void dvz_scene_frame_artifact_destroy(
 | --- | --- | --- |
 | `artifact` | [`DvzSceneFrameArtifact`](scene.md#type-dvzsceneframeartifact) * | the frame artifact |
 
-_Declared in `include/datoviz/scene.h`:632._
+_Declared in `include/datoviz/scene.h`:643._
 
 #### `dvz_scene_frame_artifact_frame_index()` { #dvz_scene_frame_artifact_frame_index .dvz-api-function }
 
@@ -12011,7 +12032,7 @@ uint64_t dvz_scene_frame_artifact_frame_index(
 | return | `uint64_t` | the frame index |
 | `artifact` | `const` [`DvzSceneFrameArtifact`](scene.md#type-dvzsceneframeartifact) * | the frame artifact |
 
-_Declared in `include/datoviz/scene.h`:685._
+_Declared in `include/datoviz/scene.h`:696._
 
 #### `dvz_scene_frame_artifact_get_packet()` { #dvz_scene_frame_artifact_get_packet .dvz-api-function }
 
@@ -12040,7 +12061,7 @@ _Bool dvz_scene_frame_artifact_get_packet(
 | `arena` | `const` `void` ** | output borrowed payload arena pointer |
 | `arena_size` | `uint64_t` * | output arena byte size |
 
-_Declared in `include/datoviz/scene.h`:702._
+_Declared in `include/datoviz/scene.h`:713._
 
 #### `dvz_scene_frame_artifact_json()` { #dvz_scene_frame_artifact_json .dvz-api-function }
 
@@ -12061,7 +12082,7 @@ char * dvz_scene_frame_artifact_json(
 | `artifact` | `const` [`DvzSceneFrameArtifact`](scene.md#type-dvzsceneframeartifact) * | the frame artifact |
 | `name` | `const` `char` * | optional stream name |
 
-_Declared in `include/datoviz/scene.h`:665._
+_Declared in `include/datoviz/scene.h`:676._
 
 #### `dvz_scene_frame_artifact_resource_version()` { #dvz_scene_frame_artifact_resource_version .dvz-api-function }
 
@@ -12078,7 +12099,7 @@ uint64_t dvz_scene_frame_artifact_resource_version(
 | return | `uint64_t` | the retained resource version |
 | `artifact` | `const` [`DvzSceneFrameArtifact`](scene.md#type-dvzsceneframeartifact) * | the frame artifact |
 
-_Declared in `include/datoviz/scene.h`:675._
+_Declared in `include/datoviz/scene.h`:686._
 
 #### `dvz_scene_frame_artifact_status()` { #dvz_scene_frame_artifact_status .dvz-api-function }
 
@@ -12095,7 +12116,7 @@ DvzSceneFrameArtifactStatus dvz_scene_frame_artifact_status(
 | return | [`DvzSceneFrameArtifactStatus`](scene.md#type-dvzsceneframeartifactstatus) | the artifact status |
 | `artifact` | `const` [`DvzSceneFrameArtifact`](scene.md#type-dvzsceneframeartifact) * | the frame artifact |
 
-_Declared in `include/datoviz/scene.h`:641._
+_Declared in `include/datoviz/scene.h`:652._
 
 #### `dvz_scene_frame_artifact_stream()` { #dvz_scene_frame_artifact_stream .dvz-api-function }
 
@@ -12112,7 +12133,7 @@ const DvzDrp2CommandStream * dvz_scene_frame_artifact_stream(
 | return | `const` [`DvzDrp2CommandStream`](drp2.md#type-dvzdrp2commandstream) * | a borrowed immutable stream snapshot, or NULL |
 | `artifact` | `const` [`DvzSceneFrameArtifact`](scene.md#type-dvzsceneframeartifact) * | the frame artifact |
 
-_Declared in `include/datoviz/scene.h`:652._
+_Declared in `include/datoviz/scene.h`:663._
 
 #### `dvz_scene_has_active_animations()` { #dvz_scene_has_active_animations .dvz-api-function }
 
@@ -12188,7 +12209,7 @@ char * dvz_scene_json(
 | return | `char` * | an owned NUL-terminated JSON string, or NULL on failure |
 | `scene` | `const` [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 
-_Declared in `include/datoviz/scene.h`:216._
+_Declared in `include/datoviz/scene.h`:227._
 
 #### `dvz_scene_json_destroy()` { #dvz_scene_json_destroy .dvz-api-function }
 
@@ -12204,7 +12225,7 @@ void dvz_scene_json_destroy(
 | --- | --- | --- |
 | `json` | `char` * | the JSON string |
 
-_Declared in `include/datoviz/scene.h`:224._
+_Declared in `include/datoviz/scene.h`:235._
 
 #### `dvz_scene_poll_query()` { #dvz_scene_poll_query .dvz-api-function }
 
@@ -12242,7 +12263,7 @@ DvzResult dvz_scene_set_capabilities(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `caps` | `const` [`DvzCapabilitySnapshot`](frame-plan.md#type-dvzcapabilitysnapshot) * | the capability snapshot |
 
-_Declared in `include/datoviz/scene.h`:103._
+_Declared in `include/datoviz/scene.h`:114._
 
 #### `dvz_scene_set_clock_mode()` { #dvz_scene_set_clock_mode .dvz-api-function }
 
@@ -12284,7 +12305,7 @@ DvzResult dvz_scene_set_font_defaults(
 | `scene` | [`DvzScene`](scene.md#type-dvzscene) * | the scene |
 | `defaults` | `const` [`DvzFontDefaults`](runtime-utilities.md#type-dvzfontdefaults) * | font defaults, or NULL for dvz_font_defaults() |
 
-_Declared in `include/datoviz/scene.h`:84._
+_Declared in `include/datoviz/scene.h`:95._
 
 #### `dvz_scene_set_fps()` { #dvz_scene_set_fps .dvz-api-function }
 
@@ -12327,6 +12348,25 @@ DvzResult dvz_scene_step_external(
 | `dt` | `double` | elapsed host time in seconds since the previous frame |
 
 _Declared in `include/datoviz/scene/animation.h`:312._
+
+#### `dvz_scene_visual_slots_remaining()` { #dvz_scene_visual_slots_remaining .dvz-api-function }
+
+Return the number of unoccupied visual object slots.
+
+The caller must serialize access to the live scene. This read reserves no slots.
+
+```c
+uint32_t dvz_scene_visual_slots_remaining(
+    const DvzScene * scene
+);
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| return | `uint32_t` | the available slot count or zero for a null or detached owner |
+| `scene` | `const` [`DvzScene`](scene.md#type-dvzscene) * | the scene |
+
+_Declared in `include/datoviz/scene.h`:82._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 

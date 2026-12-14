@@ -3,6 +3,8 @@
 #include "_scene.h"
 #include "annotation/axis_internal.h"
 #include "annotation/axis_labels_internal.h"
+#include "annotation/prepare_internal.h"
+#include "test_scene.h"
 #include "datoviz/scene.h"
 #include "testing.h"
 #include <string.h>

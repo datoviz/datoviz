@@ -25,7 +25,6 @@
 /*************************************************************************************************/
 
 int test_scene_calendar(TstSuite* suite);
-int test_scene_axis_calendar(TstSuite* suite);
 
 int test_scene(TstSuite* suite)
 {

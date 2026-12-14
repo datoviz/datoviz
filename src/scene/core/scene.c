@@ -388,6 +388,15 @@ DvzId dvz_scene_id(const DvzScene* scene)
 }
 
 
+uint32_t dvz_scene_visual_slots_remaining(const DvzScene* scene)
+{
+    if (scene == NULL ||
+        scene->visual_count >= DVZ_SCENE_MAX_VISUALS)
+        return 0;
+    return DVZ_SCENE_MAX_VISUALS - scene->visual_count;
+}
+
+
 /**
  * Set the scene font defaults used by text objects without an explicit font.
  *
@@ -976,6 +985,15 @@ DvzPanel* dvz_panel(DvzFigure* figure, const DvzPanelDesc* desc)
 DvzId dvz_panel_id(const DvzPanel* panel)
 {
     return panel != NULL && panel->figure != NULL ? panel->id : DVZ_ID_NONE;
+}
+
+
+uint32_t dvz_panel_visual_slots_remaining(const DvzPanel* panel)
+{
+    if (panel == NULL || panel->figure == NULL || panel->figure->scene == NULL ||
+        panel->visual_count >= DVZ_SCENE_MAX_VISUALS)
+        return 0;
+    return DVZ_SCENE_MAX_VISUALS - panel->visual_count;
 }
 
 

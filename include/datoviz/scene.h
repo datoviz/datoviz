@@ -72,6 +72,17 @@ DVZ_EXPORT DvzId dvz_scene_id(const DvzScene* scene);
 
 
 /**
+ * Return the number of unoccupied visual object slots.
+ *
+ * The caller must serialize access to the live scene. This read reserves no slots.
+ *
+ * @param scene the scene
+ * @return the available slot count or zero for a null or detached owner
+ */
+DVZ_EXPORT uint32_t dvz_scene_visual_slots_remaining(const DvzScene* scene);
+
+
+/**
  * Set the scene font defaults used by text objects without an explicit font.
  *
  * The scene copies the descriptor values, but string pointers remain borrowed and must outlive
@@ -767,6 +778,17 @@ DVZ_EXPORT DvzPanel* dvz_panel(DvzFigure* figure, const DvzPanelDesc* desc);
  * @return the scene-local identity, or DVZ_ID_NONE when panel is NULL
  */
 DVZ_EXPORT DvzId dvz_panel_id(const DvzPanel* panel);
+
+
+/**
+ * Return the number of unoccupied visual attachment slots.
+ *
+ * The caller must serialize access to the live panel. This read reserves no slots.
+ *
+ * @param panel the panel
+ * @return the available slot count or zero for a null or detached owner
+ */
+DVZ_EXPORT uint32_t dvz_panel_visual_slots_remaining(const DvzPanel* panel);
 
 
 /**

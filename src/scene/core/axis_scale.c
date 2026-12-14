@@ -940,11 +940,15 @@ static bool _mixed_scale_valid(
         if (dvz_visual_data(attach->visual, "position", &positions) != DVZ_OK ||
             positions.data == NULL || positions.item_size != sizeof(vec3))
             return false;
-        const vec3* xy = (const vec3*)positions.data;
+        const uint8_t* bytes = positions.data;
         for (uint64_t j = 0; j < positions.item_count; j++)
-            if ((scale->kind == DVZ_AXIS_SCALE_LOG && xy[j][dim] <= 0.0f) ||
-                !isfinite((float)_axis_scale_forward(scale, xy[j][dim])))
+        {
+            vec3 position = {0};
+            memcpy(position, bytes + j * sizeof(vec3), sizeof(vec3));
+            if ((scale->kind == DVZ_AXIS_SCALE_LOG && position[dim] <= 0.0f) ||
+                !isfinite((float)_axis_scale_forward(scale, position[dim])))
                 return false;
+        }
     }
     return true;
 }
