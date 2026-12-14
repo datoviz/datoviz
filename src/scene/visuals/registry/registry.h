@@ -177,6 +177,8 @@ struct DvzVisualFamilyOps
     DvzVisualFamilyCommitAttachFn commit_attach;
     // Called for each planned draw of an attachment; commit_attach commits it on success.
     DvzVisualFamilyStageAttachFn stage_attach;
+    bool (*validate_attach)(const DvzPanel*, const DvzPanelAttach*);
+    const double* (*data_origin)(const DvzVisual*);
     // Called once per attachment and attempt, after stage_attach; see the typedef.
     DvzVisualFamilyPlanAttachFn plan_attach;
     // Whether family-derived GPU data still needs an emission. Replaces the generic check of
@@ -187,6 +189,8 @@ struct DvzVisualFamilyOps
     bool (*attrs_sealed)(const DvzVisual* visual);
     // Retain the constructor's alpha, depth, blend, occlusion and local transform state.
     bool (*fixed_style)(const DvzVisual* visual);
+    bool interaction_sealed;
+    bool alpha_cutoff_sealed;
     const char* (*eligibility_error)(const DvzVisual* visual);
     DvzVisualFamilyAfterAttrFn after_attr_set;
     DvzVisualFamilyBeforeRangeFn before_attr_range_set;

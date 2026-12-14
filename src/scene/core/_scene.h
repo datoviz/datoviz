@@ -147,6 +147,7 @@ typedef enum
     DVZ_VISUAL_TYPE_LABELS    = 13,
     DVZ_VISUAL_TYPE_SPLAT     = 14,
     DVZ_VISUAL_TYPE_VECTOR    = 15,
+    DVZ_VISUAL_TYPE_STOCK_MARKER = 16,
 } DvzVisualType;
 
 
@@ -2288,6 +2289,7 @@ struct DvzVisualFamilyState
     uint64_t               labels_realized_version;
     uint64_t               volume_realized_version;
     uint64_t fragment_clip_validation[6];
+    void* stock_marker;
 };
 
 

@@ -55,6 +55,7 @@ VISUAL_DESC_OWNER_PREFIXES = {
     "DVZ_SCENE_VISUAL_DESC_POINT": ("src/scene/visuals/point/",),
     "DVZ_SCENE_VISUAL_DESC_PIXEL": ("src/scene/visuals/pixel/",),
     "DVZ_SCENE_VISUAL_DESC_MARKER": ("src/scene/visuals/marker/",),
+    "DVZ_SCENE_VISUAL_DESC_STOCK_MARKER": ("src/scene/visuals/marker/",),
     "DVZ_SCENE_VISUAL_DESC_SEGMENT": ("src/scene/visuals/segment/",),
     "DVZ_SCENE_VISUAL_DESC_PATH": ("src/scene/visuals/path/",),
     "DVZ_SCENE_VISUAL_DESC_PRIMITIVE": ("src/scene/visuals/primitive/",),

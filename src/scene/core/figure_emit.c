@@ -165,6 +165,16 @@ static bool _scene_figure_validate_transparency_modes(
         {
             const DvzPanelAttach* attach = &panel->visuals[vi];
             const DvzVisual* visual = attach->visual;
+            if (visual && visual->ops && visual->ops->validate_attach &&
+                !visual->ops->validate_attach(panel, attach))
+            {
+                dvz_snprintf(message,sizeof(message),
+                    "panel %u visual %llu: attachment is invalid for its immutable profile",pi,
+                    (unsigned long long)visual->id);
+                (void)dvz_diagnostic_report_add(report,message);
+                ok = false;
+                continue;
+            }
             if (!_scene_emit_visual_drawable(visual))
                 continue;
             const char* eligibility_error =

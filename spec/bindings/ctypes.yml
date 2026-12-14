@@ -123,6 +123,11 @@ smoke_symbols:
 
 layout_records:
   include:
+    - DvzStockMarkerStyleV1
+    - DvzStockMarkerDescV1
+    - DvzStockMarkerF64SpanV1
+    - DvzStockMarkerU32SpanV1
+    - DvzStockMarkerRGBA8SpanV1
     - DvzCalendarTickSpec
     - DvzCalendarResolverInput
     - DvzCalendarReadings

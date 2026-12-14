@@ -2,7 +2,7 @@
 
 from .run import run
 
-__all__ = ['Host', 'run', 'capture']
+__all__ = ['Host', 'run', 'capture', 'stock_marker_v1']
 
 
 def _facade():
@@ -33,6 +33,10 @@ def capture(scene, figure, path="output.png", width=800, height=600):
 
 
 def __getattr__(name):
+    if name == 'stock_marker_v1':
+        from .stock_markers import stock_marker_v1
+
+        return stock_marker_v1
     if name == 'Host':
         from .host import Host
 

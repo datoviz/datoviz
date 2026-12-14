@@ -640,6 +640,7 @@ typedef enum
     DVZ_SCENE_VISUAL_FAMILY_TEXT,
     DVZ_SCENE_VISUAL_FAMILY_LABELS,
     DVZ_SCENE_VISUAL_FAMILY_SPLAT,
+    DVZ_SCENE_VISUAL_FAMILY_STOCK_MARKER = 16,
 } DvzSceneVisualFamily;
 
 
@@ -1106,3 +1107,19 @@ typedef enum
     DVZ_QUERY_CAPABILITY_SAMPLE = 0x20u,
     DVZ_QUERY_CAPABILITY_GROUP = 0x40u,
 } DvzQueryCapabilityFlag;
+
+
+/** Stock marker profile constants; descriptor fields use uint32_t storage. */
+typedef enum DvzStockMarkerProfileCodeV1
+{
+    DVZ_STOCK_MARKER_PROFILE_V1_DISC = 1,
+    DVZ_STOCK_MARKER_PROFILE_V1_OPEN_PLUS = 2,
+    DVZ_STOCK_MARKER_PROFILE_V1_TRIANGLE_ROUND = 3,
+    DVZ_STOCK_MARKER_PROFILE_V1_TRIANGLE_MITER = 4,
+} DvzStockMarkerProfileCodeV1;
+
+/** Stock marker source origin constants. */
+typedef enum DvzStockMarkerOriginCodeV1
+{
+    DVZ_STOCK_MARKER_ORIGIN_V1_SOURCE_OFFSET = 1,
+} DvzStockMarkerOriginCodeV1;

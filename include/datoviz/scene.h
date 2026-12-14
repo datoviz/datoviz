@@ -5467,4 +5467,36 @@ DVZ_EXPORT DvzResult dvz_volume_clear_clipping(DvzVisual* visual);
 DVZ_EXPORT const DvzVolumeState* dvz_volume_state(const DvzVisual* visual);
 
 
+
+
+/** Initialize the V1 stock marker style with DISC and antialiasing. */
+DVZ_EXPORT DvzStockMarkerStyleV1 dvz_stock_marker_style_v1(void);
+/** Initialize an empty V1 stock marker descriptor; inputs are borrowed during each call. */
+DVZ_EXPORT DvzStockMarkerDescV1 dvz_stock_marker_desc_v1(void);
+/** Validate bounded, aligned V1 inputs without allocation or a native context. */
+DVZ_EXPORT DvzResult dvz_stock_marker_validate_v1(const DvzStockMarkerDescV1* desc);
+/**
+ * Copy a complete immutable stock batch into one scene visual; no attachment is made.
+ *
+ * The caller supplies live scene storage, a readable descriptor prefix, and writable aligned
+ * output storage. A nonnull descriptor whose struct_size matches this version must provide the
+ * complete readable descriptor and readable stable payloads for all declared nonempty spans.
+ * These are C accessibility preconditions; pointer arithmetic checks cannot prove accessibility.
+ * The output must be disjoint from the descriptor, every declared input span, and all storage
+ * owned by the scene. Accepted input bytes are copied; the returned visual belongs to the scene.
+ *
+ * A valid disjoint output is set to NULL on failure after bounded input ranges are established;
+ * this includes a NULL descriptor, semantic validation errors, and allocation/resource failure.
+ * An invalid/misaligned output, a detected output alias, an incomplete or misaligned descriptor
+ * prefix, or an unbounded/wrapped declared range is rejected without writing the output because
+ * disjointness cannot be established. No pointer is returned on these precondition failures.
+ *
+ * @param scene live scene owner
+ * @param desc stable readable V1 descriptor, or NULL to fail with a cleared valid output
+ * @param out_visual writable aligned disjoint output; scene-owned visual on success
+ * @return DVZ_OK with a nonnull output, otherwise DVZ_ERROR
+ */
+DVZ_EXPORT DvzResult dvz_stock_marker_v1(
+    DvzScene* scene, const DvzStockMarkerDescV1* desc, DvzVisual** out_visual);
+
 EXTERN_C_OFF

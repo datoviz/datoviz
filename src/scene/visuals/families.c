@@ -1199,6 +1199,12 @@ static DvzResult _panel_add_visual_bound(
     slot->domain_y = resolved.domain_y;
     slot->interpolation = resolved.interpolation;
     slot->insertion_index = panel->visual_count;
+    if (visual->ops && visual->ops->validate_attach &&
+        !visual->ops->validate_attach(panel, slot))
+    {
+        dvz_memset(slot, sizeof(*slot), 0, sizeof(*slot));
+        return DVZ_ERROR;
+    }
     // A fresh serial separates this attachment's line-mode status from an earlier one.
     slot->attach_serial = ++panel->figure->scene->next_attach_serial;
     // A fresh attachment is role-less; generated roles go through _scene_panel_attach_set_role.
@@ -1800,6 +1806,8 @@ bool _scene_panel_refresh_border(DvzPanel* panel)
 DvzResult dvz_visual_set_query_capabilities(DvzVisual* visual, uint32_t capabilities)
 {
     ANN(visual);
+    if (visual->ops && visual->ops->interaction_sealed)
+        return DVZ_ERROR;
     if (visual->query_capabilities != capabilities && visual->scene != NULL)
         visual->scene->query_content_generation++;
     visual->query_capabilities = capabilities;
@@ -1823,6 +1831,8 @@ DvzResult dvz_visual_set_target_link_keys(
     const uint64_t* link_keys, uint32_t target_count)
 {
     ANN(visual);
+    if (visual->ops && visual->ops->interaction_sealed)
+        return DVZ_ERROR;
     if (target != DVZ_SCENE_TARGET_ITEM && target != DVZ_SCENE_TARGET_FACE)
     {
         log_error("link keys only support item and face query targets");

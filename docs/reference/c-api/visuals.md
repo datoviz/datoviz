@@ -17,8 +17,8 @@ Common workflows:
 - [Update visual data](../../how-to/update-visual-data.md)
 - [Visual families reference](../visual-families/index.md)
 
-Functions: 241
-Types: 96
+Functions: 245
+Types: 105
 
 ## Symbol Groups
 
@@ -47,6 +47,7 @@ Types: 96
 | [Segment](#segment) | 2 | 1 | `include/datoviz/scene.h`, `include/datoviz/scene/enums.h` |
 | [Sphere](#sphere) | 2 | 2 | `include/datoviz/scene.h`, `include/datoviz/scene/enums.h` |
 | [Splat](#splat) | 1 | 0 | `include/datoviz/scene.h` |
+| [Stock](#stock) | 4 | 9 | 3 headers |
 | [Surface](#surface) | 1 | 0 | `include/datoviz/scene.h` |
 | [Symbol](#symbol) | 8 | 5 | 3 headers |
 | [Tessellate](#tessellate) | 2 | 0 | `include/datoviz/geom.h` |
@@ -323,6 +324,15 @@ Types: 96
     | Function | Header |
     | --- | --- |
     | [`dvz_splat()`](#dvz_splat) | `include/datoviz/scene.h` |
+
+    **Stock**
+
+    | Function | Header |
+    | --- | --- |
+    | [`dvz_stock_marker_desc_v1()`](#dvz_stock_marker_desc_v1) | `include/datoviz/scene.h` |
+    | [`dvz_stock_marker_style_v1()`](#dvz_stock_marker_style_v1) | `include/datoviz/scene.h` |
+    | [`dvz_stock_marker_v1()`](#dvz_stock_marker_v1) | `include/datoviz/scene.h` |
+    | [`dvz_stock_marker_validate_v1()`](#dvz_stock_marker_validate_v1) | `include/datoviz/scene.h` |
 
     **Surface**
 
@@ -2799,7 +2809,7 @@ _Declared in `include/datoviz/scene.h`:5256._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1501._
+    _Declared in `include/datoviz/scene/types.h`:1554._
 
 ## Limb { #limb }
 
@@ -2992,7 +3002,7 @@ _Declared in `include/datoviz/scene.h`:4005._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1441._
+    _Declared in `include/datoviz/scene/types.h`:1494._
 
 ## Materials { #materials }
 
@@ -4647,6 +4657,203 @@ DvzVisual * dvz_splat(
 
 _Declared in `include/datoviz/scene.h`:4054._
 
+## Stock { #stock }
+
+<p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Functions</strong></p>
+
+#### `dvz_stock_marker_desc_v1()` { #dvz_stock_marker_desc_v1 .dvz-api-function }
+
+Initialize an empty V1 stock marker descriptor; inputs are borrowed during each call.
+
+```c
+DvzStockMarkerDescV1 dvz_stock_marker_desc_v1(void);
+```
+
+_Declared in `include/datoviz/scene.h`:5475._
+
+#### `dvz_stock_marker_style_v1()` { #dvz_stock_marker_style_v1 .dvz-api-function }
+
+Initialize the V1 stock marker style with DISC and antialiasing.
+
+```c
+DvzStockMarkerStyleV1 dvz_stock_marker_style_v1(void);
+```
+
+_Declared in `include/datoviz/scene.h`:5473._
+
+#### `dvz_stock_marker_v1()` { #dvz_stock_marker_v1 .dvz-api-function }
+
+Copy a complete immutable stock batch into one scene visual; no attachment is made.
+
+The caller supplies live scene storage, a readable descriptor prefix, and writable aligned output storage. A nonnull descriptor whose struct_size matches this version must provide the complete readable descriptor and readable stable payloads for all declared nonempty spans. These are C accessibility preconditions; pointer arithmetic checks cannot prove accessibility. The output must be disjoint from the descriptor, every declared input span, and all storage owned by the scene. Accepted input bytes are copied; the returned visual belongs to the scene.
+
+A valid disjoint output is set to NULL on failure after bounded input ranges are established; this includes a NULL descriptor, semantic validation errors, and allocation/resource failure. An invalid/misaligned output, a detected output alias, an incomplete or misaligned descriptor prefix, or an unbounded/wrapped declared range is rejected without writing the output because disjointness cannot be established. No pointer is returned on these precondition failures.
+
+```c
+DvzResult dvz_stock_marker_v1(
+    DvzScene * scene,
+    const DvzStockMarkerDescV1 * desc,
+    DvzVisual ** out_visual
+);
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| return | [`DvzResult`](runtime-utilities.md#type-dvzresult) | DVZ_OK with a nonnull output, otherwise DVZ_ERROR |
+| `scene` | [`DvzScene`](scene.md#type-dvzscene) * | live scene owner |
+| `desc` | `const` [`DvzStockMarkerDescV1`](visuals.md#type-dvzstockmarkerdescv1) * | stable readable V1 descriptor, or NULL to fail with a cleared valid output |
+| `out_visual` | [`DvzVisual`](visuals.md#type-dvzvisual) ** | writable aligned disjoint output; scene-owned visual on success |
+
+_Declared in `include/datoviz/scene.h`:5499._
+
+#### `dvz_stock_marker_validate_v1()` { #dvz_stock_marker_validate_v1 .dvz-api-function }
+
+Validate bounded, aligned V1 inputs without allocation or a native context.
+
+```c
+DvzResult dvz_stock_marker_validate_v1(
+    const DvzStockMarkerDescV1 * desc
+);
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `desc` | `const` [`DvzStockMarkerDescV1`](visuals.md#type-dvzstockmarkerdescv1) * |  |
+
+_Declared in `include/datoviz/scene.h`:5477._
+
+<p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
+
+<a id="type-dvzstockmarkerdescv1"></a>
+
+??? abstract "`DvzStockMarkerDescV1` · record"
+
+    ```c
+    struct DvzStockMarkerDescV1 {
+        uint32_t struct_size;
+        uint32_t abi_version;
+        uint32_t flags;
+        uint32_t item_count;
+        uint32_t source_count;
+        uint32_t[3] reserved;
+        DvzStockMarkerStyleV1 style;
+        uint64_t revision;
+        double canvas_to_logical_scale;
+        DvzStockMarkerF64SpanV1 positions;
+        DvzStockMarkerU32SpanV1 source_indices;
+        DvzStockMarkerF64SpanV1 nominal_sizes_px;
+        DvzStockMarkerRGBA8SpanV1 face_rgba8;
+        DvzStockMarkerRGBA8SpanV1 edge_rgba8;
+    };
+    ```
+
+    _Declared in `include/datoviz/scene/types.h`:1476._
+
+<a id="type-dvzstockmarkerf64spanv1"></a>
+
+??? abstract "`DvzStockMarkerF64SpanV1` · record"
+
+    ```c
+    struct DvzStockMarkerF64SpanV1 {
+        const double * data;
+        uint64_t byte_size;
+    };
+    ```
+
+    _Declared in `include/datoviz/scene/types.h`:1446._
+
+<a id="type-dvzstockmarkerorigincodev1"></a>
+
+??? abstract "`DvzStockMarkerOriginCodeV1` · enum"
+
+    ```c
+    enum DvzStockMarkerOriginCodeV1 {
+        DVZ_STOCK_MARKER_ORIGIN_V1_SOURCE_OFFSET = 1,
+    };
+    ```
+
+    _Declared in `include/datoviz/scene/enums.h`:1122._
+
+<a id="type-dvzstockmarkeroriginv1"></a>
+
+??? abstract "`DvzStockMarkerOriginV1` · typedef"
+
+    ```c
+    typedef uint32_t DvzStockMarkerOriginV1;
+    ```
+
+    _Declared in `include/datoviz/scene/types.h`:1444._
+
+<a id="type-dvzstockmarkerprofilecodev1"></a>
+
+??? abstract "`DvzStockMarkerProfileCodeV1` · enum"
+
+    ```c
+    enum DvzStockMarkerProfileCodeV1 {
+        DVZ_STOCK_MARKER_PROFILE_V1_DISC = 1,
+        DVZ_STOCK_MARKER_PROFILE_V1_OPEN_PLUS = 2,
+        DVZ_STOCK_MARKER_PROFILE_V1_TRIANGLE_ROUND = 3,
+        DVZ_STOCK_MARKER_PROFILE_V1_TRIANGLE_MITER = 4,
+    };
+    ```
+
+    _Declared in `include/datoviz/scene/enums.h`:1113._
+
+<a id="type-dvzstockmarkerprofilev1"></a>
+
+??? abstract "`DvzStockMarkerProfileV1` · typedef"
+
+    ```c
+    typedef uint32_t DvzStockMarkerProfileV1;
+    ```
+
+    _Declared in `include/datoviz/scene/types.h`:1443._
+
+<a id="type-dvzstockmarkerrgba8spanv1"></a>
+
+??? abstract "`DvzStockMarkerRGBA8SpanV1` · record"
+
+    ```c
+    struct DvzStockMarkerRGBA8SpanV1 {
+        const uint8_t * data;
+        uint64_t byte_size;
+    };
+    ```
+
+    _Declared in `include/datoviz/scene/types.h`:1458._
+
+<a id="type-dvzstockmarkerstylev1"></a>
+
+??? abstract "`DvzStockMarkerStyleV1` · record"
+
+    ```c
+    struct DvzStockMarkerStyleV1 {
+        uint32_t struct_size;
+        uint32_t abi_version;
+        uint32_t profile;
+        uint32_t quarter_turns;
+        uint32_t origin;
+        uint32_t antialiased;
+        uint32_t[2] reserved;
+        double stroke_width_px;
+    };
+    ```
+
+    _Declared in `include/datoviz/scene/types.h`:1464._
+
+<a id="type-dvzstockmarkeru32spanv1"></a>
+
+??? abstract "`DvzStockMarkerU32SpanV1` · record"
+
+    ```c
+    struct DvzStockMarkerU32SpanV1 {
+        const uint32_t * data;
+        uint64_t byte_size;
+    };
+    ```
+
+    _Declared in `include/datoviz/scene/types.h`:1452._
+
 ## Surface { #surface }
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Functions</strong></p>
@@ -4939,7 +5146,7 @@ _Declared in `include/datoviz/scene.h`:3965._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1452._
+    _Declared in `include/datoviz/scene/types.h`:1505._
 
 <a id="type-dvzsymbolset"></a>
 
@@ -6397,6 +6604,7 @@ _Declared in `include/datoviz/scene.h`:2994._
         DVZ_SCENE_VISUAL_FAMILY_TEXT = 13,
         DVZ_SCENE_VISUAL_FAMILY_LABELS = 14,
         DVZ_SCENE_VISUAL_FAMILY_SPLAT = 15,
+        DVZ_SCENE_VISUAL_FAMILY_STOCK_MARKER = 16,
     };
     ```
 
@@ -6445,7 +6653,7 @@ _Declared in `include/datoviz/scene.h`:2994._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1533._
+    _Declared in `include/datoviz/scene/types.h`:1586._
 
 <a id="type-dvzvisualattrformat"></a>
 
@@ -6459,7 +6667,7 @@ _Declared in `include/datoviz/scene.h`:2994._
     };
     ```
 
-    _Declared in `include/datoviz/scene/enums.h`:729._
+    _Declared in `include/datoviz/scene/enums.h`:730._
 
 <a id="type-dvzvisualattrinfo"></a>
 
@@ -6475,7 +6683,7 @@ _Declared in `include/datoviz/scene.h`:2994._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1594._
+    _Declared in `include/datoviz/scene/types.h`:1647._
 
 <a id="type-dvzvisualattrmutability"></a>
 
@@ -6547,7 +6755,7 @@ _Declared in `include/datoviz/scene.h`:2994._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1573._
+    _Declared in `include/datoviz/scene/types.h`:1626._
 
 <a id="type-dvzvisualdataview"></a>
 
@@ -6564,7 +6772,7 @@ _Declared in `include/datoviz/scene.h`:2994._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1582._
+    _Declared in `include/datoviz/scene/types.h`:1635._
 
 <a id="type-dvzvisualshaderdesc"></a>
 
@@ -7019,7 +7227,7 @@ _Declared in `include/datoviz/scene.h`:5467._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1462._
+    _Declared in `include/datoviz/scene/types.h`:1515._
 
 <a id="type-dvzvolumeaxis"></a>
 
@@ -7093,4 +7301,4 @@ _Declared in `include/datoviz/scene.h`:5467._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:1470._
+    _Declared in `include/datoviz/scene/types.h`:1523._

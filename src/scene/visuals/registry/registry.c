@@ -23,6 +23,7 @@
 #include "image/internal.h"
 #include "labels/internal.h"
 #include "marker/internal.h"
+#include "marker/stock_internal.h"
 #include "mesh/internal.h"
 #include "pixel/internal.h"
 #include "point/internal.h"
@@ -100,6 +101,7 @@ typedef struct
 
 
 static const DvzVisualDescDefaultType VISUAL_DESC_DEFAULT_TYPES[] = {
+    {DVZ_SCENE_VISUAL_DESC_STOCK_MARKER, DVZ_VISUAL_TYPE_STOCK_MARKER},
     {DVZ_SCENE_VISUAL_DESC_POINT, DVZ_VISUAL_TYPE_POINT},
     {DVZ_SCENE_VISUAL_DESC_PIXEL, DVZ_VISUAL_TYPE_PIXEL},
     {DVZ_SCENE_VISUAL_DESC_SPLAT, DVZ_VISUAL_TYPE_SPLAT},
@@ -252,7 +254,33 @@ static const DvzVisualFamilyAttrDesc VOLUME_ATTRS[] = {
     {"texcoords", 3 * sizeof(float), SRC_ITEM_ONLY, false},
 };
 
+static const DvzVisualFamilyAttrDesc STOCK_MARKER_ATTRS[] = {
+    {"position", 12, SRC_ITEM_ONLY, true},
+    {"color", 4, SRC_ITEM_ONLY, true},
+    {"size", 4, SRC_ITEM_ONLY, true},
+    {"line_width", 4, SRC_ITEM_ONLY, true},
+    {"shape", 4, SRC_ITEM_ONLY, true},
+    {"edge_rgba8", 4, SRC_ITEM_ONLY, true},
+};
+
 static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
+    {VISUAL_OPS(DVZ_VISUAL_TYPE_STOCK_MARKER, "stock_marker", _stock_marker_lowering,
+        _stock_marker_bounds, _stock_marker_bind, _stock_marker_pipeline,
+        _stock_marker_shader, _stock_marker_draw, _stock_marker_desc),
+     .family = DVZ_SCENE_VISUAL_FAMILY_STOCK_MARKER,
+     .renderable_kind = DVZ_RENDERABLE_POINT_LIKE,
+     .desc_kind = DVZ_SCENE_VISUAL_DESC_STOCK_MARKER,
+     .baseline_layer = DVZ_SCENE_VISUAL_LAYER_PAINT,
+     .baseline_product_caps = DVZ_SCENE_VISUAL_PRODUCT_CAP_PRODUCE_SCENE_COLOR,
+     .baseline_phase_participation = DVZ_SCENE_VISUAL_PHASE_PAINT,
+     .attrs = STOCK_MARKER_ATTRS, .attr_count = DVZ_ARRAY_COUNT(STOCK_MARKER_ATTRS),
+     .expected_attrs = "immutable stock marker batch",
+     .attrs_sealed = _stock_marker_sealed, .fixed_style = _stock_marker_sealed,
+     .interaction_sealed = true,
+     .alpha_cutoff_sealed = true,
+     .eligibility_error = _stock_marker_error, .reset_state = _stock_marker_reset,
+     .data_origin = _stock_marker_origin, .validate_attach = _stock_marker_attach,
+     .stage_attach = _stock_marker_stage},
     {VISUAL_OPS(
          DVZ_VISUAL_TYPE_POINT, "point", _scene_point_visual_lowering,
          _scene_visual_default_bounds, _scene_point_visual_bind_desc,

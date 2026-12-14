@@ -3196,6 +3196,7 @@ int test_scene_visual_family_registry_coverage(TstContext* suite, const TstCase*
         DVZ_VISUAL_TYPE_MESH,      DVZ_VISUAL_TYPE_VOLUME, DVZ_VISUAL_TYPE_PRIMITIVE,
         DVZ_VISUAL_TYPE_SPHERE,    DVZ_VISUAL_TYPE_GLYPH,  DVZ_VISUAL_TYPE_TEXT,
         DVZ_VISUAL_TYPE_LABELS,    DVZ_VISUAL_TYPE_SPLAT,  DVZ_VISUAL_TYPE_VECTOR,
+        DVZ_VISUAL_TYPE_STOCK_MARKER,
     };
 
     AT(_scene_visual_family_ops_count() == DVZ_ARRAY_COUNT(active_types));

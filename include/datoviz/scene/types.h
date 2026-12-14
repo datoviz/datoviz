@@ -1438,6 +1438,59 @@ struct DvzPointStyleDesc
 typedef struct DvzPointStyleDesc DvzPointStyleDesc;
 
 
+
+/** V1 profile and origin values have fixed-width descriptor storage. */
+typedef uint32_t DvzStockMarkerProfileV1;
+typedef uint32_t DvzStockMarkerOriginV1;
+
+typedef struct DvzStockMarkerF64SpanV1
+{
+    const double* data;
+    uint64_t byte_size;
+} DvzStockMarkerF64SpanV1;
+
+typedef struct DvzStockMarkerU32SpanV1
+{
+    const uint32_t* data;
+    uint64_t byte_size;
+} DvzStockMarkerU32SpanV1;
+
+typedef struct DvzStockMarkerRGBA8SpanV1
+{
+    const uint8_t* data;
+    uint64_t byte_size;
+} DvzStockMarkerRGBA8SpanV1;
+
+typedef struct DvzStockMarkerStyleV1
+{
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t profile;
+    uint32_t quarter_turns;
+    uint32_t origin;
+    uint32_t antialiased;
+    uint32_t reserved[2];
+    double stroke_width_px;
+} DvzStockMarkerStyleV1;
+
+typedef struct DvzStockMarkerDescV1
+{
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t flags;
+    uint32_t item_count;
+    uint32_t source_count;
+    uint32_t reserved[3];
+    DvzStockMarkerStyleV1 style;
+    uint64_t revision;
+    double canvas_to_logical_scale;
+    DvzStockMarkerF64SpanV1 positions;
+    DvzStockMarkerU32SpanV1 source_indices;
+    DvzStockMarkerF64SpanV1 nominal_sizes_px;
+    DvzStockMarkerRGBA8SpanV1 face_rgba8;
+    DvzStockMarkerRGBA8SpanV1 edge_rgba8;
+} DvzStockMarkerDescV1;
+
 struct DvzMarkerStyle
 {
     uint32_t struct_size;

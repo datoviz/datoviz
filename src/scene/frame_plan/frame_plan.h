@@ -1017,6 +1017,7 @@ typedef struct DvzFramePlanVisualMeta
     char size_id[DVZ_SCENE_LABEL_SIZE];
     char sigma_id[DVZ_SCENE_LABEL_SIZE];
     char angle_id[DVZ_SCENE_LABEL_SIZE];
+    char edge_rgba8_id[DVZ_SCENE_LABEL_SIZE];
     char bounds_id[DVZ_SCENE_LABEL_SIZE];
     char shape_id[DVZ_SCENE_LABEL_SIZE];
     char line_width_id[DVZ_SCENE_LABEL_SIZE];

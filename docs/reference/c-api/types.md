@@ -523,6 +523,15 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzSphereFlags`](visuals.md#type-dvzsphereflags) | enum | Visuals And Composites API | `include/datoviz/scene/enums.h` |
 | [`DvzSphereMode`](visuals.md#type-dvzspheremode) | enum | Visuals And Composites API | `include/datoviz/scene/enums.h` |
 | [`DvzStandardMaterial`](visuals.md#type-dvzstandardmaterial) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
+| [`DvzStockMarkerDescV1`](visuals.md#type-dvzstockmarkerdescv1) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
+| [`DvzStockMarkerF64SpanV1`](visuals.md#type-dvzstockmarkerf64spanv1) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
+| [`DvzStockMarkerOriginCodeV1`](visuals.md#type-dvzstockmarkerorigincodev1) | enum | Visuals And Composites API | `include/datoviz/scene/enums.h` |
+| [`DvzStockMarkerOriginV1`](visuals.md#type-dvzstockmarkeroriginv1) | typedef | Visuals And Composites API | `include/datoviz/scene/types.h` |
+| [`DvzStockMarkerProfileCodeV1`](visuals.md#type-dvzstockmarkerprofilecodev1) | enum | Visuals And Composites API | `include/datoviz/scene/enums.h` |
+| [`DvzStockMarkerProfileV1`](visuals.md#type-dvzstockmarkerprofilev1) | typedef | Visuals And Composites API | `include/datoviz/scene/types.h` |
+| [`DvzStockMarkerRGBA8SpanV1`](visuals.md#type-dvzstockmarkerrgba8spanv1) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
+| [`DvzStockMarkerStyleV1`](visuals.md#type-dvzstockmarkerstylev1) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
+| [`DvzStockMarkerU32SpanV1`](visuals.md#type-dvzstockmarkeru32spanv1) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
 | [`DvzStream`](app.md#type-dvzstream) | typedef | App, Window, And I/O API | `include/datoviz/stream/frame_stream.h` |
 | [`DvzStreamConfig`](app.md#type-dvzstreamconfig) | record | App, Window, And I/O API | `include/datoviz/stream/frame_stream.h` |
 | [`DvzStreamFrame`](app.md#type-dvzstreamframe) | record | App, Window, And I/O API | `include/datoviz/stream/frame_stream.h` |

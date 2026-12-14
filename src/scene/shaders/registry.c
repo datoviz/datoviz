@@ -145,6 +145,8 @@ const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bool frag
         return fragment ? "pixel_query_u32_frag" : "pixel_query_u32_vert";
     case DVZ_SCENE_BUILTIN_SHADER_MARKER:
         return fragment ? "marker_frag" : "marker_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_STOCK_MARKER:
+        return fragment ? "marker_stock_frag" : "marker_stock_vert";
     case DVZ_SCENE_BUILTIN_SHADER_MARKER_BITMAP:
         return fragment ? "marker_bitmap_frag" : "marker_bitmap_vert";
     case DVZ_SCENE_BUILTIN_SHADER_MARKER_DISTANCE:

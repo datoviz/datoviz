@@ -821,6 +821,8 @@ DvzAlphaMode dvz_visual_alpha_mode(const DvzVisual* visual)
 DvzResult dvz_visual_set_alpha_cutoff(DvzVisual* visual, float cutoff)
 {
     ANN(visual);
+    if (visual->ops && visual->ops->alpha_cutoff_sealed)
+        return DVZ_ERROR;
     if (!_scene_visual_mutation_allowed(visual->scene, "update visual alpha cutoff"))
         return -1;
     if (!isfinite(cutoff) || cutoff < 0.0f || cutoff > 1.0f)

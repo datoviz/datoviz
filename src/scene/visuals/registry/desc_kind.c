@@ -144,6 +144,8 @@ const char* _scene_visual_desc_kind_name(DvzSceneVisualDescKind kind)
         return "splat";
     case DVZ_SCENE_VISUAL_DESC_MARKER:
         return "marker";
+    case DVZ_SCENE_VISUAL_DESC_STOCK_MARKER:
+        return "stock_marker";
     case DVZ_SCENE_VISUAL_DESC_SPHERE:
         return "sphere";
     case DVZ_SCENE_VISUAL_DESC_SEGMENT:

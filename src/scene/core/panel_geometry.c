@@ -13,6 +13,7 @@
 /*  Includes                                                                                     */
 /*************************************************************************************************/
 
+#include <float.h>
 #include <math.h>
 #include <stdbool.h>
 #include <string.h>
@@ -24,6 +25,7 @@
 #include "core/axis_scale_internal.h"
 #include "core/coord_transform_internal.h"
 #include "controller_internal.h"
+#include "registry/registry.h"
 #include "datoviz/math/_cglm.h"
 #include "datoviz/scene.h"
 
@@ -518,6 +520,26 @@ bool _scene_panel_attachment_mvp(
         mat4 composed = GLM_MAT4_IDENTITY_INIT;
         if (!_scene_panel_data_model_at(panel, attach->domain_x, attach->domain_y, data))
             return false;
+        if (visual->ops && visual->ops->data_origin)
+        {
+            const double* origin = visual->ops->data_origin(visual);
+            DvzPanelView2DResolved resolved = {0};
+            if (!origin || !_scene_panel_view2d_resolve(panel, &resolved) || resolved.projected)
+                return false;
+            const double* endpoints[] = {resolved.scaled_x, resolved.scaled_y};
+            for (uint32_t k = 0; k < 2; k++)
+            {
+                double scale = ((double)resolved.view_extent[2*k+1] -
+                    resolved.view_extent[2*k]) / (endpoints[k][1] - endpoints[k][0]);
+                double translation = resolved.view_extent[2*k] +
+                    (origin[k] - endpoints[k][0]) * scale;
+                if (!isfinite(scale) || !isfinite(translation) ||
+                    fabs(scale)>FLT_MAX || fabs(translation)>FLT_MAX)
+                    return false;
+                data[k][k] = (float)scale;
+                data[3][k] = (float)translation;
+            }
+        }
         if (attach->fraction_axis != DVZ_PLOT_FRACTION_AXIS_NONE)
         {
             float extent[4] = {0};
