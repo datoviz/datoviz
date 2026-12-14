@@ -274,9 +274,11 @@ bool _stroke_query_build(
         }
     }
 
-    // Query targets use logical panel dimensions. Only user scale applies here;
-    // render uploads separately lower styles to the physical framebuffer plane.
-    const float screen_scale = _scene_scale_or_one(ctx->figure->user_scale);
+    // Rectangle pixel frames use physical render widths. Other query targets retain logical
+    // panel dimensions and apply only the user scale.
+    const float screen_scale = ctx->physical_pixel_frame
+                                   ? _scene_screen_scale(ctx->figure)
+                                   : _scene_scale_or_one(ctx->figure->user_scale);
     // Path vertices carry their own and their neighbours' widths; all of them scale together.
     const uint32_t width_floats = desc->path_stroke ? DVZ_PATH_VERTEX_WIDTH_FLOATS : 1u;
     for (uint64_t i = 0; i < vertex_count; i++)
@@ -393,12 +395,20 @@ bool _stroke_query_build(
         _stroke_query_mark_last_upload_index(plan, sizeof(uint32_t));
     // An override is copied into the plan, which may outlive the caller's descriptor.
     DvzSceneMaterialParams* material_copy = NULL;
-    if (ok && desc->material_params != NULL)
+    if (ok && (desc->material_params != NULL || ctx->physical_pixel_frame))
     {
         material_copy = (DvzSceneMaterialParams*)dvz_malloc(sizeof(DvzSceneMaterialParams));
         ok = material_copy != NULL;
         if (ok)
-            *material_copy = *desc->material_params;
+        {
+            *material_copy = desc->material_params != NULL
+                                 ? *desc->material_params
+                                 : _visual_family_state(ctx->visual)->material_params;
+            // Unused by ordinary path query coverage; this copy is private to the query plan.
+            if (ctx->physical_pixel_frame)
+                dvz_memcpy(
+                    material_copy->standard_params, sizeof(vec4), ctx->pixel_frame, sizeof(vec4));
+        }
     }
     ok = ok && dvz_frame_plan_upload_bytes(
                    plan, material_id, 0, sizeof(DvzSceneMaterialParams), "material_params",

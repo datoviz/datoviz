@@ -14,14 +14,14 @@
 /*  Includes                                                                                     */
 /*************************************************************************************************/
 
-#include "_assertions.h"
 #include "_alloc.h"
+#include "_assertions.h"
 #include "_compat.h"
 #include "_log.h"
 #include "_overflow.h"
+#include "core/axis_scale_internal.h"
 #include "datoviz/math/_cglm.h"
 #include "internal.h"
-#include "core/axis_scale_internal.h"
 #include "scene_emit/scale_stage.h"
 
 
@@ -29,6 +29,77 @@
 /*************************************************************************************************/
 /*  Functions                                                                                    */
 /*************************************************************************************************/
+
+/**
+ * Resolve a qualified Cartesian attachment and its original physical raster sample.
+ *
+ * Retain the original matrices and supporting-line arithmetic. Only the query raster proxy
+ * moves to its first pixel; coverage evaluates the original selected physical sample.
+ * The ordinary attachment inverse still receives the unchanged request.
+ *
+ * @param ctx current query build context
+ * @param out original attachment MVP and private query flag, unchanged when unavailable
+ * @param pixel_frame original local physical sample xy and viewport extent zw
+ * @return true for a finite, axis-aligned affine DATA attachment on a committed target
+ */
+bool _dvz_scene_query_pixel_mvp(
+    const DvzSceneQueryBuildContext* ctx, DvzMVP* out, vec4 pixel_frame)
+{
+    ANN(ctx);
+    ANN(ctx->pending);
+    ANN(pixel_frame);
+    const DvzPanel* panel = ctx->panel;
+    const DvzFigure* figure = ctx->figure;
+    const DvzPanelAttach* attach = _scene_query_resolve_attach(panel, ctx->visual, ctx->attach);
+    if (out == NULL || attach == NULL || attach->coord_space != DVZ_VISUAL_COORD_DATA ||
+        attach->controller_mode == DVZ_CONTROLLER_FIXED || panel->camera != NULL ||
+        panel->arcball != NULL || panel->coord_transform.kind != DVZ_COORD_TRANSFORM_NONE ||
+        _panel_axis_scale_at(panel, DVZ_DIM_X, attach->domain_x) != NULL ||
+        _panel_axis_scale_at(panel, DVZ_DIM_Y, attach->domain_y) != NULL || figure->width == 0 ||
+        figure->height == 0 || figure->committed_target_width == 0 ||
+        figure->committed_target_height == 0)
+        return false;
+    DvzMVP original = {0};
+    if (!_scene_panel_attachment_mvp(panel, ctx->visual, attach, NULL, &original))
+        return false;
+    mat4 pv = {0}, full = {0};
+    glm_mat4_mul(original.proj, original.view, pv);
+    glm_mat4_mul(pv, original.model, full);
+    for (uint32_t j = 0; j < 4; j++)
+        for (uint32_t k = 0; k < 4; k++)
+            if (!isfinite(full[j][k]))
+                return false;
+    // Perspective, rotated screen axes and unqualified placement keep their existing route.
+    if (full[0][3] != 0 || full[1][3] != 0 || full[2][3] != 0 || !(full[3][3] > 0) ||
+        full[0][1] != 0 || full[1][0] != 0)
+        return false;
+    double viewport[4] = {0};
+    if (!_scene_query_attach_drawn_viewport(panel, ctx->visual, attach, viewport))
+        return false;
+    double sx = (double)figure->committed_target_width / figure->width;
+    double sy = (double)figure->committed_target_height / figure->height;
+    double px = (panel->desc.x * (double)figure->width + ctx->pending->x) * sx;
+    double py = (panel->desc.y * (double)figure->height + ctx->pending->y) * sy;
+    if (!isfinite(px) || !isfinite(py) || px < 0 || py < 0 ||
+        px >= figure->committed_target_width || py >= figure->committed_target_height)
+        return false;
+    px = floor(px);
+    py = floor(py);
+    DvzMVP result = original;
+    // Match the fragment's original F32 framebuffer-position minus viewport-origin sequence.
+    vec4 frame = {
+        (float)(px + .5) - (float)(viewport[0] * sx), (float)(py + .5) - (float)(viewport[1] * sy),
+        (float)(viewport[2] * sx), (float)(viewport[3] * sy)};
+    for (uint32_t j = 0; j < 4; j++)
+        if (!isfinite(frame[j]))
+            return false;
+    result.flags =
+        (original.flags & DVZ_SCENE_QUERY_TOKEN_FLAGS_MASK) | DVZ_SCENE_QUERY_PIXEL_FRAME_BIT;
+    *out = result;
+    glm_vec4_copy(frame, pixel_frame);
+    return true;
+}
+
 
 /**
  * Shift an MVP so a request NDC coordinate lands on the readback target NDC.
@@ -579,6 +650,9 @@ bool _dvz_scene_query_plan_close_frame(
         *ctx->identity->metadata = *metadata;
         ctx->identity->metadata->has_metadata = true;
         ctx->identity->contributed = true;
+        ctx->identity->physical_pixel_frame = ctx->physical_pixel_frame;
+        if (ctx->physical_pixel_frame)
+            ctx->identity->pixel_mvp = ctx->pixel_mvp;
         return true;
     }
     bool ok = dvz_frame_plan_render_panel(
@@ -587,9 +661,16 @@ bool _dvz_scene_query_plan_close_frame(
               dvz_frame_plan_render_visual(plan, "query0") &&
               dvz_frame_plan_render_visual_metadata(plan, metadata);
     if (ok)
+    {
         _query_apply_render_state(
             plan, ctx->panel, ctx->visual, ctx->attach, ctx->request_ndc, panel_frame,
             target_width, target_height);
+        if (ctx->physical_pixel_frame)
+        {
+            DvzFramePlanNode* render = dvz_frame_plan_last_render_node(plan);
+            render->u.render.apply_mvp = ctx->pixel_mvp;
+        }
+    }
     return ok && _dvz_scene_query_plan_append_readback_format(
                      plan, ctx->pending->request.request_id, format);
 }

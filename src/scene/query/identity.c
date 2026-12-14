@@ -717,6 +717,13 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
             plan, pending->panel, slot->visual, slot->attach, slot->node_slot, request_ndc,
             !slot->query_frame_geometry,
             pass->target_width, pass->target_height, token_flags);
+        if (slot->identity.physical_pixel_frame)
+        {
+            DvzFramePlanNode* render = dvz_frame_plan_last_render_node(plan);
+            DvzMVP pixel = slot->identity.pixel_mvp;
+            pixel.flags = (pixel.flags & DVZ_SCENE_QUERY_TOKEN_FLAGS_MASK) | token_flags;
+            render->u.render.visual_mvp[slot->node_slot] = pixel;
+        }
     }
     ok = ok && _dvz_scene_query_plan_append_readback_format(
                    plan, pending->request.request_id, pass->payload_format);

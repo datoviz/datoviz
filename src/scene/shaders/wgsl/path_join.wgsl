@@ -372,6 +372,8 @@ fn dvz_path_coverage_edge(
 }
 
 // Match the single-paint rectangle area and authored segment ownership in GLSL.
+// Private query MVP convention; it never changes the color rendering path.
+const DVZ_PATH_QUERY_PIXEL_FRAME: u32 = 0x02u;
 const DVZ_RECT_PAINT: u32 = 0x400u;
 const DVZ_RECT_HORIZONTAL: u32 = 0x800u;
 

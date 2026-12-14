@@ -251,6 +251,8 @@ DvzPathNeighbour dvz_path_neighbour(
 
 // Single-paint rectangles preserve four distinct segment IDs. Their coverage is the
 // exact intersection of a unit pixel with the outer box minus the open inner box.
+// Private query MVP convention; it never changes the color rendering path.
+const uint DVZ_PATH_QUERY_PIXEL_FRAME = 0x02u;
 const uint DVZ_RECT_PAINT = 0x400u;
 const uint DVZ_RECT_HORIZONTAL = 0x800u;
 

@@ -30,6 +30,8 @@
 /*************************************************************************************************/
 
 #define DVZ_SCENE_QUERY_PAYLOAD_WORDS 4
+/* Private rectangle query convention: original render MVP plus a physical sample in material. */
+#define DVZ_SCENE_QUERY_PIXEL_FRAME_BIT 0x02u
 
 /* Identity-pass token offset carried in the query MVP `flags` uniform for families whose query
  * shaders derive identity from the draw index (point, sphere). Bits 0..6 keep their MVP meaning,
@@ -126,6 +128,8 @@ struct DvzSceneQueryIdentity
     bool draw_index_tokens;
     bool contributed;
     bool overflow;
+    bool physical_pixel_frame;
+    DvzMVP pixel_mvp;
 };
 
 
@@ -146,6 +150,10 @@ struct DvzSceneQueryBuildContext
     /* Request-scoped render context and panel layouts, borrowed from the request for the
      * duration of its selection and build; NULL in any copy kept beyond them. */
     DvzPathEnvelopeLayoutScope* layouts;
+    /* Family-qualified raster ownership frame; independent of the original inverse pointer. */
+    bool physical_pixel_frame;
+    DvzMVP pixel_mvp;
+    vec4 pixel_frame;
 };
 
 
@@ -390,6 +398,9 @@ bool _dvz_scene_query_dense_attr(
 bool _dvz_scene_query_target_extent(
     const DvzFigure* figure, const DvzPanel* panel, uint32_t* out_target_width,
     uint32_t* out_target_height);
+
+bool _dvz_scene_query_pixel_mvp(
+    const DvzSceneQueryBuildContext* ctx, DvzMVP* out, vec4 pixel_frame);
 
 void _dvz_scene_query_apply_render_state(
     DvzFramePlan* plan, const DvzPanel* panel, const DvzVisual* visual,

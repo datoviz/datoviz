@@ -82,14 +82,28 @@ fn main(input: VertexIn) -> VertexOut {
 
     if ((input.path_flags & DVZ_RECT_PAINT) != 0u) {
         // Clip the proxy only. The coverage stage needs the original projected corners.
-        let q0 = device_clip_to_top_left_pixel(p0_clip);
-        let q1 = device_clip_to_top_left_pixel(p1_clip);
-        let q2 = device_clip_to_top_left_pixel(p2_clip);
-        let q3 = device_clip_to_top_left_pixel(p3_clip);
+        var q0 = device_clip_to_top_left_pixel(p0_clip);
+        var q1 = device_clip_to_top_left_pixel(p1_clip);
+        var q2 = device_clip_to_top_left_pixel(p2_clip);
+        var q3 = device_clip_to_top_left_pixel(p3_clip);
+        let physical_frame = (mvp.flags & DVZ_PATH_QUERY_PIXEL_FRAME) != 0u;
+        if (physical_frame) {
+            // Preserve the original render projection/divide/viewport operation sequence.
+            let n0 = p0_clip.xy / max(abs(p0_clip.w), 1e-6);
+            let n1 = p1_clip.xy / max(abs(p1_clip.w), 1e-6);
+            let n2 = p2_clip.xy / max(abs(p2_clip.w), 1e-6);
+            let n3 = p3_clip.xy / max(abs(p3_clip.w), 1e-6);
+            q0 = vec2f(0.5 * n0.x + 0.5, 0.5 - 0.5 * n0.y) * material.standard_params.zw;
+            q1 = vec2f(0.5 * n1.x + 0.5, 0.5 - 0.5 * n1.y) * material.standard_params.zw;
+            q2 = vec2f(0.5 * n2.x + 0.5, 0.5 - 0.5 * n2.y) * material.standard_params.zw;
+            q3 = vec2f(0.5 * n3.x + 0.5, 0.5 - 0.5 * n3.y) * material.standard_params.zw;
+        }
         let pad = vec2f(start_width * 0.5 + 1.0);
         let corner = select(min(q1, q2) - pad, max(q1, q2) + pad,
                             vec2<bool>(endpoint_end, side_negative));
-        let pixel = clamp(corner, vec2f(-1), viewport.rect.zw + vec2f(1));
+        var pixel = clamp(corner, vec2f(-1), viewport.rect.zw + vec2f(1));
+        // Every edge covers the readback pixel; coverage alone owns identity.
+        if (physical_frame) { pixel = vec2f(select(0.0, 1.0, endpoint_end), select(0.0, 1.0, side_negative)); }
         output.position = top_left_pixel_to_device_clip(pixel, p1_clip);
         output.id = input.id;
         output.pixel = pixel;

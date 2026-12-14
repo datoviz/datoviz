@@ -5,11 +5,13 @@
 #include <string.h>
 
 #include "_compat.h"
+#include "_log.h"
 
 #include "_scene.h"
 #include "datoviz/canvas.h"
 #include "datoviz/controller/panzoom.h"
 #include "helpers.h"
+#include "query/internal.h"
 #include "scientific.h"
 #include "visuals/path/internal.h"
 
@@ -427,6 +429,170 @@ static int test_path_rectangle_slots(TstContext* suite, const TstCase* item)
 
 
 /**
+ * Keep rectangle support arithmetic in the rendered physical frame, while sampling native
+ * top-left pixels independently of the unrounded inverse pointer. Exact binary ties cover all
+ * authored cycles; fractional and cropped panels exercise committed global-grid viewports.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return test status
+ */
+static int test_path_rectangle_pixel_query(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    const vec2 corners[] = {{-.5f, -.5f}, {.5f, -.5f}, {.5f, .5f}, {-.5f, .5f}};
+    const DvzPanelDesc panels[] = {
+        {0, 0, 1, 1}, {.133f, .171f, .731f, .719f}, {.125f, .125f, .75f, .75f}};
+    for (uint32_t mode = 0; mode < 3; mode++)
+    {
+        DvzScene* scene = dvz_scene();
+        uint32_t width = mode == 1 ? 257 : 128, height = mode == 1 ? 193 : 128;
+        DvzFigure* figure = dvz_figure(scene, width, height, 0);
+        DvzPanel* panel = dvz_panel(figure, &panels[mode]);
+        AT(panel != NULL);
+        AT(dvz_panel_set_domain(panel, DVZ_DIM_X, -1, 1) == DVZ_OK);
+        AT(dvz_panel_set_domain(panel, DVZ_DIM_Y, -1, 1) == DVZ_OK);
+        AT(dvz_axis_set_visible(dvz_panel_axis(panel, DVZ_DIM_X), false) == DVZ_OK);
+        AT(dvz_axis_set_visible(dvz_panel_axis(panel, DVZ_DIM_Y), false) == DVZ_OK);
+        if (mode == 2)
+            AT(dvz_panel_set_reserve(panel, &(DvzPanelReserve){8, 8, 8, 8}) == DVZ_OK);
+        DvzVisual* paths[8] = {0};
+        vec2 points[8][4] = {0};
+        for (uint32_t cycle = 0; cycle < 8; cycle++)
+        {
+            int direction = cycle < 4 ? 1 : -1;
+            for (int i = 0; i < 4; i++)
+            {
+                int index = ((int)(cycle % 4) + direction * i + 8) % 4;
+                points[cycle][i][0] = corners[index][0];
+                points[cycle][i][1] = corners[index][1];
+            }
+            paths[cycle] = dvz_path_rectangle(
+                scene, (const vec2*)points[cycle], (DvzColor){35, 90, 180, 255}, 6, 4);
+            AT(paths[cycle] != NULL);
+            AT(dvz_visual_set_query_capabilities(paths[cycle], DVZ_QUERY_CAPABILITY_ITEM) ==
+               DVZ_OK);
+            DvzVisualAttachDesc desc = dvz_visual_attach_desc();
+            if (mode == 2)
+            {
+                desc.viewport_rect = DVZ_VISUAL_VIEWPORT_TARGET;
+                desc.clip_rect = DVZ_VISUAL_CLIP_PLOT;
+            }
+            AT(dvz_panel_add_visual(panel, paths[cycle], &desc) == DVZ_OK);
+            AT(dvz_visual_set_visible(paths[cycle], false) == DVZ_OK);
+        }
+        DvzApp* app = _test_scientific_app(suite, scene);
+        if (app == NULL)
+        {
+            dvz_scene_destroy(scene);
+            return 0;
+        }
+        DvzView* view = dvz_view_offscreen(app, figure, width, height);
+        AT(view != NULL);
+        for (uint32_t dpi = 1; dpi <= 2; dpi++)
+        {
+            AT(dvz_view_resize_scaled(view, width, height, dpi) == DVZ_OK);
+            if (dpi == 2)
+            {
+                AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 1.0625, -.9375) == DVZ_OK);
+                AT(dvz_panel_set_domain(panel, DVZ_DIM_Y, -.9375, 1.0625) == DVZ_OK);
+            }
+            for (uint32_t cycle = 0; cycle < 8; cycle++)
+            {
+                AT(dvz_visual_set_visible(paths[cycle], true) == DVZ_OK);
+                AT(dvz_view_render_once(view) == DVZ_CANVAS_FRAME_READY);
+                DvzMVP mvp = {0};
+                const DvzPanelAttach* attach = NULL;
+                for (uint32_t j = 0; j < panel->visual_count; j++)
+                    if (panel->visuals[j].visual == paths[cycle])
+                        attach = &panel->visuals[j];
+                AT(attach != NULL);
+                AT(_scene_panel_attachment_mvp(panel, paths[cycle], attach, NULL, &mvp));
+                double viewport[4] = {0};
+                AT(_scene_query_attach_drawn_viewport(panel, paths[cycle], attach, viewport));
+                float vx = (float)(viewport[0] * dpi), vy = (float)(viewport[1] * dpi);
+                float vw = (float)(viewport[2] * dpi), vh = (float)(viewport[3] * dpi);
+                mat4 pv = {0}, full = {0};
+                glm_mat4_mul(mvp.proj, mvp.view, pv);
+                glm_mat4_mul(pv, mvp.model, full);
+                vec2 q[4] = {0};
+                for (uint32_t i = 0; i < 4; i++)
+                {
+                    vec4 position = {points[cycle][i][0], points[cycle][i][1], 0, 1}, clip;
+                    glm_mat4_mulv(full, position, clip);
+                    q[i][0] = (.5f * (clip[0] / fabsf(clip[3])) + .5f) * vw;
+                    q[i][1] = (.5f - .5f * (clip[1] / fabsf(clip[3]))) * vh;
+                }
+                double sample_x = floor((double)vx + q[0][0]),
+                       sample_y = floor((double)vy + q[0][1]);
+                vec2 sample = {(float)(sample_x + .5) - vx, (float)(sample_y + .5) - vy};
+                float best = INFINITY;
+                uint32_t expected = 0;
+                for (uint32_t i = 0; i < 4; i++)
+                {
+                    bool horizontal = q[i][1] == q[(i + 1) % 4][1];
+                    float delta = fabsf(sample[horizontal ? 1 : 0] - q[i][horizontal ? 1 : 0]);
+                    if (delta < best)
+                    {
+                        best = delta;
+                        expected = i;
+                    }
+                }
+                if (mode == 0)
+                    AT(expected == 0); // Actually representable exact corner ties, both winds.
+                DvzSceneMaterialParams material =
+                    _visual_family_state(paths[cycle])->material_params;
+                double first_data[2] = {0};
+                for (uint32_t target = 0; target < 2; target++)
+                    for (uint32_t off = 0; off < 3; off++)
+                    {
+                        // Includes exact integer boundaries and two distinct unsnapped pointers.
+                        double delta = off == 0 ? 0 : off == 1 ? .1 : .9;
+                        double x = (sample_x + delta) / dpi - panel->desc.x * (double)width;
+                        double y = (sample_y + delta) / dpi - panel->desc.y * (double)height;
+                        AT(dvz_panel_query_px(
+                               panel, x, y,
+                               &(DvzQueryRequest){
+                                   DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest),
+                                   .request_id = 100 + off,
+                                   .target = target == 0 ? DVZ_SCENE_TARGET_ITEM
+                                                         : DVZ_SCENE_TARGET_SEGMENT,
+                                   .profile = DVZ_QUERY_PROFILE_U32_R32}) == DVZ_OK);
+                        AT(dvz_view_render_once(view) == DVZ_CANVAS_FRAME_READY);
+                        DvzQueryResult result = {0};
+                        AT(dvz_scene_poll_query(scene, &result));
+                        if (result.status != DVZ_QUERY_STATUS_HIT || !result.hit)
+                            log_error(
+                                "rectangle pixel mode%u dpi%u cycle%u target%u off%u "
+                                "pointer(%g,%g) sample(%g,%g) q(%g,%g) status%d",
+                                mode, dpi, cycle, target, off, x, y, sample[0], sample[1], q[0][0],
+                                q[0][1], result.status);
+                        AT(result.status == DVZ_QUERY_STATUS_HIT && result.hit);
+                        AT(result.item_id == expected && result.has_data_position);
+                        if (off == 0)
+                        {
+                            first_data[0] = result.data_position[0];
+                            first_data[1] = result.data_position[1];
+                        }
+                        else
+                            AT(result.data_position[0] != first_data[0] &&
+                               result.data_position[1] != first_data[1]);
+                    }
+                AT(memcmp(
+                       &material, &_visual_family_state(paths[cycle])->material_params,
+                       sizeof(material)) == 0);
+                AT(dvz_visual_set_visible(paths[cycle], false) == DVZ_OK);
+            }
+        }
+        dvz_app_destroy(app);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
  * Register rectangle paint controls.
  *
  * @param suite test suite
@@ -449,4 +615,6 @@ void _test_path_rectangle_register(TstSuite* suite, const char* tags)
     _test_scientific_add_gpu_case(suite, "path_rectangle_alpha", test_path_rectangle_alpha, tags);
     _test_scientific_add_gpu_case(suite, "path_rectangle_face", test_path_rectangle_face, tags);
     _test_scientific_add_gpu_case(suite, "path_rectangle_query", test_path_rectangle_query, tags);
+    _test_scientific_add_gpu_case(
+        suite, "path_rectangle_pixel_query", test_path_rectangle_pixel_query, tags);
 }

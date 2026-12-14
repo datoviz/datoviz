@@ -145,7 +145,11 @@ static bool _path_query_build(const DvzSceneQueryBuildContext* ctx, DvzSceneQuer
         .geometry_ctx = _path_stroke_query_geometry_scaled,
         .scaled_geometry = true,
     };
-    return _stroke_query_build(ctx, &desc, out_plan);
+    DvzSceneQueryBuildContext frame = *ctx;
+    if (_path_is_rectangle(ctx->visual) &&
+        _dvz_scene_query_pixel_mvp(ctx, &frame.pixel_mvp, frame.pixel_frame))
+        frame.physical_pixel_frame = true;
+    return _stroke_query_build(&frame, &desc, out_plan);
 }
 
 

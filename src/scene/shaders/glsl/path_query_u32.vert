@@ -78,9 +78,19 @@ void main()
         vec2 q1 = deviceClipToTopLeftPixel(p1Clip);
         vec2 q2 = deviceClipToTopLeftPixel(p2Clip);
         vec2 q3 = deviceClipToTopLeftPixel(p3Clip);
+        bool physicalFrame = (mvp.flags & DVZ_PATH_QUERY_PIXEL_FRAME) != 0u;
+        if (physicalFrame) {
+            // Preserve the original render projection/divide/viewport operation sequence.
+            q0 = (0.5 * (p0Clip.xy / max(abs(p0Clip.w), 1e-6)) + 0.5) * material.standardParams.zw;
+            q1 = (0.5 * (p1Clip.xy / max(abs(p1Clip.w), 1e-6)) + 0.5) * material.standardParams.zw;
+            q2 = (0.5 * (p2Clip.xy / max(abs(p2Clip.w), 1e-6)) + 0.5) * material.standardParams.zw;
+            q3 = (0.5 * (p3Clip.xy / max(abs(p3Clip.w), 1e-6)) + 0.5) * material.standardParams.zw;
+        }
         float pad = startWidth * 0.5 + 1.0;
         vec2 pixel = mix(min(q1, q2) - pad, max(q1, q2) + pad, bvec2(endpointEnd, sideNegative));
         pixel = clamp(pixel, vec2(-1), viewport.rect.zw + 1.0);
+        // Every edge covers the readback pixel; the unchanged coverage classifier owns identity.
+        if (physicalFrame) pixel = vec2(endpointEnd ? 1.0 : 0.0, sideNegative ? 1.0 : 0.0);
         gl_Position = topLeftPixelToDeviceClip(pixel, p1Clip);
         fragId = inId;
         fragPixel = pixel;
