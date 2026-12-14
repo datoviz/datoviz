@@ -179,6 +179,8 @@ const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bool frag
         return fragment ? "sphere_a2c_frag" : "sphere_vert";
     case DVZ_SCENE_BUILTIN_SHADER_SPHERE_GBUFFER:
         return fragment ? "sphere_gbuffer_frag" : "sphere_gbuffer_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_SURFACE_QUAD:
+        return fragment ? "surface_quad_frag" : "surface_quad_vert";
     case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_CLIP:
         return fragment ? "primitive_clip_frag" : "primitive_clip_vert";
     case DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_LIT_CLIP:

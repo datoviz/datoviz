@@ -41,8 +41,7 @@ def _array_arg(value, name, raw_func, pointer_index, dtype=None, shape_tail=None
         raise ValueError(f'{name} must be at least one-dimensional')
     if shape_tail is not None and tuple(array.shape[1:]) != tuple(shape_tail):
         raise ValueError(f'{name} must have shape (n, {", ".join(map(str, shape_tail))})')
-    if not array.flags.c_contiguous:
-        array = np.ascontiguousarray(array)
+    array = np.require(array, requirements=('C', 'A'))
     pointer = ctypes.c_void_p(array.ctypes.data)
     target = None
     argtypes = getattr(raw_func, 'argtypes', None)
@@ -123,8 +122,7 @@ def _gui_array(value, name, target, dtype=None, count=None, optional=False, shap
         raise ValueError(f'{name} must have shape (n, {", ".join(map(str, shape_tail))})')
     if count is not None and array.shape[0] != int(count):
         raise ValueError(f'{name} length {array.shape[0]} does not match row count {count}')
-    if not array.flags.c_contiguous:
-        array = np.ascontiguousarray(array)
+    array = np.require(array, requirements=('C', 'A'))
     pointer = ctypes.c_void_p(array.ctypes.data)
     if target is not ctypes.c_void_p:
         pointer = ctypes.cast(pointer, target)
@@ -230,8 +228,7 @@ def _axis_ticks_arg(values, labels):
     value_array = np.asarray(values, dtype=np.float64)
     if value_array.ndim != 1:
         raise ValueError('values must be one-dimensional')
-    if not value_array.flags.c_contiguous:
-        value_array = np.ascontiguousarray(value_array)
+    value_array = np.require(value_array, requirements=('C', 'A'))
 
     count = int(value_array.shape[0])
     label_array = None
@@ -280,8 +277,7 @@ def _colorbar_ticks_arg(values, labels):
     value_array = np.asarray(values, dtype=np.float64)
     if value_array.ndim != 1:
         raise ValueError('values must be one-dimensional')
-    if not value_array.flags.c_contiguous:
-        value_array = np.ascontiguousarray(value_array)
+    value_array = np.require(value_array, requirements=('C', 'A'))
 
     count = int(value_array.shape[0])
     label_array = None
@@ -426,8 +422,7 @@ def dvz_sampled_field_from_array(
     data = np.asarray(array)
     if data.ndim == 0:
         raise ValueError('array must be at least two-dimensional')
-    if not data.flags.c_contiguous:
-        data = np.ascontiguousarray(data)
+    data = np.require(data, requirements=('C', 'A'))
 
     layout = _sampled_field_layout(data, format, semantic, color_role, dim)
 
@@ -487,8 +482,7 @@ def dvz_sampled_field_update_from_array(
     data = np.asarray(array)
     if data.ndim == 0:
         raise ValueError('array must be at least two-dimensional')
-    if not data.flags.c_contiguous:
-        data = np.ascontiguousarray(data)
+    data = np.require(data, requirements=('C', 'A'))
 
     layout = _sampled_field_layout(data, format, semantic, color_role, dim)
     region_extent = (layout['width'], layout['height'], layout['depth'])
@@ -1145,6 +1139,27 @@ dvz_panel_set_lights.argtypes = getattr(_raw.dvz_panel_set_lights, "argtypes", N
 dvz_panel_set_lights.restype = getattr(_raw.dvz_panel_set_lights, "restype", None)
 
 
+def dvz_path_rectangle(scene, corners, color, width_px, corner_count=None):
+    _corners_ptr, _corners_array = _array_arg(corners, 'corners', _raw.dvz_path_rectangle, 1, 'float32', [2])
+    if _corners_array is not None:
+        _corners_count = _shape0_count(_corners_array, 'corners')
+        if corner_count is None:
+            corner_count = _corners_count
+        elif _corners_count != int(corner_count):
+            raise ValueError(f'corners count {_corners_count} does not match corner_count {corner_count}')
+    elif corner_count is None:
+        corner_count = _shape0_count(_corners_array, 'corners')
+    if corner_count != 4:
+        raise ValueError('corners must have shape (4, 2)')
+    _keepalive = (_corners_array,)
+    return _raw.dvz_path_rectangle(scene, _corners_ptr, color, width_px, corner_count)
+
+
+dvz_path_rectangle.__doc__ = getattr(_raw.dvz_path_rectangle, "__doc__", None)
+dvz_path_rectangle.argtypes = getattr(_raw.dvz_path_rectangle, "argtypes", None)
+dvz_path_rectangle.restype = getattr(_raw.dvz_path_rectangle, "restype", None)
+
+
 def dvz_path_set_subpaths(visual, subpath_count, lengths=None):
     if lengths is None and not _raw_pointer(subpath_count):
         lengths = subpath_count
@@ -1178,6 +1193,52 @@ def dvz_scene_buffer_set_data(buffer, data, byte_size=None):
 dvz_scene_buffer_set_data.__doc__ = getattr(_raw.dvz_scene_buffer_set_data, "__doc__", None)
 dvz_scene_buffer_set_data.argtypes = getattr(_raw.dvz_scene_buffer_set_data, "argtypes", None)
 dvz_scene_buffer_set_data.restype = getattr(_raw.dvz_scene_buffer_set_data, "restype", None)
+
+
+def dvz_surface_quads(scene, positions, fills, edges, widths, join, miter_limit, count=None):
+    _positions_ptr, _positions_array = _array_arg(positions, 'positions', _raw.dvz_surface_quads, 1, 'float32', [4, 3])
+    if _positions_array is not None:
+        _positions_count = _shape0_count(_positions_array, 'positions')
+        if count is None:
+            count = _positions_count
+        elif _positions_count != int(count):
+            raise ValueError(f'positions count {_positions_count} does not match count {count}')
+    elif count is None:
+        count = _shape0_count(_positions_array, 'positions')
+    _fills_ptr, _fills_array = _array_arg(fills, 'fills', _raw.dvz_surface_quads, 2, 'uint8', [4])
+    if _fills_array is not None:
+        _fills_count = _shape0_count(_fills_array, 'fills')
+        if count is None:
+            count = _fills_count
+        elif _fills_count != int(count):
+            raise ValueError(f'fills count {_fills_count} does not match count {count}')
+    elif count is None:
+        count = _shape0_count(_fills_array, 'fills')
+    _edges_ptr, _edges_array = _array_arg(edges, 'edges', _raw.dvz_surface_quads, 3, 'uint8', [4])
+    if _edges_array is not None:
+        _edges_count = _shape0_count(_edges_array, 'edges')
+        if count is None:
+            count = _edges_count
+        elif _edges_count != int(count):
+            raise ValueError(f'edges count {_edges_count} does not match count {count}')
+    elif count is None:
+        count = _shape0_count(_edges_array, 'edges')
+    _widths_ptr, _widths_array = _array_arg(widths, 'widths', _raw.dvz_surface_quads, 4, 'float32', [])
+    if _widths_array is not None:
+        _widths_count = _shape0_count(_widths_array, 'widths')
+        if count is None:
+            count = _widths_count
+        elif _widths_count != int(count):
+            raise ValueError(f'widths count {_widths_count} does not match count {count}')
+    elif count is None:
+        count = _shape0_count(_widths_array, 'widths')
+    _keepalive = (_positions_array, _fills_array, _edges_array, _widths_array,)
+    return _raw.dvz_surface_quads(scene, _positions_ptr, _fills_ptr, _edges_ptr, _widths_ptr, join, miter_limit, count)
+
+
+dvz_surface_quads.__doc__ = getattr(_raw.dvz_surface_quads, "__doc__", None)
+dvz_surface_quads.argtypes = getattr(_raw.dvz_surface_quads, "argtypes", None)
+dvz_surface_quads.restype = getattr(_raw.dvz_surface_quads, "restype", None)
 
 
 def dvz_text_set_anchors(text, anchors, item_count=None):
@@ -1471,7 +1532,7 @@ dvz_visual_set_target_link_keys.restype = getattr(
     _raw.dvz_visual_set_target_link_keys, "restype", None)
 
 
-_ARRAY_FACADE_FUNCTIONS = ['dvz_axis_set_minor_ticks', 'dvz_axis_set_ticks', 'dvz_band_set_bounds', 'dvz_band_set_center', 'dvz_bars_set_intervals', 'dvz_colorbar_set_ticks', 'dvz_colormap_custom', 'dvz_gui_table', 'dvz_gui_table_draw', 'dvz_gui_table_get_filter', 'dvz_gui_table_get_selection', 'dvz_gui_table_get_sort', 'dvz_gui_table_set_column_bool', 'dvz_gui_table_set_column_color', 'dvz_gui_table_set_column_double', 'dvz_gui_table_set_column_int64', 'dvz_gui_table_set_column_text', 'dvz_gui_table_set_matches', 'dvz_gui_table_set_rows', 'dvz_gui_table_set_selection', 'dvz_gui_table_set_styles', 'dvz_gui_table_set_visible', 'dvz_gui_tree_draw', 'dvz_gui_tree_get_expanded', 'dvz_gui_tree_get_filter', 'dvz_gui_tree_get_selection', 'dvz_gui_tree_set_annotations', 'dvz_gui_tree_set_expanded', 'dvz_gui_tree_set_matches', 'dvz_gui_tree_set_projection', 'dvz_gui_tree_set_rows', 'dvz_gui_tree_set_selection', 'dvz_gui_tree_set_styles', 'dvz_gui_tree_set_swatches', 'dvz_gui_tree_set_visible', 'dvz_item_state_buffer_update', 'dvz_mesh_set_fragment_clip', 'dvz_panel_set_lights', 'dvz_path_set_subpaths', 'dvz_scene_buffer_set_data', 'dvz_text_set_anchors', 'dvz_text_set_angles', 'dvz_text_set_colors', 'dvz_text_set_items', 'dvz_text_set_offsets', 'dvz_text_set_positions', 'dvz_text_set_sizes', 'dvz_text_set_strings', 'dvz_view_window', 'dvz_visual_set_data', 'dvz_visual_set_data_many', 'dvz_visual_set_data_range', 'dvz_visual_set_index_data', 'dvz_visual_set_item_state_buffer', 'dvz_visual_set_link_keys', 'dvz_visual_set_target_link_keys']
+_ARRAY_FACADE_FUNCTIONS = ['dvz_axis_set_minor_ticks', 'dvz_axis_set_ticks', 'dvz_band_set_bounds', 'dvz_band_set_center', 'dvz_bars_set_intervals', 'dvz_colorbar_set_ticks', 'dvz_colormap_custom', 'dvz_gui_table', 'dvz_gui_table_draw', 'dvz_gui_table_get_filter', 'dvz_gui_table_get_selection', 'dvz_gui_table_get_sort', 'dvz_gui_table_set_column_bool', 'dvz_gui_table_set_column_color', 'dvz_gui_table_set_column_double', 'dvz_gui_table_set_column_int64', 'dvz_gui_table_set_column_text', 'dvz_gui_table_set_matches', 'dvz_gui_table_set_rows', 'dvz_gui_table_set_selection', 'dvz_gui_table_set_styles', 'dvz_gui_table_set_visible', 'dvz_gui_tree_draw', 'dvz_gui_tree_get_expanded', 'dvz_gui_tree_get_filter', 'dvz_gui_tree_get_selection', 'dvz_gui_tree_set_annotations', 'dvz_gui_tree_set_expanded', 'dvz_gui_tree_set_matches', 'dvz_gui_tree_set_projection', 'dvz_gui_tree_set_rows', 'dvz_gui_tree_set_selection', 'dvz_gui_tree_set_styles', 'dvz_gui_tree_set_swatches', 'dvz_gui_tree_set_visible', 'dvz_item_state_buffer_update', 'dvz_mesh_set_fragment_clip', 'dvz_panel_set_lights', 'dvz_path_rectangle', 'dvz_path_set_subpaths', 'dvz_scene_buffer_set_data', 'dvz_surface_quads', 'dvz_text_set_anchors', 'dvz_text_set_angles', 'dvz_text_set_colors', 'dvz_text_set_items', 'dvz_text_set_offsets', 'dvz_text_set_positions', 'dvz_text_set_sizes', 'dvz_text_set_strings', 'dvz_view_window', 'dvz_visual_set_data', 'dvz_visual_set_data_many', 'dvz_visual_set_data_range', 'dvz_visual_set_index_data', 'dvz_visual_set_item_state_buffer', 'dvz_visual_set_link_keys', 'dvz_visual_set_target_link_keys']
 
 for _name in getattr(_raw, "__all__", dir(_raw)):
     if _name not in globals():

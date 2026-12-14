@@ -22,6 +22,7 @@
 #include "datoviz/math/_cglm.h"
 #include "datoviz/input/router.h"
 #include "datoviz/scene/animation.h"
+#include "datoviz/scene/calendar.h"
 #include "datoviz/controller/arcball.h"
 #include "datoviz/controller/camera.h"
 #include "datoviz/scene/enums.h"
@@ -2092,6 +2093,7 @@ typedef struct DvzPathState DvzPathState;
 
 struct DvzPathState
 {
+    bool rectangle_paint;
     uint32_t* subpath_lengths;
     uint32_t subpath_count;
     DvzSegmentCap cap_start;
@@ -2450,6 +2452,13 @@ struct DvzAxis
     DvzAxisStyle style;
     DvzUnits* units;
     DvzDateTimeFormat* datetime_format;
+    /* Owned bounded authority; no allocation or external pointer lifetime. */
+    bool calendar_enabled;
+    bool calendar_valid;
+    DvzResult calendar_status;
+    DvzCalendarTickSpec calendar_spec;
+    DvzCalendarResolverInput calendar_input;
+    DvzCalendarReadings calendar_readings;
     bool datetime_range_set;
     double datetime_data0;
     double datetime_data1;

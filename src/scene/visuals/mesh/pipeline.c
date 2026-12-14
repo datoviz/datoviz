@@ -113,6 +113,21 @@ static void _mesh_primitive_pipeline_desc(
                                        : DVZ_DRP2_VERTEX_STEP_MODE_INSTANCE;
     }
 
+    if (visual->has_surface_quad)
+    {
+        out->binding_count++;
+        out->vertex_buffer_count++;
+        for (uint32_t i = 0; i < 5; i++)
+        {
+            uint32_t attr = out->attr_count++;
+            _scene_visual_pipeline_attr(
+                out, attr, 2, 2 + i,
+                i < 4 ? DVZ_FORMAT_R32G32B32A32_SFLOAT : DVZ_FORMAT_R8G8B8A8_UNORM,
+                sizeof(DvzSurfaceQuadVertex));
+            out->offsets[attr] = i * 4 * sizeof(float);
+        }
+    }
+
     if (visual->has_fragment_clip)
     {
         _scene_visual_pipeline_attr(

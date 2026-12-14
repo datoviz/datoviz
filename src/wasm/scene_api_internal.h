@@ -184,6 +184,8 @@ struct DvzWasmApiScene
     bool query_scope_held; /* query_pending holds its freshness scope until resolved or cleared */
     DvzQueryResult observed_query; /* delivery snapshot of the last result pushed to the queue */
     uint32_t observed_query_count;
+    DvzPlotFractionAxis observed_fraction_axis;
+    uint64_t query_mixed_serials[DVZ_SCENE_MAX_VISUALS];
     void* wrappers[DVZ_WASM_API_MAX_WRAPPERS];
     uint32_t wrapper_count;
     uint32_t width;

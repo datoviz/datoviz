@@ -161,6 +161,27 @@ static uint64_t _path_stroke_walk(
 
 
 /**
+ * Pack projected rectangle ownership metadata identically for drawing and querying.
+ *
+ * @param visual retained visual
+ * @param position 3D source rows
+ * @param row segment's first row
+ * @param edge segment ordinal
+ * @return the high flag bits, zero on ordinary paths and vectors
+ */
+uint32_t _path_rectangle_flags(
+    const DvzVisual* visual, const float* position, uint64_t row, uint32_t edge)
+{
+    if (!_visual_family_state(visual)->path.rectangle_paint)
+        return 0;
+    bool horizontal = position[3 * row + 1] == position[3 * (row + 1) + 1];
+    return DVZ_PATH_RECT_PAINT | (horizontal ? DVZ_PATH_RECT_HORIZONTAL : 0u) |
+           (edge << DVZ_PATH_RECT_EDGE_SHIFT);
+}
+
+
+
+/**
  * Return packed path vertex flags for one derived stroke vertex.
  *
  * @param side_negative whether the vertex is on the negative normal side
@@ -834,6 +855,7 @@ bool _path_stroke_cache_build_view(
             if (!emit)
                 continue;
             float edge_length = _path_stroke_point_distance(position, i0, i1);
+            uint32_t rectangle_flags = _path_rectangle_flags(visual, position, i0, i);
             bool has_prev = rows[0] != i0;
             bool has_next = rows[3] != i1;
             for (uint32_t j = 0; j < 4; j++)
@@ -863,6 +885,7 @@ bool _path_stroke_cache_build_view(
                 widths[1] = line_width[rows[2]];
                 cache->path_flags[dst] = _path_stroke_vertex_flags(
                     side_negative, endpoint_end, has_prev, has_next, subpath_start, subpath_end);
+                cache->path_flags[dst] |= rectangle_flags;
                 float* endpoint_data = &cache->path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * dst];
                 endpoint_data[0] = endpoint_end ? cumulative + edge_length : cumulative;
                 dvz_memcpy(endpoint_data + 1, sizeof(disks), disks, sizeof(disks));

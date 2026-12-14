@@ -25,6 +25,10 @@
 /*  Functions                                                                                    */
 /*************************************************************************************************/
 
+bool _path_is_rectangle(const DvzVisual* visual);
+
+const char* _path_rectangle_error(const DvzVisual* visual);
+
 bool _scene_path_visual_lowering(const DvzVisual* visual, DvzVisualLowering* out);
 
 bool _scene_path_visual_source_usable(const DvzVisual* visual, const DvzVisualLowering* lowering);

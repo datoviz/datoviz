@@ -183,6 +183,10 @@ struct DvzVisualFamilyOps
     // the family caches, so a family can ignore the cache of an inactive representation.
     DvzVisualFamilyPendingFn derived_upload_pending;
     DvzVisualFamilyValidateAttrFn validate_attr;
+    // A semantic constructor may seal a visual after copying all of its source attributes.
+    bool (*attrs_sealed)(const DvzVisual* visual);
+    // Retain the constructor's alpha, depth, blend, occlusion and local transform state.
+    bool (*fixed_style)(const DvzVisual* visual);
     const char* (*eligibility_error)(const DvzVisual* visual);
     DvzVisualFamilyAfterAttrFn after_attr_set;
     DvzVisualFamilyBeforeRangeFn before_attr_range_set;
@@ -251,6 +255,8 @@ uint32_t _scene_visual_family_ops_count(void);
 const DvzVisualFamilyOps* _scene_visual_family_ops_at(uint32_t index);
 
 bool _scene_visual_family_ops_registered(DvzVisualType type);
+
+bool _scene_visual_style_fixed(const DvzVisual* visual);
 
 bool _scene_visual_family_query_target_count(
     const DvzVisual* visual, DvzSceneTargetKind target, uint32_t* out_count);

@@ -116,6 +116,9 @@ def fake_facade(monkeypatch):
     raw.DVZ_COLOR_ROLE_NONE = 0
     raw.DVZ_COLOR_ROLE_SRGB_COLOR = 1
     raw.DVZ_COLOR_ROLE_DATA = 3
+    raw.dvz_axis_set_minor_ticks = _raw_function(
+        [ctypes.c_void_p, ctypes.POINTER(DvzAxisTicks)], ctypes.c_bool
+    )
     raw.dvz_axis_set_ticks = _raw_function(
         [ctypes.c_void_p, ctypes.POINTER(DvzAxisTicks)], ctypes.c_bool
     )
@@ -131,6 +134,9 @@ def fake_facade(monkeypatch):
     )
     raw.dvz_visual_set_item_state_buffer = _raw_function(
         [ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32), ctypes.c_uint32]
+    )
+    raw.dvz_surface_quads = _raw_function(
+        [ctypes.c_void_p] * 5 + [ctypes.c_int, ctypes.c_float, ctypes.c_uint32]
     )
     raw.dvz_mesh_set_fragment_clip = _raw_function(
         [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
@@ -193,6 +199,9 @@ def fake_facade(monkeypatch):
     )
     raw.dvz_text_set_angles = _raw_function(
         [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.c_uint32]
+    )
+    raw.dvz_path_rectangle = _raw_function(
+        [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_float, ctypes.c_uint32]
     )
     raw.dvz_path_set_subpaths = _raw_function(
         [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]
@@ -841,3 +850,35 @@ def test_position_arrays_reject_invalid_layout_before_native_call(
     assert raw.dvz_visual_set_data.calls == []
     assert raw.dvz_visual_set_data_range.calls == []
     assert raw.dvz_visual_set_data_many.calls == []
+
+
+def test_surface_quads_realigns_contiguous_float32_inputs(fake_facade):
+    raw, facade = fake_facade
+    positions = np.ndarray((2, 4, 3), np.float32, buffer=bytearray(97), offset=1)
+    widths = np.ndarray((2,), np.float32, buffer=bytearray(9), offset=1)
+    positions[:] = np.arange(24, dtype=np.float32).reshape(2, 4, 3)
+    widths[:] = [1.5, 2.5]
+    colors = np.full((2, 4), 255, np.uint8)
+
+    def verify(scene, pos, fill, edge, width, join, limit, count):
+        assert count == 2
+        assert fill.value == edge.value == colors.ctypes.data
+        for pointer, original in ((pos, positions), (width, widths)):
+            assert original.flags.c_contiguous and not original.flags.aligned
+            assert pointer.value % original.dtype.alignment == 0
+            assert ctypes.string_at(pointer.value, original.nbytes) == original.tobytes()
+        return 17
+
+    verify.argtypes = raw.dvz_surface_quads.argtypes
+    raw.dvz_surface_quads = verify
+    assert facade.dvz_surface_quads(None, positions, colors, colors, widths, 0, 4) == 17
+
+
+def test_path_rectangle_requires_four_xy_corners(fake_facade):
+    raw, facade = fake_facade
+    for shape in [(3, 2), (5, 2), (4, 3), (8,)]:
+        with pytest.raises(ValueError):
+            facade.dvz_path_rectangle(None, np.zeros(shape, np.float32), None, 2)
+    assert not raw.dvz_path_rectangle.calls
+    facade.dvz_path_rectangle(None, np.zeros((4, 2), np.float32), None, 2)
+    assert raw.dvz_path_rectangle.calls[0][-1] == 4

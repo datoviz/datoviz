@@ -15,6 +15,9 @@
 /*************************************************************************************************/
 
 #include "scene_api_internal.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten/heap.h>
+#endif
 #include "scene_emit/path_envelope_layout.h"
 
 
@@ -60,7 +63,7 @@ static void _query_result_init(
  */
 static bool _push_observed_query_result(
     DvzWasmApiScene* scene, DvzPanel* panel, uint64_t freshness_serial,
-    const DvzSceneQueryStamp* stamp, const DvzQueryResult* result)
+    const DvzSceneQueryStamp* stamp, const DvzQueryResult* result, DvzPlotFractionAxis axis)
 {
     ANN(scene);
     ANN(scene->scene);
@@ -74,6 +77,12 @@ static bool _push_observed_query_result(
     {
         scene->observed_query = delivered;
         scene->observed_query_count++;
+        scene->observed_fraction_axis =
+            delivered.status == DVZ_QUERY_STATUS_HIT && delivered.hit &&
+                    delivered.has_visual_position && !delivered.has_data_position &&
+                    isfinite(delivered.visual_position[0]) && isfinite(delivered.visual_position[1])
+                ? axis
+                : DVZ_PLOT_FRACTION_AXIS_NONE;
     }
     return true;
 }
@@ -89,7 +98,7 @@ static bool _push_immediate_query_result(
     ANN(result);
     DvzSceneQueryStamp stamp = {0};
     (void)_scene_query_stamp_capture(panel, &stamp);
-    return _push_observed_query_result(scene, panel, freshness_serial, &stamp, result);
+    return _push_observed_query_result(scene, panel, freshness_serial, &stamp, result, DVZ_PLOT_FRACTION_AXIS_NONE);
 }
 
 
@@ -118,6 +127,48 @@ static bool _push_taken_query_result(
 
 
 
+// The winning slot is a panel placement, never a pointer to pass-owned scratch.
+// Check the captured placement serial as well as the stamp before inverting the hit.
+static DvzPlotFractionAxis _mixed_query_position(
+    DvzWasmApiScene* scene, const DvzSceneQueryStamp* stamp, const DvzPanelAttach* winner,
+    DvzQueryResult* result)
+{
+    DvzPanel* panel = scene->query_panel;
+    if (winner == NULL || !stamp->valid || !result->hit || result->status != DVZ_QUERY_STATUS_HIT ||
+        result->has_data_position || result->has_visual_position || panel == NULL ||
+        panel != scene->query_pending.panel || panel->figure == NULL ||
+        panel->figure->scene != scene->scene || result->scene_id != dvz_scene_id(scene->scene) ||
+        result->figure_id != dvz_figure_id(panel->figure) ||
+        result->panel_id != _scene_panel_public_id(panel->figure, panel) ||
+        scene->query_input_revision != panel->figure->query_input_revision ||
+        !_scene_query_stamp_current(panel, stamp))
+        return DVZ_PLOT_FRACTION_AXIS_NONE;
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+    {
+        const DvzPanelAttach* a = &panel->visuals[i];
+        if (a != winner)
+            continue;
+        if (a->attach_serial == 0 || a->attach_serial != scene->query_mixed_serials[i] ||
+            (a->fraction_axis != DVZ_PLOT_FRACTION_AXIS_X &&
+             a->fraction_axis != DVZ_PLOT_FRACTION_AXIS_Y) ||
+            a->visual == NULL || !a->visual->visible ||
+            _scene_visual_public_id(scene->scene, a->visual) != result->visual_id)
+            break;
+        bool path = a->visual->type == DVZ_VISUAL_TYPE_PATH &&
+                    result->visual_family == DVZ_SCENE_VISUAL_FAMILY_PATH;
+        bool span = a->visual->type == DVZ_VISUAL_TYPE_PRIMITIVE &&
+                    result->visual_family == DVZ_SCENE_VISUAL_FAMILY_PRIMITIVE;
+        if (!path && !span)
+            break;
+        _dvz_scene_query_fill_data_position(panel->figure, &scene->query_pending, a, result);
+        if (result->has_visual_position && !result->has_data_position)
+            return a->fraction_axis;
+        break;
+    }
+    return DVZ_PLOT_FRACTION_AXIS_NONE;
+}
+
+
 /**
  * Push the result of the active GPU query, then end it and release its freshness scope hold.
  *
@@ -127,11 +178,13 @@ static bool _push_taken_query_result(
  * @return true on success
  */
 static bool _finish_active_query(
-    DvzWasmApiScene* scene, const DvzSceneQueryStamp* stamp, const DvzQueryResult* result)
+    DvzWasmApiScene* scene, const DvzSceneQueryStamp* stamp, DvzQueryResult* result,
+    const DvzPanelAttach* winner)
 {
     ANN(scene);
+    DvzPlotFractionAxis axis = _mixed_query_position(scene, stamp, winner, result);
     const bool pushed = _push_observed_query_result(
-        scene, scene->query_panel, scene->query_pending.freshness_serial, stamp, result);
+        scene, scene->query_panel, scene->query_pending.freshness_serial, stamp, result, axis);
     _clear_query(scene);
     return pushed;
 }
@@ -317,7 +370,7 @@ static bool _query_emit_result_scoped(
         attempted = true;
         uint64_t visual_id = _scene_visual_public_id(figure->scene, visual);
         const DvzSceneQueryFamilyOps* ops =
-            _dvz_scene_query_family_ops_for_visual(pending->panel, visual, &pending->request);
+            _dvz_scene_query_family_ops_for_attach(pending->panel, visual, attach, &pending->request);
         if (ops == NULL || ops->build == NULL || ops->decode == NULL)
         {
             out_result->visual_id = visual_id;
@@ -333,6 +386,7 @@ static bool _query_emit_result_scoped(
             .figure = figure,
             .panel = pending->panel,
             .visual = visual,
+            .attach = attach,
             .executor = &scene->scene->query_executor,
             .pending = pending,
             .caps = &scene->caps,
@@ -550,6 +604,13 @@ int dvz_wasm_api_emit_query_packets(uint32_t scene_handle, uint32_t figure_handl
         return 0;
     }
 
+    // Retain placement identities only. The stamp checks content, layout, view and DPI.
+    for (uint32_t i = 0; i < pending.panel->visual_count; i++)
+    {
+        const DvzPanelAttach* a = &pending.panel->visuals[i];
+        scene->query_mixed_serials[i] =
+            a->fraction_axis != DVZ_PLOT_FRACTION_AXIS_NONE ? a->attach_serial : 0;
+    }
     dvz_diagnostic_report_init(&scene->report);
     DvzCapabilitySnapshot query_caps = _wasm_capability_snapshot();
     DvzFramePlanEmitConfig emit_cfg = dvz_frame_plan_emit_config();
@@ -622,7 +683,7 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
     {
         // The scene changed while the readback was in flight: never decode against mutated or
         // destroyed visuals, and never report the old hit as current.
-        if (!_finish_active_query(scene, &stamp, &result))
+        if (!_finish_active_query(scene, &stamp, &result, NULL))
             return _fail(scene, "WASM query result queue push failed");
         return 0;
     }
@@ -630,9 +691,10 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
     {
         uint32_t payload[2] = {0, 0};
         dvz_memcpy(payload, sizeof(payload), bytes, scene->query_plan.byte_size);
+        const DvzPanelAttach* winner = NULL;
         _dvz_scene_query_identity_finish(
-            &scene->query_identity, payload, scene->query_plan.byte_size, &result, NULL);
-        if (!_finish_active_query(scene, &stamp, &result))
+            &scene->query_identity, payload, scene->query_plan.byte_size, &result, &winner);
+        if (!_finish_active_query(scene, &stamp, &result, winner))
             return _fail(scene, "WASM query result queue push failed");
         return 0;
     }
@@ -661,7 +723,7 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
     }
 
     _mark_query_static_upload(scene);
-    if (!_finish_active_query(scene, &stamp, &result))
+    if (!_finish_active_query(scene, &stamp, &result, scene->query_build.attach))
         return _fail(scene, "WASM query result queue push failed");
     return 0;
 }
@@ -755,6 +817,50 @@ dvz_wasm_api_query_observed_words(uint32_t scene_handle, uint32_t* words, uint32
     _put_u64_words(words, 27, r->link_key);
     return DVZ_WASM_QUERY_RESULT_WORD_COUNT;
 }
+
+
+/**
+ * Return a delivered mixed hit's native attachment coordinates, matched to a live
+ * scene's most recent observation. DATA may be rebased. The caller owns a valid
+ * scene handle and separate writable storage. Navigation cannot change a delivery.
+ */
+EMSCRIPTEN_KEEPALIVE
+uint32_t dvz_wasm_api_query_observed_mixed(
+    uint32_t scene_handle, uint32_t expected_sequence, uint32_t* words, uint32_t capacity)
+{
+    DvzWasmApiScene* scene = _scene(scene_handle);
+    const uintptr_t start = (uintptr_t)words;
+    const uintptr_t base = (uintptr_t)scene;
+    const size_t size = 8 * sizeof(uint32_t);
+    if (scene == NULL || words == NULL || capacity < 8 || expected_sequence == 0 ||
+        start % _Alignof(uint32_t) != 0 || base % _Alignof(DvzWasmApiScene) != 0 ||
+        start > UINTPTR_MAX - size || base > UINTPTR_MAX - sizeof(*scene) ||
+        (start < base + sizeof(*scene) && base < start + size))
+        return 0;
+#ifdef __EMSCRIPTEN__
+    const size_t heap = emscripten_get_heap_size();
+    if (base + sizeof(*scene) > heap || start + size > heap)
+        return 0;
+#endif
+    const DvzQueryResult* r = &scene->observed_query;
+    const DvzPlotFractionAxis axis = scene->observed_fraction_axis;
+    if (scene->scene == NULL || scene->observed_query_count != expected_sequence ||
+        (axis != DVZ_PLOT_FRACTION_AXIS_X && axis != DVZ_PLOT_FRACTION_AXIS_Y) ||
+        r->status != DVZ_QUERY_STATUS_HIT || !r->hit || !r->has_visual_position ||
+        r->has_data_position || !isfinite(r->visual_position[0]) || !isfinite(r->visual_position[1]))
+        return 0;
+    uint32_t packet[8] = {1, 8, expected_sequence, (uint32_t)axis};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        const double value = r->visual_position[i];
+        uint64_t bits = 0;
+        dvz_memcpy(&bits, sizeof(bits), &value, sizeof(value));
+        _put_u64_words(packet, 4 + 2 * i, bits);
+    }
+    dvz_memcpy(words, size, packet, size);
+    return 8;
+}
+
 
 
 

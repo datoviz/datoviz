@@ -931,7 +931,7 @@ DvzResult dvz_axis_set_tick_policy(DvzAxis* axis, const DvzAxisTickPolicy* polic
  */
 DvzResult dvz_axis_set_ticks(DvzAxis* axis, const DvzAxisTicks* ticks)
 {
-    if (axis == NULL || !_axis_ticks_validate(ticks))
+    if (axis == NULL || axis->calendar_enabled || !_axis_ticks_validate(ticks))
         return DVZ_ERROR;
 
     axis->explicit_ticks_enabled = true;
@@ -1002,6 +1002,8 @@ DvzResult dvz_axis_set_minor_ticks(DvzAxis* axis, const DvzAxisTicks* ticks)
             log_error("invalid DvzAxisTicks ABI prologue");
             return DVZ_ERROR;
         }
+        if (axis->calendar_enabled && ticks->count > 0)
+            return DVZ_CALENDAR_UNSUPPORTED;
         if (ticks->count > DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS ||
             (ticks->count > 0 && ticks->values == NULL) || ticks->labels != NULL)
         {
@@ -1119,6 +1121,8 @@ DvzResult dvz_axis_set_plot_margins(
  */
 DvzResult dvz_axis_set_units(DvzAxis* axis, DvzUnits* units)
 {
+    if (axis != NULL && axis->calendar_enabled && units != NULL)
+        return DVZ_CALENDAR_UNSUPPORTED;
     if (axis == NULL)
         return DVZ_ERROR;
     if (units != NULL)
@@ -1143,6 +1147,8 @@ DvzResult dvz_axis_set_units(DvzAxis* axis, DvzUnits* units)
  */
 DvzResult dvz_axis_set_datetime(DvzAxis* axis, DvzDateTimeFormat* format)
 {
+    if (axis != NULL && axis->calendar_enabled && format != NULL)
+        return DVZ_CALENDAR_UNSUPPORTED;
     if (axis == NULL)
         return DVZ_ERROR;
     if (format != NULL)

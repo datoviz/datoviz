@@ -2857,6 +2857,12 @@ static int test_axes2_mixed_coordinates(TstContext* suite, const TstCase* item)
         positions[1][dim] = 1;
         AT(dvz_visual_set_data(path, "position", positions, 2) == DVZ_OK);
         uint32_t count = panel->visual_count;
+        const vec2 corners[4] = {{1, 1}, {2, 1}, {2, 2}, {1, 2}};
+        DvzVisual* rectangle =
+            dvz_path_rectangle(scene, corners, (DvzColor){0, 0, 255, 128}, 4, 4);
+        AT(rectangle != NULL);
+        AT(dvz_panel_add_visual_mixed(panel, rectangle, NULL, fraction) == DVZ_ERROR);
+        AT(panel->visual_count == count);
         AT(dvz_panel_add_visual_mixed(panel, path, NULL, DVZ_PLOT_FRACTION_AXIS_NONE) ==
            DVZ_ERROR);
         DvzVisualAttachDesc desc = dvz_visual_attach_desc();

@@ -57,8 +57,7 @@ def _array_arg(value, name, raw_func, pointer_index, dtype=None, shape_tail=None
         raise ValueError(f'{name} must be at least one-dimensional')
     if shape_tail is not None and tuple(array.shape[1:]) != tuple(shape_tail):
         raise ValueError(f'{name} must have shape (n, {", ".join(map(str, shape_tail))})')
-    if not array.flags.c_contiguous:
-        array = np.ascontiguousarray(array)
+    array = np.require(array, requirements=('C', 'A'))
     pointer = ctypes.c_void_p(array.ctypes.data)
     target = None
     argtypes = getattr(raw_func, 'argtypes', None)
@@ -139,8 +138,7 @@ def _gui_array(value, name, target, dtype=None, count=None, optional=False, shap
         raise ValueError(f'{name} must have shape (n, {", ".join(map(str, shape_tail))})')
     if count is not None and array.shape[0] != int(count):
         raise ValueError(f'{name} length {array.shape[0]} does not match row count {count}')
-    if not array.flags.c_contiguous:
-        array = np.ascontiguousarray(array)
+    array = np.require(array, requirements=('C', 'A'))
     pointer = ctypes.c_void_p(array.ctypes.data)
     if target is not ctypes.c_void_p:
         pointer = ctypes.cast(pointer, target)
@@ -246,8 +244,7 @@ def _axis_ticks_arg(values, labels):
     value_array = np.asarray(values, dtype=np.float64)
     if value_array.ndim != 1:
         raise ValueError('values must be one-dimensional')
-    if not value_array.flags.c_contiguous:
-        value_array = np.ascontiguousarray(value_array)
+    value_array = np.require(value_array, requirements=('C', 'A'))
 
     count = int(value_array.shape[0])
     label_array = None
@@ -296,8 +293,7 @@ def _colorbar_ticks_arg(values, labels):
     value_array = np.asarray(values, dtype=np.float64)
     if value_array.ndim != 1:
         raise ValueError('values must be one-dimensional')
-    if not value_array.flags.c_contiguous:
-        value_array = np.ascontiguousarray(value_array)
+    value_array = np.require(value_array, requirements=('C', 'A'))
 
     count = int(value_array.shape[0])
     label_array = None
@@ -442,8 +438,7 @@ def dvz_sampled_field_from_array(
     data = np.asarray(array)
     if data.ndim == 0:
         raise ValueError('array must be at least two-dimensional')
-    if not data.flags.c_contiguous:
-        data = np.ascontiguousarray(data)
+    data = np.require(data, requirements=('C', 'A'))
 
     layout = _sampled_field_layout(data, format, semantic, color_role, dim)
 
@@ -503,8 +498,7 @@ def dvz_sampled_field_update_from_array(
     data = np.asarray(array)
     if data.ndim == 0:
         raise ValueError('array must be at least two-dimensional')
-    if not data.flags.c_contiguous:
-        data = np.ascontiguousarray(data)
+    data = np.require(data, requirements=('C', 'A'))
 
     layout = _sampled_field_layout(data, format, semantic, color_role, dim)
     region_extent = (layout['width'], layout['height'], layout['depth'])
@@ -981,6 +975,9 @@ dvz_colorbar_set_ticks.restype = getattr(_raw.dvz_colorbar_set_ticks, "restype",
         else:
             raise SystemExit(f'array_facade.{name} group {group_idx} lacks count_arg or size_arg')
 
+    if name == 'dvz_path_rectangle':
+        lines.append('    if corner_count != 4:\n')
+        lines.append("        raise ValueError('corners must have shape (4, 2)')\n")
     if keepalive_names:
         lines.append(f'    _keepalive = ({", ".join(keepalive_names)},)\n')
     call = ', '.join(call_args[param] for param in params)

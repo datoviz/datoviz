@@ -341,6 +341,9 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
      .plan_attach = _scene_path_visual_plan_attach,
      .derived_upload_pending = _scene_path_visual_derived_upload_pending,
      .source_usable = _scene_path_visual_source_usable,
+     .attrs_sealed = _path_is_rectangle,
+     .fixed_style = _path_is_rectangle,
+     .eligibility_error = _path_rectangle_error,
      .after_attr_set = _scene_path_visual_after_attr_set,
      .before_attr_range_set = _scene_path_visual_before_attr_range_set,
      .upload_position_topology = true},
@@ -365,7 +368,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
          _scene_mesh_visual_desc_from_metadata),
      VISUAL_SURFACE_LIT,
      .family = DVZ_SCENE_VISUAL_FAMILY_MESH, .renderable_kind = DVZ_RENDERABLE_INDEXED_MESH,
-     .scaled_supported = _scene_scaled_supported_dense, .scaled_build = _scene_scaled_build_dense,
+     .scaled_supported = _scene_mesh_scaled_supported, .scaled_build = _scene_scaled_build_dense,
      .coord_edges = DVZ_COORD_EDGES_CHORD_ONLY,
      .desc_kind = DVZ_SCENE_VISUAL_DESC_PRIMITIVE,
      .default_material_kind = DVZ_MATERIAL_KIND_LIT,
@@ -376,7 +379,7 @@ static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {
      .after_attr_set = _scene_mesh_visual_after_attr_set, .upload_position_topology = true,
      .upload_material_params = true, .sampled_field_texture_upload = true,
      .query_target_count = _scene_mesh_visual_query_target_count,
-     .eligibility_error = _scene_mesh_fragment_clip_error},
+     .eligibility_error = _scene_mesh_profile_error},
     {VISUAL_OPS(
          DVZ_VISUAL_TYPE_VOLUME, "volume", _scene_volume_visual_lowering,
          _scene_volume_visual_bounds, _scene_volume_visual_bind_desc,
@@ -597,6 +600,21 @@ const DvzVisualFamilyOps* _scene_visual_family_ops_at(uint32_t index)
 bool _scene_visual_family_ops_registered(DvzVisualType type)
 {
     return _scene_visual_family_ops(type) != NULL;
+}
+
+
+
+/**
+ * Check whether generic style setters must preserve a semantic constructor's profile.
+ *
+ * @param visual retained visual
+ * @return true for a completed visual with a fixed style
+ */
+bool _scene_visual_style_fixed(const DvzVisual* visual)
+{
+    ANN(visual);
+    const DvzVisualFamilyOps* ops = visual->ops;
+    return ops && ops->fixed_style && ops->fixed_style(visual);
 }
 
 

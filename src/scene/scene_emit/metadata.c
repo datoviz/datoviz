@@ -213,6 +213,11 @@ bool _scene_visual_frame_plan_metadata(
                 sizeof(metadata->item_state_style_id)))
             return false;
     }
+    if (_scene_visual_has_dense_attr(visual, "surface_quad") &&
+        !_scene_attr_resource_key(
+            figure, visual, visual_index, "surface_quad", metadata->surface_quad_id,
+            sizeof(metadata->surface_quad_id)))
+        return false;
     if (_scene_visual_has_dense_attr(visual, "fragment_clip") &&
         !_scene_attr_resource_key(
             figure, visual, visual_index, "fragment_clip", metadata->fragment_clip_id,

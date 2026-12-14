@@ -716,6 +716,7 @@ static bool _path_stroke_query_geometry_view(
             if (!emit)
                 continue;
             float edge_length = _path_query_point_distance(position, i0, i1);
+            uint32_t rectangle_flags = _path_rectangle_flags(visual, position, i0, i);
             bool has_prev = rows[0] != i0;
             bool has_next = rows[3] != i1;
             /* A segment whose two endpoint colors are fully transparent renders nothing. */
@@ -745,6 +746,7 @@ static bool _path_stroke_query_geometry_view(
                 widths[1] = line_width[rows[2]];
                 scratch->query_path_flags[dst] = _path_query_vertex_flags(
                     side_negative, endpoint_end, has_prev, has_next, subpath_start, subpath_end);
+                scratch->query_path_flags[dst] |= rectangle_flags;
                 float* endpoint_data =
                     &scratch->query_path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * dst];
                 endpoint_data[0] = endpoint_end ? cumulative + edge_length : cumulative;

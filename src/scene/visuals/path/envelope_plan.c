@@ -1149,6 +1149,13 @@ bool _scene_path_visual_plan_attach(
     DvzVisual* visual = attach->visual;
     if (visual == NULL || visual->type != DVZ_VISUAL_TYPE_PATH)
         return true;
+    if (_visual_family_state(visual)->path.rectangle_paint &&
+        (attach->coord_space != DVZ_VISUAL_COORD_DATA || panel->camera || panel->arcball ||
+         panel->fly || panel->coord_transform.kind != DVZ_COORD_TRANSFORM_NONE))
+    {
+        log_error("rectangle paint requires affine 2D DATA coordinates");
+        return false;
+    }
     DvzScene* scene = figure->scene;
     DvzPathLineState* line = &_visual_family_state(visual)->path.line;
     DvzPathLineAttachStatus* entry = _path_line_status_find(line, attach->attach_serial);

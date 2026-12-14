@@ -1493,6 +1493,16 @@ void _axis_compute_ticks(DvzAxis* axis)
     ANN(axis);
     axis->minor_ticks_resolved = false;
     axis->minor_requested = 0;
+    if (axis->calendar_enabled)
+    {
+        _axis_calendar_compute(axis);
+        // Calendar authority disables minors, including any previous overflow episode.
+        axis->minor_status = DVZ_AXIS_MINOR_STATUS_OK;
+        axis->minor_overflow_logged = false;
+        axis->minor_ticks_resolved = true;
+        axis->minor_tick_count = 0;
+        return;
+    }
     _axis_compute_major_ticks(axis);
     _axis_compute_minor_ticks(axis);
 }

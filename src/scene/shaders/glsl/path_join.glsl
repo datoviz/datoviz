@@ -249,7 +249,36 @@ DvzPathNeighbour dvz_path_neighbour(
 }
 
 
+// Single-paint rectangles preserve four distinct segment IDs. Their coverage is the
+// exact intersection of a unit pixel with the outer box minus the open inner box.
+const uint DVZ_RECT_PAINT = 0x400u;
+const uint DVZ_RECT_HORIZONTAL = 0x800u;
+
 #ifndef DVZ_PATH_JOIN_VERTEX
+float dvz_rect_area(vec2 p, vec2 lo, vec2 hi)
+{
+    vec2 span = max(min(p + 0.5, hi) - max(p - 0.5, lo), vec2(0));
+    return span.x * span.y;
+}
+
+float dvz_rect_coverage(vec2 p, vec4 a, vec4 b, float width, uint flags)
+{
+    // The nearest side owns the whole pixel, with ties going to the first authored edge.
+    // The four projections are shared even when a pair collapses to one pixel coordinate.
+    vec4 delta = (flags & DVZ_RECT_HORIZONTAL) != 0u
+        ? abs(p.yxyx - vec4(a.w, b.x, b.w, a.x))
+        : abs(p.xyxy - vec4(a.z, b.y, b.z, a.y));
+    uint index = (flags >> 12u) & 3u;
+    for (uint i = 1u; i < 4u; i++) {
+        if (delta[i] < delta.x || (delta[i] == delta.x && ((index + i) & 3u) < index))
+            return 0.0;
+    }
+    vec2 lo = min(a.zw, b.zw);
+    vec2 hi = max(a.zw, b.zw);
+    float r = width * 0.5;
+    return clamp(dvz_rect_area(p, lo - r, hi + r) - dvz_rect_area(p, lo + r, hi - r), 0.0, 1.0);
+}
+
 /* Edge distance of the body of the segment from a to b, with widths wa and wb
  * at its endpoints. Always called with the segment's own endpoint order, so the
  * segment and both neighbours obtain bitwise identical values.
@@ -512,6 +541,8 @@ float dvz_path_coverage(
     vec2 pixel, vec4 points01, vec4 points23, vec4 nears, vec4 widths, vec2 nextWidths,
     uint ends, vec4 params)
 {
+    if ((ends & DVZ_RECT_PAINT) != 0u)
+        return dvz_rect_coverage(pixel, points01, points23, widths.x, ends);
     bool ownedAway = false;
     float opacity = 0.0;
     float edge = dvz_path_coverage_edge(

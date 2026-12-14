@@ -731,6 +731,8 @@ DvzResult dvz_visual_set_depth_test(DvzVisual* visual, bool enabled)
     ANN(visual);
     if (!_scene_visual_mutation_allowed(visual->scene, "mutate scene visual depth test"))
         return -1;
+    if (_scene_visual_style_fixed(visual))
+        return visual->depth_test_enabled == enabled ? DVZ_OK : DVZ_ERROR;
     visual->depth_test_enabled = enabled;
     _visual_bump_version(&visual->material.version);
     _scene_notify_visual_changed(visual);
@@ -770,6 +772,8 @@ DvzResult dvz_visual_set_alpha_mode(DvzVisual* visual, DvzAlphaMode mode)
         log_error("invalid visual alpha mode %d", (int)mode);
         return -1;
     }
+    if (_scene_visual_style_fixed(visual))
+        return visual->alpha_mode == mode ? DVZ_OK : DVZ_ERROR;
     bool indexed_technique_change =
         (_visual_family_state(visual)->item_state_bank != NULL ||
          _scene_visual_has_dense_attr(visual, "fragment_clip")) &&
@@ -862,6 +866,8 @@ DvzResult dvz_visual_set_blend_mode(DvzVisual* visual, DvzBlendMode mode)
         log_error("invalid visual blend mode %d", (int)mode);
         return -1;
     }
+    if (_scene_visual_style_fixed(visual))
+        return visual->blend_mode == mode ? DVZ_OK : DVZ_ERROR;
     visual->blend_mode = mode;
     _visual_bump_version(&visual->material.version);
     _scene_notify_visual_changed(visual);
@@ -895,6 +901,8 @@ DvzResult dvz_visual_set_volume_occluded(DvzVisual* visual, bool enabled)
     ANN(visual);
     if (!_scene_visual_mutation_allowed(visual->scene, "set volume occlusion"))
         return -1;
+    if (_scene_visual_style_fixed(visual))
+        return _visual_family_state(visual)->volume_occluded == enabled ? DVZ_OK : DVZ_ERROR;
     _visual_family_state(visual)->volume_occluded = enabled;
     _scene_notify_visual_changed(visual);
     return 0;
@@ -913,6 +921,8 @@ DvzResult dvz_visual_set_scene_occluder(DvzVisual* visual, bool enabled)
     ANN(visual);
     if (!_scene_visual_mutation_allowed(visual->scene, "set scene occluder"))
         return -1;
+    if (_scene_visual_style_fixed(visual))
+        return visual->scene_occluder == enabled ? DVZ_OK : DVZ_ERROR;
     visual->scene_occluder = enabled;
     _scene_notify_visual_changed(visual);
     return 0;
@@ -931,6 +941,8 @@ DvzResult dvz_visual_set_scene_occluded(DvzVisual* visual, bool enabled)
     ANN(visual);
     if (!_scene_visual_mutation_allowed(visual->scene, "set scene occluded"))
         return -1;
+    if (_scene_visual_style_fixed(visual))
+        return visual->scene_occluded == enabled ? DVZ_OK : DVZ_ERROR;
     visual->scene_occluded = enabled;
     _scene_notify_visual_changed(visual);
     return 0;

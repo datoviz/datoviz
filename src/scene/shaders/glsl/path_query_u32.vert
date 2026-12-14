@@ -72,6 +72,27 @@ void main()
     precise vec4 p2Clip = transform(inPositionEnd);
     precise vec4 p3Clip = transform(inPositionNext);
 
+    if ((inPathFlags & DVZ_RECT_PAINT) != 0u) {
+        // Bound only the raster proxy. Keep all four projected source corners for coverage.
+        vec2 q0 = deviceClipToTopLeftPixel(p0Clip);
+        vec2 q1 = deviceClipToTopLeftPixel(p1Clip);
+        vec2 q2 = deviceClipToTopLeftPixel(p2Clip);
+        vec2 q3 = deviceClipToTopLeftPixel(p3Clip);
+        float pad = startWidth * 0.5 + 1.0;
+        vec2 pixel = mix(min(q1, q2) - pad, max(q1, q2) + pad, bvec2(endpointEnd, sideNegative));
+        pixel = clamp(pixel, vec2(-1), viewport.rect.zw + 1.0);
+        gl_Position = topLeftPixelToDeviceClip(pixel, p1Clip);
+        fragId = inId;
+        fragPixel = pixel;
+        fragPoints01 = vec4(q0, q1);
+        fragPoints23 = vec4(q2, q3);
+        fragNears = vec4(0);
+        fragWidths = inWidths;
+        fragNextWidths = inNextWidths;
+        fragEnds = inPathFlags;
+        return;
+    }
+
     // Canonical frames: this segment, and each neighbour exactly as it frames itself.
     // Nothing is projected before it is clipped: deviceClipToTopLeftPixel() mirrors a
     // behind-camera vertex through the viewport centre rather than discarding it.

@@ -25,6 +25,17 @@
 /*  Functions                                                                                    */
 /*************************************************************************************************/
 
+/* The first four vertex attributes pack four cyclic xyz corners and stroke parameters. */
+typedef struct DvzSurfaceQuadVertex
+{
+    float corners[4][4];
+    DvzColor edge;
+} DvzSurfaceQuadVertex;
+
+
+
+bool _scene_mesh_scaled_supported(const DvzVisual* visual, const DvzVisualLowering* lowering);
+
 bool _scene_mesh_visual_lowering(const DvzVisual* visual, DvzVisualLowering* out);
 
 bool _scene_mesh_visual_desc_from_metadata(
@@ -52,5 +63,7 @@ bool _scene_mesh_visual_draw_desc(
 
 bool _scene_mesh_visual_query_target_count(
     const DvzVisual* visual, DvzSceneTargetKind target, uint32_t* out_count);
+
+const char* _scene_mesh_profile_error(const DvzVisual* visual);
 
 const char* _scene_mesh_fragment_clip_error(const DvzVisual* visual);

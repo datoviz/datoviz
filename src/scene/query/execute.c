@@ -396,7 +396,7 @@ static bool _query_panel_planar(const DvzPanel* panel)
  * @param attach the attachment that answered the request, or NULL
  * @param result the result to complete
  */
-static void _query_fill_data_position(
+void _dvz_scene_query_fill_data_position(
     DvzFigure* figure, const DvzPendingQueryRequest* pending, const DvzPanelAttach* attach,
     DvzQueryResult* result)
 {
@@ -470,7 +470,7 @@ bool _dvz_scene_query_process_pending(
         figure, runtime, executor, caps, pending, &layouts, out_result, &attach);
     _scene_path_envelope_layout_scope_destroy(&layouts);
     if (done)
-        _query_fill_data_position(figure, pending, attach, out_result);
+        _dvz_scene_query_fill_data_position(figure, pending, attach, out_result);
     return done;
 }
 

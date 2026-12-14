@@ -332,6 +332,10 @@ bool _dvz_scene_query_execute_family(
     const DvzPanelAttach* attach, const DvzSceneQueryFamilyOps* ops,
     DvzPathEnvelopeLayoutScope* layouts, DvzQueryResult* out_result);
 
+void _dvz_scene_query_fill_data_position(
+    DvzFigure* figure, const DvzPendingQueryRequest* pending, const DvzPanelAttach* attach,
+    DvzQueryResult* result);
+
 bool _dvz_scene_query_process_pending(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
     const DvzCapabilitySnapshot* caps,

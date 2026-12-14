@@ -19,6 +19,7 @@
 #include "_assertions.h"
 #include "_visual_pipeline_internal.h"
 #include "registry/registry.h"
+#include "scene_emit/scale_build.h"
 
 
 
@@ -91,4 +92,19 @@ bool _scene_mesh_visual_bind_desc(
         out->image_color_role = visual->image_color_role;
     }
     return true;
+}
+
+
+
+/**
+ * Limit nonlinear scaling to meshes whose geometry consists of dense position columns.
+ *
+ * @param visual retained mesh
+ * @param lowering normalized mesh facts
+ * @return whether the dense scale builder can transform all geometry
+ */
+bool _scene_mesh_scaled_supported(const DvzVisual* visual, const DvzVisualLowering* lowering)
+{
+    return !_scene_visual_has_dense_attr(visual, "surface_quad") &&
+           _scene_scaled_supported_dense(visual, lowering);
 }

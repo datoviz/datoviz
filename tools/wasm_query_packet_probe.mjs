@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { DatovizWasmScene } from "../web/wasm/scene.js";
 import { pathToFileURL } from "node:url";
 import { dirname, resolve } from "node:path";
 import { decodeDrp2Packet } from "../web/drp2/packet.js";
@@ -22,6 +23,65 @@ const DVZ_QUERY_STATUS_MISS = 2;
 function requireOk(condition, message) {
   if (!condition) throw new Error(message);
 }
+
+// Exercise optional JS decoding without a renderer or a mutable native observation.
+function checkMixedDecoder() {
+  const x = -1.0000000000000002;
+  const y = 0.5000000000000001;
+  let freed = 0;
+  let calls = 0;
+  const fixture = {
+    HEAPU32: new Uint32Array(40),
+    _malloc: () => 16,
+    _free: () => { freed++; },
+    _dvz_wasm_api_query_observed_words() {
+      this.HEAPU32.fill(0);
+      this.HEAPU32.set([1, 29, 15, 1, 1], 4);
+      this.HEAPU32.set([47, 0x200000], 4 + 19);
+      return 29;
+    },
+  };
+  const decode = () => DatovizWasmScene.prototype.observedQueryResult.call({
+    Module: fixture, scene: 32, _requireAlive() {},
+  });
+  const old = decode();
+  requireOk(old.visualId === "9007199254741039", "64-bit visual ID narrowed");
+  requireOk(!("nativeVisualCoordinate" in old), "old player returned a mixed pair");
+  for (const [size, version, length, sequence, axis, a, b] of [
+    [0, 1, 8, 15, 1, x, y],
+    [7, 1, 8, 15, 1, x, y],
+    [8, 2, 8, 15, 1, x, y],
+    [8, 1, 9, 15, 1, x, y],
+    [8, 1, 8, 14, 1, x, y],
+    [8, 1, 8, 15, 3, x, y],
+    [8, 1, 8, 15, 1, NaN, y],
+    [8, 1, 8, 15, 1, x, Infinity],
+    [8, 1, 8, 15, 1, x, y],
+    [8, 1, 8, 15, 2, x, y],
+  ]) {
+    fixture._dvz_wasm_api_query_observed_mixed = (scene, expected, ptr, capacity) => {
+      calls++;
+      requireOk(scene === 32 && expected === 15 && capacity >= 8, "wrong mixed request");
+      fixture.HEAPU32 = new Uint32Array(64); // Simulate memory growth.
+      fixture.HEAPU32.set([version, length, sequence, axis], ptr / 4);
+      const view = new DataView(fixture.HEAPU32.buffer, ptr);
+      view.setFloat64(16, a, true);
+      view.setFloat64(24, b, true);
+      return size;
+    };
+    const result = decode();
+    if (calls <= 8) {
+      requireOk(JSON.stringify(result) === JSON.stringify(old), "invalid observation changed IDs");
+    } else {
+      requireOk(result.visualId === old.visualId, "mixed observation changed visual ID");
+      requireOk(result.plotFractionAxis === (axis === 1 ? "x" : "y"), "fraction axis mismatch");
+      requireOk(result.nativeVisualCoordinate[0] === x && result.nativeVisualCoordinate[1] === y,
+        "native coordinate precision loss");
+    }
+  }
+  requireOk(calls === 10 && freed === 11, "mixed decoder leaked or skipped a call");
+}
+checkMixedDecoder();
 
 function diagnostic(scene, index) {
   const ptr = Module._dvz_wasm_api_diagnostic(scene, index);
@@ -92,6 +152,15 @@ function assertQueryObservation(scenarioIndex) {
       const start = observation / 4;
       const sentinel = 0xc0ffee;
       Module.HEAPU32.fill(sentinel, start, start + 31);
+      const readMixed = Module._dvz_wasm_api_query_observed_mixed;
+      requireOk(typeof readMixed === "function" && readMixed.length === 4, "mixed getter signature");
+      for (const [seq, ptr, capacity] of [
+        [0, observation, 8], [2, observation, 8], [1, observation, 7],
+        [1, 0, 8], [1, observation + 1, 8], [1, Module.HEAPU8.length - 4, 8],
+        [1, scene, 8], [1, observation, 8],
+      ]) {
+        requireOk(readMixed(scene, seq, ptr, capacity) === 0, "miss returned a mixed supplement");
+      }
       requireOk(
         Module._dvz_wasm_api_query_observed_words(scene, observation + 4, 28) === 0,
         "short observation buffer should be rejected",

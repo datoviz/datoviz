@@ -440,6 +440,28 @@ bool _axis_label_plan(
     if (tick_count == 0)
         return true;
 
+    if (axis->calendar_enabled)
+    {
+        if (!axis->calendar_valid)
+            return false;
+        const DvzCalendarReadings* readings = &axis->calendar_readings;
+        for (uint32_t i = 0; i < tick_count; i++)
+        {
+            bool found = false;
+            for (uint32_t j = 0; j < readings->count; j++)
+                if (ticks[i] == readings->positions[j] - axis->calendar_input.coordinate_origin)
+                {
+                    memcpy(out->tick_labels[i], readings->labels[j], DVZ_CALENDAR_TEXT_SIZE);
+                    found = true;
+                    break;
+                }
+            if (!found)
+                return false;
+        }
+        memcpy(out->offset_label, readings->offset, DVZ_CALENDAR_TEXT_SIZE);
+        out->has_offset_label = readings->offset[0] != 0;
+        return true;
+    }
     double range_min = fmin(visible_min, visible_max);
     double range_max = fmax(visible_min, visible_max);
     if (_axis_label_plan_datetime(axis, ticks, tick_count, range_min, range_max, out))

@@ -1084,6 +1084,9 @@ static bool _mixed_source_valid(
         return false;
     if (visual->ops == NULL)
         return false;
+    if (visual->ops->mixed_geometry == DVZ_MIXED_GEOMETRY_PATH &&
+        _visual_family_state(visual)->path.rectangle_paint)
+        return false;
     bool span = visual->ops->mixed_geometry == DVZ_MIXED_GEOMETRY_RECTANGLE &&
                 _visual_family_state(visual)->topology == DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     if (!span && visual->ops->mixed_geometry != DVZ_MIXED_GEOMETRY_PATH)
@@ -2077,6 +2080,8 @@ DvzResult dvz_visual_set_transform(DvzVisual* visual, mat4 transform)
         return DVZ_ERROR;
     if (!_scene_visual_mutation_allowed(visual->scene, "set visual transform"))
         return -1;
+    if (_scene_visual_style_fixed(visual))
+        return DVZ_ERROR;
     for (uint32_t col = 0; col < 4; col++)
         for (uint32_t row = 0; row < 4; row++)
             visual->local_transform[col][row] = transform[col][row];
@@ -2136,6 +2141,8 @@ DvzResult dvz_visual_clear_transform(DvzVisual* visual)
     ANN(visual);
     if (!_scene_visual_mutation_allowed(visual->scene, "clear visual transform"))
         return -1;
+    if (_scene_visual_style_fixed(visual))
+        return DVZ_OK;
     glm_mat4_identity(visual->local_transform);
     visual->has_local_transform = false;
     _visual_bump_version(&visual->local_transform_version);

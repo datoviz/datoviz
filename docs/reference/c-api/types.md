@@ -80,6 +80,10 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzBuffer`](runtime-vklite.md#type-dvzbuffer) | typedef | vklite API | `include/datoviz/vklite/buffers.h` |
 | [`DvzBufferViews`](runtime-vklite.md#type-dvzbufferviews) | typedef | vklite API | `include/datoviz/vklite/buffers.h` |
 | [`DvzBuiltinColormap`](scene.md#type-dvzbuiltincolormap) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzCalendarFormatter`](scene.md#type-dvzcalendarformatter) | enum | Scene API | `include/datoviz/scene/calendar.h` |
+| [`DvzCalendarReadings`](scene.md#type-dvzcalendarreadings) | record | Scene API | `include/datoviz/scene/calendar.h` |
+| [`DvzCalendarResolverInput`](scene.md#type-dvzcalendarresolverinput) | record | Scene API | `include/datoviz/scene/calendar.h` |
+| [`DvzCalendarTickSpec`](scene.md#type-dvzcalendartickspec) | record | Scene API | `include/datoviz/scene/calendar.h` |
 | [`DvzCallbackId`](app.md#type-dvzcallbackid) | typedef | App, Window, And I/O API | `include/datoviz/input/router.h` |
 | [`DvzCallbackIdSpecial`](app.md#type-dvzcallbackidspecial) | enum | App, Window, And I/O API | `include/datoviz/input/router.h` |
 | [`DvzCamera`](runtime-controllers.md#type-dvzcamera) | typedef | Low-Level Controllers API | `include/datoviz/controller/camera.h` |

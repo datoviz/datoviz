@@ -121,6 +121,7 @@ modules:
       - include/datoviz/scene/animation.h
       - include/datoviz/scene/annotation.h
       - include/datoviz/scene/arcball.h
+      - include/datoviz/scene/calendar.h
       - include/datoviz/scene/camera.h
       - include/datoviz/scene/enums.h
       - include/datoviz/scene/field.h

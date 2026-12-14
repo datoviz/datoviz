@@ -112,6 +112,7 @@ bool _axis_visible_sorted_interval(const DvzAxis* axis, double* out_min, double*
 const DvzAxisScaleDesc* _axis_tick_scale(const DvzAxis* axis);
 
 void _axis_compute_ticks(DvzAxis* axis);
+void _axis_calendar_compute(DvzAxis* axis);
 void _axis_compute_log_ticks(DvzAxis* axis, double vmin, double vmax, double base);
 void _axis_compute_symlog_ticks(
     DvzAxis* axis, double vmin, double vmax, const DvzAxisScaleDesc* scale);

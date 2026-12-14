@@ -80,6 +80,27 @@ fn main(input: VertexIn) -> VertexOut {
     let p2_clip = transform(input.position_end);
     let p3_clip = transform(input.position_next);
 
+    if ((input.path_flags & DVZ_RECT_PAINT) != 0u) {
+        // Clip the proxy only. The coverage stage needs the original projected corners.
+        let q0 = device_clip_to_top_left_pixel(p0_clip);
+        let q1 = device_clip_to_top_left_pixel(p1_clip);
+        let q2 = device_clip_to_top_left_pixel(p2_clip);
+        let q3 = device_clip_to_top_left_pixel(p3_clip);
+        let pad = vec2f(start_width * 0.5 + 1.0);
+        let corner = select(min(q1, q2) - pad, max(q1, q2) + pad,
+                            vec2<bool>(endpoint_end, side_negative));
+        let pixel = clamp(corner, vec2f(-1), viewport.rect.zw + vec2f(1));
+        output.position = top_left_pixel_to_device_clip(pixel, p1_clip);
+        output.id = input.id;
+        output.pixel = pixel;
+        output.points01 = vec4f(q0, q1);
+        output.points23 = vec4f(q2, q3);
+        output.widths = input.widths;
+        output.next_widths = input.next_widths;
+        output.ends = input.path_flags;
+        return output;
+    }
+
     // Canonical frames: this segment, and each neighbour exactly as it frames itself. Nothing is
     // projected before it is clipped: device_clip_to_top_left_pixel() mirrors a behind-camera
     // vertex through the viewport centre rather than discarding it.

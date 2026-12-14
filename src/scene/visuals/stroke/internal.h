@@ -89,6 +89,8 @@ uint64_t _stroke_quad_cache_bytes(const DvzStrokeQuadGpuCache* cache);
 bool _stroke_quad_source_usable(const DvzVisual* visual, bool vector_mode);
 bool _stroke_quad_cache_update(DvzVisual* visual, bool vector_mode);
 bool _path_stroke_subpath_closed(const float* position, uint64_t offset, uint32_t length);
+uint32_t _path_rectangle_flags(
+    const DvzVisual* visual, const float* position, uint64_t row, uint32_t edge);
 bool _path_stroke_edge_topology(
     const float* position, uint64_t offset, uint32_t length, bool closed, uint32_t i,
     uint64_t out_rows[4], bool* out_run_start);
@@ -187,3 +189,8 @@ int _stroke_set_path_subpaths(
 // The start (end) joint closes a ring: the neighbour across it has the higher segment index.
 #define DVZ_PATH_VERTEX_WRAP_START 0x40u
 #define DVZ_PATH_VERTEX_WRAP_END   0x80u
+
+// The low ten bits are reserved by the ordinary path vertex and fragment stages.
+#define DVZ_PATH_RECT_PAINT      0x400u
+#define DVZ_PATH_RECT_HORIZONTAL 0x800u
+#define DVZ_PATH_RECT_EDGE_SHIFT 12u

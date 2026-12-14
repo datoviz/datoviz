@@ -16611,6 +16611,8 @@ int test_scene_app(TstSuite* suite)
     _test_scientific_contracts_register(suite, tags);
     _test_scientific_oit_register(suite, tags);
     _test_scientific_points_register(suite, tags);
+    _test_path_rectangle_register(suite, tags);
+    _test_surface_quads_register(suite, tags);
     _test_scientific_planes_register(suite, tags);
     _test_scientific_queries_register(suite, tags);
     _test_scientific_freshness_register(suite, tags);

@@ -949,6 +949,12 @@ void _axis_update_visual(DvzAxis* axis)
         has_visible_domain = _axis_visible_domain(axis, &visible_min, &visible_max);
     if (!has_visible_domain)
     {
+        if (axis->calendar_enabled)
+        {
+            axis->calendar_valid = false;
+            axis->calendar_status = DVZ_CALENDAR_UNSUPPORTED;
+            axis->tick_count = axis->minor_tick_count = 0;
+        }
         _axis_hide_guides(axis);
         _axis_hide_text(axis);
         goto cleanup;
@@ -957,6 +963,12 @@ void _axis_update_visual(DvzAxis* axis)
     axis->measure_visible[0] = visible_min;
     axis->measure_visible[1] = visible_max;
     _axis_compute_ticks(axis);
+    if (axis->calendar_enabled && !axis->calendar_valid)
+    {
+        _axis_hide_guides(axis);
+        _axis_hide_text(axis);
+        goto cleanup;
+    }
     if (secondary_no_ticks)
     {
         axis->tick_count = 0;

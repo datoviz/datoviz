@@ -1442,7 +1442,7 @@ export class DatovizWasmScene {
       const words = Array.from(Module.HEAPU32.subarray(ptr / 4, ptr / 4 + count));
       requireOk(words[0] === 1 && words[1] === count, `unexpected query observation layout ${words[0]}`);
       const u64 = (index) => (BigInt(words[index + 1]) << 32n) | BigInt(words[index]);
-      return {
+      const result = {
         sequence: words[2],
         status: words[3],
         hit: words[4] !== 0,
@@ -1462,6 +1462,29 @@ export class DatovizWasmScene {
         linkKey: u64(27).toString(),
         linkKeySigned: BigInt.asIntN(64, u64(27)).toString(),
       };
+      // The supplemental native pair belongs to this delivery, even after navigation.
+      // Its DATA channel may be rebased. Source restoration belongs to the adapter.
+      if (
+        result.hit && result.status === 1 && result.sequence !== 0 &&
+        typeof Module._dvz_wasm_api_query_observed_mixed === "function"
+      ) {
+        const size = Module._dvz_wasm_api_query_observed_mixed(this.scene, result.sequence, ptr, capacity);
+        if (size === 8) {
+          const view = new DataView(Module.HEAPU32.buffer, ptr, 32);
+          const axis = view.getUint32(12, true);
+          const x = view.getFloat64(16, true);
+          const y = view.getFloat64(24, true);
+          if (
+            view.getUint32(0, true) === 1 && view.getUint32(4, true) === 8 &&
+            view.getUint32(8, true) === result.sequence && (axis === 1 || axis === 2) &&
+            Number.isFinite(x) && Number.isFinite(y)
+          ) {
+            result.nativeVisualCoordinate = [x, y];
+            result.plotFractionAxis = axis === 1 ? "x" : "y";
+          }
+        }
+      }
+      return result;
     } finally {
       Module._free(ptr);
     }

@@ -26,6 +26,7 @@
 #include "scene/animation.h"
 #include "scene/arcball.h"
 #include "scene/camera.h"
+#include "scene/calendar.h"
 #include "scene/enums.h"
 #include "scene/field.h"
 #include "scene/fly.h"
@@ -2736,6 +2737,23 @@ DVZ_EXPORT DvzResult dvz_axis_set_tick_policy(DvzAxis* axis, const DvzAxisTickPo
  */
 DVZ_EXPORT DvzResult dvz_axis_set_ticks(DvzAxis* axis, const DvzAxisTicks* ticks);
 
+/**
+ * Install owned UTC calendar tick authority on a linear primary axis, or clear with NULL.
+ * Source epoch-day coordinates equal primary data coordinates plus coordinate_origin.
+ * Input revision identifies the explicit install and is preserved during view regeneration.
+ * Revisions are monotone during one active authority lifetime. Clearing resets the descriptor
+ * and revision; a later install starts a new lifetime. Transports retaining source identity
+ * across clear/replacement must guard stale updates across that boundary themselves.
+ * Invalid installs leave all previous guide state unchanged. Calendar minors are disabled.
+ */
+DVZ_EXPORT DvzResult dvz_axis_set_calendar(
+    DvzAxis* axis, const DvzCalendarTickSpec* spec, const DvzCalendarResolverInput* input);
+
+/** Resolve current visible source readings, leaving output unchanged on failure. */
+DVZ_EXPORT DvzResult dvz_axis_calendar_readings(
+    const DvzAxis* axis, DvzCalendarReadings* readings);
+
+
 
 /**
  * Clear explicit tick positions and labels for one panel-owned axis.
@@ -4191,6 +4209,34 @@ DVZ_EXPORT DvzVisual* dvz_primitive(
  */
 DVZ_EXPORT DvzVisual* dvz_mesh(DvzScene* scene, uint32_t flags);
 
+
+/**
+ * Create a two-sided opaque surface of convex planar quads with solid closed strokes.
+ *
+ * Each quad paints its fill and centered ring together. Interior samples use the face depth.
+ * Exterior stroke samples use the nearest edge depth. Both test and write scene depth without
+ * bias. The four authored edges do not include either diagonal. Width zero or edge alpha zero
+ * disables a ring. Colors are unlit, with binary sample coverage.
+ *
+ * Supply DATA coordinates rebased to a common float32 frame before conversion. The visual
+ * copies the arrays. Keep geometry and style immutable and replace the visual as a unit.
+ * Camera changes preserve pixel widths. Nonlinear scales and selection queries are unsupported.
+ *
+ * @param scene owning scene
+ * @param positions four distinct cyclic float32 xyz positions per face, shape [count,4,3]
+ * @param fills one opaque RGBA8 fill per face
+ * @param edges one opaque or disabled RGBA8 stroke per face
+ * @param widths full widths in framebuffer pixels, each from 0 to 4096
+ * @param join miter, round or bevel
+ * @param miter_limit maximum miter length in half-widths, from 1 to 64, then bevel
+ * @param count number of faces, from 1 to 65536
+ * @return the new visual or NULL on invalid input or allocation failure
+ */
+DVZ_EXPORT DvzVisual* dvz_surface_quads(
+    DvzScene* scene, const vec3* positions, const DvzColor* fills, const DvzColor* edges,
+    const float* widths, DvzPathJoin join, float miter_limit, uint32_t count);
+
+
 /**
  * Copy authored per-vertex fragment coverage for an ordinary triangle mesh.
  *
@@ -4870,6 +4916,27 @@ DVZ_EXPORT DvzVisual* dvz_composite_visual(DvzComposite* composite, const char* 
  * @return the visual
  */
 DVZ_EXPORT DvzVisual* dvz_path(DvzScene* scene, uint32_t flags);
+
+
+/**
+ * Create one closed, solid miter rectangle stroke for an affine 2D DATA panel.
+ *
+ * The visual copies four cyclic corners and closes the last edge automatically. It applies
+ * the stroke color once over the union of all four sides, even when the inner hole collapses.
+ * Segment queries retain the input edge order. The first edge wins equal-distance ties.
+ * Replace the entire visual when changing geometry or style. For separate paint operations
+ * create separate visuals and attach them in source order after any face paint.
+ *
+ * @param scene owning scene
+ * @param corners four distinct axis-aligned float32 xy positions in cyclic order
+ * @param color straight RGBA8 stroke color
+ * @param width_px full stroke width in logical pixels, greater than zero and at most 4096
+ * @param corner_count exactly four
+ * @return the new visual or NULL on invalid input or allocation failure
+ */
+DVZ_EXPORT DvzVisual* dvz_path_rectangle(
+    DvzScene* scene, const vec2* corners, DvzColor color, float width_px, uint32_t corner_count);
+
 
 
 /**

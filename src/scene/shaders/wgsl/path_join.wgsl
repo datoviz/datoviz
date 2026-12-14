@@ -371,9 +371,37 @@ fn dvz_path_coverage_edge(
     return vec3f(edge, 0.0, opacity);
 }
 
+// Match the single-paint rectangle area and authored segment ownership in GLSL.
+const DVZ_RECT_PAINT: u32 = 0x400u;
+const DVZ_RECT_HORIZONTAL: u32 = 0x800u;
+
+fn dvz_rect_area(p: vec2f, lo: vec2f, hi: vec2f) -> f32 {
+    let span = max(min(p + vec2f(0.5), hi) - max(p - vec2f(0.5), lo), vec2f(0));
+    return span.x * span.y;
+}
+
+fn dvz_rect_coverage(p: vec2f, a: vec4f, b: vec4f, width: f32, flags: u32) -> f32 {
+    let delta = select(abs(p.xyxy - vec4f(a.z, b.y, b.z, a.y)),
+                       abs(p.yxyx - vec4f(a.w, b.x, b.w, a.x)),
+                       (flags & DVZ_RECT_HORIZONTAL) != 0u);
+    let index = (flags >> 12u) & 3u;
+    for (var i = 1u; i < 4u; i++) {
+        if (delta[i] < delta.x || (delta[i] == delta.x && ((index + i) & 3u) < index)) {
+            return 0.0;
+        }
+    }
+    let lo = min(a.zw, b.zw);
+    let hi = max(a.zw, b.zw);
+    let r = vec2f(width * 0.5);
+    return clamp(dvz_rect_area(p, lo - r, hi + r) - dvz_rect_area(p, lo + r, hi - r), 0.0, 1.0);
+}
+
 fn dvz_path_coverage(
     pixel: vec2f, points01: vec4f, points23: vec4f, nears: vec4f, widths: vec4f,
     next_widths: vec2f, ends: u32, params: vec4f) -> f32 {
+    if ((ends & DVZ_RECT_PAINT) != 0u) {
+        return dvz_rect_coverage(pixel, points01, points23, widths.x, ends);
+    }
     let edge = dvz_path_coverage_edge(
         pixel, points01, points23, nears, widths, next_widths, ends, params);
     if (edge.y > 0.5) {

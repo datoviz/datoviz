@@ -54,7 +54,8 @@
  */
 bool _scene_path_scaled_supported(const DvzVisual* visual, const DvzVisualLowering* lowering)
 {
-    (void)visual;
+    if (_visual_family_state(visual)->path.rectangle_paint)
+        return false;
     ANN(lowering);
     return lowering->path_thin_cache != NULL ||
            lowering->renderable_kind == DVZ_RENDERABLE_PATH_STROKE;

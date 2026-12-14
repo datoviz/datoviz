@@ -138,6 +138,18 @@ bool _scene_mesh_visual_desc_from_metadata(
         out->item_state_style_buffer_id = item_state_style_id;
     }
 
+    if (meta->surface_quad_id[0] != '\0')
+    {
+        uint64_t id = _scene_visual_desc_resource(emitter, meta->surface_quad_id);
+        if (!id || out->vbuf_count != 2 || meta->fragment_clip_id[0] || meta->index_id[0])
+        {
+            if (error != NULL)
+                *error = "invalid surface quad attributes";
+            return false;
+        }
+        out->has_surface_quad = true;
+        out->vbuf_ids[out->vbuf_count++] = id;
+    }
     uint64_t clip_id = _scene_visual_desc_resource(emitter, meta->fragment_clip_id);
     if (meta->fragment_clip_id[0] != '\0' && clip_id == 0)
     {

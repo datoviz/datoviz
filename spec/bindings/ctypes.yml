@@ -22,6 +22,7 @@ headers:
     - datoviz/render_types.h
     - datoviz/runner.h
     - datoviz/scene.h
+    - datoviz/scene/calendar.h
     - datoviz/scene/frame_packets.h
     - datoviz/shader.h
     - datoviz/stream.h
@@ -122,6 +123,9 @@ smoke_symbols:
 
 layout_records:
   include:
+    - DvzCalendarTickSpec
+    - DvzCalendarResolverInput
+    - DvzCalendarReadings
     - DvzCapabilitySnapshot
     - DvzCanvasConfig
     - DvzBounds
@@ -315,6 +319,15 @@ owned_string_returns:
     destroy: dvz_scene_json_destroy
 
 array_facade:
+  dvz_path_rectangle:
+    groups:
+      - pointer_arg: corners
+        count_arg: corner_count
+        count_from: shape0
+        dtype: float32
+        shape_tail: [2]
+        lifetime: copied_before_return
+
   dvz_path_set_subpaths:
     special: path_subpaths
 
@@ -500,6 +513,33 @@ array_facade:
         count_arg: vertex_count
         count_from: shape0
         dtype: uint32
+        lifetime: copied_before_return
+
+  dvz_surface_quads:
+    groups:
+      - pointer_arg: positions
+        count_arg: count
+        count_from: shape0
+        dtype: float32
+        shape_tail: [4, 3]
+        lifetime: copied_before_return
+      - pointer_arg: fills
+        count_arg: count
+        count_from: shape0
+        dtype: uint8
+        shape_tail: [4]
+        lifetime: copied_before_return
+      - pointer_arg: edges
+        count_arg: count
+        count_from: shape0
+        dtype: uint8
+        shape_tail: [4]
+        lifetime: copied_before_return
+      - pointer_arg: widths
+        count_arg: count
+        count_from: shape0
+        dtype: float32
+        shape_tail: []
         lifetime: copied_before_return
 
   dvz_mesh_set_fragment_clip:

@@ -363,6 +363,12 @@ void dvz_item_state_buffer_destroy(DvzItemStateBuffer* buffer)
  */
 bool _visual_indexed_state_attr_mutation_allowed(const DvzVisual* visual, const char* name)
 {
+    const DvzVisualFamilyOps* ops = visual->ops;
+    if (ops && ops->attrs_sealed && ops->attrs_sealed(visual))
+    {
+        log_error("cannot edit sealed %s attributes, replace the complete visual", ops->name);
+        return false;
+    }
     if (visual->mixed_geometry &&
         (strcmp(name, "position") == 0 ||
          (visual->ops->mixed_geometry == DVZ_MIXED_GEOMETRY_RECTANGLE &&

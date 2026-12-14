@@ -45,6 +45,20 @@ bool _scene_mesh_visual_shader_desc(
     ANN(format_tag);
     ANN(out);
 
+    if (visual->has_surface_quad)
+    {
+        if (picking || wboit_accumulation)
+            return false;
+        dvz_snprintf(out->vertex_key, sizeof(out->vertex_key), "_vs_surface_quad%s", format_tag);
+        dvz_snprintf(out->fragment_key, sizeof(out->fragment_key), "_fs_surface_quad%s", format_tag);
+        dvz_snprintf(out->pipeline_key, sizeof(out->pipeline_key), "_pipe_surface_quad%s", format_tag);
+        _scene_shader_desc_set_builtin(out, DVZ_SCENE_BUILTIN_SHADER_SURFACE_QUAD);
+        _scene_shader_desc_set_identity(out, "scene.mesh", "surface_quad");
+        out->vertex_spirv_key = "surface_quad_vert";
+        out->fragment_spirv_key = "surface_quad_frag";
+        return true;
+    }
+
     if (_scene_visual_desc_is_primitive(visual->kind))
     {
         return _scene_primitive_visual_shader_desc(

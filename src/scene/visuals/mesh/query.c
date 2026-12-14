@@ -172,6 +172,9 @@ static bool _mesh_query_supports_profile(
  */
 static bool _mesh_query_inputs_supported(const DvzVisual* visual)
 {
+    // Ordinary triangle tokens would report a diagonal and miss the outer half of the stroke.
+    if (_scene_visual_has_dense_attr(visual, "surface_quad"))
+        return false;
     const char* const inputs[] = {"position", "color", "instance_transform", "fragment_clip"};
     const DvzSceneBuffer* index = _visual_family_state(visual)->buffer;
     /* Textured meshes evaluate texture x vertex x material coverage, including the mask cutoff,

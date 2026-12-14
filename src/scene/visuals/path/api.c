@@ -64,6 +64,9 @@ DvzVisual* dvz_path(DvzScene* scene, uint32_t flags)
  */
 DvzResult dvz_path_set_caps(DvzVisual* visual, DvzSegmentCap start_cap, DvzSegmentCap end_cap)
 {
+    if (visual && visual->type == DVZ_VISUAL_TYPE_PATH &&
+        _visual_family_state(visual)->path.rectangle_paint)
+        return DVZ_ERROR;
     ANN(visual);
     if (visual->type != DVZ_VISUAL_TYPE_PATH)
     {
@@ -101,6 +104,9 @@ DvzResult dvz_path_set_caps(DvzVisual* visual, DvzSegmentCap start_cap, DvzSegme
  */
 DvzResult dvz_path_set_join(DvzVisual* visual, DvzPathJoin join, float miter_limit)
 {
+    if (visual && visual->type == DVZ_VISUAL_TYPE_PATH &&
+        _visual_family_state(visual)->path.rectangle_paint)
+        return DVZ_ERROR;
     ANN(visual);
     if (visual->type != DVZ_VISUAL_TYPE_PATH)
     {
@@ -143,6 +149,9 @@ DvzResult dvz_path_set_join(DvzVisual* visual, DvzPathJoin join, float miter_lim
  */
 DvzResult dvz_path_set_subpaths(DvzVisual* visual, uint32_t subpath_count, const uint32_t* lengths)
 {
+    if (visual && visual->type == DVZ_VISUAL_TYPE_PATH &&
+        _visual_family_state(visual)->path.rectangle_paint)
+        return DVZ_ERROR;
     ANN(visual);
     if (visual->type != DVZ_VISUAL_TYPE_PATH)
     {
@@ -174,6 +183,9 @@ DvzResult dvz_path_set_subpaths(DvzVisual* visual, uint32_t subpath_count, const
  */
 DvzResult dvz_path_set_endpoint_gaps(DvzVisual* visual, float start_px, float end_px)
 {
+    if (visual && visual->type == DVZ_VISUAL_TYPE_PATH &&
+        _visual_family_state(visual)->path.rectangle_paint)
+        return DVZ_ERROR;
     if (visual == NULL || visual->type != DVZ_VISUAL_TYPE_PATH || !isfinite(start_px) ||
         !isfinite(end_px) || start_px < 0 || end_px < 0)
     {
@@ -222,6 +234,9 @@ bool _path_visual_is_dashed(const DvzVisual* visual)
  */
 DvzResult dvz_path_set_dash(DvzVisual* visual, const DvzStrokeDash* dash)
 {
+    if (visual && visual->type == DVZ_VISUAL_TYPE_PATH &&
+        _visual_family_state(visual)->path.rectangle_paint)
+        return DVZ_ERROR;
     if (visual == NULL || visual->type != DVZ_VISUAL_TYPE_PATH)
     {
         log_error("dvz_path_set_dash requires a path visual");

@@ -15,7 +15,11 @@
 /*************************************************************************************************/
 
 #include "scene_api_internal.h"
+#include "_alloc.h"
 #include "domain/field_internal.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten/heap.h>
+#endif
 
 
 
@@ -27,9 +31,11 @@ uint32_t dvz_wasm_api_scene(uint32_t width, uint32_t height)
     if (height == 0)
         height = 640;
 
-    DvzWasmApiScene* scene = (DvzWasmApiScene*)calloc(1, sizeof(DvzWasmApiScene));
+    // Embedded aligned matrices can require 16 bytes even on an 8-byte wasm32 heap.
+    DvzWasmApiScene* scene = dvz_aligned_alloc(_Alignof(DvzWasmApiScene), sizeof(DvzWasmApiScene));
     if (scene == NULL)
         return 0;
+    dvz_memset(scene, sizeof(*scene), 0, sizeof(*scene));
     dvz_diagnostic_report_init(&scene->report);
     scene->caps = _wasm_capability_snapshot();
     scene->width = width;
@@ -47,7 +53,7 @@ uint32_t dvz_wasm_api_scene(uint32_t width, uint32_t height)
             dvz_input_router_destroy(scene->router);
         if (scene->scene != NULL)
             dvz_scene_destroy(scene->scene);
-        free(scene);
+        dvz_aligned_free(scene);
         return 0;
     }
     return _handle(scene);
@@ -91,7 +97,7 @@ void dvz_wasm_api_scene_destroy(uint32_t scene_handle)
     }
     for (uint32_t i = 0; i < scene->wrapper_count; i++)
         free(scene->wrappers[i]);
-    free(scene);
+    dvz_aligned_free(scene);
 }
 EMSCRIPTEN_KEEPALIVE
 uint32_t dvz_wasm_api_figure(uint32_t scene_handle, uint32_t width, uint32_t height)
@@ -216,6 +222,148 @@ int dvz_wasm_api_panel_reset_lights(uint32_t panel_handle)
 
 
 
+/**
+ * Allocate a visual wrapper on the same heap used for the scene wrapper list.
+ *
+ * @param scene owner of the handle
+ * @return the wrapper or NULL on allocation failure
+ */
+static DvzWasmApiVisual* _allocate_visual_wrapper(DvzWasmApiScene* scene)
+{
+    DvzWasmApiVisual* visual = (DvzWasmApiVisual*)calloc(1, sizeof(DvzWasmApiVisual));
+    if (visual == NULL)
+        return NULL;
+    visual->owner = scene;
+    return visual;
+}
+
+
+
+/**
+ * Release a visual wrapper that was never registered with the scene.
+ *
+ * @param visual unregistered handle
+ */
+static void _release_visual_wrapper(DvzWasmApiVisual* visual)
+{
+    free(visual);
+}
+
+
+
+#ifdef __EMSCRIPTEN__
+
+
+
+/**
+ * Validate a wasm32 address and byte span before accessing an input array.
+ *
+ * @param address linear memory address
+ * @param count item count
+ * @param stride bytes per item
+ * @param alignment required address alignment
+ * @return whether the full nonempty span lies in linear memory
+ */
+static bool _surface_span(uint32_t address, uint32_t count, size_t stride, size_t alignment)
+{
+    size_t bytes = emscripten_get_heap_size();
+    return address && address % alignment == 0 && address < bytes && count &&
+           count <= (bytes - address) / stride;
+}
+
+
+
+/**
+ * Create a joined surface visual from borrowed, contiguous wasm32 input arrays.
+ *
+ * @param scene_handle live scene handle
+ * @param count quad count
+ * @param positions four cyclic float32 triples per face
+ * @param fills one RGBA8 fill per face
+ * @param edges one RGBA8 edge per face
+ * @param widths one float32 framebuffer width per face
+ * @param join path join
+ * @param miter_limit maximum miter length in half-widths
+ * @return visual handle or zero on failure
+ */
+EMSCRIPTEN_KEEPALIVE
+uint32_t dvz_wasm_api_surface_quads(
+    uint32_t scene_handle, uint32_t count, uint32_t positions, uint32_t fills, uint32_t edges,
+    uint32_t widths, uint32_t join, float miter_limit)
+{
+    if (!_surface_span(scene_handle, 1, sizeof(DvzWasmApiScene), _Alignof(DvzWasmApiScene)))
+        return 0;
+    DvzWasmApiScene* scene = _scene(scene_handle);
+    if (!scene->scene)
+        return 0;
+    if (count > 65536 || scene->wrapper_count >= DVZ_WASM_API_MAX_WRAPPERS ||
+        !_surface_span(positions, count, 4 * sizeof(vec3), _Alignof(float)) ||
+        !_surface_span(fills, count, sizeof(DvzColor), _Alignof(DvzColor)) ||
+        !_surface_span(edges, count, sizeof(DvzColor), _Alignof(DvzColor)) ||
+        !_surface_span(widths, count, sizeof(float), _Alignof(float)))
+        return _fail_handle(scene, "invalid WASM surface quad input span or count");
+    DvzWasmApiVisual* visual = _allocate_visual_wrapper(scene);
+    if (!visual)
+        return _fail_handle(scene, "WASM surface wrapper allocation failed");
+    visual->visual = dvz_surface_quads(
+        scene->scene, (const vec3*)(uintptr_t)positions, (const DvzColor*)(uintptr_t)fills,
+        (const DvzColor*)(uintptr_t)edges, (const float*)(uintptr_t)widths, (DvzPathJoin)join,
+        miter_limit, count);
+    if (!visual->visual || !_remember(scene, visual))
+    {
+        if (visual->visual)
+            dvz_visual_destroy(visual->visual);
+        _release_visual_wrapper(visual);
+        return _fail_handle(scene, "invalid or unsupported WASM surface quads");
+    }
+    _clear_payload(scene);
+    return _handle(visual);
+}
+
+
+
+/**
+ * Copy one closed rectangle paint from borrowed wasm32 arrays.
+ *
+ * @param scene_handle live scene handle
+ * @param corners four consecutive float32 xy pairs in authored order
+ * @param rgba straight RGBA8 stroke color
+ * @param width_px full logical pixel width
+ * @return visual handle or zero on failure
+ */
+EMSCRIPTEN_KEEPALIVE
+uint32_t dvz_wasm_api_path_rectangle(
+    uint32_t scene_handle, uint32_t corners, uint32_t rgba, float width_px)
+{
+    if (!_surface_span(scene_handle, 1, sizeof(DvzWasmApiScene), _Alignof(DvzWasmApiScene)))
+        return 0;
+    DvzWasmApiScene* scene = _scene(scene_handle);
+    if (!scene->scene)
+        return 0;
+    if (scene->wrapper_count >= DVZ_WASM_API_MAX_WRAPPERS ||
+        !_surface_span(corners, 4, sizeof(vec2), _Alignof(float)) ||
+        !_surface_span(rgba, 1, sizeof(DvzColor), _Alignof(DvzColor)))
+        return _fail_handle(scene, "invalid WASM rectangle input span");
+    DvzWasmApiVisual* visual = _allocate_visual_wrapper(scene);
+    if (!visual)
+        return _fail_handle(scene, "WASM rectangle wrapper allocation failed");
+    visual->visual = dvz_path_rectangle(
+        scene->scene, (const vec2*)(uintptr_t)corners, *(const DvzColor*)(uintptr_t)rgba, width_px,
+        4);
+    if (!visual->visual || !_remember(scene, visual))
+    {
+        if (visual->visual)
+            dvz_visual_destroy(visual->visual);
+        _release_visual_wrapper(visual);
+        return _fail_handle(scene, "invalid or unsupported WASM rectangle");
+    }
+    _clear_payload(scene);
+    return _handle(visual);
+}
+#endif
+
+
+
 EMSCRIPTEN_KEEPALIVE
 uint32_t dvz_wasm_api_visual(uint32_t scene_handle, uint32_t visual_type, uint32_t flags)
 {
@@ -223,10 +371,9 @@ uint32_t dvz_wasm_api_visual(uint32_t scene_handle, uint32_t visual_type, uint32
     if (scene == NULL || scene->scene == NULL)
         return 0;
     _clear_payload(scene);
-    DvzWasmApiVisual* visual = (DvzWasmApiVisual*)calloc(1, sizeof(DvzWasmApiVisual));
-    if (visual == NULL)
+    DvzWasmApiVisual* visual = _allocate_visual_wrapper(scene);
+    if (!visual)
         return _fail_handle(scene, "WASM visual wrapper allocation failed");
-    visual->owner = scene;
     switch (visual_type)
     {
     case DVZ_WASM_VISUAL_POINT:
@@ -266,13 +413,13 @@ uint32_t dvz_wasm_api_visual(uint32_t scene_handle, uint32_t visual_type, uint32
         visual->visual = dvz_labels(scene->scene, flags);
         break;
     default:
-        free(visual);
+        _release_visual_wrapper(visual);
         return _fail_handle(scene, "unsupported WASM visual type");
         break;
     }
     if (visual->visual == NULL || !_remember(scene, visual))
     {
-        free(visual);
+        _release_visual_wrapper(visual);
         return _fail_handle(scene, "WASM visual creation failed");
     }
     return _handle(visual);
@@ -594,6 +741,34 @@ int dvz_wasm_api_axis_set_label(uint32_t axis_handle, const char* label)
     return 0;
 }
 
+
+
+/* Trusted low-level FFI only: callers supply a live axis handle and complete, naturally
+ * aligned wasm32 records. These wrappers do not validate untrusted memory spans. Host-controlled
+ * transport must validate/bound/align records and live handles before calling. A NULL spec clears
+ * calendar authority without reading input. No callbacks or scene-call IDs are accepted. */
+EMSCRIPTEN_KEEPALIVE
+int dvz_wasm_api_axis_set_calendar(
+    uint32_t axis_handle, const DvzCalendarTickSpec* spec,
+    const DvzCalendarResolverInput* input)
+{
+    DvzWasmApiAxis* axis = _axis(axis_handle);
+    if (axis == NULL || axis->owner == NULL || axis->axis == NULL)
+        return DVZ_CALENDAR_INVALID;
+    DvzResult status = dvz_axis_set_calendar(axis->axis, spec, input);
+    if (status == DVZ_OK)
+        _clear_payload(axis->owner);
+    return status;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int dvz_wasm_api_axis_calendar_readings(uint32_t axis_handle, DvzCalendarReadings* readings)
+{
+    DvzWasmApiAxis* axis = _axis(axis_handle);
+    if (axis == NULL || axis->owner == NULL || axis->axis == NULL)
+        return DVZ_CALENDAR_INVALID;
+    return dvz_axis_calendar_readings(axis->axis, readings);
+}
 
 
 EMSCRIPTEN_KEEPALIVE

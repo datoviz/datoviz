@@ -141,6 +141,7 @@ pages:
       - axis
       - band
       - bars
+      - calendar
       - camera
       - capability
       - colorbar
@@ -288,6 +289,7 @@ pages:
       - sphere
       - splat
       - standard
+      - surface
       - symbol
       - tessellate
       - tessellated

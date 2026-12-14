@@ -124,7 +124,11 @@ void _test_scientific_oit_register(TstSuite* suite, const char* tags);
 /* src/scene/tests/scientific_points.c (T02: point WBOIT). */
 void _test_scientific_points_register(TstSuite* suite, const char* tags);
 
+/* src/scene/tests/path_rectangle.c (single-paint rectangles). */
+void _test_path_rectangle_register(TstSuite* suite, const char* tags);
+
 /* src/scene/tests/scientific_planes.c (T03: textured-plane WBOIT and MASK). */
+void _test_surface_quads_register(TstSuite* suite, const char* tags);
 void _test_scientific_planes_register(TstSuite* suite, const char* tags);
 
 /* src/scene/tests/scientific_queries.c (T05: cross-visual query arbitration). */

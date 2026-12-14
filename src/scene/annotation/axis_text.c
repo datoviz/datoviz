@@ -771,6 +771,7 @@ void _axis_update_text(
         return;
     }
 
+    bool calendar_text_committed = false;
     uint32_t count = 0;
     // Guide text starts past the drawn spine and outward ticks.
     const float marks = _axis_mark_outward_drawn_px(axis, snapshot, x0, x1, y0, y1);
@@ -860,7 +861,7 @@ void _axis_update_text(
         spec_size =
             fmaxf(spec_size, _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE));
     // Aligned grids size their bands from the measured guide text of every axis.
-    const bool measure = _scene_panel_is_aligned(axis->panel);
+    const bool measure = _scene_panel_is_aligned(axis->panel) || axis->calendar_enabled;
     const float text_scale = _axis_text_user_scale(axis);
     bool measure_ok = true;
     float measure_extent = 0.0f;
@@ -909,7 +910,9 @@ void _axis_update_text(
         if (count < DVZ_SCENE_MAX_AXIS_TEXTS)
         {
             tick_valid[count] = isfinite(tick_values[i]);
-            tick_of_text[count] = tick_values[i];
+            tick_of_text[count] = axis->calendar_enabled
+                                      ? axis->calendar_readings.positions[visible_tick_indices[i]]
+                                      : tick_values[i];
         }
         DvzTextLineBox box = {0};
         const bool has_box =
@@ -1155,6 +1158,7 @@ void _axis_update_text(
     memcpy(axis->text_tick_values, tick_of_text, sizeof(tick_of_text));
     if (_axis_text_cache_matches(axis, count, labels, positions, anchors, sizes, colors, angles))
     {
+        calendar_text_committed = true;
         if (!axis->text_visual->visible)
             dvz_visual_set_visible(axis->text_visual, true);
         goto cleanup;
@@ -1173,6 +1177,7 @@ void _axis_update_text(
         if (!axis->text_visual->visible)
             dvz_visual_set_visible(axis->text_visual, true);
         _axis_text_cache_store(axis, count, labels, positions, anchors, sizes, colors, angles);
+        calendar_text_committed = true;
     }
     else
     {
@@ -1180,5 +1185,7 @@ void _axis_update_text(
     }
 
 cleanup:
+    if (axis->calendar_enabled && !calendar_text_committed)
+        _axis_hide_text(axis);
     dvz_free(labels);
 }

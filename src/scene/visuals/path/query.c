@@ -22,6 +22,7 @@
 #include "_log.h"
 #include "_visual_internal.h"
 #include "path/envelope.h"
+#include "path/internal.h"
 #include "path/line_mode.h"
 #include "stroke/internal.h"
 #include "../../query/internal.h"
@@ -93,6 +94,11 @@ static bool _path_query_eligible(
 static bool _path_query_build(const DvzSceneQueryBuildContext* ctx, DvzSceneQueryPlan* out_plan)
 {
     ANN(ctx);
+    if (ctx->visual->type == DVZ_VISUAL_TYPE_PATH && _path_rectangle_error(ctx->visual))
+    {
+        out_plan->failure_status = DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY;
+        return false;
+    }
     if (_path_line_query_is_thin(ctx->visual))
         return _path_thin_query_build(ctx, out_plan);
     // The representation of the current revision, as the next emission would plan it.

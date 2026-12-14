@@ -824,6 +824,9 @@ bool _path_line_query_is_thin(const DvzVisual* visual)
  */
 DvzResult dvz_path_set_line_mode(DvzVisual* visual, DvzPathLineMode mode)
 {
+    if (visual && visual->type == DVZ_VISUAL_TYPE_PATH &&
+        _visual_family_state(visual)->path.rectangle_paint)
+        return DVZ_ERROR;
     if (visual == NULL || visual->type != DVZ_VISUAL_TYPE_PATH)
     {
         log_error("dvz_path_set_line_mode requires a path visual");

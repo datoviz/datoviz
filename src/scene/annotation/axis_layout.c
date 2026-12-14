@@ -95,6 +95,12 @@ static float _axis_reserve_px(const DvzAxis* axis)
     float label_gap = _axis_style_size(axis->style.label_gap_px, AXIS_TEXT_LABEL_GAP);
     float tick_size = _axis_style_size(axis->style.tick_size_px, AXIS_TEXT_TICK_SIZE);
     float label_size = _axis_style_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE);
+    if (axis->calendar_enabled && axis->measure_valid)
+    {
+        float tick = axis->style.show_tick_labels ? tick_gap + axis->measure_tick_label_px : 0;
+        float label = axis->measure_label_px > 0 ? label_gap + axis->measure_label_px : 0;
+        return _axis_mark_outward_px(axis) + tick + label + 4;
+    }
     float major_tick_length = _axis_style_size(axis->style.major_tick_length, 0.0f);
     float minor_tick_length = _axis_style_size(axis->style.minor_tick_length, 0.0f);
     float tick_length = fmaxf(major_tick_length, minor_tick_length);

@@ -24,10 +24,15 @@
 /*  Entry-point                                                                                  */
 /*************************************************************************************************/
 
+int test_scene_calendar(TstSuite* suite);
+int test_scene_axis_calendar(TstSuite* suite);
+
 int test_scene(TstSuite* suite)
 {
     ANN(suite);
 
+    test_scene_calendar(suite);
+    test_scene_axis_calendar(suite);
     test_scene_animation(suite);
     test_scene_panzoom_arcball(suite);
     test_scene_navigation_pan(suite);
