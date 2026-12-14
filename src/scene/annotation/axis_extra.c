@@ -671,6 +671,30 @@ bool _axis_far_side(const DvzAxis* axis)
 
 
 /**
+ * Return the side opposite to the resolved side of an axis.
+ *
+ * @param axis the axis
+ * @return TOP for BOTTOM, BOTTOM for TOP, RIGHT for LEFT and LEFT for RIGHT
+ */
+DvzAxisSide _axis_opposite_side(const DvzAxis* axis)
+{
+    ANN(axis);
+    switch (_axis_resolved_side(axis))
+    {
+    case DVZ_AXIS_SIDE_TOP:
+        return DVZ_AXIS_SIDE_BOTTOM;
+    case DVZ_AXIS_SIDE_LEFT:
+        return DVZ_AXIS_SIDE_RIGHT;
+    case DVZ_AXIS_SIDE_RIGHT:
+        return DVZ_AXIS_SIDE_LEFT;
+    default:
+        return DVZ_AXIS_SIDE_TOP;
+    }
+}
+
+
+
+/**
  * Return the initialized, enabled axis of a panel drawn on one side, if any.
  *
  * @param panel the panel

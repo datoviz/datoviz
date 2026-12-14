@@ -28,6 +28,7 @@
 
 #include <math.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -547,7 +548,19 @@ DvzResult dvz_axes3d_set_tick_policy(DvzAxes3D* axes, DvzDim dim, const DvzAxisT
     DvzAxisTickPolicy resolved = _axes3d_default_tick_policy();
     if (policy != NULL)
     {
-        if (!DVZ_STRUCT_VALID(policy, DvzAxisTickPolicy, DVZ_AXIS_TICK_POLICY_3D_KNOWN_FLAGS) ||
+        // Callers built before major_locator was appended pass the previous size.
+        const bool v3 =
+            policy->struct_size == (uint32_t)offsetof(DvzAxisTickPolicy, major_locator) &&
+            !DVZ_STRUCT_UNKNOWN_FLAGS(policy, DVZ_AXIS_TICK_POLICY_3D_KNOWN_FLAGS);
+        if (!v3 &&
+            DVZ_STRUCT_VALID(policy, DvzAxisTickPolicy, DVZ_AXIS_TICK_POLICY_3D_KNOWN_FLAGS) &&
+            policy->major_locator != DVZ_AXIS_MAJOR_LOCATOR_NICE)
+        {
+            log_error("axis.maxn_unsupported: 3D axes take the NICE major locator only");
+            return DVZ_ERROR;
+        }
+        if (!(v3 ||
+              DVZ_STRUCT_VALID(policy, DvzAxisTickPolicy, DVZ_AXIS_TICK_POLICY_3D_KNOWN_FLAGS)) ||
             policy->target_count < DVZ_AXES3D_TICK_TARGET_MIN ||
             policy->target_count > DVZ_AXES3D_MAX_TICKS || !isfinite(policy->min_pixel_spacing) ||
             !(policy->min_pixel_spacing > 0.0f))

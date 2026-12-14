@@ -523,6 +523,13 @@ dvz_polar_axes_set_tick_policy(DvzPolarAxes* axes, DvzDim dim, const DvzAxisTick
 {
     if (!_polar_dim_valid(axes, dim, "dvz_polar_axes_set_tick_policy"))
         return DVZ_ERROR;
+    // Polar axes take the NICE major locator only; the full-size check guards the field read.
+    if (policy != NULL && policy->struct_size == DVZ_STRUCT_SIZE(DvzAxisTickPolicy) &&
+        policy->major_locator != DVZ_AXIS_MAJOR_LOCATOR_NICE)
+    {
+        log_error("axis.maxn_unsupported: polar axes take the NICE major locator only");
+        return DVZ_ERROR;
+    }
     // Validate through the 2D resolver (previous ABI sizes, flags, minor fields).
     DvzAxis* helper = axes->label_axis;
     DvzAxisTickPolicy saved = helper->tick_policy;

@@ -2461,6 +2461,16 @@ struct DvzAxis
     DvzCalendarTickSpec calendar_spec;
     DvzCalendarResolverInput calendar_input;
     DvzCalendarReadings calendar_readings;
+    /* MAXN_INTEGER_V1 readings committed at the last regeneration: the only tick array the
+     * marks, labels, grid and mirror marks of the axis use in that mode. */
+    uint32_t maxn_status; /* DvzAxisMajorStatus */
+    uint32_t maxn_reason; /* DvzAxisMajorReason */
+    uint64_t maxn_generation;
+    uint32_t maxn_count;
+    double maxn_values[DVZ_AXIS_MAX_MAJOR_STATE];
+    char maxn_labels[DVZ_AXIS_MAX_MAJOR_STATE][DVZ_AXIS_MAJOR_LABEL_SIZE];
+    /* DvzAxisMirrorParts drawn on the opposite side of the plot (primary 2D axes only). */
+    uint32_t mirror_parts;
     bool datetime_range_set;
     double datetime_data0;
     double datetime_data1;

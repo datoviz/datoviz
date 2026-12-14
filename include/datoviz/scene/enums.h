@@ -896,6 +896,65 @@ typedef enum
 
 
 /**
+ * Major tick locator of a 2D linear axis.
+ *
+ * `NICE` is the default automatic locator. `MAXN_INTEGER_V1` is Matplotlib 3.11
+ * `MaxNLocator(nbins=9, steps=[1, 2, 5, 10], integer=True)` with `ScalarFormatter` labels
+ * (no offset, no scientific notation), as `matshow` and `spy` install. It takes no parameters
+ * and is refused on log, symlog, calendar, datetime, unit, 3D and polar axes and with explicit
+ * or minor ticks. A view outside its domain draws no major ticks, labels, grid or mirror marks
+ * and dvz_axis_major_tick_state() reports `DVZ_AXIS_MAJOR_STATUS_REFUSED`.
+ */
+typedef enum
+{
+    DVZ_AXIS_MAJOR_LOCATOR_NICE = 0,
+    DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1 = 1,
+} DvzAxisMajorLocator;
+
+
+
+/**
+ * Status of the committed major ticks of an axis (see dvz_axis_major_tick_state()).
+ */
+typedef enum
+{
+    DVZ_AXIS_MAJOR_STATUS_NOT_APPLICABLE = 0, /* the axis does not use a stateful locator */
+    DVZ_AXIS_MAJOR_STATUS_OK,                 /* readings committed for the current view */
+    DVZ_AXIS_MAJOR_STATUS_REFUSED,            /* the current view was refused; nothing drawn */
+    DVZ_AXIS_MAJOR_STATUS_PENDING,            /* no view resolved since the policy was set */
+} DvzAxisMajorStatus;
+
+
+
+/**
+ * Reason of a refused major tick view.
+ */
+typedef enum
+{
+    DVZ_AXIS_MAJOR_REASON_NONE = 0,
+    DVZ_AXIS_MAJOR_REASON_DOMAIN,     /* nonfinite limit or |limit| > 32768 */
+    DVZ_AXIS_MAJOR_REASON_SPAN,       /* span below 1e-4 */
+    DVZ_AXIS_MAJOR_REASON_CENTER,     /* |center| >= 100 * span */
+    DVZ_AXIS_MAJOR_REASON_COUNT,      /* more locations than DVZ_AXIS_MAX_MAJOR_STATE, or < 2 */
+    DVZ_AXIS_MAJOR_REASON_LABEL,      /* labels need an offset, scientific form or > 7 places */
+    DVZ_AXIS_MAJOR_REASON_LOCALE,     /* the C decimal point is not "." */
+    DVZ_AXIS_MAJOR_REASON_PARAMETERS, /* the axis state is incompatible with the locator */
+} DvzAxisMajorReason;
+
+
+
+/**
+ * Parts of an axis drawn on the opposite side of its plot (see dvz_axis_set_mirror()).
+ */
+typedef enum
+{
+    DVZ_AXIS_MIRROR_MAJOR_MARKS = 0x1, /* the major tick marks of the same committed ticks */
+    DVZ_AXIS_MIRROR_SPINE = 0x2,       /* the spine, with the axis spine style */
+} DvzAxisMirrorParts;
+
+
+
+/**
  * Per-axis scale of a 2D panel dimension.
  *
  * The scale maps DATA values to scaled values before the affine panel view. Ranges, tick values

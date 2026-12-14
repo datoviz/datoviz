@@ -15,9 +15,12 @@
 /*************************************************************************************************/
 
 #include <float.h>
+#include <locale.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <string.h>
 
 #include "_assertions.h"
 #include "_log.h"
@@ -1063,6 +1066,205 @@ void _axis_compute_symlog_ticks(
 
 
 
+/*************************************************************************************************/
+/*  MaxNLocator(nbins=9, steps=[1, 2, 5, 10], integer=True)                                      */
+/*************************************************************************************************/
+
+#define AXIS_MAXN_LIMIT  32768.0
+#define AXIS_MAXN_SPAN   1.e-4
+#define AXIS_MAXN_CENTER 100.0
+
+/* Matplotlib's _Edge_integer.closeto/le/ge quotient: floor division with a rounding rule. */
+static double _axis_maxn_lower_quotient(double value, double step, double* rem)
+{
+    double r = fmod(value, step);
+    double q = (value - r) / step;
+    if (r < 0)
+    {
+        r += step;
+        q -= 1;
+    }
+    *rem = r;
+    double nearest = floor(q);
+    return nearest + (q - nearest > .5);
+}
+
+
+
+/* ScalarFormatter labels without offset or scientific notation; false refuses the view. */
+static bool _axis_maxn_label(
+    double start, double end, const double* x, uint32_t count,
+    char labels[][DVZ_AXIS_MAJOR_LABEL_SIZE], uint32_t* reason)
+{
+    double lo = fmin(start, end), hi = fmax(start, end);
+    double largest = 0.0, first = INFINITY, last = -INFINITY;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        if (!isfinite(x[i]))
+        {
+            *reason = DVZ_AXIS_MAJOR_REASON_LABEL;
+            return false;
+        }
+        if (x[i] >= lo && x[i] <= hi)
+        {
+            first = fmin(first, x[i]);
+            last = fmax(last, x[i]);
+            largest = fmax(largest, fabs(x[i]));
+        }
+    }
+    if (largest < 1.e-4 || largest >= 1.e6 || !(last > first) ||
+        (first * last > 0 && largest >= 1000 * (last - first)))
+    {
+        *reason = DVZ_AXIS_MAJOR_REASON_LABEL;
+        return false;
+    }
+    const struct lconv* lc = localeconv();
+    if (lc == NULL || strcmp(lc->decimal_point, ".") != 0)
+    {
+        *reason = DVZ_AXIS_MAJOR_REASON_LOCALE;
+        return false;
+    }
+    int places = 0;
+    for (; places < 8; places++)
+    {
+        const double scale = pow(10., places);
+        uint32_t i = 0;
+        for (; i < count; i++)
+            if (fabs(round(x[i] * scale) / scale - x[i]) >= 1.e-10)
+                break;
+        if (i == count)
+            break;
+    }
+    if (places >= 8)
+    {
+        *reason = DVZ_AXIS_MAJOR_REASON_LABEL;
+        return false;
+    }
+    for (uint32_t i = 0; i < count; i++)
+    {
+        const double val = fabs(x[i]) < 1.e-8 ? 0. : x[i];
+        int n = snprintf(
+            labels[i], DVZ_AXIS_MAJOR_LABEL_SIZE, "%s%.*f", val < 0 ? "\xE2\x88\x92" : "", places,
+            fabs(val));
+        if (n <= 0 || n >= (int)DVZ_AXIS_MAJOR_LABEL_SIZE)
+        {
+            *reason = DVZ_AXIS_MAJOR_REASON_LABEL;
+            return false;
+        }
+    }
+    return true;
+}
+
+
+
+/**
+ * Resolve and commit the MAXN_INTEGER_V1 readings of one view.
+ *
+ * Previous readings are cleared first; on refusal the axis commits no tick at all.
+ *
+ * @param axis the axis
+ * @param start view start in DATA units
+ * @param end view end in DATA units
+ * @return whether readings were committed
+ */
+bool _axis_maxn_resolve(DvzAxis* axis, double start, double end)
+{
+    ANN(axis);
+    axis->maxn_generation++;
+    axis->maxn_count = 0;
+    memset(axis->maxn_values, 0, sizeof(axis->maxn_values));
+    memset(axis->maxn_labels, 0, sizeof(axis->maxn_labels));
+    axis->maxn_status = DVZ_AXIS_MAJOR_STATUS_REFUSED;
+    axis->maxn_reason = DVZ_AXIS_MAJOR_REASON_NONE;
+    uint32_t* reason = &axis->maxn_reason;
+    if (!_axis_maxn_axis_supported(axis) || axis->style.show_minor_ticks ||
+        axis->style.show_minor_grid)
+    {
+        *reason = DVZ_AXIS_MAJOR_REASON_PARAMETERS;
+        return false;
+    }
+    if (!isfinite(start) || !isfinite(end) || fabs(start) > AXIS_MAXN_LIMIT ||
+        fabs(end) > AXIS_MAXN_LIMIT)
+    {
+        *reason = DVZ_AXIS_MAJOR_REASON_DOMAIN;
+        return false;
+    }
+    const double lo = fmin(start, end), hi = fmax(start, end), span = hi - lo;
+    if (span < AXIS_MAXN_SPAN)
+    {
+        *reason = DVZ_AXIS_MAJOR_REASON_SPAN;
+        return false;
+    }
+    if (fabs((lo + hi) * .5) >= AXIS_MAXN_CENTER * span)
+    {
+        *reason = DVZ_AXIS_MAJOR_REASON_CENTER;
+        return false;
+    }
+    const double raw = span / 9.;
+    const double scale = pow(10., floor(log10(raw)));
+    const double ratios[] = {.1, .2, .5, 1., 2., 5., 10., 20.};
+    double steps[8];
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < 8; i++)
+    {
+        const double x = ratios[i] * scale;
+        if (x >= 1. && x != floor(x))
+            continue;
+        steps[n++] = x;
+        if (x >= raw)
+            break;
+    }
+    while (n)
+    {
+        double step = steps[--n];
+        if (floor(hi) - ceil(lo) >= 1.)
+            step = fmax(1., step);
+        double r = 0;
+        const double origin = _axis_maxn_lower_quotient(lo, step, &r) * step;
+        double lower = _axis_maxn_lower_quotient(lo - origin, step, &r);
+        if (fabs(1. - r / step) < 1.e-10)
+            lower++;
+        double upper = _axis_maxn_lower_quotient(hi - origin, step, &r);
+        if (r / step >= 1.e-10)
+            upper++;
+        if (upper < lower || upper - lower >= DVZ_AXIS_MAX_MAJOR_STATE)
+        {
+            *reason = DVZ_AXIS_MAJOR_REASON_COUNT;
+            return false;
+        }
+        double values[DVZ_AXIS_MAX_MAJOR_STATE] = {0};
+        uint32_t count = 0;
+        uint32_t inside = 0;
+        for (double i = lower; i <= upper; i++)
+        {
+            const double x = origin + i * step;
+            if (count && !(values[count - 1] < x))
+            {
+                *reason = DVZ_AXIS_MAJOR_REASON_COUNT;
+                return false;
+            }
+            values[count++] = x;
+            if (lo <= x && x <= hi)
+                inside++;
+        }
+        if (inside < 2)
+            continue;
+        char labels[DVZ_AXIS_MAX_MAJOR_STATE][DVZ_AXIS_MAJOR_LABEL_SIZE] = {{0}};
+        if (!_axis_maxn_label(start, end, values, count, labels, reason))
+            return false;
+        memcpy(axis->maxn_values, values, sizeof(values));
+        memcpy(axis->maxn_labels, labels, sizeof(labels));
+        axis->maxn_count = count;
+        axis->maxn_status = DVZ_AXIS_MAJOR_STATUS_OK;
+        axis->tick_lstep = step;
+        return true;
+    }
+    *reason = DVZ_AXIS_MAJOR_REASON_COUNT;
+    return false;
+}
+
+
+
 /**
  * Compute major tick values for one axis (and the LogLocator minors of a log axis).
  *
@@ -1086,6 +1288,25 @@ static void _axis_compute_major_ticks(DvzAxis* axis)
 
     double min = 0.0;
     double max = 0.0;
+    if (axis->tick_policy.major_locator == DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1)
+    {
+        // The committed readings are the only tick array; a refused view draws no tick.
+        axis->tick_cache_valid = false;
+        if (!_axis_visible_sorted_interval(axis, &min, &max))
+        {
+            (void)_axis_maxn_resolve(axis, NAN, NAN);
+            return;
+        }
+        if (_axis_maxn_resolve(axis, min, max))
+        {
+            axis->tick_count = axis->maxn_count;
+            for (uint32_t i = 0; i < axis->maxn_count; i++)
+                axis->ticks[i] = axis->maxn_values[i];
+            axis->tick_lmin = axis->ticks[0];
+            axis->tick_lmax = axis->ticks[axis->tick_count - 1];
+        }
+        return;
+    }
     if (!_axis_visible_sorted_interval(axis, &min, &max))
         return;
 

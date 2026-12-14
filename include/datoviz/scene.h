@@ -2818,6 +2818,47 @@ DVZ_EXPORT DvzResult dvz_axis_minor_tick_state(DvzAxis* axis, DvzAxisMinorTickSt
 
 
 /**
+ * Copy the major ticks one axis committed at its last regeneration.
+ *
+ * For `DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1` the state holds the status, refusal reason,
+ * generation and the committed locations and labels drawn by the last prepared frame; it is
+ * `PENDING` until a frame has been prepared since the policy was set. Other locators report
+ * `NOT_APPLICABLE` with no values. The call never regenerates ticks.
+ *
+ * @param axis the axis
+ * @param out major tick state, with `struct_size` set to sizeof(DvzAxisMajorTickState)
+ * @return DVZ_OK if the state was filled, DVZ_ERROR otherwise
+ */
+DVZ_EXPORT DvzResult dvz_axis_major_tick_state(const DvzAxis* axis, DvzAxisMajorTickState* out);
+
+
+/**
+ * Return a mirror descriptor that draws nothing on the opposite side.
+ *
+ * @return the descriptor
+ */
+DVZ_EXPORT DvzAxisMirrorDesc dvz_axis_mirror_desc(void);
+
+
+/**
+ * Draw parts of a primary 2D axis on the opposite side of its plot.
+ *
+ * `DVZ_AXIS_MIRROR_MAJOR_MARKS` draws the axis's major tick marks at the same committed tick
+ * locations, with its major tick style and direction; `DVZ_AXIS_MIRROR_SPINE` draws its spine
+ * there with its spine style. The opposite side never gets tick labels, grid lines, an axis
+ * label or its own ticks, and its reserve grows by the outward mark extent only. Refused, with
+ * the axis unchanged, on 3D, polar and projected panels (`axis.projected_unsupported`), on
+ * twin and secondary axes, when another axis of the dimension holds the opposite side
+ * (`axis.mirror_side_occupied`), and for unknown flags or parts.
+ *
+ * @param axis a primary axis
+ * @param desc the descriptor, or NULL to draw nothing on the opposite side
+ * @return DVZ_OK, or DVZ_ERROR when refused
+ */
+DVZ_EXPORT DvzResult dvz_axis_set_mirror(DvzAxis* axis, const DvzAxisMirrorDesc* desc);
+
+
+/**
  * Set the line and text style for one panel-owned axis.
  *
  * `tick_label_angle` (radians, counter-clockwise positive) rotates X-axis tick labels the way

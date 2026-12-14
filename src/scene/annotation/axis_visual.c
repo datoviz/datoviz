@@ -462,16 +462,15 @@ _axis_spine_center_hi(const DvzPanelFrameResolved* snapshot, DvzDim dim, float e
  * @param out_center output spine centre in visual coordinates
  * @return whether a visible spine is drawn
  */
-static bool _axis_spine_geometry(
+static bool _axis_spine_geometry_side(
     const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, const float plot[4],
-    float user_scale, float* out_edge, float* out_center)
+    float user_scale, bool far, float* out_edge, float* out_center)
 {
     ANN(axis);
     ANN(snapshot);
     ANN(plot);
     ANN(out_edge);
     ANN(out_center);
-    const bool far = _axis_far_side(axis);
     const DvzDim across = axis->dim == DVZ_DIM_X ? DVZ_DIM_Y : DVZ_DIM_X;
     if (axis->dim == DVZ_DIM_X)
         *out_edge = far ? plot[3] : plot[2];
@@ -486,6 +485,16 @@ static bool _axis_spine_geometry(
     *out_center = far ? _axis_spine_center_hi(snapshot, across, *out_edge, width)
                       : _axis_spine_center(snapshot, across, *out_edge, width);
     return true;
+}
+
+
+
+static bool _axis_spine_geometry(
+    const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, const float plot[4],
+    float user_scale, float* out_edge, float* out_center)
+{
+    return _axis_spine_geometry_side(
+        axis, snapshot, plot, user_scale, _axis_far_side(axis), out_edge, out_center);
 }
 
 
@@ -579,10 +588,10 @@ static bool _axis_side_spine_outer(
  * @param color tick color
  * @param width tick width in pixels
  */
-static void _axis_append_tick(
+static void _axis_append_tick_side(
     const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, AxisLines* lines, float p,
     float edge, float origin, float z, float length, DvzAxisTickDirection direction,
-    const uint8_t color[4], float width)
+    const uint8_t color[4], float width, bool far)
 {
     ANN(axis);
     ANN(snapshot);
@@ -592,13 +601,25 @@ static void _axis_append_tick(
     float inward = 0.0f;
     _axis_tick_span(direction, length, &outward, &inward);
     // Bottom and left guides go outward towards -1; top and right guides towards +1.
-    const float sign = _axis_far_side(axis) ? -1.0f : +1.0f;
+    const float sign = far ? -1.0f : +1.0f;
     const float outer = outward > 0.0f ? origin - sign * outward : edge;
     const float inner = inward > 0.0f ? edge + sign * inward : origin;
     if (axis->dim == DVZ_DIM_X)
         _axis_append_line(snapshot, lines, p, outer, p, inner, z, width, color, true);
     else
         _axis_append_line(snapshot, lines, outer, p, inner, p, z, width, color, true);
+}
+
+
+
+static void _axis_append_tick(
+    const DvzAxis* axis, const DvzPanelFrameResolved* snapshot, AxisLines* lines, float p,
+    float edge, float origin, float z, float length, DvzAxisTickDirection direction,
+    const uint8_t color[4], float width)
+{
+    _axis_append_tick_side(
+        axis, snapshot, lines, p, edge, origin, z, length, direction, color, width,
+        _axis_far_side(axis));
 }
 
 
@@ -1096,6 +1117,54 @@ void _axis_update_visual(DvzAxis* axis)
             _axis_append_line(
                 &snapshot, spine, tick_origin, y0, tick_origin, y1, z, width,
                 axis->style.spine_color, false);
+        }
+    }
+
+    // Mirror marks and spine on the opposite side: the same committed tick array, the axis's
+    // own major tick and spine styles, no labels, grid or ticks of their own.
+    if (axis->mirror_parts != 0 && axis->role == 0 &&
+        _scene_panel_axis_on_side(axis->panel, _axis_opposite_side(axis)) == NULL)
+    {
+        const bool mirror_far = !_axis_far_side(axis);
+        float m_edge = 0.0f;
+        float m_origin = 0.0f;
+        const bool m_spine = _axis_spine_geometry_side(
+            axis, &snapshot, plot, user_scale, mirror_far, &m_edge, &m_origin);
+        if ((axis->mirror_parts & DVZ_AXIS_MIRROR_MAJOR_MARKS) && axis->style.show_major_ticks)
+        {
+            float len =
+                _axis_tick_length(axis, &snapshot, axis->style.major_tick_length * user_scale);
+            for (uint32_t i = 0; i < axis->tick_count; i++)
+            {
+                float p = _axis_tick_visual_position(
+                    axis, axis->ticks[i], extent, plot_min, plot_max, visible_min, visible_max);
+                if (!isfinite(p) || p < plot_min - 0.0001f || p > plot_max + 0.0001f)
+                    continue;
+                _axis_append_tick_side(
+                    axis, &snapshot, major, p, m_edge, m_origin, z, len,
+                    axis->style.major_tick_direction, axis->style.major_tick_color,
+                    axis->style.major_tick_width * user_scale, mirror_far);
+            }
+        }
+        if ((axis->mirror_parts & DVZ_AXIS_MIRROR_SPINE) && m_spine)
+        {
+            float width = axis->style.spine_width * user_scale;
+            if (axis->dim == DVZ_DIM_X)
+            {
+                float x_start = x0;
+                float x_end = x1;
+                (void)_axis_side_spine_outer(
+                    axis, &snapshot, DVZ_AXIS_SIDE_LEFT, x0, user_scale, &x_start);
+                (void)_axis_side_spine_outer(
+                    axis, &snapshot, DVZ_AXIS_SIDE_RIGHT, x1, user_scale, &x_end);
+                _axis_append_line(
+                    &snapshot, spine, x_start, m_origin, x_end, m_origin, z, width,
+                    axis->style.spine_color, false);
+            }
+            else
+                _axis_append_line(
+                    &snapshot, spine, m_origin, y0, m_origin, y1, z, width,
+                    axis->style.spine_color, false);
         }
     }
 

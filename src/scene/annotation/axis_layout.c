@@ -236,6 +236,33 @@ static float _axis_measured_reserve_px(const DvzAxis* axis)
 
 /*************************************************************************************************/
 /**
+ * Return the outward extent of the parts an axis mirrors on its opposite side.
+ *
+ * @param axis the axis
+ * @return outward extent in unscaled logical pixels, 0 without a mirror
+ */
+static float _axis_mirror_outward_px(const DvzAxis* axis)
+{
+    ANN(axis);
+    if (!axis->enabled || axis->mirror_parts == 0 || axis->role != 0)
+        return 0.0f;
+    float ticks = 0.0f;
+    if ((axis->mirror_parts & DVZ_AXIS_MIRROR_MAJOR_MARKS) && axis->style.show_major_ticks)
+    {
+        float inward = 0.0f;
+        _axis_tick_span(
+            axis->style.major_tick_direction, axis->style.major_tick_length, &ticks, &inward);
+    }
+    float width = axis->style.spine_width;
+    if (!(axis->mirror_parts & DVZ_AXIS_MIRROR_SPINE) || !axis->style.show_spine ||
+        !(width > 0.0f) || !isfinite(width))
+        return ticks;
+    return 0.5f * width + fmaxf(0.5f * width, ticks);
+}
+
+
+
+/**
  * Return the reserve field of one panel side.
  *
  * @param reserve the reserve
@@ -316,6 +343,7 @@ void _scene_panel_measure_natural(DvzPanel* panel)
         if (!axis->enabled)
             continue;
         *_axis_reserve_side(&band, _axis_resolved_side(axis)) += _axis_measured_reserve_px(axis);
+        *_axis_reserve_side(&band, _axis_opposite_side(axis)) += _axis_mirror_outward_px(axis);
         measured = measured && (axis->measure_valid || !_axis_has_text(axis) ||
                                 _axis_has_explicit_reserve(axis));
         if (!axis->measure_valid || _axis_has_explicit_reserve(axis))
@@ -368,6 +396,12 @@ void _scene_panel_refresh_axis_reserve(DvzPanel* panel)
             continue;
         float* side = _axis_reserve_side(&reserve, _axis_resolved_side(axis));
         *side = fmaxf(*side, _axis_reserve_px(axis) + _axis_edge_reserve_px(axis));
+        const float mirror = _axis_mirror_outward_px(axis);
+        if (mirror > 0.0f)
+        {
+            float* opposite = _axis_reserve_side(&reserve, _axis_opposite_side(axis));
+            *opposite = fmaxf(*opposite, mirror);
+        }
     }
     // A hidden or spine-only perpendicular guide leaves the end labels exposed.
     // Keep the opposite outer margin and both measured ends of the remaining guide.

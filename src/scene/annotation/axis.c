@@ -48,6 +48,11 @@
 // DvzAxisTickPolicy size before log_numticks, then before the minor locator, was appended.
 #define AXIS_TICK_POLICY_SIZE_V1 ((uint32_t)offsetof(DvzAxisTickPolicy, log_numticks))
 #define AXIS_TICK_POLICY_SIZE_V2 ((uint32_t)offsetof(DvzAxisTickPolicy, minor_locator))
+// ... and before the major locator was appended.
+#define AXIS_TICK_POLICY_SIZE_V3         ((uint32_t)offsetof(DvzAxisTickPolicy, major_locator))
+#define DVZ_AXIS_MIRROR_DESC_KNOWN_FLAGS 0u
+#define DVZ_AXIS_MIRROR_KNOWN_PARTS                                                               \
+    ((uint32_t)(DVZ_AXIS_MIRROR_MAJOR_MARKS | DVZ_AXIS_MIRROR_SPINE))
 // Largest explicit AutoMinorLocator division count.
 #define AXIS_MINOR_NDIVS_MAX 100u
 
@@ -74,10 +79,42 @@ static bool _axis_tick_policy_resolve(const DvzAxisTickPolicy* policy, DvzAxisTi
         out->struct_size = DVZ_STRUCT_SIZE(DvzAxisTickPolicy);
         return true;
     }
-    if (!DVZ_STRUCT_VALID(policy, DvzAxisTickPolicy, DVZ_AXIS_TICK_POLICY_KNOWN_FLAGS))
+    DvzAxisTickPolicy upgraded = {0};
+    if (policy->struct_size == AXIS_TICK_POLICY_SIZE_V3 &&
+        !DVZ_STRUCT_UNKNOWN_FLAGS(policy, DVZ_AXIS_TICK_POLICY_KNOWN_FLAGS))
+    {
+        // V3 callers (before major_locator) keep the NICE locator and the full minor checks.
+        upgraded = _axis_default_tick_policy();
+        memcpy(&upgraded, policy, AXIS_TICK_POLICY_SIZE_V3);
+        upgraded.struct_size = DVZ_STRUCT_SIZE(DvzAxisTickPolicy);
+        upgraded.major_locator = DVZ_AXIS_MAJOR_LOCATOR_NICE;
+        policy = &upgraded;
+    }
+    else if (!DVZ_STRUCT_VALID(policy, DvzAxisTickPolicy, DVZ_AXIS_TICK_POLICY_KNOWN_FLAGS))
     {
         log_error("invalid axis tick policy ABI");
         return false;
+    }
+    if (policy->major_locator != DVZ_AXIS_MAJOR_LOCATOR_NICE &&
+        policy->major_locator != DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1)
+    {
+        log_error("invalid axis major locator %u", policy->major_locator);
+        return false;
+    }
+    if (policy->major_locator == DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1)
+    {
+        // Parameter-free: every other field must hold its default, so no input is ignored.
+        const DvzAxisTickPolicy def = _axis_default_tick_policy();
+        if (policy->target_count != def.target_count ||
+            policy->min_pixel_spacing != def.min_pixel_spacing ||
+            policy->minor_per_interval != def.minor_per_interval ||
+            policy->log_numticks != def.log_numticks ||
+            policy->minor_locator != def.minor_locator || policy->minor_ndivs != def.minor_ndivs ||
+            policy->minor_sub_count != def.minor_sub_count)
+        {
+            log_error("axis.maxn_parameters: MAXN_INTEGER_V1 takes no tick policy parameters");
+            return false;
+        }
     }
     if (policy->minor_locator != DVZ_AXIS_MINOR_LOCATOR_SUBDIVIDE &&
         policy->minor_locator != DVZ_AXIS_MINOR_LOCATOR_AUTO)
@@ -245,6 +282,43 @@ DvzAxisTickPolicy _axis_default_tick_policy(void)
     };
 }
 
+
+
+/**
+ * Return whether an axis can take the MAXN_INTEGER_V1 locator.
+ *
+ * @param axis the axis
+ * @return whether the axis is a primary linear 2D axis without conflicting tick authority
+ */
+bool _axis_maxn_axis_supported(const DvzAxis* axis)
+{
+    ANN(axis);
+    if (axis->role != 0 || axis->calendar_enabled || axis->explicit_ticks_enabled ||
+        axis->explicit_minor_enabled || axis->units != NULL || axis->datetime_format != NULL)
+        return false;
+    if (axis->panel != NULL && (axis->panel->axes3d != NULL || axis->panel->polar_axes != NULL))
+        return false;
+    return _axis_tick_scale(axis) == NULL;
+}
+
+
+
+/**
+ * Clear the committed MAXN readings; the next regeneration resolves them again.
+ *
+ * @param axis the axis
+ */
+void _axis_maxn_reset(DvzAxis* axis)
+{
+    ANN(axis);
+    axis->maxn_status = axis->tick_policy.major_locator == DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1
+                            ? DVZ_AXIS_MAJOR_STATUS_PENDING
+                            : DVZ_AXIS_MAJOR_STATUS_NOT_APPLICABLE;
+    axis->maxn_reason = DVZ_AXIS_MAJOR_REASON_NONE;
+    axis->maxn_count = 0;
+    memset(axis->maxn_values, 0, sizeof(axis->maxn_values));
+    memset(axis->maxn_labels, 0, sizeof(axis->maxn_labels));
+}
 
 
 /**
@@ -915,7 +989,17 @@ DvzResult dvz_axis_set_tick_policy(DvzAxis* axis, const DvzAxisTickPolicy* polic
     DvzAxisTickPolicy resolved = {0};
     if (!_axis_tick_policy_resolve(policy, &resolved))
         return DVZ_ERROR;
+    if (resolved.major_locator == DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1 &&
+        !_axis_maxn_axis_supported(axis))
+    {
+        log_error("axis.maxn_unsupported: MAXN_INTEGER_V1 needs a primary linear 2D axis without "
+                  "explicit or minor ticks, units, datetime or calendar authority");
+        return DVZ_ERROR;
+    }
+    const bool locator_changed = resolved.major_locator != axis->tick_policy.major_locator;
     axis->tick_policy = resolved;
+    if (locator_changed || resolved.major_locator == DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1)
+        _axis_maxn_reset(axis);
     axis->tick_lstep = 0.0;
     _axis_mark_dirty(axis);
     return DVZ_OK;
@@ -933,6 +1017,11 @@ DvzResult dvz_axis_set_ticks(DvzAxis* axis, const DvzAxisTicks* ticks)
 {
     if (axis == NULL || axis->calendar_enabled || !_axis_ticks_validate(ticks))
         return DVZ_ERROR;
+    if (axis->tick_policy.major_locator == DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1)
+    {
+        log_error("axis.maxn_explicit: explicit ticks are refused on a MAXN_INTEGER_V1 axis");
+        return DVZ_ERROR;
+    }
 
     axis->explicit_ticks_enabled = true;
     axis->explicit_tick_labels_set = ticks->labels != NULL;
@@ -1004,6 +1093,12 @@ DvzResult dvz_axis_set_minor_ticks(DvzAxis* axis, const DvzAxisTicks* ticks)
         }
         if (axis->calendar_enabled && ticks->count > 0)
             return DVZ_CALENDAR_UNSUPPORTED;
+        if (axis->tick_policy.major_locator == DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1 &&
+            ticks->count > 0)
+        {
+            log_error("axis.maxn_minor: minor ticks are refused on a MAXN_INTEGER_V1 axis");
+            return DVZ_ERROR;
+        }
         if (ticks->count > DVZ_SCENE_MAX_AXIS_SCALE_MINOR_TICKS ||
             (ticks->count > 0 && ticks->values == NULL) || ticks->labels != NULL)
         {
@@ -1056,6 +1151,101 @@ DvzResult dvz_axis_minor_tick_state(DvzAxis* axis, DvzAxisMinorTickState* out)
     out->count = resolved ? axis->minor_tick_count : 0u;
     out->requested = resolved ? axis->minor_requested : 0u;
     out->capacity = DVZ_AXIS_MAX_MINOR_TICKS;
+    return DVZ_OK;
+}
+
+
+
+/**
+ * Copy the major ticks one axis committed at its last regeneration.
+ *
+ * @param axis the axis
+ * @param out major tick state, with struct_size set by the caller
+ * @return whether the state was filled
+ */
+DvzResult dvz_axis_major_tick_state(const DvzAxis* axis, DvzAxisMajorTickState* out)
+{
+    if (axis == NULL || out == NULL)
+        return DVZ_ERROR;
+    if (out->struct_size != sizeof(DvzAxisMajorTickState) || out->flags != 0)
+    {
+        log_error("invalid DvzAxisMajorTickState struct_size %u", out->struct_size);
+        return DVZ_ERROR;
+    }
+    memset(out, 0, sizeof(*out));
+    out->struct_size = (uint32_t)sizeof(DvzAxisMajorTickState);
+    out->locator = axis->tick_policy.major_locator;
+    if (axis->tick_policy.major_locator != DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1)
+    {
+        out->status = DVZ_AXIS_MAJOR_STATUS_NOT_APPLICABLE;
+        return DVZ_OK;
+    }
+    out->status = axis->maxn_status;
+    out->reason = axis->maxn_reason;
+    out->generation = axis->maxn_generation;
+    if (axis->maxn_status == DVZ_AXIS_MAJOR_STATUS_OK)
+    {
+        out->count = axis->maxn_count;
+        memcpy(out->values, axis->maxn_values, sizeof(out->values));
+        memcpy(out->labels, axis->maxn_labels, sizeof(out->labels));
+    }
+    return DVZ_OK;
+}
+
+
+
+DvzAxisMirrorDesc dvz_axis_mirror_desc(void)
+{
+    return (DvzAxisMirrorDesc){DVZ_STRUCT_INIT_FIELDS(DvzAxisMirrorDesc), .parts = 0};
+}
+
+
+
+/**
+ * Draw parts of a primary 2D axis on the opposite side of its plot.
+ *
+ * @param axis a primary axis
+ * @param desc the descriptor, or NULL for none
+ * @return whether the mirror was set
+ */
+DvzResult dvz_axis_set_mirror(DvzAxis* axis, const DvzAxisMirrorDesc* desc)
+{
+    if (axis == NULL)
+        return DVZ_ERROR;
+    uint32_t parts = 0;
+    if (desc != NULL)
+    {
+        if (!DVZ_STRUCT_VALID(desc, DvzAxisMirrorDesc, DVZ_AXIS_MIRROR_DESC_KNOWN_FLAGS) ||
+            (desc->parts & ~DVZ_AXIS_MIRROR_KNOWN_PARTS) != 0)
+        {
+            log_error("invalid DvzAxisMirrorDesc");
+            return DVZ_ERROR;
+        }
+        parts = desc->parts;
+    }
+    if (parts != 0)
+    {
+        if (axis->role != 0)
+        {
+            log_error("axis.mirror_role: only a primary axis can mirror its marks");
+            return DVZ_ERROR;
+        }
+        if (axis->panel == NULL || axis->panel->axes3d != NULL ||
+            axis->panel->polar_axes != NULL || !_axis_dim_supported(axis->dim))
+        {
+            log_error("axis.projected_unsupported: mirror marks need a 2D Cartesian panel");
+            return DVZ_ERROR;
+        }
+        if (_scene_panel_axis_on_side(axis->panel, _axis_opposite_side(axis)) != NULL)
+        {
+            log_error("axis.mirror_side_occupied: another axis holds the opposite side");
+            return DVZ_ERROR;
+        }
+    }
+    axis->mirror_parts = parts;
+    _axis_mark_dirty(axis);
+    if (axis->panel != NULL)
+        _scene_panel_refresh_axis_reserve(axis->panel);
     return DVZ_OK;
 }
 

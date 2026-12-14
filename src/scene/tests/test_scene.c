@@ -32,6 +32,7 @@ int test_scene(TstSuite* suite)
 
     test_scene_calendar(suite);
     test_scene_axis_calendar(suite);
+    test_scene_axis_maxn(suite);
     test_scene_animation(suite);
     test_scene_panzoom_arcball(suite);
     test_scene_navigation_pan(suite);

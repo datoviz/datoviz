@@ -41,6 +41,8 @@
 #define DVZ_STROKE_DASH_MAX_ENTRIES 16
 #define DVZ_AXIS_MAX_MINOR_SUBS     16
 #define DVZ_AXIS_MAX_MINOR_TICKS    128
+#define DVZ_AXIS_MAX_MAJOR_STATE     32
+#define DVZ_AXIS_MAJOR_LABEL_SIZE    32
 
 
 
@@ -953,6 +955,8 @@ struct DvzAxisTickPolicy
     /* AUTO on symlog axes: multiples of each decade, 0 entries for Matplotlib's default [1]. */
     uint32_t minor_sub_count;
     double minor_subs[DVZ_AXIS_MAX_MINOR_SUBS];
+    /* Major locator (DvzAxisMajorLocator); NICE for callers of the previous sizes. */
+    uint32_t major_locator;
 };
 typedef struct DvzAxisTickPolicy DvzAxisTickPolicy;
 
@@ -987,6 +991,40 @@ struct DvzAxisMinorTickState
     uint32_t capacity;
 };
 typedef struct DvzAxisMinorTickState DvzAxisMinorTickState;
+
+
+/**
+ * Committed major ticks of one axis (see dvz_axis_major_tick_state()).
+ *
+ * The values and labels are the ones the tick marks, tick labels, grid and mirror marks of the
+ * axis use for the current view, including the locator's bounding locations outside the view.
+ */
+struct DvzAxisMajorTickState
+{
+    /* Set by the caller to sizeof(DvzAxisMajorTickState). */
+    uint32_t struct_size;
+    uint32_t flags;
+    uint32_t status;     /* DvzAxisMajorStatus */
+    uint32_t reason;     /* DvzAxisMajorReason */
+    uint32_t locator;    /* DvzAxisMajorLocator in effect */
+    uint32_t count;      /* committed locations (0 unless status is OK) */
+    uint64_t generation; /* incremented on every regeneration of the locator */
+    double values[DVZ_AXIS_MAX_MAJOR_STATE];
+    char labels[DVZ_AXIS_MAX_MAJOR_STATE][DVZ_AXIS_MAJOR_LABEL_SIZE];
+};
+typedef struct DvzAxisMajorTickState DvzAxisMajorTickState;
+
+
+/**
+ * Parts of an axis drawn on the opposite side of its plot (see dvz_axis_set_mirror()).
+ */
+struct DvzAxisMirrorDesc
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    uint32_t parts; /* DvzAxisMirrorParts bits; 0 draws nothing on the opposite side */
+};
+typedef struct DvzAxisMirrorDesc DvzAxisMirrorDesc;
 
 
 /**

@@ -98,6 +98,10 @@ bool _axis_visible_domain(const DvzAxis* axis, double* out_min, double* out_max)
 DvzAxisSide _axis_resolved_side(const DvzAxis* axis);
 bool _axis_side_valid(DvzDim dim, DvzAxisSide side);
 bool _axis_far_side(const DvzAxis* axis);
+DvzAxisSide _axis_opposite_side(const DvzAxis* axis);
+bool _axis_maxn_axis_supported(const DvzAxis* axis);
+void _axis_maxn_reset(DvzAxis* axis);
+bool _axis_maxn_resolve(DvzAxis* axis, double start, double end);
 const DvzAxis* _scene_panel_axis_on_side(const DvzPanel* panel, DvzAxisSide side);
 float _axis_side_band_px(const DvzAxis* axis);
 bool _axis_convert_valid(const DvzAxisConvertDesc* desc);

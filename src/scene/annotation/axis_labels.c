@@ -462,6 +462,29 @@ bool _axis_label_plan(
         out->has_offset_label = readings->offset[0] != 0;
         return true;
     }
+    if (axis->tick_policy.major_locator == DVZ_AXIS_MAJOR_LOCATOR_MAXN_INTEGER_V1)
+    {
+        // Labels come only from the committed readings, by exact location; no offset text.
+        if (axis->maxn_status != DVZ_AXIS_MAJOR_STATUS_OK)
+            return false;
+        for (uint32_t i = 0; i < tick_count; i++)
+        {
+            bool found = false;
+            for (uint32_t j = 0; j < axis->maxn_count; j++)
+                if (ticks[i] == axis->maxn_values[j])
+                {
+                    _Static_assert(
+                        DVZ_AXIS_MAJOR_LABEL_SIZE <= sizeof(out->tick_labels[0]),
+                        "MAXN labels fit the label plan");
+                    memcpy(out->tick_labels[i], axis->maxn_labels[j], DVZ_AXIS_MAJOR_LABEL_SIZE);
+                    found = true;
+                    break;
+                }
+            if (!found)
+                return false;
+        }
+        return true;
+    }
     double range_min = fmin(visible_min, visible_max);
     double range_max = fmax(visible_min, visible_max);
     if (_axis_label_plan_datetime(axis, ticks, tick_count, range_min, range_max, out))
