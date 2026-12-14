@@ -85,7 +85,7 @@ static uint64_t _query_stamp_mix_u64(uint64_t hash, uint64_t value)
 static bool _query_stamp_attach_relevant(const DvzPanelAttach* attach)
 {
     ANN(attach);
-    return attach->visual != NULL && !attach->has_generated_role &&
+    return attach->visual != NULL && !attach->has_generated_role && !attach->infinite_line &&
            attach->controller_mode != DVZ_CONTROLLER_FIXED;
 }
 

@@ -1325,6 +1325,7 @@ void _scene_prepare_axis_visuals(DvzFigure* figure)
     {
         DvzPanel* panel = &figure->panels[pi];
         _scene_panel_check_grid_paint(panel);
+        _scene_panel_prepare_infinite_lines(panel);
         // Aligned grid panels are laid out with their grid below.
         if (_scene_panel_is_aligned(panel))
             continue;

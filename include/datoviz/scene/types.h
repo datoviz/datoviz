@@ -987,6 +987,49 @@ typedef struct DvzAxisTicks DvzAxisTicks;
 
 
 /**
+ * Definition of an infinite straight line, Matplotlib's AxLine on a linear 2D panel.
+ *
+ * The anchor (and second point) are in `anchor_space`; `slope` is always in scaled data units,
+ * also with a PLOT_FRACTION anchor. Set `struct_size` to sizeof(DvzInfiniteLineDesc).
+ */
+struct DvzInfiniteLineDesc
+{
+    uint32_t struct_size;
+    uint32_t mode;         /* DvzInfiniteLineMode */
+    uint32_t anchor_space; /* DvzInfiniteLineSpace */
+    uint32_t flags;        /* reserved, must be 0 */
+    double anchor[2];
+    double through[2];     /* THROUGH mode */
+    double slope;          /* SLOPE mode; +-inf allowed, NaN refused */
+};
+typedef struct DvzInfiniteLineDesc DvzInfiniteLineDesc;
+
+
+
+/**
+ * Committed segment of an infinite line for its panel's current view.
+ *
+ * `start` and `stop` are the float64 endpoints in data coordinates, in Matplotlib's order; the
+ * drawn path stores them as float32 positions like every path. `view_x` and `view_y` are the
+ * view limits used, in the panel's domain order.
+ */
+struct DvzInfiniteLineState
+{
+    uint32_t struct_size;
+    uint32_t status;    /* DvzInfiniteLineStatus */
+    uint32_t reason;    /* DvzInfiniteLineReason */
+    uint32_t line_case; /* DvzInfiniteLineCase */
+    uint64_t generation;
+    double start[2];
+    double stop[2];
+    double view_x[2];
+    double view_y[2];
+};
+typedef struct DvzInfiniteLineState DvzInfiniteLineState;
+
+
+
+/**
  * Minor tick state of one axis for its current visible domain.
  */
 struct DvzAxisMinorTickState

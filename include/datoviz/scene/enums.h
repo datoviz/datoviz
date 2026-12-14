@@ -938,6 +938,57 @@ typedef enum
 
 
 
+/** How an infinite line is defined (dvz_panel_add_visual_infinite_line()). */
+typedef enum
+{
+    DVZ_INFINITE_LINE_THROUGH = 1, /* through anchor and a second point, in the anchor space */
+    DVZ_INFINITE_LINE_SLOPE = 2,   /* through anchor with a slope in scaled data units */
+} DvzInfiniteLineMode;
+
+
+
+/** Coordinate space of an infinite line's anchor and second point. */
+typedef enum
+{
+    DVZ_INFINITE_LINE_SPACE_DATA = 1,          /* primary data coordinates */
+    DVZ_INFINITE_LINE_SPACE_PLOT_FRACTION = 2, /* 0..1 across the plot, both axes */
+} DvzInfiniteLineSpace;
+
+
+
+/** Status of an infinite line for its panel's current view. */
+typedef enum
+{
+    DVZ_INFINITE_LINE_PENDING = 0, /* not computed yet (no prepared frame or state call) */
+    DVZ_INFINITE_LINE_OK = 1,      /* the segment is committed and drawn */
+    DVZ_INFINITE_LINE_REFUSED = 2, /* the view or definition is unsupported; nothing is drawn */
+} DvzInfiniteLineStatus;
+
+
+
+/** Why an infinite line was refused. */
+typedef enum
+{
+    DVZ_INFINITE_LINE_REASON_NONE = 0,
+    DVZ_INFINITE_LINE_REASON_SCALE,     /* a non-linear axis scale */
+    DVZ_INFINITE_LINE_REASON_PANEL,     /* a projected, 3D or view-less panel, or a twin binding */
+    DVZ_INFINITE_LINE_REASON_NONFINITE, /* a non-finite input, view or endpoint */
+    DVZ_INFINITE_LINE_REASON_IDENTICAL, /* the two points coincide */
+} DvzInfiniteLineReason;
+
+
+
+/** Which of Matplotlib's three AxLine cases produced the segment. */
+typedef enum
+{
+    DVZ_INFINITE_LINE_CASE_NONE = 0,
+    DVZ_INFINITE_LINE_CASE_HORIZONTAL = 1, /* slope 0 */
+    DVZ_INFINITE_LINE_CASE_VERTICAL = 2,   /* infinite slope */
+    DVZ_INFINITE_LINE_CASE_GENERAL = 3,    /* middle two of the four view intersections */
+} DvzInfiniteLineCase;
+
+
+
 /**
  * Status of the committed major ticks of an axis (see dvz_axis_major_tick_state()).
  */

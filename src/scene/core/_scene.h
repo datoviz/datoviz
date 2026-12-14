@@ -2633,6 +2633,11 @@ struct DvzPanelAttach
      * 2 x axis order + (1 for the minor grid); see _scene_panel_grid_slot_place(). */
     bool grid_ordered;
     uint32_t grid_rank;
+    /* Infinite lines only (dvz_panel_add_visual_infinite_line()): the copied definition and the
+     * segment committed for the last computed view. */
+    bool infinite_line;
+    DvzInfiniteLineDesc line;
+    DvzInfiniteLineState line_state;
 };
 
 
@@ -3153,6 +3158,7 @@ void _scene_panel_check_grid_paint(DvzPanel* panel);
 bool _scene_panel_attach_set_role(
     DvzPanel* panel, DvzPanelAttach* attach, bool has_role, DvzGeneratedVisualRole role);
 void _scene_panel_remove_attach(DvzPanel* panel, uint32_t index);
+void _scene_panel_prepare_infinite_lines(DvzPanel* panel);
 
 
 

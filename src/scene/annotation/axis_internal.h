@@ -141,3 +141,8 @@ void _axis_hide_guides(DvzAxis* axis);
 DvzVisual* _axis_guide_path(DvzPanel* panel, DvzGeneratedVisualRole role);
 
 bool _axis_ensure_mark_visuals(DvzAxis* axis);
+
+/* Infinite lines (infinite_line.c): Matplotlib's AxLine segment for given view limits. */
+void _infinite_line_segment(
+    const DvzInfiniteLineDesc* line, const double vx[2], const double vy[2],
+    DvzInfiniteLineState* out);

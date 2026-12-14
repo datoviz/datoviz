@@ -133,6 +133,8 @@ layout_records:
     - DvzCalendarReadings
     - DvzAxisMajorTickState
     - DvzAxisMinorTickState
+    - DvzInfiniteLineDesc
+    - DvzInfiniteLineState
     - DvzCapabilitySnapshot
     - DvzCanvasConfig
     - DvzBounds

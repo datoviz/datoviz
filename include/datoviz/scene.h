@@ -1423,6 +1423,51 @@ DVZ_EXPORT DvzResult dvz_panel_add_visual_mixed(
     DvzPlotFractionAxis fraction_axis);
 
 
+
+/**
+ * Attach a path visual as an infinite straight line (Matplotlib's AxLine).
+ *
+ * The line is recomputed for the panel's current view in every prepared frame, by Matplotlib's
+ * AxLine rule in scaled space: horizontal and vertical lines span the view; otherwise the
+ * middle two of the four intersections with the view lines, sorted as (x, y) pairs, are the
+ * start and stop. The caller styles the path (color, width, dash, caps); its positions are
+ * replaced by the two endpoints. The descriptor is copied. Linear 2D Cartesian panels only; a
+ * refused view draws nothing. The line never contributes to bounds, fit-to-data, queries or
+ * layout.
+ *
+ * @param panel a linear Cartesian 2D panel
+ * @param visual a path visual not attached to this panel
+ * @param desc attachment options (z_layer, clip and viewport), or NULL for defaults
+ * @param line the line definition
+ * @return DVZ_OK on success, DVZ_ERROR on invalid input
+ */
+DVZ_EXPORT DvzResult dvz_panel_add_visual_infinite_line(
+    DvzPanel* panel, DvzVisual* visual, const DvzVisualAttachDesc* desc,
+    const DvzInfiniteLineDesc* line);
+
+
+/**
+ * Detach an infinite line from its panel. The visual stays owned by the caller.
+ *
+ * @param panel the panel
+ * @param visual the attached infinite-line visual
+ * @return DVZ_OK, or DVZ_ERROR when the visual is not an infinite line on this panel
+ */
+DVZ_EXPORT DvzResult dvz_panel_remove_infinite_line(DvzPanel* panel, DvzVisual* visual);
+
+
+/**
+ * Compute an infinite line's segment for the panel's current view, as the next frame draws it.
+ *
+ * @param panel the panel
+ * @param visual the attached infinite-line visual
+ * @param out state, with `struct_size` set to sizeof(DvzInfiniteLineState)
+ * @return DVZ_OK if the state was filled, DVZ_ERROR when the visual is not an infinite line here
+ */
+DVZ_EXPORT DvzResult dvz_panel_infinite_line_state(
+    DvzPanel* panel, const DvzVisual* visual, DvzInfiniteLineState* out);
+
+
 /**
  * Return whether an attached visual draws through the panel's coordinate chain.
  *

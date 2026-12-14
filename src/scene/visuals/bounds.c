@@ -1081,6 +1081,9 @@ DvzResult dvz_panel_bounds(const DvzPanel* panel, DvzBoundsSpace space, DvzBound
         if (visual == NULL || visual == panel->bounds_visual ||
             visual == panel->bounds_occluded_visual || !visual->visible)
             continue;
+        // Infinite lines follow the view; they never extend the data bounds.
+        if (panel->visuals[i].infinite_line)
+            continue;
         if (space == DVZ_BOUNDS_SPACE_VISUAL &&
             (panel->visuals[i].domain_x != 0 || panel->visuals[i].domain_y != 0))
             continue;
