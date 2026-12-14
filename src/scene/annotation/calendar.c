@@ -290,8 +290,8 @@ DvzResult dvz_calendar_resolve(
     if (!_epoch(s->epoch, &epoch))
         return DVZ_CALENDAR_INVALID;
     if (s->minticks < 1 || s->minticks > 64 || s->max_ticks < 2 || s->max_ticks > 64 ||
-        s->interval_multiples > 1 || s->show_offset > 1 ||
-        s->formatter > DVZ_CALENDAR_CONCISE_DATE || s->formatter < 0)
+        s->interval_multiples > 1 || s->show_offset > 1 || s->formatter > DVZ_CALENDAR_AUTO_DATE ||
+        s->formatter < 0)
         return DVZ_CALENDAR_INVALID;
     if (!s->interval_multiples)
         return DVZ_CALENDAR_UNSUPPORTED;
@@ -367,7 +367,7 @@ DvzResult dvz_calendar_resolve(
             break;
         }
     int freq = _frequencies[slot];
-    if (freq == 7)
+    if (freq == 7 || (s->formatter == DVZ_CALENDAR_AUTO_DATE && (slot < 0 || slot >= 6)))
         return DVZ_CALENDAR_UNSUPPORTED;
     int64_t values[64];
     uint32_t count = 0;
@@ -502,7 +502,10 @@ DvzResult dvz_calendar_resolve(
         int p[] = {dates[i].y, dates[i].m, dates[i].d, dates[i].h, dates[i].n, dates[i].s},
             zero[] = {0, 1, 1, 0, 0, 0};
         int is_zero = level == 5 ? dates[i].s == 0 && dates[i].u == 0 : p[level] == zero[level];
+        // AUTO_DATE literals were compiled by the caller for each qualified frequency.
+        // Selection follows the locator frequency, never the chosen interval or tick gap.
         const char* fmt = s->formatter == DVZ_CALENDAR_DATE_FORMAT ? s->format
+                          : s->formatter == DVZ_CALENDAR_AUTO_DATE ? s->formats[slot]
                           : is_zero                                ? s->zero_formats[level]
                                                                    : s->formats[level];
         if (!_format(dates[i], fmt, result.labels[i]))

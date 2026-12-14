@@ -14,6 +14,7 @@ typedef enum DvzCalendarFormatter
 {
     DVZ_CALENDAR_DATE_FORMAT = 0,
     DVZ_CALENDAR_CONCISE_DATE = 1,
+    DVZ_CALENDAR_AUTO_DATE = 2,
 } DvzCalendarFormatter;
 /* UTC proleptic Gregorian float64 days; detached C locale tables only.
  * Frequency slots are YEARLY=0, MONTHLY=1, DAILY=3, HOURLY=4,
@@ -25,6 +26,9 @@ typedef struct DvzCalendarTickSpec
     uint32_t maxticks[7], interval_counts[7], intervals[7][64];
     DvzCalendarFormatter formatter;
     uint32_t show_offset;
+    /* AUTO_DATE uses formats as final literals for selected YEAR/MONTH/DAY/HOUR/MINUTE/SECOND
+     * frequencies (codes 0/1/3/4/5/6). It ignores concise zero rules and always emits no offset.
+     * Every literal and expanded label is bounded to 127 UTF-8 bytes plus NUL. */
     char format[128], formats[6][128], zero_formats[6][128], offset_formats[6][128];
 } DvzCalendarTickSpec;
 typedef struct DvzCalendarResolverInput

@@ -337,6 +337,88 @@ static int test_axis_calendar_minor_state_transition(TstContext* suite, const Ts
     return 0;
 }
 
+static int test_axis_calendar_auto_date(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 1000, 800, 0);
+    DvzPanel* panels[] = {
+        dvz_panel(figure, &(DvzPanelDesc){0, 0, .5f, 1}),
+        dvz_panel(figure, &(DvzPanelDesc){.5f, 0, .5f, 1})};
+    DvzController* controllers[] = {dvz_panzoom(scene, NULL), dvz_panzoom(scene, NULL)};
+    DvzCalendarTickSpec spec = dvz_calendar_tick_spec();
+    spec.formatter = DVZ_CALENDAR_AUTO_DATE;
+    strcpy(spec.epoch, "2024-01-01T00:00:00");
+    spec.format[0] = 0;
+    spec.show_offset = 0;
+    const char* names[] = {"YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND"};
+    for (int i = 0; i < 6; i++)
+        strcpy(spec.formats[i], names[i]);
+    DvzCalendarResolverInput input = {
+        .data_limits = {59, 69},
+        .view_limits = {59, 69},
+        .pixel_extent = 800,
+        .dpi = 100,
+        .revision = 42,
+        .coordinate_origin = 59};
+    for (int p = 0; p < 2; p++)
+    {
+        AT(dvz_panel_bind_controller(panels[p], controllers[p], DVZ_DIM_MASK_XY) == DVZ_OK);
+        for (int dim = 0; dim < 2; dim++)
+        {
+            AT(dvz_panel_set_domain(panels[p], (DvzDim)dim, 0, 10) == DVZ_OK);
+            AT(dvz_axis_set_calendar(dvz_panel_axis(panels[p], (DvzDim)dim), &spec, &input) ==
+               DVZ_OK);
+        }
+    }
+    DvzControllerLink* link = dvz_controller_link(
+        scene, controllers[0], controllers[1], DVZ_CONTROLLER_LINK_PAN | DVZ_CONTROLLER_LINK_ZOOM,
+        DVZ_CONTROLLER_LINK_ONE_WAY);
+    AT(link != NULL);
+    _scene_prepare_axis_visuals(figure);
+    DvzAxis* axis = dvz_panel_axis(panels[0], DVZ_DIM_X);
+    AT(axis->calendar_readings.selected_frequency == 3 &&
+       strcmp(axis->calendar_readings.labels[0], "DAY") == 0);
+    DvzPanzoom* pz = dvz_controller_panzoom(controllers[0]);
+    dvz_panzoom_zoom(pz, (vec2){20, 20});
+    dvz_panzoom_pan(pz, (vec2){.2f, .3f});
+    _dvz_scene_controller_links_propagate(scene);
+    AT(dvz_figure_resize(figure, 1200, 900) == DVZ_OK);
+    figure->user_scale = 2;
+    _scene_prepare_axis_visuals(figure);
+    for (int p = 0; p < 2; p++)
+        for (int dim = 0; dim < 2; dim++)
+        {
+            DvzCalendarReadings readings = {0};
+            AT(dvz_axis_calendar_readings(dvz_panel_axis(panels[p], (DvzDim)dim), &readings) ==
+               DVZ_OK);
+            AT(readings.selected_frequency == 4 && readings.revision == 42 &&
+               readings.coordinate_origin == 59);
+            AT(strcmp(readings.epoch, "2024-01-01T00:00:00") == 0 && readings.offset[0] == 0);
+            for (uint32_t i = 0; i < readings.count; i++)
+                AT(strcmp(readings.labels[i], "HOUR") == 0);
+        }
+    AT(dvz_panel_set_domain(panels[0], DVZ_DIM_X, 10, 0) == DVZ_OK);
+    _scene_prepare_axis_visuals(figure);
+    AT(axis->calendar_valid && axis->calendar_readings.selected_frequency == 4);
+    DvzAxis previous = *axis;
+    input.revision = 43;
+    strcpy(spec.formats[0], "%Q");
+    AT(dvz_axis_set_calendar(axis, &spec, &input) == DVZ_CALENDAR_UNSUPPORTED);
+    AT(memcmp(axis, &previous, sizeof(previous)) == 0);
+    strcpy(spec.formats[0], "YEAR");
+    spec.max_ticks = 2;
+    AT(dvz_axis_set_calendar(axis, &spec, &input) == DVZ_CALENDAR_OVERFLOW);
+    AT(memcmp(axis, &previous, sizeof(previous)) == 0);
+    spec.max_ticks = 64;
+    spec.formatter = (DvzCalendarFormatter)3;
+    AT(dvz_axis_set_calendar(axis, &spec, &input) == DVZ_CALENDAR_INVALID);
+    AT(memcmp(axis, &previous, sizeof(previous)) == 0);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
 int test_scene_axis_calendar(TstSuite* suite)
 {
     const char* tags = "scene";
@@ -347,5 +429,6 @@ int test_scene_axis_calendar(TstSuite* suite)
     TST_CASE(test_axis_calendar_linked_reversed);
     TST_CASE(test_axis_calendar_source_hit);
     TST_CASE(test_axis_calendar_minor_state_transition);
+    TST_CASE(test_axis_calendar_auto_date);
     return 0;
 }

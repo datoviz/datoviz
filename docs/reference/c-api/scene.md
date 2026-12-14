@@ -2677,7 +2677,7 @@ DvzResult dvz_calendar_resolve(
 | `input` | `const` [`DvzCalendarResolverInput`](scene.md#type-dvzcalendarresolverinput) * |  |
 | `readings` | [`DvzCalendarReadings`](scene.md#type-dvzcalendarreadings) * |  |
 
-_Declared in `include/datoviz/scene/calendar.h`:59._
+_Declared in `include/datoviz/scene/calendar.h`:63._
 
 #### `dvz_calendar_tick_spec()` { #dvz_calendar_tick_spec .dvz-api-function }
 
@@ -2687,7 +2687,7 @@ Return the detached UTC/C-locale default calendar descriptor.
 DvzCalendarTickSpec dvz_calendar_tick_spec(void);
 ```
 
-_Declared in `include/datoviz/scene/calendar.h`:48._
+_Declared in `include/datoviz/scene/calendar.h`:52._
 
 #### `dvz_calendar_tick_spec_default()` { #dvz_calendar_tick_spec_default .dvz-api-function }
 
@@ -2701,7 +2701,7 @@ DvzResult dvz_calendar_tick_spec_default(
 | --- | --- | --- |
 | `spec` | [`DvzCalendarTickSpec`](scene.md#type-dvzcalendartickspec) * |  |
 
-_Declared in `include/datoviz/scene/calendar.h`:50._
+_Declared in `include/datoviz/scene/calendar.h`:54._
 
 <p class="dvz-api-kind-label" role="heading" aria-level="3"><strong>Types</strong></p>
 
@@ -2713,6 +2713,7 @@ _Declared in `include/datoviz/scene/calendar.h`:50._
     enum DvzCalendarFormatter {
         DVZ_CALENDAR_DATE_FORMAT = 0,
         DVZ_CALENDAR_CONCISE_DATE = 1,
+        DVZ_CALENDAR_AUTO_DATE = 2,
     };
     ```
 
@@ -2736,7 +2737,7 @@ _Declared in `include/datoviz/scene/calendar.h`:50._
     };
     ```
 
-    _Declared in `include/datoviz/scene/calendar.h`:37._
+    _Declared in `include/datoviz/scene/calendar.h`:41._
 
 <a id="type-dvzcalendarresolverinput"></a>
 
@@ -2753,7 +2754,7 @@ _Declared in `include/datoviz/scene/calendar.h`:50._
     };
     ```
 
-    _Declared in `include/datoviz/scene/calendar.h`:30._
+    _Declared in `include/datoviz/scene/calendar.h`:34._
 
 <a id="type-dvzcalendartickspec"></a>
 
@@ -2777,7 +2778,7 @@ _Declared in `include/datoviz/scene/calendar.h`:50._
     };
     ```
 
-    _Declared in `include/datoviz/scene/calendar.h`:21._
+    _Declared in `include/datoviz/scene/calendar.h`:22._
 
 ## Camera { #camera }
 
