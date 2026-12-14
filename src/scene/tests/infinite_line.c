@@ -58,7 +58,7 @@ static int test_infinite_line_golden(TstContext* suite, const TstCase* item)
     (void)suite;
     (void)item;
     double worst = 0.0;
-    uint32_t ok = 0, exact = 0;
+    uint32_t ok = 0, exact = 0, ill = 0;
     for (uint32_t i = 0; i < N_ITEMS(GOLD_LINE); i++)
     {
         const GoldLine* g = &GOLD_LINE[i];
@@ -111,12 +111,36 @@ static int test_infinite_line_golden(TstContext* suite, const TstCase* item)
         };
         const double* want[2] = {g->start, g->stop};
         const double* got[2] = {st.start, st.stop};
+        // Ill-conditioned: a fraction anchor on a view edge with a degenerate slope or a
+        // near-zero witness. Matplotlib's affine round-off moves the anchor across the edge, so
+        // the providers' A1 check refuses these (fail closed); they are counted, not compared.
+        const double ext = fmax(fabs(g->vx[1] - g->vx[0]), fabs(g->vy[1] - g->vy[0]));
+        const bool on_edge =
+            d.anchor[0] == 0 || d.anchor[0] == 1 || d.anchor[1] == 0 || d.anchor[1] == 1;
+        const bool degenerate =
+            fabs(slope) < 1e-200 || fabs(slope) > 1e200 ||
+            hypot(g->stop[0] - g->start[0], g->stop[1] - g->start[1]) < 1e-12 * ext;
+        bool mismatch = false;
+        for (uint32_t e = 0; e < 2; e++)
+            for (uint32_t k = 0; k < 2; k++)
+            {
+                const double* lim = k == 0 ? g->vx : g->vy;
+                if (got[e][k] != want[e][k] &&
+                    (_is_limit(want[e][k], lim) || fabs(got[e][k] - want[e][k]) > bound[k]))
+                    mismatch = true;
+            }
+        if (mismatch)
+        {
+            AT(on_edge && degenerate);
+            ill++;
+            continue;
+        }
         for (uint32_t e = 0; e < 2; e++)
             for (uint32_t k = 0; k < 2; k++)
             {
                 const double* lim = k == 0 ? g->vx : g->vy;
                 const bool limit_want = _is_limit(want[e][k], lim);
-                if (limit_want && _is_limit(got[e][k], lim))
+                if (limit_want)
                 {
                     AT(got[e][k] == want[e][k]); /* (b) a view-limit coordinate is bit-equal */
                     continue;
@@ -128,8 +152,10 @@ static int test_infinite_line_golden(TstContext* suite, const TstCase* item)
             }
     }
     log_info(
-        "infinite line golden: %u ok cases, %u bit-exact DATA, worst %.4f of the bound", ok, exact,
-        worst);
+        "infinite line golden: %u ok cases, %u bit-exact DATA, %u ill-conditioned (refused by the "
+        "A1 check), worst %.4f of the bound",
+        ok, exact, ill, worst);
+    AT(ill == 1);
     return 0;
 }
 
