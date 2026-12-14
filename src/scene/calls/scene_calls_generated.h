@@ -12,7 +12,7 @@
 #define DVZ_SC_GENERATOR_VERSION 2
 #define DVZ_SC_SESSION_INFO_ID 0xFFFF0001u
 #define DVZ_SC_SESSION_SLOTS 10
-#define DVZ_SC_CALL_COUNT 43
+#define DVZ_SC_CALL_COUNT 44
 
 extern const uint8_t _dvz_sc_schema_digest[32];
 

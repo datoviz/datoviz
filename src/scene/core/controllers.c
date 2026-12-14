@@ -1727,6 +1727,8 @@ DvzResult dvz_panel_bind_controller(DvzPanel* panel, DvzController* controller, 
     }
     if (controller->scene != panel->figure->scene)
         return -1;
+    if (controller->type != DVZ_CONTROLLER_TYPE_PANZOOM && _scene_panel_has_mixed_geometry(panel))
+        return DVZ_ERROR;
     if (controller->type != DVZ_CONTROLLER_TYPE_PANZOOM &&
         _scene_panel_refuse_projection(panel, "a 3D controller"))
         return -1;
@@ -1858,6 +1860,8 @@ DvzResult dvz_panel_set_camera_desc(DvzPanel* panel, const DvzCameraDesc* desc)
 {
     if (panel == NULL)
         return -1;
+    if (_scene_panel_has_mixed_geometry(panel))
+        return DVZ_ERROR;
     if (_scene_panel_refuse_projection(panel, "a 3D camera"))
         return -1;
     if (_panel_projected(panel))

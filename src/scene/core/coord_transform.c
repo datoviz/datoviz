@@ -782,6 +782,8 @@ DvzResult dvz_panel_set_coord_transform(DvzPanel* panel, const DvzCoordTransform
         return DVZ_OK;
     }
 
+    if (_scene_panel_has_mixed_geometry(panel))
+        return DVZ_ERROR;
     DvzCoordTransformDesc canonical = _coord_transform_canonical(desc);
     if (panel->camera != NULL || panel->has_data_box3d || panel->axes3d != NULL)
     {

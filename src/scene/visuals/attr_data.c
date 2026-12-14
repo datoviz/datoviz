@@ -402,6 +402,8 @@ DvzResult dvz_visual_data(const DvzVisual* visual, const char* attr_name, DvzVis
  */
 DvzResult dvz_visual_set_item_range(DvzVisual* visual, uint32_t first_item, uint32_t item_count)
 {
+    if (visual != NULL && visual->mixed_geometry)
+        return DVZ_ERROR;
     if (visual == NULL)
         return -1;
     if (!_scene_visual_mutation_allowed(visual->scene, "mutate scene visual item range"))

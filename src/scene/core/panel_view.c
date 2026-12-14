@@ -232,6 +232,8 @@ DvzResult dvz_panel_set_view2d(DvzPanel* panel, const DvzPanelView2DDesc* desc)
         return -1;
     if (desc == NULL)
     {
+        if (_scene_panel_has_mixed_geometry(panel))
+            return DVZ_ERROR;
         panel->view2d_enabled = false;
         if (panel->active_view_kind == DVZ_PANEL_VIEW_KIND_2D)
             panel->active_view_kind = DVZ_PANEL_VIEW_KIND_NONE;
@@ -283,6 +285,8 @@ DvzResult dvz_panel_set_view2d(DvzPanel* panel, const DvzPanelView2DDesc* desc)
 DvzResult dvz_panel_clear_view2d(DvzPanel* panel)
 {
     if (panel == NULL)
+        return DVZ_ERROR;
+    if (_scene_panel_has_mixed_geometry(panel))
         return DVZ_ERROR;
     panel->view2d_enabled = false;
     if (panel->active_view_kind == DVZ_PANEL_VIEW_KIND_2D)
@@ -379,6 +383,8 @@ DvzResult dvz_panel_set_view3d_desc(DvzPanel* panel, const DvzPanelView3DDesc* d
         _scene_panel_view3d_dirty(panel);
         return 0;
     }
+    if (_scene_panel_has_mixed_geometry(panel))
+        return DVZ_ERROR;
     if (!_panel_view3d_desc_validate(desc))
         return -1;
     if (_panel_projected(panel))

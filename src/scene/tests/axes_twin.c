@@ -2829,6 +2829,121 @@ static int test_axes2_gpu_sides(TstContext* suite, const TstCase* item)
 /*  Registration                                                                                 */
 /*************************************************************************************************/
 
+/**
+ * Check that a mixed path keeps exactly one plot-relative coordinate across pan and zoom.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return zero on success
+ */
+static int test_axes2_mixed_coordinates(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    for (uint32_t dim = 0; dim < 2; dim++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, AX2_W, AX2_H, 0);
+        DvzPanel* panel = dvz_panel_full(figure);
+        AT(dvz_panel_set_reserve(panel, &AX2_RESERVE) == DVZ_OK);
+        AT(_ax2_view(panel, 0.0) == 0);
+        DvzAxisScaleDesc lg = _ax2_log();
+        AT(dvz_panel_set_domain_at(panel, (DvzDim)dim, 0, 0.1, 200.0) == DVZ_OK);
+        AT(dvz_panel_set_scale(panel, (DvzDim)dim, &lg) == DVZ_OK);
+        DvzPlotFractionAxis fraction = dim == 0 ? DVZ_PLOT_FRACTION_AXIS_X :
+                                                DVZ_PLOT_FRACTION_AXIS_Y;
+        DvzVisual* path = dvz_path(scene, 0);
+        vec3 positions[2] = {{5, 5, 0}, {5, 5, 0}};
+        positions[0][dim] = 0;
+        positions[1][dim] = 1;
+        AT(dvz_visual_set_data(path, "position", positions, 2) == DVZ_OK);
+        uint32_t count = panel->visual_count;
+        AT(dvz_panel_add_visual_mixed(panel, path, NULL, DVZ_PLOT_FRACTION_AXIS_NONE) ==
+           DVZ_ERROR);
+        DvzVisualAttachDesc desc = dvz_visual_attach_desc();
+        desc.viewport_rect = DVZ_VISUAL_VIEWPORT_PANEL;
+        AT(dvz_panel_add_visual_mixed(panel, path, &desc, fraction) == DVZ_ERROR);
+        AT(panel->visual_count == count);
+        AT(dvz_panel_add_visual_mixed(panel, path, NULL, fraction) == DVZ_OK);
+        AT_EXPECTED_ERROR_STRICT(suite, dvz_panel_add_visual(panel, path, NULL) != DVZ_OK);
+        AT(dvz_panel_clear_view2d(panel) == DVZ_ERROR);
+        AT_EXPECTED_ERROR_STRICT(
+            suite, dvz_visual_set_data(path, "position", positions, 2) == DVZ_ERROR);
+        AT(panel->visual_count == count + 1);
+        const DvzPanelAttach* attach = _panel_visual_attach(panel, path);
+        DvzVisual* span = dvz_primitive(scene, DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0);
+        vec3 rect[6] = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 0, 0}, {0, 1, 0}, {0, 1, 0}};
+        DvzColor colors[6] = {0};
+        memset(colors, 255, sizeof(colors));
+        AT(dvz_visual_set_data(span, "position", rect, 6) == DVZ_OK);
+        AT(dvz_visual_set_data(span, "color", colors, 6) == DVZ_OK);
+        AT(dvz_panel_add_visual_mixed(panel, span, NULL, fraction) == DVZ_ERROR);
+        rect[5][0] = 1;
+        colors[4] = (DvzColor){0};
+        AT(dvz_visual_set_data(span, "position", rect, 6) == DVZ_OK);
+        AT(dvz_visual_set_data(span, "color", colors, 6) == DVZ_OK);
+        AT(dvz_panel_add_visual_mixed(panel, span, NULL, fraction) == DVZ_ERROR);
+        colors[4] = colors[0];
+        AT(dvz_visual_set_data(span, "color", colors, 6) == DVZ_OK);
+        AT(dvz_panel_add_visual_mixed(panel, span, NULL, fraction) == DVZ_OK);
+        AT(dvz_visual_set_item_range(span, 0, 3) == DVZ_ERROR);
+        AT(dvz_visual_set_index_data(span, (DvzIndex[]){0, 1, 2}, 3) == DVZ_ERROR);
+        AT_EXPECTED_ERROR_STRICT(
+            suite, dvz_visual_set_data(span, "color", colors, 6) == DVZ_ERROR);
+        AT(attach != NULL && attach->fraction_axis == fraction);
+        AT(_attach_coord_signature(panel, attach) == 0 && !_attach_scaled(panel, attach));
+        DvzController* controller = dvz_panzoom(scene, NULL);
+        AT(dvz_panel_bind_controller(panel, controller, DVZ_DIM_MASK_XY) == DVZ_OK);
+        DvzPanzoom* pz = dvz_controller_panzoom(controller);
+        for (uint32_t step = 0; step < 3; step++)
+        {
+            if (step == 1)
+                dvz_panzoom_zoom(pz, (vec2){1.7f, 1.3f});
+            if (step == 2)
+                dvz_panzoom_pan(pz, (vec2){0.2f, -0.15f});
+            (void)_scene_figure_resolve_layouts(figure);
+            DvzRect plot = {0};
+            AT(dvz_panel_plot_rect_px(panel, &plot));
+            const double viewport[4] = {plot.x, plot.y, plot.width, plot.height};
+            const double px[2] = {plot.x + .33 * plot.width, plot.y + .22 * plot.height};
+            double source[2] = {0};
+            AT(_scene_panel_attach_viewport_to_data(panel, attach, viewport, px, source));
+            AT(fabs(source[dim] - (dim == 0 ? .33 : .78)) < 1e-6);
+            DvzMVP mvp = {0};
+            AT(_scene_panel_attachment_mvp(panel, path, attach, NULL, &mvp));
+            vec4 value = {(float)source[0], (float)source[1], 0, 1};
+            vec4 model = {0}, view = {0}, clip = {0};
+            glm_mat4_mulv(mvp.model, value, model);
+            glm_mat4_mulv(mvp.view, model, view);
+            glm_mat4_mulv(mvp.proj, view, clip);
+            AT(fabsf(clip[0] + .34f) < 1e-5f && fabsf(clip[1] - .56f) < 1e-5f);
+        }
+        DvzPanel* other = dvz_panel_full(dvz_figure(scene, AX2_W, AX2_H, 0));
+        AT(_ax2_view(other, 0.0) == 0);
+        DvzController* peer = dvz_panzoom(scene, NULL);
+        AT(dvz_panel_bind_controller(other, peer, DVZ_DIM_MASK_XY) == DVZ_OK);
+        DvzDim data_dim = dim == 0 ? DVZ_DIM_Y : DVZ_DIM_X;
+        uint32_t mask = dim == 0 ? DVZ_CONTROLLER_LINK_EXTENT_Y : DVZ_CONTROLLER_LINK_EXTENT_X;
+        AT(dvz_controller_link(scene, peer, controller, mask, DVZ_CONTROLLER_LINK_TWO_WAY) != NULL);
+        AT(dvz_panel_set_scale(other, data_dim, &lg) == DVZ_ERROR);
+        AT(_panel_axis_scale(other, data_dim) == NULL && _panel_axis_scale(panel, data_dim) == NULL);
+        AT(dvz_panel_set_scale(panel, (DvzDim)dim, NULL) == DVZ_OK);
+        // A wide source range makes the unused ordinary data inverse singular by the
+        // panel threshold. It must not invalidate the independently drawn fraction.
+        AT(dvz_panel_set_domain_at(panel, (DvzDim)dim, 0, 0.0, 1e13) == DVZ_OK);
+        const double viewport2[4] = {23, 8, 200, 150};
+        const double px2[2] = {73, 38};
+        double source2[2] = {0};
+        AT(_scene_panel_attach_viewport_to_data(panel, attach, viewport2, px2, source2));
+        AT(fabs(source2[dim] - (dim == 0 ? .25 : .80)) < 1e-6);
+        AT(dvz_panel_set_domain_at(panel, (DvzDim)dim, 0, 0.1, 200.0) == DVZ_OK);
+        AT(dvz_panel_set_scale(panel, (DvzDim)dim, &lg) == DVZ_OK);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
 int test_scene_axes_twin(TstSuite* suite)
 {
     TST_MODULE(suite, "scene");
@@ -2837,6 +2952,7 @@ int test_scene_axes_twin(TstSuite* suite)
     TST_CASE(test_axes2_refusals);
     TST_CASE(test_axes2_twin_mapping);
     TST_CASE(test_axes2_twin_attach);
+    TST_CASE(test_axes2_mixed_coordinates);
     TST_CASE(test_axes2_identity);
     TST_CASE(test_axes2_sides);
     TST_CASE(test_axes2_side_layout);

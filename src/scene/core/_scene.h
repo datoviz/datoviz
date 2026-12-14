@@ -936,6 +936,7 @@ bool _scene_panel_attach_viewport_to_data(
     DvzPanel* panel, const DvzPanelAttach* attach, const double viewport[4],
     const double figure_px[2], double out_data[2]);
 bool _scene_panel_panzoom_extent(const DvzPanel* panel, float out[4]);
+bool _scene_panel_has_mixed_geometry(const DvzPanel* panel);
 void _scene_panel_panzoom_zoom(const DvzPanel* panel, double out[2]);
 void _scene_panel_pixel_size(const DvzPanel* panel, float* out_width, float* out_height);
 bool _panel_padding_valid(const DvzPanel* panel, const DvzPanelReserve* padding);
@@ -2325,6 +2326,7 @@ struct DvzVisual
     DvzVisualShaderDesc    shader_desc;
     mat4                   local_transform;
     bool                   has_local_transform;
+    bool                   mixed_geometry; /* sealed source positions for mixed draw and hit */
     uint64_t               local_transform_version;
     /* Scaled geometry variants drawn by attachments on nonlinear axes (owned, may be NULL). */
     struct DvzScaleStage*  scale_stage;
@@ -2591,6 +2593,7 @@ struct DvzPanelAttach
     int32_t           z_layer;         /* signed; default 0 */
     DvzControllerMode controller_mode; /* default APPLY */
     DvzVisualCoordSpace coord_space;   /* default DATA */
+    DvzPlotFractionAxis fraction_axis; /* NONE for ordinary attachments */
     DvzVisualClipRect clip_rect;       /* default AUTO */
     DvzVisualViewportRect viewport_rect; /* default AUTO */
     uint32_t domain_x; /* bound X domain, 0 = primary (the only one before twin domains) */

@@ -30,6 +30,7 @@
 #include "_overflow.h"
 #include "_scene.h"
 #include "core/axis_scale_internal.h"
+#include "core/coord_transform_internal.h"
 #include "core/generated_visual_policy.h"
 #include "core/scene_notify_internal.h"
 #include "_scene_resource_key.h"
@@ -457,6 +458,7 @@ DvzVisual* _scene_alloc_visual(DvzScene* scene, DvzVisualType type, uint32_t fla
     glm_mat4_identity(visual->local_transform);
     visual->has_local_transform = false;
     visual->local_transform_version = 1;
+    visual->mixed_geometry = false;
     _material_state_default(&visual->material, type);
     _material_params_default(&state->material_params);
     _material_params_sync_state(&state->material_params, &visual->material);
@@ -1066,7 +1068,75 @@ bool _panel_attach_domains_valid(const DvzPanel* panel, const DvzVisualAttachDes
 
 
 
-DvzResult dvz_panel_add_visual(DvzPanel* panel, DvzVisual* visual, const DvzVisualAttachDesc* desc)
+static bool _mixed_source_valid(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzVisualAttachDesc* desc,
+    DvzPlotFractionAxis fraction_axis)
+{
+    if (panel->active_view_kind != DVZ_PANEL_VIEW_KIND_2D || panel->camera != NULL ||
+        panel->arcball != NULL || panel->turntable != NULL || panel->fly != NULL ||
+        _panel_projected(panel) || visual->has_local_transform || desc->domain_x != 0 ||
+        desc->domain_y != 0 || desc->controller_mode != DVZ_CONTROLLER_APPLY ||
+        desc->coord_space != DVZ_VISUAL_COORD_DATA ||
+        desc->interpolation != DVZ_COORD_INTERPOLATION_CHORD ||
+        !(desc->clip_rect == DVZ_VISUAL_CLIP_AUTO || desc->clip_rect == DVZ_VISUAL_CLIP_PLOT) ||
+        !(desc->viewport_rect == DVZ_VISUAL_VIEWPORT_AUTO ||
+          desc->viewport_rect == DVZ_VISUAL_VIEWPORT_PLOT))
+        return false;
+    if (visual->ops == NULL)
+        return false;
+    bool span = visual->ops->mixed_geometry == DVZ_MIXED_GEOMETRY_RECTANGLE &&
+                _visual_family_state(visual)->topology == DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    if (!span && visual->ops->mixed_geometry != DVZ_MIXED_GEOMETRY_PATH)
+        return false;
+    DvzVisualDataView positions = {0};
+    if (dvz_visual_data(visual, "position", &positions) != DVZ_OK ||
+        positions.data == NULL || positions.item_size != sizeof(vec3) ||
+        positions.item_count < 2 || visual->has_item_range ||
+        (span && positions.item_count != 6))
+        return false;
+    DvzDim data_dim = fraction_axis == DVZ_PLOT_FRACTION_AXIS_X ? DVZ_DIM_Y : DVZ_DIM_X;
+    const DvzAxisScaleDesc* scale = _panel_axis_scale(panel, data_dim);
+    const vec3* xy = (const vec3*)positions.data;
+    for (uint64_t i = 0; i < positions.item_count; i++)
+    {
+        if (!isfinite(xy[i][0]) || !isfinite(xy[i][1]) || xy[i][2] != 0.0f ||
+            (scale != NULL && scale->kind == DVZ_AXIS_SCALE_LOG && xy[i][data_dim] <= 0.0f) ||
+            !isfinite((float)_axis_scale_forward(scale, xy[i][data_dim])))
+            return false;
+    }
+    if (!span)
+        return true;
+    DvzVisualDataView colors = {0};
+    if (_visual_family_state(visual)->buffer != NULL ||
+        dvz_visual_data(visual, "color", &colors) != DVZ_OK || colors.data == NULL ||
+        colors.item_size != sizeof(DvzColor) || colors.item_count != 6)
+        return false;
+    const DvzColor* rgba = (const DvzColor*)colors.data;
+    // Each triangle covers three corners. Their common edge must be a diagonal,
+    // independent of source winding, vertex order and the direction of either axis.
+    float x0 = xy[0][0], y0 = xy[0][1];
+    float x1 = xy[1][0] != x0 ? xy[1][0] : xy[2][0];
+    float y1 = xy[1][1] != y0 ? xy[1][1] : xy[2][1];
+    if (x1 == x0 || y1 == y0)
+        return false;
+    uint32_t mask[2] = {0};
+    for (uint32_t i = 0; i < 6; i++)
+    {
+        if ((xy[i][0] != x0 && xy[i][0] != x1) || (xy[i][1] != y0 && xy[i][1] != y1) ||
+            memcmp(&rgba[0], &rgba[i], sizeof(DvzColor)) != 0)
+            return false;
+        uint32_t corner = (xy[i][0] == x1 ? 1u : 0u) | (xy[i][1] == y1 ? 2u : 0u);
+        mask[i / 3] |= 1u << corner;
+    }
+    uint32_t shared = mask[0] & mask[1];
+    return (mask[0] | mask[1]) == 15u && (shared == 6u || shared == 9u);
+}
+
+
+
+static DvzResult _panel_add_visual_bound(
+    DvzPanel* panel, DvzVisual* visual, const DvzVisualAttachDesc* desc,
+    DvzPlotFractionAxis fraction_axis)
 {
     ANN(panel);
     ANN(visual);
@@ -1081,6 +1151,9 @@ DvzResult dvz_panel_add_visual(DvzPanel* panel, DvzVisual* visual, const DvzVisu
         return -1;
     if (!_panel_attach_domains_valid(panel, &resolved))
         return -1;
+    if (fraction_axis != DVZ_PLOT_FRACTION_AXIS_NONE &&
+        !_mixed_source_valid(panel, visual, &resolved, fraction_axis))
+        return DVZ_ERROR;
     // One coordinate binding per visual and panel: a second attachment must bind the same domains.
     for (uint32_t i = 0; i < panel->visual_count; i++)
     {
@@ -1089,7 +1162,7 @@ DvzResult dvz_panel_add_visual(DvzPanel* panel, DvzVisual* visual, const DvzVisu
             continue;
         if (
             other->domain_x != resolved.domain_x || other->domain_y != resolved.domain_y ||
-            other->interpolation != resolved.interpolation)
+            other->interpolation != resolved.interpolation || other->fraction_axis != fraction_axis)
         {
             log_error(
                 "attach.domain_conflict: visual %" PRIu64 " is already attached to this panel "
@@ -1103,8 +1176,18 @@ DvzResult dvz_panel_add_visual(DvzPanel* panel, DvzVisual* visual, const DvzVisu
     slot->z_layer = resolved.z_layer;
     slot->controller_mode = resolved.controller_mode;
     slot->coord_space = resolved.coord_space;
-    slot->clip_rect = resolved.clip_rect;
-    slot->viewport_rect = resolved.viewport_rect;
+    slot->fraction_axis = fraction_axis;
+    if (fraction_axis != DVZ_PLOT_FRACTION_AXIS_NONE)
+    {
+        visual->mixed_geometry = true;
+        slot->clip_rect = DVZ_VISUAL_CLIP_PLOT;
+        slot->viewport_rect = DVZ_VISUAL_VIEWPORT_PLOT;
+    }
+    else
+    {
+        slot->clip_rect = resolved.clip_rect;
+        slot->viewport_rect = resolved.viewport_rect;
+    }
     slot->domain_x = resolved.domain_x;
     slot->domain_y = resolved.domain_y;
     slot->interpolation = resolved.interpolation;
@@ -1124,6 +1207,25 @@ DvzResult dvz_panel_add_visual(DvzPanel* panel, DvzVisual* visual, const DvzVisu
     else
         _scene_notify_request_frame(panel->figure);
     return 0;
+}
+
+
+
+DvzResult dvz_panel_add_visual(DvzPanel* panel, DvzVisual* visual, const DvzVisualAttachDesc* desc)
+{
+    return _panel_add_visual_bound(panel, visual, desc, DVZ_PLOT_FRACTION_AXIS_NONE);
+}
+
+
+
+DvzResult dvz_panel_add_visual_mixed(
+    DvzPanel* panel, DvzVisual* visual, const DvzVisualAttachDesc* desc,
+    DvzPlotFractionAxis fraction_axis)
+{
+    if (panel == NULL || visual == NULL ||
+        (fraction_axis != DVZ_PLOT_FRACTION_AXIS_X && fraction_axis != DVZ_PLOT_FRACTION_AXIS_Y))
+        return DVZ_ERROR;
+    return _panel_add_visual_bound(panel, visual, desc, fraction_axis);
 }
 
 
@@ -1971,6 +2073,8 @@ DvzResult dvz_visual_set_transform(DvzVisual* visual, mat4 transform)
 {
     ANN(visual);
     ANN(transform);
+    if (visual->mixed_geometry)
+        return DVZ_ERROR;
     if (!_scene_visual_mutation_allowed(visual->scene, "set visual transform"))
         return -1;
     for (uint32_t col = 0; col < 4; col++)

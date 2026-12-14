@@ -429,6 +429,14 @@ static void _query_fill_data_position(
     double data[2] = {0};
     if (!_scene_panel_attach_viewport_to_data(panel, attach, viewport, figure_px, data))
         return;
+    if (attach->fraction_axis != DVZ_PLOT_FRACTION_AXIS_NONE)
+    {
+        result->visual_position[0] = data[0];
+        result->visual_position[1] = data[1];
+        result->visual_position[2] = 0.0;
+        result->has_visual_position = true;
+        return;
+    }
     result->data_position[0] = data[0];
     result->data_position[1] = data[1];
     result->has_data_position = true;

@@ -89,6 +89,8 @@ bool _scene_panel_attach_set_role(
     DvzPanel* panel, DvzPanelAttach* attach, bool has_role, DvzGeneratedVisualRole role)
 {
     ANN(attach);
+    if (has_role && attach->fraction_axis != DVZ_PLOT_FRACTION_AXIS_NONE)
+        return false;
     bool changed = attach->has_generated_role != has_role ||
                    (has_role && attach->generated_role != role);
     attach->has_generated_role = has_role;

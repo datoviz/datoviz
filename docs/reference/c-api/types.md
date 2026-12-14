@@ -418,6 +418,7 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzPinnedReadout`](scene.md#type-dvzpinnedreadout) | typedef | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzPlacement`](scene.md#type-dvzplacement) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzPlacementSpace`](scene.md#type-dvzplacementspace) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzPlotFractionAxis`](scene.md#type-dvzplotfractionaxis) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzPlotRole`](scene.md#type-dvzplotrole) | enum | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzPointStyleDesc`](visuals.md#type-dvzpointstyledesc) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
 | [`DvzPointerButton`](app.md#type-dvzpointerbutton) | enum | App, Window, And I/O API | `include/datoviz/input/enums.h` |

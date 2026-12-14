@@ -518,6 +518,20 @@ bool _scene_panel_attachment_mvp(
         mat4 composed = GLM_MAT4_IDENTITY_INIT;
         if (!_scene_panel_data_model_at(panel, attach->domain_x, attach->domain_y, data))
             return false;
+        if (attach->fraction_axis != DVZ_PLOT_FRACTION_AXIS_NONE)
+        {
+            float extent[4] = {0};
+            if (!_scene_panel_panzoom_extent(panel, extent))
+                return false;
+            uint32_t k = attach->fraction_axis == DVZ_PLOT_FRACTION_AXIS_X ? 0u : 1u;
+            float lo = extent[2 * k], span = extent[2 * k + 1] - lo;
+            if (!isfinite(lo) || !isfinite(span) || fabsf(span) <= PANEL_COORD_EPS)
+                return false;
+            for (uint32_t j = 0; j < 4; j++)
+                data[j][k] = 0.0f;
+            data[k][k] = span;
+            data[3][k] = lo;
+        }
         glm_mat4_mul(out->model, data, composed);
         glm_mat4_copy(composed, out->model);
     }
@@ -1420,13 +1434,17 @@ bool _scene_panel_attach_viewport_to_data(
     const double sy = (double)resolved.data_to_view[1][1];
     const double tx = (double)resolved.data_to_view[3][0];
     const double ty = (double)resolved.data_to_view[3][1];
-    if (!isfinite(sx) || !isfinite(sy) || fabs(sx) <= PANEL_COORD_EPS ||
-        fabs(sy) <= PANEL_COORD_EPS)
+    if ((attach->fraction_axis != DVZ_PLOT_FRACTION_AXIS_X &&
+         (!isfinite(sx) || fabs(sx) <= PANEL_COORD_EPS)) ||
+        (attach->fraction_axis != DVZ_PLOT_FRACTION_AXIS_Y &&
+         (!isfinite(sy) || fabs(sy) <= PANEL_COORD_EPS)))
     {
         return false;
     }
-    out_data[0] = _attach_scale_inverse(panel, attach, DVZ_DIM_X, (view_x - tx) / sx);
-    out_data[1] = _attach_scale_inverse(panel, attach, DVZ_DIM_Y, (view_y - ty) / sy);
+    out_data[0] = attach->fraction_axis == DVZ_PLOT_FRACTION_AXIS_X
+                      ? u : _attach_scale_inverse(panel, attach, DVZ_DIM_X, (view_x - tx) / sx);
+    out_data[1] = attach->fraction_axis == DVZ_PLOT_FRACTION_AXIS_Y
+                      ? 1.0 - v : _attach_scale_inverse(panel, attach, DVZ_DIM_Y, (view_y - ty) / sy);
     return _panel_coord_finite2(out_data);
 }
 

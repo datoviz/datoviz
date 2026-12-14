@@ -406,6 +406,8 @@ bool dvz_scene_buffer_resource_key(const DvzSceneBuffer* buffer, char* out, size
 DvzResult dvz_visual_set_buffer(DvzVisual* visual, const char* slot_name, DvzSceneBuffer* buffer)
 {
     ANN(visual);
+    if (visual->mixed_geometry)
+        return DVZ_ERROR;
     ANN(slot_name);
     if (buffer != NULL && buffer->scene != visual->scene)
     {
@@ -463,6 +465,8 @@ DvzResult dvz_visual_set_index_data(
         return -1;
     if (visual->type != DVZ_VISUAL_TYPE_PRIMITIVE && visual->type != DVZ_VISUAL_TYPE_MESH)
         return -1;
+    if (visual->mixed_geometry)
+        return DVZ_ERROR;
     if (!_scene_visual_mutation_allowed(visual->scene, "replace visual index data"))
         return -1;
 

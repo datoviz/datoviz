@@ -438,6 +438,24 @@ uint64_t _panel_axis_scale_signature(const DvzPanel* panel)
 /*************************************************************************************************/
 
 /**
+ * Whether a panel contains a visual bound partly to its plot rectangle.
+ *
+ * @param panel the panel
+ * @return true for an active mixed binding
+ */
+bool _scene_panel_has_mixed_geometry(const DvzPanel* panel)
+{
+    if (panel == NULL)
+        return false;
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+        if (panel->visuals[i].fraction_axis != DVZ_PLOT_FRACTION_AXIS_NONE)
+            return true;
+    return false;
+}
+
+
+
+/**
  * Return whether an attachment's bound X and Y domains exist on its panel.
  *
  * Domain 0 always exists; domain 1 exists while the panel has a twin axis on that dimension.
@@ -469,6 +487,9 @@ const DvzAxisScaleDesc*
 _attach_axis_scale(const DvzPanel* panel, const DvzPanelAttach* attach, DvzDim dim)
 {
     if (!_attach_binding_resolved(panel, attach))
+        return NULL;
+    if ((dim == DVZ_DIM_X && attach->fraction_axis == DVZ_PLOT_FRACTION_AXIS_X) ||
+        (dim == DVZ_DIM_Y && attach->fraction_axis == DVZ_PLOT_FRACTION_AXIS_Y))
         return NULL;
     return _panel_axis_scale_at(panel, dim, dim == DVZ_DIM_X ? attach->domain_x : attach->domain_y);
 }
@@ -895,6 +916,42 @@ bool _panel_has_controller_links(DvzPanel* panel)
 
 
 /**
+ * Check sealed mixed DATA positions before a linked scale change is committed.
+ *
+ * @param panel a member of the linked scale group
+ * @param dim dimension to change
+ * @param scale canonical candidate scale
+ * @return true when each DATA component remains representable
+ */
+static bool _mixed_scale_valid(
+    const DvzPanel* panel, DvzDim dim, const DvzAxisScaleDesc* scale)
+{
+    if (scale->kind == DVZ_AXIS_SCALE_LINEAR)
+        return true;
+    DvzPlotFractionAxis fraction = dim == DVZ_DIM_X ? DVZ_PLOT_FRACTION_AXIS_X :
+                                                    DVZ_PLOT_FRACTION_AXIS_Y;
+    for (uint32_t i = 0; i < panel->visual_count; i++)
+    {
+        const DvzPanelAttach* attach = &panel->visuals[i];
+        if (attach->fraction_axis == DVZ_PLOT_FRACTION_AXIS_NONE ||
+            attach->fraction_axis == fraction)
+            continue;
+        DvzVisualDataView positions = {0};
+        if (dvz_visual_data(attach->visual, "position", &positions) != DVZ_OK ||
+            positions.data == NULL || positions.item_size != sizeof(vec3))
+            return false;
+        const vec3* xy = (const vec3*)positions.data;
+        for (uint64_t j = 0; j < positions.item_count; j++)
+            if ((scale->kind == DVZ_AXIS_SCALE_LOG && xy[j][dim] <= 0.0f) ||
+                !isfinite((float)_axis_scale_forward(scale, xy[j][dim])))
+                return false;
+    }
+    return true;
+}
+
+
+
+/**
  * Store a canonical scale on one panel dimension and invalidate what depends on it.
  *
  * @param panel the panel
@@ -956,6 +1013,9 @@ DvzResult dvz_panel_set_scale(DvzPanel* panel, DvzDim dim, const DvzAxisScaleDes
     DvzPanel* group[DVZ_SCENE_MAX_PANELS * DVZ_SCENE_MAX_FIGURES] = {0};
     uint32_t count = _axis_scale_link_group(
         panel, dim, group, (uint32_t)(sizeof(group) / sizeof(group[0])));
+    for (uint32_t i = 0; i < count; i++)
+        if (!_mixed_scale_valid(group[i], dim, &scale))
+            return DVZ_ERROR;
     for (uint32_t i = 0; i < count; i++)
         _axis_scale_store(group[i], dim, &scale);
     return DVZ_OK;

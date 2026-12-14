@@ -202,6 +202,15 @@ typedef enum
 } DvzVisualCoordSpace;
 
 
+/** Axis whose source positions are plot fractions on a mixed 2D attachment. */
+typedef enum
+{
+    DVZ_PLOT_FRACTION_AXIS_NONE = 0,
+    DVZ_PLOT_FRACTION_AXIS_X = 1,
+    DVZ_PLOT_FRACTION_AXIS_Y = 2,
+} DvzPlotFractionAxis;
+
+
 /* Explicit scissor selection for a visual attached to a panel. */
 typedef enum
 {

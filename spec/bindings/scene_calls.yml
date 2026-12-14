@@ -53,6 +53,7 @@ calls:
   - {name: dvz_panel_set_paint_order, id: 14, class: setter, group: core2d}
   - {name: dvz_panel_add_visual, id: 15, class: setter, group: core2d}
   - {name: dvz_figure_set_color_pipeline, id: 16, class: setter, group: core2d}
+  - {name: dvz_panel_add_visual_mixed, id: 17, class: setter, group: core2d}
 
   - {name: dvz_axis_set_style, id: 20, class: setter, group: core2d, required: [style]}
   - {name: dvz_axis_set_tick_policy, id: 21, class: setter, group: core2d, required: [policy]}

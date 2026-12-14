@@ -1382,6 +1382,25 @@ DVZ_EXPORT DvzResult dvz_panel_add_visual(
 
 
 /**
+ * Attach a planar path or rectangular span with one plot-relative coordinate.
+ *
+ * The fraction dimension runs from zero at the left or bottom edge of the final plot
+ * to one at its right or top edge, independently of navigation and domain inversion.
+ * The other dimension follows its primary data domain. Positions must be supplied
+ * before attachment. Replace the visual to change its source geometry or binding.
+ *
+ * @param panel a Cartesian View2D panel
+ * @param visual the path or triangle-list rectangle
+ * @param desc DATA attachment with plot viewport and clipping, or NULL for defaults
+ * @param fraction_axis X for a horizontal reference or Y for a vertical reference
+ * @return DVZ_OK on success, DVZ_ERROR on invalid or incompatible input
+ */
+DVZ_EXPORT DvzResult dvz_panel_add_visual_mixed(
+    DvzPanel* panel, DvzVisual* visual, const DvzVisualAttachDesc* desc,
+    DvzPlotFractionAxis fraction_axis);
+
+
+/**
  * Return whether an attached visual draws through the panel's coordinate chain.
  *
  * GPU-free. Every attachment on a linear panel, and every non-DATA attachment, draws. On a log or

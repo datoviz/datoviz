@@ -19,7 +19,7 @@ _Static_assert(DVZ_SC_OBJ_FONT == 6, "scene-call object code font");
 _Static_assert(DVZ_SC_OBJ_TEXT == 7, "scene-call object code text");
 _Static_assert(DVZ_SC_OBJ_VISUAL == 8, "scene-call object code visual");
 
-const uint8_t _dvz_sc_schema_digest[32] = {0x50, 0x9e, 0x84, 0x41, 0x0d, 0xa3, 0x87, 0xd5, 0x59, 0x24, 0x8c, 0x27, 0x83, 0xef, 0xb0, 0x72, 0xe8, 0x09, 0xae, 0x5d, 0x4e, 0x4f, 0xdf, 0x95, 0x33, 0xc4, 0xde, 0xb5, 0xe6, 0x91, 0x66, 0x97};
+const uint8_t _dvz_sc_schema_digest[32] = {0x8f, 0xcf, 0x42, 0xc5, 0x28, 0x61, 0x85, 0x22, 0x50, 0x89, 0xde, 0x45, 0xfb, 0xec, 0xcc, 0xab, 0xaa, 0x6e, 0xfa, 0xcd, 0x57, 0x24, 0x80, 0x56, 0xba, 0x4f, 0xac, 0x76, 0x36, 0x24, 0xbd, 0x5d};
 
 static const int64_t _sc_enum_DvzAlphaMode[] = {0, 1, 2, 3, 4};
 static const int64_t _sc_enum_DvzAxisMinorLocator[] = {0, 1};
@@ -36,6 +36,7 @@ static const int64_t _sc_enum_DvzPanelPaintOrder[] = {0, 1};
 static const int64_t _sc_enum_DvzPanelView2DAspect[] = {0, 1};
 static const int64_t _sc_enum_DvzPanelView2DMode[] = {0, 1};
 static const int64_t _sc_enum_DvzPathJoin[] = {0, 1, 2};
+static const int64_t _sc_enum_DvzPlotFractionAxis[] = {0, 1, 2};
 static const int64_t _sc_enum_DvzPrimitiveTopology[] = {0, 1, 2, 3, 4, 5};
 static const int64_t _sc_enum_DvzSceneAnchor[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13};
 static const int64_t _sc_enum_DvzSegmentCap[] = {0, 1, 2, 3, 4, 5};
@@ -2087,6 +2088,51 @@ static bool _sc_call_dvz_figure_set_color_pipeline(DvzScReader* r)
     return _sc_check_call(r, dvz_figure_set_color_pipeline(a_figure, a_pipeline) == DVZ_OK, "dvz_figure_set_color_pipeline");
 }
 
+static bool _sc_call_dvz_panel_add_visual_mixed(DvzScReader* r)
+{
+    DvzPanel* a_panel = NULL;
+    uint64_t a_panel_id = 0;
+    DvzVisual* a_visual = NULL;
+    uint64_t a_visual_id = 0;
+    DvzVisualAttachDesc a_desc_value;
+    _sc_default_DvzVisualAttachDesc(&a_desc_value);
+    bool a_desc_present = false;
+    DvzPlotFractionAxis a_fraction_axis = (DvzPlotFractionAxis)0;
+    {
+        void* ptr = NULL;
+        if (!_sc_rd_object(r, DVZ_SC_OBJ_PANEL, false, &a_panel_id, &ptr, "dvz_panel_add_visual_mixed.panel")) return false;
+        a_panel = (DvzPanel*)ptr;
+    }
+    {
+        void* ptr = NULL;
+        if (!_sc_rd_object(r, DVZ_SC_OBJ_VISUAL, false, &a_visual_id, &ptr, "dvz_panel_add_visual_mixed.visual")) return false;
+        a_visual = (DvzVisual*)ptr;
+    }
+    if (!_sc_rd_presence(r, true, &a_desc_present, "dvz_panel_add_visual_mixed.desc")) return false;
+    if (a_desc_present && !_sc_dec_fields_DvzVisualAttachDesc(r, &a_desc_value)) return false;
+    {
+        int64_t v = 0;
+        if (!_sc_rd_enum(r, _sc_enum_DvzPlotFractionAxis, DVZ_SC_COUNT(_sc_enum_DvzPlotFractionAxis), &v, "dvz_panel_add_visual_mixed.fraction_axis")) return false;
+        a_fraction_axis = (DvzPlotFractionAxis)v;
+    }
+    if (!_sc_rd_end(r, "dvz_panel_add_visual_mixed")) return false;
+    if (r->mode == DVZ_SC_MODE_REENCODE)
+    {
+        DvzScWriter* w = r->writer;
+        _sc_wr_record_begin(w, 17u);
+        _sc_wr_u64(w, a_panel_id);
+        _sc_wr_u64(w, a_visual_id);
+        _sc_wr_u64(w, a_desc_present ? 1u : 0u);
+        if (a_desc_present) _sc_enc_fields_DvzVisualAttachDesc(w, &a_desc_value);
+        _sc_wr_i64(w, (int64_t)(a_fraction_axis));
+        _sc_wr_record_end(w);
+        return true;
+    }
+    if (r->mode != DVZ_SC_MODE_APPLY)
+        return true;
+    return _sc_check_call(r, dvz_panel_add_visual_mixed(a_panel, a_visual, a_desc_present ? &a_desc_value : NULL, a_fraction_axis) == DVZ_OK, "dvz_panel_add_visual_mixed");
+}
+
 static bool _sc_call_dvz_axis_set_style(DvzScReader* r)
 {
     DvzAxis* a_axis = NULL;
@@ -3035,6 +3081,7 @@ static const DvzScCallInfo _sc_calls[] = {
     {14u, "dvz_panel_set_paint_order", DVZ_SC_CLASS_SETTER, 0u, false},
     {15u, "dvz_panel_add_visual", DVZ_SC_CLASS_SETTER, 0u, false},
     {16u, "dvz_figure_set_color_pipeline", DVZ_SC_CLASS_SETTER, 0u, false},
+    {17u, "dvz_panel_add_visual_mixed", DVZ_SC_CLASS_SETTER, 0u, false},
     {20u, "dvz_axis_set_style", DVZ_SC_CLASS_SETTER, 0u, false},
     {21u, "dvz_axis_set_tick_policy", DVZ_SC_CLASS_SETTER, 0u, false},
     {22u, "dvz_axis_set_visible", DVZ_SC_CLASS_SETTER, 0u, false},
@@ -3106,6 +3153,8 @@ bool _sc_dispatch(DvzScReader* r, uint32_t call_id)
         return _sc_call_dvz_panel_add_visual(r);
     case 16u:
         return _sc_call_dvz_figure_set_color_pipeline(r);
+    case 17u:
+        return _sc_call_dvz_panel_add_visual_mixed(r);
     case 20u:
         return _sc_call_dvz_axis_set_style(r);
     case 21u:

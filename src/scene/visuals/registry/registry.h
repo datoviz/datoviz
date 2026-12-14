@@ -132,6 +132,16 @@ typedef bool (*DvzVisualFamilyScaledBuildFn)(
     DvzVisual* visual, const DvzVisualLowering* lowering, DvzScaledBuild* build);
 typedef void (*DvzVisualFamilyScaledFreeFn)(void* family_data);
 
+/** Which source geometry, if any, can use a mixed 2D attachment. */
+typedef enum
+{
+    DVZ_MIXED_GEOMETRY_NONE = 0,
+    DVZ_MIXED_GEOMETRY_PATH,
+    DVZ_MIXED_GEOMETRY_RECTANGLE,
+} DvzMixedGeometry;
+
+
+
 struct DvzVisualFamilyOps
 {
     DvzVisualType type;
@@ -150,6 +160,7 @@ struct DvzVisualFamilyOps
     const char* attr_alias_public;
     const char* attr_alias_storage;
     const char* item_range_attr_name;
+    DvzMixedGeometry mixed_geometry;
     DvzVisualFamilyLoweringFn resolve_lowering;
     DvzVisualFamilyBoundsFn resolve_bounds;
     DvzVisualFamilyPassCapsFn resolve_pass_caps;

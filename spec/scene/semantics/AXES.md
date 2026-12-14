@@ -174,6 +174,27 @@ The spine comprises the outer arc, sector boundaries and an inner arc when the r
 Guide visibility, grids, tick policy, labels and style belong to the polar axes object. Projection parameters and navigation state belong to the panel. Native gesture controls do not establish support for projected navigation in a GSP or VisPy2 session; adapters must advertise and validate that route separately.
 
 
+## Mixed 2D Attachments
+
+`dvz_panel_add_visual_mixed` binds one component to the final plot rectangle and the other to
+its primary axis domain. Fraction X runs from left to right and fraction Y runs from bottom to
+top. Zero and one denote the corresponding edges. The fraction component bypasses the axis
+scale, inversion and navigation. The data component follows the ordinary scale and camera fit.
+The panel clips both against the plot after layout, including changes in guide reserve.
+
+The supported inputs are a planar Cartesian path and a uniform direct-color triangle list with
+six vertices covering the two halves of one axis-aligned rectangle. A path or span must have
+finite positions and zero Z. A logarithmic data component must be positive. A log scale change
+validates all linked panels before modifying any of them. A panel accepts only one mapping per
+visual. Replace the visual to change its positions, span colors or mapping. Secondary domains,
+local transforms, projections, item ranges and indexed spans are outside this profile.
+
+A hit reports the original mixed pair through `visual_position` with
+`has_visual_position` set. Its fraction component uses the actual drawn viewport.
+`has_data_position` stays false because only one component has a data coordinate.
+Scene-call setter 17 carries the fraction axis separately from `DvzVisualAttachDesc`.
+
+
 ## Panel Linking
 
 Controllers are first-class scene objects. Panels that share a controller automatically show

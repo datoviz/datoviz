@@ -2,7 +2,7 @@
 // Scene-call id table, used for diagnostics only: the page never decodes call bodies.
 
 export const DVZ_SCENE_CALLS_SCHEMA = "datoviz.scene_calls.v1";
-export const DVZ_SCENE_CALLS_SCHEMA_DIGEST = "509e84410da387d559248c2783efb072e809ae5d4e4fdf9533c4deb5e6916697";
+export const DVZ_SCENE_CALLS_SCHEMA_DIGEST = "8fcf42c5286185225089de45fbecccabaa6efacd57248056ba4fac763624bd5d";
 export const DVZ_SCENE_CALLS_GENERATOR_VERSION = 2;
 export const DVZ_SCENE_CALLS_SESSION_INFO_SLOTS = 10;
 export const DVZ_SCENE_CALLS_GROUPS = Object.freeze({"scene_calls.core2d": 0, "scene_calls.visuals2d": 1});
@@ -21,6 +21,7 @@ export const DVZ_SCENE_CALL_NAMES = Object.freeze({
   14: "dvz_panel_set_paint_order",
   15: "dvz_panel_add_visual",
   16: "dvz_figure_set_color_pipeline",
+  17: "dvz_panel_add_visual_mixed",
   20: "dvz_axis_set_style",
   21: "dvz_axis_set_tick_policy",
   22: "dvz_axis_set_visible",

@@ -363,6 +363,14 @@ void dvz_item_state_buffer_destroy(DvzItemStateBuffer* buffer)
  */
 bool _visual_indexed_state_attr_mutation_allowed(const DvzVisual* visual, const char* name)
 {
+    if (visual->mixed_geometry &&
+        (strcmp(name, "position") == 0 ||
+         (visual->ops->mixed_geometry == DVZ_MIXED_GEOMETRY_RECTANGLE &&
+          strcmp(name, "color") == 0)))
+    {
+        log_error("replace a mixed coordinate visual to change its source geometry or span color");
+        return false;
+    }
     if ((_visual_family_state(visual)->item_state_bank != NULL ||
          _scene_visual_has_dense_attr(visual, "fragment_clip")) &&
         (strcmp(name, "item_state") == 0 || strcmp(name, "instance_transform") == 0))
