@@ -679,12 +679,15 @@ static void _volume_apply(ExampleTunerVolume* volume)
     if (volume == NULL || volume->visual == NULL)
         return;
 
-    (void)dvz_volume_set_render_mode(volume->visual, volume->state.render_mode);
+    if (!volume->appearance_only)
+        (void)dvz_volume_set_render_mode(volume->visual, volume->state.render_mode);
     (void)dvz_volume_set_sampling(volume->visual, volume->state.sampling);
     (void)dvz_volume_set_opacity(volume->visual, volume->state.opacity);
     (void)dvz_volume_set_step_count(volume->visual, volume->state.step_count);
     (void)dvz_volume_set_value_range(
         volume->visual, volume->state.value_min, volume->state.value_max);
+    if (volume->appearance_only)
+        return;
     (void)dvz_volume_set_slice_axis(volume->visual, volume->state.slice_axis);
     (void)dvz_volume_set_slice_position(volume->visual, volume->state.slice_position);
 }
@@ -853,6 +856,8 @@ static void _volume_print(FILE* fp, const ExampleTunerVolume* state)
     dvz_fprintf(
         fp, "(void)dvz_volume_set_value_range(volume, %.6f, %.6f);\n", volume->value_min,
         volume->value_max);
+    if (state->appearance_only)
+        return;
     dvz_fprintf(fp, "(void)dvz_volume_set_slice_axis(volume, %d);\n", (int)volume->slice_axis);
     dvz_fprintf(
         fp, "(void)dvz_volume_set_slice_position(volume, %.6f);\n",
@@ -1400,7 +1405,7 @@ static bool _volume_gui(DvzGui* gui, void* user)
     bool changed = false;
 
     int render_mode = _clamp_int((int)volume->render_mode, 0, 2);
-    if (dvz_gui_combo(gui, "Render mode", &render_mode, render_modes, 3))
+    if (!state->appearance_only && dvz_gui_combo(gui, "Render mode", &render_mode, render_modes, 3))
     {
         volume->render_mode = (DvzVolumeRenderMode)render_mode;
         changed = true;
@@ -1416,7 +1421,8 @@ static bool _volume_gui(DvzGui* gui, void* user)
     changed |= dvz_gui_slider_float(gui, "Opacity", &volume->opacity, 0.0f, 1.0f);
 
     int step_count = (int)volume->step_count;
-    if (dvz_gui_slider_int(gui, "Steps", &step_count, 1, 512))
+    if ((!state->appearance_only || volume->render_mode != DVZ_VOLUME_RENDER_SLICE) &&
+        dvz_gui_slider_int(gui, "Steps", &step_count, 1, 512))
     {
         volume->step_count = (uint32_t)_clamp_int(step_count, 1, 512);
         changed = true;
@@ -1431,6 +1437,12 @@ static bool _volume_gui(DvzGui* gui, void* user)
         changed = true;
     }
 
+    if (state->appearance_only)
+    {
+        if (changed)
+            _volume_clamp(volume);
+        return changed;
+    }
     int axis = _clamp_int((int)volume->slice_axis, 0, 2);
     if (dvz_gui_combo(gui, "Slice axis", &axis, axes, 3))
     {
@@ -2090,17 +2102,20 @@ void example_tuner_depth_cue(
  * @param name component name
  * @param visual volume visual
  * @param defaults optional volume defaults; NULL snapshots the current visual state
+ * @param appearance_only leave render mode and slice geometry to the scenario
  */
 void example_tuner_volume(
     ExampleTuner* tuner,
     const char* name,
     DvzVisual* visual,
-    const DvzVolumeState* defaults)
+    const DvzVolumeState* defaults,
+    bool appearance_only)
 {
     if (tuner == NULL || visual == NULL || tuner->volume_count >= EXAMPLE_TUNER_MAX_VOLUMES)
         return;
 
     ExampleTunerVolume* state = &tuner->volumes[tuner->volume_count++];
+    state->appearance_only = appearance_only;
     state->name = name;
     state->visual = visual;
     const DvzVolumeState* current = defaults != NULL ? defaults : dvz_volume_state(visual);

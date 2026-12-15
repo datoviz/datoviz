@@ -44,6 +44,7 @@
 #include "_compat.h"
 #include "_overflow.h"
 #include "datoviz/fileio.h"
+#include "datoviz/gui.h"
 #include "datoviz/scene.h"
 #include "example_common.h"
 #include "example_style.h"
@@ -100,6 +101,8 @@ typedef struct BrainVolumeState
     AllenMouseBrainVolume volume_data;
     DvzVisual* volume_3d;
     DvzVisual* volume_slice;
+    int axis;
+    float position;
     ExampleTuner tuner;
 } BrainVolumeState;
 
@@ -844,18 +847,53 @@ static void _configure_volume_slice(DvzVisual* volume, DvzVisual* slice)
     (void)dvz_volume_set_sampling(volume, DVZ_VOLUME_SAMPLING_LINEAR);
     (void)dvz_volume_set_step_count(volume, (uint32_t)DEFAULT_VOLUME_STEPS);
 
-    double clip_min[3] = {0.0, 0.0, 0.0};
-    double clip_max[3] = {1.0, 1.0, 1.0};
-    clip_max[(uint32_t)DEFAULT_AXIS] = DEFAULT_SLICE_POS;
-    (void)dvz_volume_set_clipping_box(volume, clip_min, clip_max);
-
     (void)dvz_volume_set_render_mode(slice, DVZ_VOLUME_RENDER_SLICE);
     (void)dvz_volume_set_value_range(slice, 0.00, 1.0);
     (void)dvz_volume_set_opacity(slice, DEFAULT_SLICE_OPACITY);
     (void)dvz_volume_set_sampling(slice, DVZ_VOLUME_SAMPLING_LINEAR);
-    (void)dvz_volume_set_slice_axis(slice, DEFAULT_AXIS);
-    (void)dvz_volume_set_slice_position(slice, (double)DEFAULT_SLICE_POS);
 }
+
+
+/** The slice samples the full field at the cut face of the context volume. */
+static void _set_cut(BrainVolumeState* state, DvzVolumeAxis axis, double position)
+{
+    double clip_min[3] = {0.0, 0.0, 0.0};
+    double clip_max[3] = {1.0, 1.0, 1.0};
+    clip_max[axis] = position;
+    (void)dvz_volume_set_clipping_box(state->volume_3d, clip_min, clip_max);
+    (void)dvz_volume_set_slice_axis(state->volume_slice, axis);
+    (void)dvz_volume_set_slice_position(state->volume_slice, position);
+}
+
+
+static void _reset_cut(void* user)
+{
+    BrainVolumeState* state = (BrainVolumeState*)user;
+    state->axis = DEFAULT_AXIS;
+    state->position = DEFAULT_SLICE_POS;
+    _set_cut(state, DEFAULT_AXIS, DEFAULT_SLICE_POS);
+}
+
+
+#ifndef DVZ_EXAMPLE_NO_APP
+static bool _cut_gui(DvzGui* gui, void* user)
+{
+    BrainVolumeState* state = (BrainVolumeState*)user;
+    static const char* const axes[] = {"X", "Y", "Z"};
+    bool changed = dvz_gui_combo(gui, "Axis", &state->axis, axes, 3);
+    changed |= dvz_gui_slider_float(gui, "Slice position", &state->position, 0.0f, 1.0f);
+    if (changed)
+        _set_cut(state, (DvzVolumeAxis)state->axis, state->position);
+    return changed;
+}
+
+
+static void _print_cut(FILE* fp, void* user)
+{
+    BrainVolumeState* state = (BrainVolumeState*)user;
+    dvz_fprintf(fp, "_set_cut(state, (DvzVolumeAxis)%d, %.6f);\n", state->axis, state->position);
+}
+#endif
 
 
 
@@ -1051,6 +1089,7 @@ static bool _scenario_init(DvzScenarioContext* ctx, void** out_user)
     example_graphite_cyan_set_panel_background(panel);
 
     _configure_volume_slice(volume_3d, volume_slice);
+    _reset_cut(state);
     _enable_slice_volume_occlusion(panel, volume_3d, volume_slice);
 
     DvzController* controller = dvz_arcball(ctx->scene, NULL);
@@ -1066,11 +1105,17 @@ static bool _scenario_init(DvzScenarioContext* ctx, void** out_user)
     dvz_arcball_initial(arcball, arcball_angles);
     (void)dvz_arcball_zoom(arcball, arcball_zoom);
     (void)dvz_arcball_pan(arcball, arcball_pan);
+#ifndef DVZ_EXAMPLE_NO_APP
+    EXAMPLE_CHECK(
+        example_tuner_add_component(
+            &state->tuner, "Brain section", state, NULL, _cut_gui, NULL, _reset_cut, _print_cut),
+        "failed to register brain section controls");
+#endif
     example_tuner_camera_ref(&state->tuner, "Camera", panel, camera, &camera_desc);
     example_tuner_arcball(
         &state->tuner, "Arcball", arcball, arcball_angles, arcball_zoom, arcball_pan);
-    example_tuner_volume(&state->tuner, "3D volume", volume_3d, NULL);
-    example_tuner_volume(&state->tuner, "Slice", volume_slice, NULL);
+    example_tuner_volume(&state->tuner, "3D volume", volume_3d, NULL, true);
+    example_tuner_volume(&state->tuner, "Slice", volume_slice, NULL, true);
 
     ok = true;
 cleanup:
@@ -1098,12 +1143,7 @@ static void _scenario_frame(DvzScenarioContext* ctx, void* user)
     const uint64_t count = ctx->preview_frame_count > 0 ? ctx->preview_frame_count : 1;
     const float phase = (float)(ctx->preview_frame_index % count) / (float)count;
     const double slice_position = 0.22 + 0.56 * (0.5 - 0.5 * cos(TAU * (double)phase));
-    double clip_min[3] = {0.0, 0.0, 0.0};
-    double clip_max[3] = {1.0, 1.0, 1.0};
-    clip_max[(uint32_t)DEFAULT_AXIS] = slice_position;
-
-    (void)dvz_volume_set_clipping_box(state->volume_3d, clip_min, clip_max);
-    (void)dvz_volume_set_slice_position(state->volume_slice, slice_position);
+    _set_cut(state, DEFAULT_AXIS, slice_position);
 }
 
 

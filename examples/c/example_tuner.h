@@ -183,6 +183,7 @@ typedef struct ExampleTunerVolume
     DvzVisual* visual;
     DvzVolumeState state;
     DvzVolumeState reset_state;
+    bool appearance_only;
 } ExampleTunerVolume;
 
 
@@ -437,11 +438,13 @@ static inline void example_tuner_volume(
     ExampleTuner* tuner,
     const char* name,
     DvzVisual* visual,
-    const DvzVolumeState* defaults)
+    const DvzVolumeState* defaults,
+    bool appearance_only)
 {
     (void)tuner;
     (void)name;
     (void)visual;
+    (void)appearance_only;
     (void)defaults;
 }
 
@@ -550,7 +553,8 @@ void example_tuner_volume(
     ExampleTuner* tuner,
     const char* name,
     DvzVisual* visual,
-    const DvzVolumeState* defaults);
+    const DvzVolumeState* defaults,
+    bool appearance_only);
 
 void example_tuner_sync(ExampleTuner* tuner);
 
