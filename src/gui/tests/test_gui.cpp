@@ -3222,6 +3222,64 @@ static int test_gui_host_replay_isolation(TstContext* suite, const TstCase* item
 
 
 
+/** Wheel bursts inside one viewport drain together. Clicks and crossings keep their order. */
+static int test_gui_viewport_wheel_burst(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    ImGuiContext* context = igCreateContext(NULL);
+    AT(context != NULL);
+    ImGuiIO* io = igGetIO_Nil();
+    io->IniFilename = NULL;
+    io->DisplaySize = {640, 480};
+    AT(ImFontAtlas_Build(io->Fonts));
+    ImGuiIO_AddMousePosEvent(io, 100, 100);
+    igNewFrame();
+    igEndFrame();
+    for (int i = 1; i <= 20; i++)
+    {
+        ImGuiIO_AddMousePosEvent(io, 100 + (float)i, 100);
+        ImGuiIO_AddMouseWheelEvent(io, 0, 0.5f);
+    }
+    _dvz_gui_viewport_new_frame(0, 0, 320, 480);
+    AC(io->MousePos.x, 120, 1e-6f);
+    AC(io->MouseWheel, 10, 1e-6f);
+    AT(io->ConfigInputTrickleEventQueue);
+    igEndFrame();
+
+    ImGuiIO_AddMouseButtonEvent(io, 0, true);
+    ImGuiIO_AddMouseButtonEvent(io, 0, false);
+    _dvz_gui_viewport_new_frame(0, 0, 320, 480);
+    AT(io->MouseDown[0]);
+    igEndFrame();
+    _dvz_gui_viewport_new_frame(0, 0, 320, 480);
+    AT(!io->MouseDown[0]);
+    igEndFrame();
+
+    ImGuiIO_AddMouseWheelEvent(io, 0, 1);
+    ImGuiIO_AddKeyEvent(io, ImGuiKey_A, true);
+    ImGuiIO_AddKeyEvent(io, ImGuiKey_A, false);
+    _dvz_gui_viewport_new_frame(0, 0, 320, 480);
+    AT(igIsKeyDown_Nil(ImGuiKey_A));
+    igEndFrame();
+    _dvz_gui_viewport_new_frame(0, 0, 320, 480);
+    AT(!igIsKeyDown_Nil(ImGuiKey_A));
+    igEndFrame();
+
+    ImGuiIO_AddMousePosEvent(io, 400, 100);
+    ImGuiIO_AddMouseWheelEvent(io, 0, 1);
+    _dvz_gui_viewport_new_frame(0, 0, 320, 480);
+    AC(io->MouseWheel, 0, 1e-6f);
+    igEndFrame();
+    igNewFrame();
+    AC(io->MouseWheel, 1, 1e-6f);
+    igEndFrame();
+    igDestroyContext(context);
+    return 0;
+}
+
+
+
 /** Replay GUI frames and input use virtual metrics, layout keys and complete UTF-8 commits. */
 static int test_gui_replay_input_adapter(TstContext* suite, const TstCase* item)
 {
@@ -3298,6 +3356,7 @@ int test_gui(TstSuite* suite)
         tst_suite_add_case((suite), _tst_desc);                                                   \
     } while (0)
 
+    TST_CASE(test_gui_viewport_wheel_burst);
     TST_CASE(test_gui_replay_input_adapter);
     TST_CASE(test_gui_imgui_public_header);
     TST_CASE(test_gui_viewport_config_defaults);

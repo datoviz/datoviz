@@ -2439,6 +2439,38 @@ static void _gui_host_input_mode(bool replay, void* user_data)
 
 
 /**
+ * Consume a viewport scroll burst in one frame. ImGui normally separates each change
+ * between motion and wheel into successive frames, which can leave seconds of stale zoom.
+ * Keep normal ordering for buttons, keyboard, focus, drags and viewport crossings.
+ */
+void _dvz_gui_viewport_new_frame(float x0, float y0, float x1, float y1)
+{
+    ImGuiIO& io = ImGui::GetIO();
+    const bool trickle = io.ConfigInputTrickleEventQueue;
+    const ImRect bounds(x0, y0, x1, y1);
+    bool batch = trickle && bounds.Contains(io.MousePos) && !ImGui::IsAnyMouseDown();
+    bool wheel = false;
+    for (const ImGuiInputEvent& event : ImGui::GetCurrentContext()->InputEventsQueue)
+    {
+        if (event.Type == ImGuiInputEventType_MouseWheel)
+            wheel = true;
+        else if (
+            event.Type != ImGuiInputEventType_MousePos ||
+            !bounds.Contains(ImVec2(event.MousePos.PosX, event.MousePos.PosY)))
+        {
+            batch = false;
+            break;
+        }
+    }
+    if (batch && wheel)
+        io.ConfigInputTrickleEventQueue = false;
+    ImGui::NewFrame();
+    io.ConfigInputTrickleEventQueue = trickle;
+}
+
+
+
+/**
  * Begin a new ImGui frame and call user GUI code.
  *
  * @param gui the GUI overlay
@@ -2469,7 +2501,17 @@ void _dvz_gui_begin_frame(DvzGui* gui, DvzView* win, const DvzStreamFrame* frame
     }
     else
         ImGui_ImplGlfw_NewFrame();
-    ImGui::NewFrame();
+    DvzGuiViewport* hovered = gui->viewports;
+    while (hovered != NULL &&
+           (!hovered->frame_visible || !hovered->mouse_hovered ||
+            !(hovered->config.viewport_flags & DVZ_GUI_VIEWPORT_FLAGS_FORWARD_INPUT)))
+        hovered = hovered->next;
+    if (hovered != NULL)
+        _dvz_gui_viewport_new_frame(
+            hovered->frame_image_min.x, hovered->frame_image_min.y, hovered->frame_image_max.x,
+            hovered->frame_image_max.y);
+    else
+        ImGui::NewFrame();
     gui->frame_index++;
     gui->data_window_depth = 0;
     for (DvzGuiViewport* viewport = gui->viewports; viewport != NULL; viewport = viewport->next)
