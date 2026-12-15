@@ -891,7 +891,9 @@ void _axis_update_text(
 
     // On interactive grids, leave room for a sign and two digits before the first
     // pan. A tick anywhere in the plot can become an end tick during navigation.
-    const bool interactive = text_ready && axis->panel->panzoom != NULL &&
+    const bool navigating = axis->panel->panzoom != NULL ||
+                            (axis->panel->navigation_reserve && _scene_panel_is_aligned(axis->panel));
+    const bool interactive = text_ready && navigating &&
                              axis->style.show_tick_labels && !rotated &&
                              !axis->explicit_ticks_enabled && !axis->calendar_enabled;
     if (interactive && measure)
@@ -1015,6 +1017,11 @@ void _axis_update_text(
             {
                 float above = 0.5f * box.ascent * text_scale;
                 float below = (0.5f * box.ascent + box.descent) * text_scale;
+                if (interactive && axis->panel->navigation_reserve)
+                {
+                    measure_hi = fmaxf(measure_hi, above / text_scale);
+                    measure_lo = fmaxf(measure_lo, below / text_scale);
+                }
                 measure_extent = fmaxf(measure_extent, box_w);
                 measure_hi = fmaxf(measure_hi, (plot_top_px - (py - above)) / text_scale);
                 measure_lo = fmaxf(measure_lo, ((py + below) - plot_bottom_px) / text_scale);

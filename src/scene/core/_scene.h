@@ -2669,6 +2669,7 @@ struct DvzPanel
     DvzPanelReserve base_reserve;
     DvzPanelReserve axis_reserve;
     DvzPanReserve pan_reserve;
+    bool navigation_reserve;
     DvzPanelReserve colorbar_reserve;
     DvzPanelReserve legend_reserve;
     DvzPanelReserve title_reserve;

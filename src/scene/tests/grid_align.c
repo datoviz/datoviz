@@ -1176,6 +1176,62 @@ static int test_grid_pan_layout(TstContext* suite, const TstCase* item)
 
 
 /**
+ * External navigation updates the domains directly, without a panzoom controller.
+ * Moving ticks across either end of a shared cell must leave its neighbours in place.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return test status
+ */
+static int test_grid_external_navigation(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 900, 300, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 3);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panels[3] = {0};
+    DvzRect home[3] = {0};
+    AT(dvz_panel_set_navigation_reserve(NULL, true) == DVZ_ERROR);
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        panels[i] = _ga_panel(grid, 0, i, -6.35, 6.35, NULL, NULL);
+        AT(dvz_panel_set_domain(panels[i], DVZ_DIM_X, -5.5, 5.5) == DVZ_OK);
+        AT(dvz_panel_set_navigation_reserve(panels[i], true) == DVZ_OK);
+    }
+    _ga_frame(figure);
+    _ga_frame(figure);
+    for (uint32_t i = 0; i < 3; i++)
+        home[i] = _ga_plot(panels[i]);
+    for (uint32_t i = 1; i <= 40; i++)
+    {
+        const double delta = 0.6 * i;
+        AT(dvz_panel_set_domain(panels[0], DVZ_DIM_X, -5.5 - delta, 5.5 - delta) == DVZ_OK);
+        AT(dvz_panel_set_domain(panels[0], DVZ_DIM_Y, -6.35 + delta, 6.35 + delta) == DVZ_OK);
+        _ga_frame(figure);
+        for (uint32_t j = 0; j < 3; j++)
+            AT(_ga_rect_eq(_ga_plot(panels[j]), home[j]));
+    }
+    AT(dvz_panel_set_domain(panels[0], DVZ_DIM_Y, 1000, 1012) == DVZ_OK);
+    _ga_frame(figure);
+    AT(_ga_plot(panels[0]).width < home[0].width);
+    AT(dvz_panel_set_domain(panels[0], DVZ_DIM_X, -5.5, 5.5) == DVZ_OK);
+    AT(dvz_panel_set_domain(panels[0], DVZ_DIM_Y, -6.35, 6.35) == DVZ_OK);
+    _ga_frame(figure);
+    _ga_frame(figure);
+    AT(_ga_rect_eq(_ga_plot(panels[0]), home[0]));
+    AT(dvz_figure_resize(figure, 1200, 400) == DVZ_OK);
+    _ga_frame(figure);
+    AT(_ga_plot(panels[0]).width > home[0].width);
+    AT(dvz_panel_set_navigation_reserve(panels[0], false) == DVZ_OK);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
  * Log tick labels feed the bands: wider labels grow at once, narrower ones shrink when idle.
  */
 static int test_grid_align_log_ticks(TstContext* suite, const TstCase* item)
@@ -2547,6 +2603,7 @@ int test_scene_grid_align(TstSuite* suite)
     TST_CASE(test_grid_align_small_panels);
     TST_CASE(test_grid_align_dense_titles);
     TST_CASE(test_grid_pan_layout);
+    TST_CASE(test_grid_external_navigation);
     TST_CASE(test_grid_align_log_ticks);
     TST_CASE(test_grid_align_resize_stable);
     TST_CASE(test_grid_align_emit_consistency);

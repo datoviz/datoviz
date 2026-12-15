@@ -587,6 +587,32 @@ DvzResult dvz_panel_set_min_reserve(DvzPanel* panel, const DvzPanelReserve* min_
 
 
 /**
+ * Reserve room for moving numeric tick labels in an externally navigated aligned grid.
+ *
+ * Enable before the first interactive frame when the host changes axis domains directly.
+ * The measured bands allow signed two-digit labels and either end of the current tick set.
+ * Wider labels can still grow the bands. Native panzoom controllers do this automatically.
+ *
+ * @param panel the panel
+ * @param enabled whether the host navigates the panel
+ * @return DVZ_OK on success, DVZ_ERROR for a null panel
+ */
+DvzResult dvz_panel_set_navigation_reserve(DvzPanel* panel, bool enabled)
+{
+    if (panel == NULL)
+        return DVZ_ERROR;
+    if (panel->navigation_reserve != enabled)
+    {
+        panel->navigation_reserve = enabled;
+        _panel_mark_layout_changed(panel);
+        _scene_notify_request_frame(panel->figure);
+    }
+    return DVZ_OK;
+}
+
+
+
+/**
  * Return one panel's per-edge minimum reserve.
  *
  * @param panel the panel
