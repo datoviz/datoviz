@@ -613,6 +613,7 @@ function expectPipelineMetadata(stream, label) {
       requireOk(
         target.format === "rgba8unorm" || target.format === "bgra8unorm" ||
           target.format === "rgba16float" || target.format === "r16float" ||
+          target.format === "r32float" || target.format === "r8unorm" ||
           target.format === "canvas",
         `${label}: render pipeline ${pipeline.id} has unexpected color target format ${target.format}`,
       );
@@ -2138,6 +2139,20 @@ function expectProteinScenarioStreamShape(stream, label) {
   requireOk(atomDraw !== undefined, `${label}: expected canonical 6M0J or temporary 1UBQ atoms`);
   requireOk(commandsOf(stream, "DrawIndexed").length >= 1, `${label}: expected crosshair segment draw`);
   requireOk(commandsOf(stream, "WriteBuffer").length >= 8, `${label}: expected protein data and material uploads`);
+  // The desktop AO settings apply on the web route too: GTAO runs and the atoms read its product.
+  const streamText = JSON.stringify(stream);
+  requireOk(
+    streamText.includes("scene.gtao raw visibility fragment"),
+    `${label}: expected the protein GTAO visibility pass`,
+  );
+  requireOk(
+    streamText.includes("dvz_ambient_visibility_tex"),
+    `${label}: expected protein spheres to read ambient visibility`,
+  );
+  requireOk(
+    commandsOf(stream, "CreateTexture").some((texture) => texture.format === "r32float"),
+    `${label}: expected r32float GTAO products`,
+  );
 }
 
 function expectLinkedProbeColorbarScenarioStreamShape(stream, label) {
@@ -3079,7 +3094,8 @@ try {
       id === "features_selection_mesh_instances" ||
       id === "features_image_probe" ||
       id === "features_scientific_3d_mix" ||
-      id === "features_scientific_linked_views"
+      id === "features_scientific_linked_views" ||
+      id === "composites_polygon"
     ) {
       requireOk(
         (Module._dvz_wasm_api_scenario_requirements(i) & (1 << 8)) !== 0,

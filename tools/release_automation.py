@@ -763,6 +763,7 @@ def release_analysis(version: str) -> dict[str, Any]:
         missing_required = []
 
     changed = []
+    changed_editorial = []
     missing = []
     version_mismatch = []
     for artifact in artifacts:
@@ -775,7 +776,12 @@ def release_analysis(version: str) -> dict[str, Any]:
             version_mismatch.append(path_text)
         current = file_checksums(path)
         if current.get("sha256") != artifact.get("sha256"):
-            changed.append(path_text)
+            # Editorial text is governed by identity-bound communication approvals, not
+            # by frozen artifact integrity; a wording change must not stale wheels.
+            if artifact.get("kind") in EDITORIAL_ARTIFACT_KINDS:
+                changed_editorial.append(path_text)
+            else:
+                changed.append(path_text)
 
     return {
         "version": version,
@@ -789,7 +795,9 @@ def release_analysis(version: str) -> dict[str, Any]:
         "missing_required": missing_required,
         "missing_artifacts": missing,
         "changed_artifacts": changed,
+        "changed_editorial": changed_editorial,
         "version_mismatch_artifacts": version_mismatch,
+        "communication": communication_analysis(state, version),
     }
 
 
@@ -907,6 +915,724 @@ def binary_audit_gate(artifacts: list[dict[str, Any]]) -> dict[str, str]:
         return {"status": "fail", "detail": str(exc)}
 
 
+# ---------------------------------------------------------------------------
+# Release communication approval (spec/release/RELEASE_AUTOMATION.md, R16)
+# ---------------------------------------------------------------------------
+
+COMMUNICATION_SCHEMA = "datoviz.release-communication.v1"
+COMMUNICATION_ITEMS = ("changelog", "notes", "github_release")
+CHANGELOG_DISPOSITIONS = {"changed", "unchanged", "not-applicable"}
+REVIEW_AREAS = ("public_api", "examples", "guides")
+REVIEW_CHECKS = (
+    "additions_absent_from_baseline",
+    "compatibility_claims_match_api",
+    "deferred_work_not_advertised",
+    "platform_claims_match_artifacts",
+)
+APPROVAL_RECORD_STATUSES = {"approved", "held", "published"}
+EDITORIAL_ARTIFACT_KINDS = {"release-notes"}
+
+
+def canonical_digest(value: Any) -> str:
+    """Return the SHA-256 of a value's canonical JSON form."""
+    data = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(data.encode("utf8")).hexdigest()
+
+
+def text_record(path_text: str | None) -> dict[str, Any]:
+    """Return exact-byte identity for an editorial file relative to ROOT."""
+    if not path_text:
+        return {"path": "", "exists": False}
+    path = ROOT / path_text
+    if not path.is_file():
+        return {"path": path_text, "exists": False}
+    data = path.read_bytes()
+    return {
+        "path": path_text,
+        "exists": True,
+        "bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "text": data.decode("utf8", errors="replace"),
+    }
+
+
+def git_range_commits(baseline: str, candidate: str) -> list[str] | None:
+    """Every commit reachable from candidate but not from baseline, or None if unknown."""
+    try:
+        output = run_text(["git", "rev-list", "--reverse", f"{baseline}..{candidate}"], check=True)
+    except (OSError, RuntimeError):
+        return None
+    return [line.strip() for line in output.splitlines() if line.strip()]
+
+
+_FULL_SHA_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+def git_resolve_commit(ref: str) -> str | None:
+    """Resolve a ref to its full commit SHA, or None if Git cannot resolve it."""
+    if not ref or ref.startswith("-"):
+        return None
+    return git_value(["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"]) or None
+
+
+def git_previous_release_tag(candidate: str, exclude: str) -> str | None:
+    """Nearest `v<version>` tag reachable from candidate, excluding the candidate's own tag."""
+    if not candidate or candidate.startswith("-"):
+        return None
+    args = ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"]
+    if exclude:
+        args.extend(["--exclude", exclude])
+    return git_value([*args, candidate]) or None
+
+
+def communication_review(
+    manifest: dict[str, Any], range_commits=None, resolve_commit=None, own_tag: str = ""
+) -> dict[str, Any]:
+    """
+    Validate that the full baseline-to-candidate range and public surfaces were reviewed.
+
+    The range is enumerated from Git, never taken from the caller, and its baseline must be the
+    commit that the named previous-release ref resolves to, so a narrowed recent-commit range
+    cannot stand in for the full previous-release-to-candidate history.
+    """
+    range_commits = range_commits or git_range_commits
+    resolve_commit = resolve_commit or git_resolve_commit
+    review = manifest.get("review") or {}
+    errors: list[str] = []
+    baseline = str(review.get("baseline_commit", ""))
+    candidate = str(review.get("candidate_commit", ""))
+    baseline_ref = str(review.get("baseline_ref", ""))
+    reviewed = [str(item) for item in review.get("reviewed_commits") or []]
+    if not baseline or not candidate:
+        errors.append("review must name baseline_commit and candidate_commit")
+    for label, sha in (("baseline_commit", baseline), ("candidate_commit", candidate)):
+        if sha and not _FULL_SHA_RE.fullmatch(sha):
+            errors.append(f"review {label} must be a full commit SHA")
+    if not baseline_ref or baseline_ref != str(manifest.get("baseline", "")):
+        errors.append("review baseline_ref must name the manifest's comparison baseline")
+    elif baseline and resolve_commit(baseline_ref) != baseline:
+        errors.append(f"review baseline_commit is not the commit {baseline_ref} resolves to")
+    if candidate and resolve_commit(candidate) != candidate:
+        errors.append("review candidate_commit does not resolve to itself")
+    elif candidate and baseline_ref:
+        # The baseline is derived from Git, not from the manifest: a self-reported recent ref
+        # could otherwise stand in for the previous release and shorten the reviewed range.
+        previous = git_previous_release_tag(candidate, own_tag)
+        if previous is None:
+            errors.append(f"cannot determine the previous release tag before {candidate}")
+        elif previous != baseline_ref:
+            errors.append(
+                f"review baseline {baseline_ref} is not the previous release {previous}"
+            )
+    if review.get("sample") or review.get("method") == "sample":
+        errors.append("a commit sample cannot establish review completeness")
+    if len(set(reviewed)) != len(reviewed):
+        errors.append("review lists duplicate commits")
+    expected: list[str] | None = None
+    if baseline and candidate and not any("full commit SHA" in e for e in errors):
+        expected = range_commits(baseline, candidate)
+        if expected is None:
+            errors.append(f"cannot enumerate commit range {baseline}..{candidate}")
+        elif not expected:
+            errors.append(f"commit range {baseline}..{candidate} is empty")
+        else:
+            missing = [sha for sha in expected if sha not in set(reviewed)]
+            extra = [sha for sha in reviewed if sha not in set(expected)]
+            if missing:
+                errors.append(f"review omits {len(missing)} of {len(expected)} range commits")
+            if extra:
+                errors.append(f"review lists {len(extra)} commits outside the range")
+    areas = review.get("areas") or {}
+    for area in REVIEW_AREAS:
+        entry = areas.get(area) or {}
+        if entry.get("status") != "reviewed" or not entry.get("evidence"):
+            errors.append(f"review area {area} lacks reviewed status and evidence")
+    checks = review.get("checks") or {}
+    for check in REVIEW_CHECKS:
+        if checks.get(check) != "pass":
+            errors.append(f"review check {check} is {checks.get(check, 'missing')}")
+    return {
+        "status": "fail" if errors else "pass",
+        "errors": errors,
+        "baseline_ref": baseline_ref,
+        "baseline_commit": baseline,
+        "candidate_commit": candidate,
+        "range_commit_count": len(expected) if expected is not None else None,
+        "reviewed_commit_count": len(reviewed),
+        "reviewed_commits_sha256": canonical_digest(sorted(set(reviewed))),
+        "areas": {area: areas.get(area) or {} for area in REVIEW_AREAS},
+        "checks": {check: checks.get(check, "missing") for check in REVIEW_CHECKS},
+    }
+
+
+def approval_binding(item_id: str, record: dict[str, Any]) -> str:
+    """Digest tying one approval record's actor and status to the exact approved identity."""
+    return canonical_digest({
+        "item": item_id,
+        "identity": str(record.get("identity", "")),
+        "approver": str(record.get("approver", "")),
+        "status": str(record.get("status", "")),
+        "approved_at_utc": str(record.get("approved_at_utc", "")),
+    })
+
+
+def unified_text_diff(a: str, b: str, a_name: str, b_name: str) -> str:
+    """Return a unified diff between two texts."""
+    import difflib
+
+    return "".join(
+        difflib.unified_diff(a.splitlines(True), b.splitlines(True), a_name, b_name)
+    )
+
+
+def communication_analysis(
+    state: dict[str, Any], version: str, range_commits=None, resolve_commit=None
+) -> dict[str, Any]:
+    """Compute editorial identities, validation errors, and approval status per item."""
+    manifest = state.get("release_communication")
+    if not manifest:
+        return {"status": "missing", "detail": "no release-communication manifest recorded",
+                "items": [], "errors": []}
+    errors: list[str] = []
+    if manifest.get("schema") != COMMUNICATION_SCHEMA:
+        errors.append(f"manifest schema must be {COMMUNICATION_SCHEMA}")
+    series = str(manifest.get("series", ""))
+    baseline = str(manifest.get("baseline", ""))
+    if not series or not baseline:
+        errors.append("manifest must state release series and comparison baseline")
+    expected_tag = str(state.get("tag", f"v{version}"))
+    review = communication_review(manifest, range_commits, resolve_commit, own_tag=expected_tag)
+    if manifest.get("version", version) != version:
+        errors.append(f"manifest version {manifest.get('version')!r} does not match {version!r}")
+    if manifest.get("candidate", expected_tag) != expected_tag:
+        errors.append(
+            f"manifest candidate {manifest.get('candidate')!r} does not match {expected_tag!r}"
+        )
+    frozen = str(state.get("commit", ""))
+    if not frozen:
+        review["errors"].append("release state has no frozen release source commit")
+        review["status"] = "fail"
+    elif review["candidate_commit"] != frozen:
+        review["errors"].append(
+            "reviewed candidate_commit does not match the frozen release source commit"
+        )
+        review["status"] = "fail"
+
+    # 1. Changelog disposition.
+    changelog = manifest.get("changelog") or {}
+    disposition = str(changelog.get("disposition", ""))
+    reason = str(changelog.get("reason", ""))
+    section = text_record(changelog.get("section_path"))
+    changelog_diff = text_record(changelog.get("diff_path"))
+    cl_errors = []
+    if disposition not in CHANGELOG_DISPOSITIONS:
+        cl_errors.append(f"changelog disposition must be one of {sorted(CHANGELOG_DISPOSITIONS)}")
+    elif disposition == "changed":
+        if not section["exists"] or not changelog_diff["exists"]:
+            cl_errors.append("changed changelog requires section_path and diff_path files")
+        else:
+            source = text_record(str(changelog.get("path") or "CHANGELOG.md"))
+            if not source["exists"] or section["text"].strip() not in source["text"]:
+                cl_errors.append(
+                    "proposed changelog section is not present in the candidate changelog"
+                )
+    elif not reason.strip():
+        cl_errors.append(f"changelog disposition {disposition} requires the maintainer's reason")
+    changelog_content = {
+        "disposition": disposition,
+        "reason": reason,
+        "section_sha256": section.get("sha256"),
+        "diff_sha256": changelog_diff.get("sha256"),
+    }
+
+    # 2. User-facing release notes, bound to the reviewed range.
+    notes = text_record((manifest.get("notes") or {}).get("path"))
+    notes_errors = list(review["errors"])
+    if not notes["exists"] or not notes.get("bytes"):
+        notes_errors.append("release notes file is missing or empty")
+    notes_content = {
+        "series": series,
+        "baseline": baseline,
+        "notes_sha256": notes.get("sha256"),
+        "review": {key: review[key] for key in (
+            "baseline_commit", "candidate_commit", "reviewed_commits_sha256", "areas", "checks")},
+    }
+
+    # 3. Exact GitHub release title/tag/target/body/flags/assets.
+    github = manifest.get("github_release") or {}
+    gh_errors = []
+    body_path = github.get("body_path") or (manifest.get("notes") or {}).get("path")
+    body = text_record(body_path)
+    shared_body = bool(body.get("sha256")) and body.get("sha256") == notes.get("sha256")
+    body_diff = ""
+    if not body["exists"] or not body.get("bytes"):
+        gh_errors.append("GitHub release body is missing or empty")
+    elif not shared_body and notes["exists"]:
+        body_diff = unified_text_diff(notes["text"], body["text"], notes["path"], body["path"])
+    title = str(github.get("title", ""))
+    tag = str(github.get("tag", ""))
+    target = str(github.get("target", ""))
+    if not title:
+        gh_errors.append("GitHub release title is missing")
+    if tag != expected_tag:
+        gh_errors.append(f"GitHub release tag {tag!r} does not match release tag {expected_tag!r}")
+    if not target or target != review["candidate_commit"]:
+        gh_errors.append("GitHub release target must equal the reviewed candidate commit")
+    flags = {"draft": github.get("draft"), "prerelease": github.get("prerelease")}
+    if not all(isinstance(value, bool) for value in flags.values()):
+        gh_errors.append("GitHub release draft/prerelease flags must be explicit booleans")
+    elif flags["prerelease"] != is_prerelease_version(version):
+        gh_errors.append("GitHub prerelease flag does not match the version")
+    by_name = {str(item.get("name")): item for item in state.get("artifacts", [])}
+    assets = []
+    for name in github.get("assets") or []:
+        artifact = by_name.get(str(name))
+        if artifact is None or not artifact.get("sha256"):
+            gh_errors.append(f"GitHub asset {name} is not a recorded release artifact")
+            continue
+        current = text_record(str(artifact.get("path", ""))) if artifact.get("path") else {}
+        if current.get("sha256") != artifact["sha256"]:
+            gh_errors.append(f"GitHub asset {name} is missing or differs from its recorded hash")
+        assets.append({"name": str(name), "path": artifact.get("path", ""),
+                       "sha256": artifact["sha256"], "bytes": artifact.get("bytes", 0)})
+    if not assets:
+        gh_errors.append("GitHub release names no assets")
+    github_content = {
+        "title": title, "tag": tag, "target": target, **flags,
+        "body_sha256": body.get("sha256"),
+        "assets": [{"name": a["name"], "sha256": a["sha256"]} for a in assets],
+    }
+
+    contents = {"changelog": changelog_content, "notes": notes_content,
+                "github_release": github_content}
+    item_errors = {"changelog": cl_errors, "notes": notes_errors, "github_release": gh_errors}
+    previews = {
+        "changelog": [p for p in (section["path"], changelog_diff["path"]) if p],
+        "notes": [p for p in (notes["path"],) if p],
+        "github_release": [p for p in (body["path"],) if p],
+    }
+    approvals = manifest.get("approvals") or {}
+    published = publication_identities(state)
+    items = []
+    for item_id in COMMUNICATION_ITEMS:
+        identity = canonical_digest({"item": item_id, "version": version, **contents[item_id]})
+        record = approvals.get(item_id) or {}
+        recorded = str(record.get("status", ""))
+        approved_identity = str(record.get("identity", ""))
+        if item_errors[item_id]:
+            status = "invalid"
+        elif not record:
+            status = "unapproved"
+        elif recorded not in APPROVAL_RECORD_STATUSES:
+            status = "invalid"
+            item_errors[item_id].append(f"unknown approval status {recorded!r}")
+        elif recorded == "held":
+            status = "held"
+        elif not record.get("approver"):
+            status = "invalid"
+            item_errors[item_id].append("approval record lacks approver")
+        elif record.get("binding") != approval_binding(item_id, record):
+            status = "invalid"
+            item_errors[item_id].append(
+                "approval record actor/status/identity binding does not verify"
+            )
+        elif approved_identity != identity:
+            # Wording or metadata changed after approval: renewed exact approval is required.
+            status = "stale"
+        elif recorded == "published" and published.get(item_id) != identity:
+            # "published" carries authority only with evidence from an actual publication run.
+            status = "invalid"
+            item_errors[item_id].append(
+                "published record has no matching github-publish evidence for this identity"
+            )
+        else:
+            status = recorded
+        items.append({
+            "id": item_id, "status": status, "identity": identity,
+            "approved_identity": approved_identity, "approver": record.get("approver", ""),
+            "approved_at_utc": record.get("approved_at_utc", ""),
+            "errors": item_errors[item_id], "previews": previews[item_id],
+            "content": contents[item_id],
+        })
+        errors.extend(f"{item_id}: {error}" for error in item_errors[item_id])
+
+    blocking = [item for item in items if item["status"] not in {"approved", "published"}]
+    detail = "all release-communication items approved for their exact identities" if not (
+        blocking or errors) else "; ".join(
+        f"{item['id']}={item['status']}" for item in blocking) or "; ".join(errors)
+    return {
+        "status": "fail" if errors or any(i["status"] == "stale" for i in items)
+        else "pass" if not blocking else "manual",
+        "detail": detail,
+        "errors": errors,
+        "items": items,
+        "series": series,
+        "baseline": baseline,
+        "review": review,
+        "changelog": {"disposition": disposition, "reason": reason,
+                      "section": section, "diff": changelog_diff},
+        "notes": notes,
+        "github_release": {**github_content, "body": body, "shared_body": shared_body,
+                           "body_diff": body_diff, "asset_records": assets},
+    }
+
+
+def require_communication_ready(
+    state: dict[str, Any], version: str, items: tuple[str, ...], *, allow_incomplete: bool
+) -> dict[str, Any]:
+    """Refuse unless every named item is approved or published for its exact identity."""
+    comm = communication_analysis(state, version)
+    if allow_incomplete:
+        return comm
+    if comm["status"] == "missing":
+        raise RuntimeError(
+            "release-communication manifest is missing; record and approve it first"
+        )
+    by_id = {item["id"]: item for item in comm["items"]}
+    blockers = [
+        f"{item_id}={by_id[item_id]['status']}" for item_id in items
+        if by_id[item_id]["status"] not in {"approved", "published"}
+    ]
+    if blockers:
+        raise RuntimeError(
+            "release-communication approval is not current for the exact content: "
+            + ", ".join(blockers)
+        )
+    return comm
+
+
+def communication_waived(args: argparse.Namespace) -> bool:
+    """--allow-incomplete waives exact-content approval only for dry-run planning."""
+    return bool(args.allow_incomplete and args.dry_run)
+
+
+GITHUB_RELEASE_VIEW_FIELDS = "assets,body,isDraft,isPrerelease,name,tagName,targetCommitish"
+
+
+def github_release_view(tag: str) -> dict[str, Any] | None:
+    """Read-only view of an existing GitHub release, or None when none exists."""
+    proc = subprocess.run(
+        ["gh", "release", "view", tag, "--json", GITHUB_RELEASE_VIEW_FIELDS],
+        cwd=ROOT, text=True, capture_output=True, check=False,
+    )
+    if proc.returncode != 0:
+        return None
+    return json.loads(proc.stdout)
+
+
+def require_existing_release_compatible(
+    existing: dict[str, Any] | None, approved_assets: set[str] | None
+) -> None:
+    """Refuse to re-draft a published release or keep assets outside the approved set."""
+    if existing is None:
+        return
+    if not existing.get("isDraft"):
+        raise RuntimeError(
+            "the GitHub release is already published; github-draft will not turn it back "
+            "into a draft"
+        )
+    if approved_assets is not None:
+        foreign = sorted(
+            str(asset.get("name")) for asset in existing.get("assets") or []
+            if str(asset.get("name")) not in approved_assets
+        )
+        if foreign:
+            raise RuntimeError(
+                "the existing GitHub draft has assets outside the approved set: "
+                + ", ".join(foreign) + "; remove them before re-drafting"
+            )
+
+
+def require_tag_at_target(tag: str, target: str) -> None:
+    """Refuse when an existing local tag points somewhere other than the approved target."""
+    if not target:
+        return
+    tagged = git_resolve_commit(tag)
+    if tagged is not None and tagged != target:
+        raise RuntimeError(
+            f"existing tag {tag} points at {tagged}, not the approved target {target}"
+        )
+
+
+def verified_bytes(path: Path, sha256: str, label: str) -> bytes:
+    """Read a file once and return its bytes only if they hash to the approved digest."""
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise RuntimeError(f"{label} {path} cannot be read: {exc}") from exc
+    if hashlib.sha256(data).hexdigest() != sha256:
+        raise RuntimeError(f"{label} {path} differs from its approved sha256 {sha256}")
+    return data
+
+
+class FrozenGithubInputs:
+    """
+    Private copies of the approved GitHub body and assets, verified from a single read.
+
+    `gh` reads these copies, so edits to the working files after verification cannot reach
+    GitHub. Asset copies keep their approved names, which `gh release upload` uses.
+    """
+
+    def __init__(self, body: tuple[Path, str], assets: list[dict[str, Any]]):
+        """Freeze `body` (path, sha256) and approved asset records, or raise."""
+        self._tmp = tempfile.TemporaryDirectory(prefix="datoviz-release-frozen-")
+        root = Path(self._tmp.name)
+        body_path, body_sha = body
+        self.body_bytes = verified_bytes(body_path, body_sha, "release body")
+        self.notes_file = root / "body" / "release-body.md"
+        self.notes_file.parent.mkdir()
+        self.notes_file.write_bytes(self.body_bytes)
+        self.assets: list[Path] = []
+        for asset in assets:
+            name = str(asset["name"])
+            if Path(name).name != name or name in {"", ".", ".."}:
+                raise RuntimeError(f"approved asset name {name!r} is not a plain file name")
+            data = verified_bytes(ROOT / str(asset["path"]), str(asset["sha256"]), "asset")
+            frozen = root / "assets" / name
+            frozen.parent.mkdir(exist_ok=True)
+            frozen.write_bytes(data)
+            self.assets.append(frozen)
+
+    def close(self) -> None:
+        """Delete the private copies."""
+        self._tmp.cleanup()
+
+    def __enter__(self) -> FrozenGithubInputs:
+        """Use the frozen inputs as a context manager."""
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        """Delete the private copies on exit."""
+        self.close()
+
+
+def normalized_release_body(text: str) -> str:
+    """GitHub stores bodies with LF newlines and may drop trailing whitespace."""
+    return text.replace("\r\n", "\n").rstrip()
+
+
+def require_remote_draft_matches(
+    remote: dict[str, Any] | None, approved: dict[str, Any], body_text: str
+) -> None:
+    """Refuse publication unless the live draft is exactly the approved release."""
+    if remote is None:
+        raise RuntimeError("no GitHub release exists for the approved tag; rerun github-draft")
+    tag = str(approved["tag"])
+    problems = []
+    if not remote.get("isDraft"):
+        problems.append("release is not a draft")
+    if remote.get("tagName") != tag:
+        problems.append(f"tag {remote.get('tagName')!r} != {tag!r}")
+    if remote.get("name") != approved["title"]:
+        problems.append(f"title {remote.get('name')!r} != {approved['title']!r}")
+    if remote.get("isPrerelease") is not approved["prerelease"]:
+        problems.append(f"prerelease {remote.get('isPrerelease')!r} != {approved['prerelease']!r}")
+    remote_body = normalized_release_body(str(remote.get("body") or ""))
+    if remote_body != normalized_release_body(body_text):
+        problems.append("body differs from the approved body")
+    commitish = str(remote.get("targetCommitish") or "")
+    if _FULL_SHA_RE.fullmatch(commitish):
+        if commitish != approved["target"]:
+            problems.append(f"target {commitish} != {approved['target']}")
+    elif git_resolve_commit(tag) != approved["target"]:
+        # A branch-name target is only acceptable when the tag already pins the commit.
+        problems.append(
+            f"target {commitish!r} is not pinned by a local tag at the approved commit"
+        )
+    expected = {a["name"]: a for a in approved["asset_records"]}
+    actual = {str(a.get("name")): a for a in remote.get("assets") or []}
+    if set(actual) != set(expected):
+        problems.append(f"assets {sorted(actual)} != approved {sorted(expected)}")
+    else:
+        for name, asset in actual.items():
+            want = expected[name]
+            if want.get("bytes") and asset.get("size") not in (None, want["bytes"]):
+                problems.append(f"asset {name} size {asset.get('size')} != {want['bytes']}")
+            digest = str(asset.get("digest") or "")
+            if digest and digest != f"sha256:{want['sha256']}":
+                problems.append(f"asset {name} digest {digest} != sha256:{want['sha256']}")
+    if problems:
+        raise RuntimeError(
+            "the live GitHub draft differs from the approved release: " + "; ".join(problems)
+        )
+
+
+def publication_identities(state: dict[str, Any]) -> dict[str, str]:
+    """Item identities that an actual github-publish run recorded as published."""
+    record = (state.get("publication") or {}).get("github_release") or {}
+    if record.get("status") != "published":
+        return {}
+    return {str(k): str(v) for k, v in (record.get("communication_identities") or {}).items()}
+
+
+def github_release_content(comm: dict[str, Any]) -> dict[str, Any]:
+    """Approved GitHub release content excluding the draft flag, shared by draft and publish."""
+    for item in comm.get("items", []):
+        if item["id"] == "github_release":
+            return {key: value for key, value in item["content"].items() if key != "draft"}
+    return {}
+
+
+def require_github_action_content(
+    comm: dict[str, Any], *, draft: bool, notes_file: Path | None = None
+) -> None:
+    """Refuse a GitHub mutation whose approved draft flag or exact body bytes differ."""
+    approved = comm["github_release"]
+    if approved["draft"] is not draft:
+        action = "github-draft" if draft else "github-publish"
+        raise RuntimeError(
+            f"{action} needs an approved GitHub release identity with draft={str(draft).lower()}; "
+            "record that exact content and renew approval"
+        )
+    if notes_file is not None:
+        digest = ""
+        if notes_file.is_file():
+            digest = hashlib.sha256(notes_file.read_bytes()).hexdigest()
+        if digest != approved["body_sha256"]:
+            raise RuntimeError("release body file differs from the approved GitHub release body")
+
+
+def render_communication_lines(comm: dict[str, Any]) -> list[str]:
+    """Render the release-communication report section."""
+    lines = ["## Release Communication", ""]
+    lines.append(f"- gate: `{comm['status']}` {comm['detail']}")
+    if comm["status"] == "missing":
+        lines.append(
+            "- record a manifest with `release-communication record` before requesting tag, "
+            "draft-release, or publication approval"
+        )
+        return lines
+    review = comm["review"]
+    lines.append(f"- series: `{comm['series']}`; baseline: `{comm['baseline']}`")
+    lines.append(
+        f"- review: `{review['status']}` range "
+        f"`{review['baseline_commit']}..{review['candidate_commit']}`, "
+        f"{review['reviewed_commit_count']} reviewed of {review['range_commit_count']} "
+        "range commits "
+        f"(list sha256 `{review['reviewed_commits_sha256'][:16]}`)"
+    )
+    for area, entry in review["areas"].items():
+        status = entry.get("status", "missing")
+        lines.append(f"  - area {area}: `{status}` {entry.get('evidence', '')}")
+    for check, status in review["checks"].items():
+        lines.append(f"  - check {check}: `{status}`")
+    for error in review["errors"]:
+        lines.append(f"  - review error: {error}")
+    for item in comm["items"]:
+        lines.extend(["", f"### {item['id']}: `{item['status']}`", ""])
+        lines.append(f"- identity: `{item['identity']}`")
+        lines.append(
+            f"- approved identity: `{item['approved_identity'] or '-'}`; "
+            f"approver: {item['approver'] or '-'}"
+        )
+        for preview in item["previews"]:
+            lines.append(f"- exact text: `{preview}`")
+        for error in item["errors"]:
+            lines.append(f"- error: {error}")
+        if item["id"] == "changelog":
+            changelog = comm["changelog"]
+            lines.append(f"- disposition: `{changelog['disposition']}`")
+            if changelog["reason"]:
+                lines.append(f"- reason: {changelog['reason']}")
+            for key in ("section", "diff"):
+                if changelog[key].get("exists"):
+                    lines.extend(["", f"```{'diff' if key == 'diff' else 'markdown'}",
+                                  changelog[key]["text"].rstrip("\n"), "```"])
+        elif item["id"] == "notes":
+            notes = comm["notes"]
+            lines.append(
+                f"- notes sha256: `{notes.get('sha256', '-')}` ({notes.get('bytes', 0)} bytes)"
+            )
+        else:
+            gh = comm["github_release"]
+            lines.append(f"- title: `{gh['title']}`; tag: `{gh['tag']}`; target: `{gh['target']}`")
+            lines.append(f"- draft: `{gh['draft']}`; prerelease: `{gh['prerelease']}`")
+            if gh["shared_body"]:
+                lines.append(
+                    f"- body: identical to release notes, shared sha256 `{gh['body_sha256']}`"
+                )
+            else:
+                lines.append(
+                    f"- body: separate, sha256 `{gh['body_sha256']}`; diff from release notes:"
+                )
+                if gh["body_diff"]:
+                    lines.extend(["", "```diff", gh["body_diff"].rstrip("\n"), "```"])
+                if gh["body"].get("exists"):
+                    lines.extend(["", "```markdown", gh["body"]["text"].rstrip("\n"), "```"])
+            for asset in gh["asset_records"]:
+                lines.append(f"- asset `{asset['name']}` sha256 `{asset['sha256']}`")
+    notes = comm["notes"]
+    if notes.get("exists"):
+        lines.extend(["", "### Release notes text", "", "```markdown",
+                      notes["text"].rstrip("\n"), "```"])
+    return lines
+
+
+def release_communication(args: argparse.Namespace) -> int:
+    """Show, record, or approve the release-communication manifest for a version."""
+    version = args.version
+    state = load_state(version)
+    if args.action == "record":
+        manifest = json.loads(Path(args.manifest).read_text(encoding="utf8"))
+        previous = state.get("release_communication") or {}
+        # Approvals are only written by `approve`; keep stored records and let identity
+        # checks decide whether they still apply to the re-recorded content.
+        manifest["approvals"] = previous.get("approvals", {})
+        state["release_communication"] = manifest
+        save_state(version, state)
+    elif args.action == "approve":
+        if args.confirm != "yes":
+            raise RuntimeError("refusing to record an approval without --confirm yes")
+        if not args.approver:
+            raise RuntimeError("--approver is required")
+        # Evaluate content without this item's previous record so a stale or damaged record
+        # can be replaced by a fresh approval of the current exact content.
+        probe = json.loads(json.dumps(state))
+        (probe.get("release_communication") or {}).get("approvals", {}).pop(args.item, None)
+        comm = communication_analysis(probe, version)
+        by_id = {item["id"]: item for item in comm["items"]}
+        item = by_id.get(args.item)
+        if item is None:
+            raise RuntimeError("release-communication manifest is missing")
+        if item["errors"] and args.status != "held":
+            raise RuntimeError(f"{args.item} is invalid: " + "; ".join(item["errors"]))
+        if args.status != "held":
+            # Exact-content approval: the approver names the identity they reviewed in the
+            # report, so content that changed after review cannot be approved implicitly.
+            reviewed_identity = str(getattr(args, "identity", "") or "")
+            if not reviewed_identity:
+                raise RuntimeError(
+                    f"--identity is required: pass the {args.item} identity shown by "
+                    "`release-communication show` for the exact content you reviewed"
+                )
+            if reviewed_identity != item["identity"]:
+                raise RuntimeError(
+                    f"--identity {reviewed_identity} does not match the current exact content "
+                    f"of {args.item} ({item['identity']}); review the current content again"
+                )
+        if args.status == "published" and (
+            publication_identities(state).get(args.item) != item["identity"]
+        ):
+            raise RuntimeError(
+                f"--status published needs github-publish evidence for this exact {args.item} "
+                "identity; it cannot be granted by approval alone"
+            )
+        manifest = state["release_communication"]
+        record = {
+            "status": args.status, "identity": item["identity"],
+            "approver": args.approver, "approved_at_utc": utc_now(),
+        }
+        record["binding"] = approval_binding(args.item, record)
+        manifest.setdefault("approvals", {})[args.item] = record
+        save_state(version, state)
+    comm = communication_analysis(state, version)
+    if args.json:
+        print(json.dumps(comm, indent=2, sort_keys=True, default=str))
+    else:
+        print("\n".join(render_communication_lines(comm)))
+    return 0 if comm["status"] == "pass" else 1
+
+
 def gate_rows(analysis: dict[str, Any]) -> list[dict[str, str]]:
     state = analysis["state"]
     identity = state.get("identity", {})
@@ -922,7 +1648,16 @@ def gate_rows(analysis: dict[str, Any]) -> list[dict[str, str]]:
     failed_evidence = analysis["failed_evidence"]
     campaign = analysis["conformance_campaign"]
 
+    communication = analysis.get("communication") or {
+        "status": "missing",
+        "detail": "not analyzed",
+    }
     rows = [
+        {
+            "id": "release_communication",
+            "status": str(communication["status"]),
+            "detail": str(communication["detail"]),
+        },
         {"id": "wheel_binary_audit", **binary_audit_gate(artifacts)},
         {
             "id": "version_identity",
@@ -1124,6 +1859,12 @@ def next_actions(analysis: dict[str, Any]) -> list[str]:
             actions.append(f"Replace version-mismatched artifact `{path}` with a `{version}` artifact.")
 
     rows_by_id = {row["id"]: row for row in gate_rows(analysis)}
+    if rows_by_id.get("release_communication", {}).get("status") != "pass":
+        actions.append(
+            f"Record and approve the exact changelog decision, release notes, and GitHub release "
+            f"with `release_automation.py release-communication {version}` before requesting tag, "
+            f"draft-release, or publication approval."
+        )
     if rows_by_id.get("source_bundle", {}).get("status") != "pass":
         actions.append(
             f"Create source bundle with `just release-candidate {version}` without `--skip-source`."
@@ -2138,8 +2879,11 @@ def render_report_text(analysis: dict[str, Any]) -> str:
         f"- Branch: `{state.get('branch', '')}`",
         f"- Status: `{state.get('status', 'unknown')}`",
         "",
-        "## Identity",
     ]
+    if analysis.get("communication"):
+        lines.extend(render_communication_lines(analysis["communication"]))
+        lines.append("")
+    lines.append("## Identity")
     identity = state.get("identity", {})
     for key in ("requested", "tag", "pyproject", "citation", "c_header", "status"):
         lines.append(f"- {key}: `{identity.get(key, '')}`")
@@ -2168,6 +2912,8 @@ def render_report_text(analysis: dict[str, Any]) -> str:
                 status = "changed"
             elif artifact_path in version_mismatch:
                 status = "version-mismatch"
+            elif artifact_path in analysis.get("changed_editorial", []):
+                status = "editorial-changed"
             else:
                 status = "recorded"
             lines.append(f"- {status}: `{name}` ({kind}, {size} bytes, sha256 {digest}...)")
@@ -2442,38 +3188,86 @@ def github_draft(args: argparse.Namespace) -> int:
 
     analysis = require_rehearsal_ready(args.version, allow_incomplete=args.allow_incomplete)
     state = analysis["state"]
+    waived = communication_waived(args)
+    comm = require_communication_ready(
+        state, args.version, COMMUNICATION_ITEMS, allow_incomplete=waived
+    )
     tag = state.get("tag", f"v{args.version}")
+    approved_release = comm.get("github_release") if comm.get("status") != "missing" else None
     if not args.allow_missing_tag and git_value(["rev-parse", "-q", "--verify", f"refs/tags/{tag}"]) == "":
         raise RuntimeError(f"local tag is missing: {tag}; rerun with --allow-missing-tag to bypass")
+    if approved_release and not waived:
+        # GitHub ignores --target when the tag exists, so the tag itself must be the target.
+        require_tag_at_target(str(tag), str(approved_release["target"]))
 
     note_paths = state_artifact_paths(state, kinds={"release-notes"})
     report_paths = state_artifact_paths(state, kinds={"release-report"})
     notes_file = args.notes_file
+    if notes_file is None and approved_release and approved_release["body"].get("exists"):
+        notes_file = Path(approved_release["body"]["path"])
     if notes_file is None:
         notes_file = note_paths[0] if note_paths else report_paths[0] if report_paths else None
     if notes_file is None:
         raise RuntimeError("no release notes or release report artifact available for GitHub draft")
     if not notes_file.is_absolute():
         notes_file = ROOT / notes_file
+    if not waived:
+        require_github_action_content(comm, draft=True, notes_file=notes_file)
+        approved_release = comm["github_release"]
 
-    assets = state_artifact_paths(
-        state,
-        kinds={"wheel", "source-bundle", "validation-pack", "release-report", "checksum"},
+    if approved_release and approved_release["asset_records"]:
+        assets = [ROOT / str(asset["path"]) for asset in approved_release["asset_records"]]
+    else:
+        assets = state_artifact_paths(
+            state,
+            kinds={"wheel", "source-bundle", "validation-pack", "release-report", "checksum"},
+        )
+    title = str(tag)
+    if approved_release and approved_release["title"]:
+        title = str(approved_release["title"])
+    prerelease = (
+        bool(approved_release["prerelease"])
+        if approved_release and isinstance(approved_release["prerelease"], bool)
+        else is_prerelease_version(args.version)
     )
+    target = ""
+    if approved_release and approved_release["target"]:
+        target = str(approved_release["target"])
     if not assets:
         raise RuntimeError("no release assets available for GitHub draft")
 
     if command_exists("gh") is None and not args.dry_run:
         raise RuntimeError("gh is required for GitHub draft release automation")
 
-    view_rc = subprocess.call(
-        ["gh", "release", "view", str(tag)],
-        cwd=ROOT,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    ) if command_exists("gh") and not args.dry_run else 1
+    existing = (
+        github_release_view(str(tag)) if command_exists("gh") and not args.dry_run else None
+    )
+    require_existing_release_compatible(
+        existing,
+        {a["name"] for a in approved_release["asset_records"]}
+        if approved_release and not waived else None,
+    )
+    frozen = None
+    if not waived:
+        # From here on gh reads verified private copies, never the mutable working files.
+        frozen = FrozenGithubInputs(
+            (notes_file, approved_release["body_sha256"]), approved_release["asset_records"]
+        )
+    try:
+        return _github_draft_commands(args, state, comm, tag, title, target, prerelease, existing,
+                                      notes_file, assets, frozen)
+    finally:
+        if frozen is not None:
+            frozen.close()
 
-    if view_rc == 0:
+
+def _github_draft_commands(args, state, comm, tag, title, target, prerelease, existing,
+                           notes_file, assets, frozen) -> int:
+    """Run the gh mutations for github_draft on frozen inputs when approval is enforced."""
+    source_notes, source_assets = notes_file, assets
+    if frozen is not None:
+        notes_file, assets = frozen.notes_file, frozen.assets
+    if existing is not None:
         edit_cmd = [
             "gh",
             "release",
@@ -2481,11 +3275,13 @@ def github_draft(args: argparse.Namespace) -> int:
             str(tag),
             "--draft",
             "--title",
-            str(tag),
+            title,
             "--notes-file",
             os.fspath(notes_file),
         ]
-        if is_prerelease_version(args.version):
+        if target:
+            edit_cmd.extend(["--target", target])
+        if prerelease:
             edit_cmd.append("--prerelease")
         rc = run_checked(
             edit_cmd,
@@ -2501,11 +3297,13 @@ def github_draft(args: argparse.Namespace) -> int:
             str(tag),
             "--draft",
             "--title",
-            str(tag),
+            title,
             "--notes-file",
             os.fspath(notes_file),
         ]
-        if is_prerelease_version(args.version):
+        if target:
+            create_cmd.extend(["--target", target])
+        if prerelease:
             create_cmd.append("--prerelease")
         rc = run_checked(
             create_cmd,
@@ -2528,8 +3326,9 @@ def github_draft(args: argparse.Namespace) -> int:
             {
                 "status": "drafted",
                 "tag": str(tag),
-                "notes_file": relpath(notes_file),
-                "assets": [relpath(path) for path in assets],
+                "notes_file": relpath(source_notes),
+                "assets": [relpath(path) for path in source_assets],
+                "communication_content": github_release_content(comm),
             },
         )
     return 0
@@ -2539,18 +3338,27 @@ def create_tag(args: argparse.Namespace) -> int:
     require_confirmed("tag creation", confirm=args.confirm, dry_run=args.dry_run)
     analysis = require_release_ready(args.version, allow_incomplete=args.allow_incomplete)
     state = analysis["state"]
+    comm = require_communication_ready(
+        state, args.version, COMMUNICATION_ITEMS, allow_incomplete=communication_waived(args)
+    )
     require_clean_publication_worktree(allow_dirty=args.allow_dirty)
     require_state_commit(state, allow_commit_mismatch=args.allow_commit_mismatch)
 
     tag = str(state.get("tag", f"v{args.version}"))
+    # Tag the approved target (the frozen source commit), never an unrelated HEAD.
+    target = str((comm.get("github_release") or {}).get("target") or state.get("commit") or "")
     tag_exists = git_value(["rev-parse", "-q", "--verify", f"refs/tags/{tag}"]) != ""
     if tag_exists and not args.allow_existing:
         raise RuntimeError(f"tag already exists: {tag}")
     if tag_exists:
+        require_tag_at_target(tag, target)
         print(f"tag already exists: {tag}")
         return 0
 
-    return run_checked(["git", "tag", "-a", tag, "-m", tag], dry_run=args.dry_run)
+    tag_cmd = ["git", "tag", "-a", tag, "-m", tag]
+    if target:
+        tag_cmd.append(target)
+    return run_checked(tag_cmd, dry_run=args.dry_run)
 
 
 def pypi(args: argparse.Namespace) -> int:
@@ -2558,6 +3366,9 @@ def pypi(args: argparse.Namespace) -> int:
     require_final_version(args.version, allow_prerelease=args.allow_prerelease)
     analysis = require_release_ready(args.version, allow_incomplete=args.allow_incomplete)
     state = analysis["state"]
+    require_communication_ready(
+        state, args.version, COMMUNICATION_ITEMS, allow_incomplete=communication_waived(args)
+    )
     require_publication_state(
         state,
         "testpypi",
@@ -2598,16 +3409,36 @@ def github_publish(args: argparse.Namespace) -> int:
     require_confirmed("GitHub release publication", confirm=args.confirm, dry_run=args.dry_run)
     analysis = require_release_ready(args.version, allow_incomplete=args.allow_incomplete)
     state = analysis["state"]
+    waived = communication_waived(args)
+    comm = require_communication_ready(
+        state, args.version, COMMUNICATION_ITEMS, allow_incomplete=waived
+    )
     require_publication_state(
         state,
         "github_draft",
         {"drafted"},
         allow_incomplete=args.allow_incomplete,
     )
+    if not waived:
+        require_github_action_content(comm, draft=False)
+        drafted = state.get("publication", {}).get("github_draft", {}).get("communication_content")
+        if drafted != github_release_content(comm):
+            raise RuntimeError(
+                "the existing GitHub draft was not created from the currently approved title, "
+                "tag, target, body, prerelease flag, and assets; rerun github-draft first"
+            )
 
     tag = str(state.get("tag", f"v{args.version}"))
     if command_exists("gh") is None and not args.dry_run:
         raise RuntimeError("gh is required for GitHub release publication")
+    if not waived and not args.dry_run:
+        approved = comm["github_release"]
+        body = verified_bytes(
+            ROOT / str(approved["body"]["path"]), approved["body_sha256"], "release body"
+        )
+        require_remote_draft_matches(
+            github_release_view(tag), approved, body.decode("utf8", errors="replace")
+        )
 
     rc = run_checked(["gh", "release", "edit", tag, "--draft=false"], dry_run=args.dry_run)
     if rc != 0:
@@ -2620,6 +3451,10 @@ def github_publish(args: argparse.Namespace) -> int:
             {
                 "status": "published",
                 "tag": tag,
+                # Evidence that lets these exact identities be recorded as already published.
+                "communication_identities": {
+                    item["id"]: item["identity"] for item in comm.get("items", [])
+                } if not waived else {},
             },
         )
     return 0
@@ -3020,6 +3855,25 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     machine_parser.add_argument("--dry-run", action="store_true")
     machine_parser.add_argument("--keep-going", action="store_true")
 
+    comm_parser = subparsers.add_parser(
+        "release-communication",
+        help="Record, approve, or show the changelog/notes/GitHub release approval manifest",
+    )
+    comm_parser.add_argument("version")
+    comm_parser.add_argument("action", choices=["show", "record", "approve"])
+    comm_parser.add_argument("--manifest", type=Path)
+    comm_parser.add_argument("--item", choices=COMMUNICATION_ITEMS)
+    comm_parser.add_argument(
+        "--status", choices=sorted(APPROVAL_RECORD_STATUSES), default="approved"
+    )
+    comm_parser.add_argument("--approver", default="")
+    comm_parser.add_argument(
+        "--identity", default="",
+        help="exact item identity reviewed (from `show`); required unless --status held",
+    )
+    comm_parser.add_argument("--confirm", default="no")
+    comm_parser.add_argument("--json", action="store_true")
+
     report_parser = subparsers.add_parser("report", help="Print a release-candidate report")
     report_parser.add_argument("version")
     report_parser.add_argument("--output", type=Path)
@@ -3070,6 +3924,8 @@ def main(argv: list[str] | None = None) -> int:
         return machine_validate(args)
     if args.command == "report":
         return report(args)
+    if args.command == "release-communication":
+        return release_communication(args)
     raise AssertionError(args.command)
 
 

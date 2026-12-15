@@ -1132,10 +1132,9 @@ static bool _composition_declare_work(
         {
             ok = _composition_scratch_samples(
                 snapshot, pass->bindings[3].scratch_id, pass->sample_count);
-            _composition_clear_value(pass, 0, 0, 0, 0);
-            _composition_clear_value(pass, 1, 0, 0, 1.0f);
-            _composition_clear_value(pass, 2, 0, 0, 0);
-            _composition_clear_value(pass, 3, 1, 0, 0);
+            // The clear value applies to the last binding, the depth scratch: clear it to the
+            // far plane. WebGPU rejects depth clear values outside [0, 1].
+            _composition_clear_value(pass, 1.0f, 0, 0, 0);
         }
         break;
     case DVZ_FRAME_PLAN_RENDER_PASS_SURFACE_RESOLVE:

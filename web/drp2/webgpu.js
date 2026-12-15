@@ -364,6 +364,7 @@ function mapTextureFormat(format) {
   switch (format) {
     case "r8unorm":
     case "r16float":
+    case "r32float":
     case "r32uint":
     case "r32sint":
     case "rg32uint":
@@ -394,6 +395,7 @@ function textureFormatBytes(format) {
       return 1;
     case "r16float":
       return 2;
+    case "r32float":
     case "r32uint":
     case "r32sint":
     case "rgba8unorm":
@@ -551,7 +553,8 @@ function colorTargetFormat(canvasFormat, target) {
 function validateColorTargetState(format, target) {
   if (
     target.blend !== undefined &&
-    (format === "r32uint" || format === "r32sint" || format === "rg32uint" || format === "depth32float")
+    (format === "r32float" || format === "r32uint" || format === "r32sint" || format === "rg32uint" ||
+      format === "depth32float")
   ) {
     throw new Error(`color target format ${format} does not support blending`);
   }
@@ -829,8 +832,20 @@ function shaderStorageAccess(shader, binding) {
 
 
 
-function shaderTextureSampleType(shader, binding) {
+// WGSL declares sampled r32float products (surface depth, GTAO visibility) through this alias.
+// Core WebGPU cannot filter 32-bit float textures, so the binding is unfilterable-float.
+const UNFILTERABLE_TEXTURE_ALIAS = "dvz_unfilterable_texture_2d";
+
+function shaderTextureSampleType(shader, binding, group = undefined) {
   const escaped = String(binding).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (Number.isInteger(group)) {
+    const unfilterable = new RegExp(
+      `@group\\(${group}\\)\\s*@binding\\(${escaped}\\)\\s*var\\s+\\w+\\s*:\\s*${UNFILTERABLE_TEXTURE_ALIAS}\\b`,
+    );
+    if (unfilterable.test(shader.code)) {
+      return "unfilterable-float";
+    }
+  }
   const pattern = new RegExp(
     `@binding\\(${escaped}\\)[\\s\\S]*?var\\s+\\w+\\s*:\\s*texture_(?:2d|3d|cube|2d_array)<\\s*(i32|u32|f32)\\s*>`,
   );
@@ -848,6 +863,9 @@ function shaderTextureSampleType(shader, binding) {
 
 
 function textureSampleTypeForFormat(format) {
+  if (format === "r32float") {
+    return "unfilterable-float";
+  }
   if (typeof format === "string" && format.includes("sint")) {
     return "sint";
   }
@@ -859,13 +877,13 @@ function textureSampleTypeForFormat(format) {
 
 
 
-function specializeBindGroupLayout(device, layoutRecord, shader, options = {}) {
+function specializeBindGroupLayout(device, layoutRecord, shader, options = {}, group = undefined) {
   const entries = layoutRecord.entries.map((entry) => {
     const access = entry.binding_type === "storage_buffer"
       ? (entry.access ?? shaderStorageAccess(shader, entry.binding))
       : "read_write";
     const textureSampleType = entry.binding_type === "sampled_texture"
-      ? shaderTextureSampleType(shader, entry.binding)
+      ? shaderTextureSampleType(shader, entry.binding, group)
       : undefined;
     return makeBindGroupLayoutEntry(entry, access, { ...options, textureSampleType });
   });
@@ -1460,12 +1478,13 @@ function makePipeline(device, canvasFormat, shaders, bindGroupLayouts, command, 
   );
   const pipelineDepthStencilFormat = depthStencilFormat(command);
   const bindGroupLayoutIds = command.bind_group_layout_ids ?? [];
-  const pipelineBindGroupLayouts = bindGroupLayoutIds.map((id) =>
+  const pipelineBindGroupLayouts = bindGroupLayoutIds.map((id, group) =>
     specializeBindGroupLayout(
       device,
       required(bindGroupLayouts.get(id), `unknown bind-group layout ${id}`),
       fragmentShader,
       options,
+      group,
     ),
   );
   const layout = pipelineBindGroupLayouts.length > 0
@@ -1520,12 +1539,13 @@ function makeComputePipeline(device, shaders, bindGroupLayouts, command, options
     throw new Error(`compute shader module ${command.compute_shader_module_id} has invalid stage`);
   }
   const bindGroupLayoutIds = command.bind_group_layout_ids ?? [];
-  const pipelineBindGroupLayouts = bindGroupLayoutIds.map((id) =>
+  const pipelineBindGroupLayouts = bindGroupLayoutIds.map((id, group) =>
     specializeBindGroupLayout(
       device,
       required(bindGroupLayouts.get(id), `unknown bind-group layout ${id}`),
       shader,
       options,
+      group,
     ),
   );
   const layout = pipelineBindGroupLayouts.length > 0

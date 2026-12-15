@@ -28,6 +28,18 @@ struct ScenePanelLights {
 @group(1) @binding(0) var<uniform> material: SceneMaterial;
 @group(1) @binding(4) var<uniform> panel_lights: ScenePanelLights;
 
+// Material consumers record @builtin(position) here, like gl_FragCoord in GLSL, so the ambient
+// visibility variant can read the panel-local product under this fragment.
+var<private> dvz_scene_fragment_position: vec4f;
+
+// The emitter replaces this default block with the group 3 ambient-visibility lookup when a
+// GTAO-enabled panel draws this material (the WGSL form of DVZ_AMBIENT_VISIBILITY).
+// dvz-ambient-visibility-default-begin
+fn scene_ambient_visibility() -> f32 {
+    return 1.0;
+}
+// dvz-ambient-visibility-default-end
+
 fn scene_ambient_radiance() -> vec3f {
     var radiance = vec3f(0.0);
     for (var i = 0u; i < 8u; i++) {
@@ -172,7 +184,7 @@ fn evaluate_scene_material_linear_item(
     camera_position: vec3f,
 ) -> vec4f {
     return evaluate_scene_material_linear_item_with_ambient_visibility(
-        linear_item_color, normal, world_position, camera_position, 1.0);
+        linear_item_color, normal, world_position, camera_position, scene_ambient_visibility());
 }
 
 fn evaluate_scene_material_with_ambient_visibility(
@@ -194,7 +206,7 @@ fn evaluate_scene_material(
     camera_position: vec3f,
 ) -> vec4f {
     return evaluate_scene_material_with_ambient_visibility(
-        item_color, normal, world_position, camera_position, 1.0);
+        item_color, normal, world_position, camera_position, scene_ambient_visibility());
 }
 
 fn depth_cue_coordinate(cue: vec3f) -> f32 {

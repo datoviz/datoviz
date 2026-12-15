@@ -26,7 +26,7 @@ struct FragmentIn {
 fn main(input: FragmentIn, @builtin(position) position: vec4f) -> @location(0) u32 {
     // Coverage uses the raster pixel, avoiding cancellation when huge proxy quads are clipped.
     var pixel = position.xy - viewport.rect.xy;
-    if ((mvp.flags & DVZ_PATH_QUERY_PIXEL_FRAME) != 0u && (input.ends & DVZ_RECT_PAINT) != 0u) {
+    if ((mvp.flags & DVZ_PATH_QUERY_PIXEL_FRAME) != 0u) {
         pixel = material.standard_params.xy;
     }
     var alpha = dvz_path_coverage(

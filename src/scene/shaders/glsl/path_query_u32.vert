@@ -193,6 +193,8 @@ void main()
     fragGapStart = dvz_path_endpoint_delta(pixel, inEndpointStart);
     fragGapEnd = dvz_path_endpoint_delta(pixel, inEndpointEnd);
     vec4 referenceClip = endpointEnd ? endClip : startClip;
+    if ((mvp.flags & DVZ_PATH_QUERY_PIXEL_FRAME) != 0u)
+        pixel += vec2(0.5) - material.standardParams.xy;
     gl_Position = topLeftPixelToDeviceClip(pixel, referenceClip);
 
     uint ends = 0u;

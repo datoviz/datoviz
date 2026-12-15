@@ -2,7 +2,7 @@
 """Unlit source-over polygon paint, with a hole and an append-ordered region set.
 
 Each region paints fill then stroke. COLLECTION order deliberately puts all strokes
-above all fills. Picking a panel with visible polygon paint is currently unsupported.
+above all fills. Hovering reports the semantic polygon ID of the paint on top.
 """
 
 from __future__ import annotations
@@ -14,6 +14,8 @@ import numpy as np
 import datoviz as dvz
 
 from examples.python.gallery import common as ex
+
+QUERY_HOVER_ID = 1
 
 
 def _polygon_desc(points: np.ndarray) -> tuple[dvz.DvzPolygonDesc, np.ndarray]:
@@ -53,6 +55,12 @@ def _attach_composite(panel, composite, *, z_layer: int = 0) -> None:
     attach.z_layer = z_layer
     if dvz.dvz_panel_add_composite(panel, composite, ctypes.byref(attach)) != 0:
         raise RuntimeError("dvz_panel_add_composite() failed")
+    # Fill and stroke paint answer item queries with the polygon ID.
+    for role in (b"fill", b"stroke"):
+        visual = dvz.dvz_composite_visual(composite, role)
+        if not visual:
+            raise RuntimeError("dvz_composite_visual() failed")
+        dvz.dvz_visual_set_query_capabilities(visual, dvz.DVZ_QUERY_CAPABILITY_ITEM)
 
 
 def _add_holed_polygon(scene, panel) -> None:
@@ -188,11 +196,47 @@ def _configure_view(view, scene, panel) -> None:
 
 def main() -> None:
     scene, figure, panel = _build_scene()
+    state = {"hover_id": 0}
 
     def configure(view) -> None:
         _configure_view(view, scene, panel)
 
-    ex.run_with_view(scene, figure, "Polygon Composite", configure)
+    def on_pointer(event) -> None:
+        if event.type != dvz.DVZ_POINTER_EVENT_MOVE:
+            return
+        panel_pos = ex.figure_to_panel_px(panel, event.pos[0], event.pos[1])
+        if panel_pos is not None:
+            ex.queue_panel_query(
+                panel,
+                panel_pos[0],
+                panel_pos[1],
+                QUERY_HOVER_ID,
+                dvz.DVZ_SCENE_TARGET_ITEM,
+                hit_policy=dvz.DVZ_QUERY_HIT_FRONTMOST,
+            )
+
+    def on_frame(_view, _frame_index: int, _elapsed: float) -> None:
+        for query in ex.poll_queries(scene):
+            if query.request_id != QUERY_HOVER_ID:
+                continue
+            hit = (
+                query.status == dvz.DVZ_QUERY_STATUS_HIT
+                and bool(query.hit)
+                and query.resolved_target == dvz.DVZ_SCENE_TARGET_ITEM
+            )
+            polygon_id = query.resolved_id if hit else 0
+            if polygon_id != state["hover_id"]:
+                state["hover_id"] = polygon_id
+                print(f"hover polygon id={polygon_id}" if hit else "hover polygon none")
+
+    ex.run_with_input_callbacks(
+        scene,
+        figure,
+        "Polygon Composite",
+        on_pointer=on_pointer,
+        on_frame=on_frame,
+        configure_view=configure,
+    )
 
 
 if __name__ == "__main__":

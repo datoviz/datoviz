@@ -21,6 +21,21 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def verify_fixture_identity(exe, hashes):
+    """Reject stale fixtures before creating or resuming a measurement generation."""
+    identity_path = exe.with_name('identity.json')
+    identity = json.loads(identity_path.read_text())
+    if (
+        identity.get('source_sha256') != hashes
+        or identity.get('fixture_sha256') != digest(exe.with_name('bench.c'))
+        or identity.get('executable_sha256') != digest(exe)
+    ):
+        raise SystemExit('Fixture source or executable identity changed; rebuild the fixture.')
+    if identity.get('private_profile_override') is not False:
+        raise SystemExit('Fixed-mode measurement requires a fixture without private profiles.')
+    return digest(identity_path)
+
+
 def specifications():
     configurations = []
     for n in [8192, 40000, 200000, 1000000]:
@@ -75,7 +90,6 @@ def main():
     parser.add_argument('--gpu-lock', type=Path, required=True)
     a = parser.parse_args()
     out = a.output.resolve()
-    out.mkdir(parents=True, exist_ok=True)
     exe = a.fixture.resolve()
     source = exe.with_name('bench.c')
     specs = specifications()
@@ -118,6 +132,8 @@ def main():
     hashes = {
         p: digest(ROOT / p) for p in paths if p and (ROOT / p).is_file() and '/tests/' not in p
     }
+    fixture_identity_sha256 = verify_fixture_identity(exe, hashes)
+    out.mkdir(parents=True, exist_ok=True)
     manifest_path = out / 'source-identity.json'
     manifest = {
         'schema': 'datoviz.consumer-calibration.v1',
@@ -126,6 +142,7 @@ def main():
         'head': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
         'probe_sha256': digest(source),
         'executable_sha256': digest(exe),
+        'build_identity_sha256': fixture_identity_sha256,
         'runner_sha256': digest(Path(__file__)),
         'timing_objective': 'Completed native borrowed frame with device completion; excludes authoring setters, query/reset work, presentation and readback.',
     }
@@ -155,6 +172,8 @@ def main():
         identity_dir.mkdir(exist_ok=True)
         shutil.copy2(source, identity_dir / 'bench.c')
         shutil.copy2(exe, identity_dir / 'bench')
+        shutil.copy2(exe.with_name('identity.json'), identity_dir / 'identity.json')
+        shutil.copy2(Path(__file__), identity_dir / 'matrix.py')
         for p in hashes:
             target = out / 'algorithm-source' / p
             target.parent.mkdir(parents=True, exist_ok=True)

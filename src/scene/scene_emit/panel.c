@@ -1165,24 +1165,13 @@ static bool _scene_bind_auxiliary_upload(
 }
 
 
-typedef struct
-{
-    DvzFramePlanDrawSpan span;
-    int32_t z_layer;
-    uint32_t parent_order;
-    uint32_t item_order;
-    uint32_t role_order;
-    uint32_t source_order;
-} DvzOrderedPaintWork;
-
-
 /**
  * Compare paint work by attachment, semantic item, and generated role.
  * @param lhs first work item
  * @param rhs second work item
  * @return ordering comparison
  */
-static int _scene_ordered_paint_compare(const void* lhs, const void* rhs)
+int _scene_ordered_paint_compare(const void* lhs, const void* rhs)
 {
     const DvzOrderedPaintWork* a = lhs;
     const DvzOrderedPaintWork* b = rhs;
@@ -1197,6 +1186,80 @@ static int _scene_ordered_paint_compare(const void* lhs, const void* rhs)
     if (a->source_order != b->source_order)
         return a->source_order < b->source_order ? -1 : 1;
     return 0;
+}
+
+
+/**
+ * Describe one paint draw span with its normalized composition keys.
+ *
+ * Rendering and paint queries share these keys, so both order paint identically.
+ *
+ * @param attach panel attachment of the paint visual
+ * @param source visual draw span, or NULL for a whole-visual draw
+ * @param visual_slot render-node visual slot
+ * @param source_order span index within the visual
+ * @return the work item
+ */
+DvzOrderedPaintWork _scene_ordered_paint_work(
+    const DvzPanelAttach* attach, const DvzVisualDrawSpan* source, uint32_t visual_slot,
+    uint32_t source_order)
+{
+    ANN(attach);
+    uint32_t parent_order =
+        attach->has_parent_order ? attach->parent_insertion_index : attach->insertion_index;
+    uint32_t item_order = source != NULL ? source->item_index : 0;
+    uint32_t role_order = attach->role_order;
+    // An ordered axis grid draws after every other participant of its z_layer, ranked
+    // among grids by axis order, then major before minor.
+    if (attach->grid_ordered)
+    {
+        parent_order = UINT32_MAX;
+        item_order = 0;
+        role_order = attach->grid_rank;
+    }
+    return (DvzOrderedPaintWork){
+        .span = {.visual_slot = visual_slot, .indexed_range = source != NULL,
+                 .first_index = source != NULL ? source->first_index : 0,
+                 .index_count = source != NULL ? source->index_count : 0},
+        .z_layer = attach->z_layer,
+        .parent_order = parent_order,
+        .item_order = item_order,
+        .role_order = role_order,
+        .source_order = source_order,
+    };
+}
+
+
+/**
+ * Sort paint work and merge adjacent index ranges of one visual into draw spans.
+ *
+ * @param work work items, sorted in place
+ * @param count work item count
+ * @param spans output spans, at least `count` entries
+ * @return the merged span count
+ */
+uint32_t _scene_ordered_paint_spans(
+    DvzOrderedPaintWork* work, uint32_t count, DvzFramePlanDrawSpan* spans)
+{
+    if (count == 0)
+        return 0;
+    ANN(work);
+    ANN(spans);
+    qsort(work, count, sizeof(DvzOrderedPaintWork), _scene_ordered_paint_compare);
+    uint32_t merged_count = 0;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        DvzFramePlanDrawSpan next = work[i].span;
+        DvzFramePlanDrawSpan* previous = merged_count > 0 ? &spans[merged_count - 1] : NULL;
+        if (previous != NULL && previous->indexed_range && next.indexed_range &&
+            previous->visual_slot == next.visual_slot &&
+            (uint64_t)previous->first_index + previous->index_count == next.first_index &&
+            (uint64_t)previous->index_count + next.index_count <= UINT32_MAX)
+            previous->index_count += next.index_count;
+        else
+            spans[merged_count++] = next;
+    }
+    return merged_count;
 }
 
 
@@ -1245,45 +1308,11 @@ static bool _scene_emit_ordered_paint_work(
             const DvzVisualDrawSpan* source = span_count > 0 ? &v->visual->draw_spans[j] : NULL;
             if (source != NULL && source->index_count == 0)
                 continue;
-            uint32_t parent_order = v->attach->has_parent_order ?
-                                        v->attach->parent_insertion_index : v->attach->insertion_index;
-            uint32_t item_order = source != NULL ? source->item_index : 0;
-            uint32_t role_order = v->attach->role_order;
-            // An ordered axis grid draws after every other participant of its z_layer, ranked
-            // among grids by axis order, then major before minor.
-            if (v->attach->grid_ordered)
-            {
-                parent_order = UINT32_MAX;
-                item_order = 0;
-                role_order = v->attach->grid_rank;
-            }
-            work[n++] = (DvzOrderedPaintWork){
-                .span = {.visual_slot = slot, .indexed_range = source != NULL,
-                         .first_index = source != NULL ? source->first_index : 0,
-                         .index_count = source != NULL ? source->index_count : 0},
-                .z_layer = v->attach->z_layer,
-                .parent_order = parent_order,
-                .item_order = item_order,
-                .role_order = role_order,
-                .source_order = j,
-            };
+            work[n++] = _scene_ordered_paint_work(v->attach, source, slot, j);
         }
         slot++;
     }
-    qsort(work, n, sizeof(DvzOrderedPaintWork), _scene_ordered_paint_compare);
-    uint32_t merged_count = 0;
-    for (uint32_t i = 0; i < n; i++)
-    {
-        DvzFramePlanDrawSpan next = work[i].span;
-        DvzFramePlanDrawSpan* previous = merged_count > 0 ? &spans[merged_count - 1] : NULL;
-        if (previous != NULL && previous->indexed_range && next.indexed_range &&
-            previous->visual_slot == next.visual_slot &&
-            (uint64_t)previous->first_index + previous->index_count == next.first_index &&
-            (uint64_t)previous->index_count + next.index_count <= UINT32_MAX)
-            previous->index_count += next.index_count;
-        else
-            spans[merged_count++] = next;
-    }
+    uint32_t merged_count = _scene_ordered_paint_spans(work, n, spans);
     dvz_free(work);
     node->u.render.draw_spans = spans;
     node->u.render.draw_span_count = merged_count;

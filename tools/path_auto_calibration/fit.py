@@ -436,6 +436,21 @@ def load_pairs(matrix, allow_incomplete):
             receipt['identity'].get('source_manifest_sha256') == digest(manifest_path),
             'declared source manifest identity mismatch',
         )
+    if 'build_identity_sha256' in manifest:
+        build_path = matrix / 'fixture-identity/identity.json'
+        require(digest(build_path) == manifest['build_identity_sha256'], 'build identity changed')
+        build = read_json(build_path)
+        require(
+            build.get('source_sha256') == manifest['source_sha256']
+            and build.get('fixture_sha256') == manifest['probe_sha256']
+            and build.get('executable_sha256') == manifest['executable_sha256']
+            and build.get('private_profile_override') is False,
+            'build/source manifest mismatch',
+        )
+        require(
+            digest(matrix / 'fixture-identity/matrix.py') == manifest['runner_sha256'],
+            'measurement runner changed',
+        )
     root = Path(__file__).resolve().parent
     while not (root / 'src/scene/visuals/path/auto_core.c').exists() and root != root.parent:
         root = root.parent

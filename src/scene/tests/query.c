@@ -606,7 +606,8 @@ int test_scene_query_volume_sample_is_explicitly_unsupported(TstContext* suite, 
 
 
 /**
- * Reject generated paint identity instead of leaking face IDs or background hits.
+ * Reject paint the ordered query pass cannot compose instead of leaking face IDs or background
+ * hits: a fixed-controller paint attachment, for every target.
  *
  * @param suite test context
  * @param item test case
@@ -770,8 +771,12 @@ static int test_scene_query_ignores_zero_effective_alpha_paint(
             DvzQueryResult result = {0};
             AT(dvz_scene_poll_query(scene, &result));
             AT(!result.hit);
-            AT(result.status == (state < 2 ? DVZ_QUERY_STATUS_NO_CAPABLE_VISUAL :
-                                            DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY));
+            /* Contributing paint needs the GPU paint pass; without a runtime it fails closed. */
+            const DvzQueryStatus expected =
+                state < 2 ? DVZ_QUERY_STATUS_NO_CAPABLE_VISUAL :
+                i == 0    ? DVZ_QUERY_STATUS_GPU_EXEC_FAILED :
+                            DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY;
+            AT(result.status == expected);
             AT(result.visual_id == (state < 2 ? 0 : _scene_visual_public_id(scene, fill)));
             AT(result.item_id == 0 && result.face_id == 0);
         }

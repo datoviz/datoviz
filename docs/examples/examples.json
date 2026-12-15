@@ -5414,7 +5414,8 @@
         "polygon-set",
         "primitive",
         "segment",
-        "panzoom"
+        "panzoom",
+        "query-readback"
       ],
       "webgpu": {
         "status": "webgpu-live",
@@ -5424,7 +5425,8 @@
           "polygon-set",
           "primitive",
           "segment",
-          "panzoom"
+          "panzoom",
+          "query-readback"
         ]
       },
       "webgpu_route": "examples/webgpu/live.html?id=composites_polygon",
@@ -5624,8 +5626,7 @@
         "rendering_effects": [
           {
             "effect": "ao",
-            "status": "unavailable",
-            "warning": "The desktop example enables ambient occlusion; the WebGPU route currently omits this post-processing effect, so molecular creases and contacts have less ambient-occlusion shading."
+            "status": "supported"
           }
         ]
       },

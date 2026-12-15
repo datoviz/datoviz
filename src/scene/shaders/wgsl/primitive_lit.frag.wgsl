@@ -8,13 +8,14 @@ struct FragmentIn {
     @location(2) world_position: vec3f,
     @location(3) camera_position: vec3f,
     @location(4) depth: f32,
-//#polar     @builtin(position) dvz_polar_position: vec4f,
 }
 
 //#polar-include "polar_clip.wgsl"
+// The single @builtin(position) input feeds both the ambient visibility lookup and the polar clip.
 @fragment
-fn main(input: FragmentIn) -> @location(0) vec4f {
-//#polar     if (!dvz_polar_inside(input.dvz_polar_position.xy)) {
+fn main(input: FragmentIn, @builtin(position) frag_position: vec4f) -> @location(0) vec4f {
+    dvz_scene_fragment_position = frag_position;
+//#polar     if (!dvz_polar_inside(frag_position.xy)) {
 //#polar         discard;
 //#polar     }
     let color = evaluate_scene_material(

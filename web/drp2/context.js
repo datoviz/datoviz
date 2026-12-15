@@ -36,6 +36,7 @@ function supportedTextureFormats(canvasFormat) {
   const formats = [
     "r8unorm",
     "r16float",
+    "r32float",
     "r32uint",
     "r32sint",
     "rg32uint",
@@ -121,8 +122,18 @@ export function resizeWebGpuCanvas(canvas, device, context, format, metrics = nu
 }
 
 export async function initWebGPU(canvas, options = {}) {
+  const gpu = await acquireWebGPU(canvas, "initWebGPU");
+  resizeCanvasToDisplaySize(canvas, gpu.device, gpu.context, gpu.format, null, options);
+  return gpu;
+}
+
+// Internal (not re-exported by webgpu.js): acquire a device and canvas context without
+// configuring the canvas. Device replacement uses this so an acquisition that is abandoned
+// (timeout, disposal, superseded generation) never reconfigures a canvas that another device or
+// session may own; the canvas is configured only when the device is installed.
+export async function acquireWebGPU(canvas, label = "acquireWebGPU") {
   if (canvas === undefined || canvas === null) {
-    throw new Error("initWebGPU needs a canvas");
+    throw new Error(`${label} needs a canvas`);
   }
   if (!navigator.gpu) {
     throw new Error("WebGPU is not available in this browser");
@@ -140,7 +151,6 @@ export async function initWebGPU(canvas, options = {}) {
   }
 
   const format = navigator.gpu.getPreferredCanvasFormat();
-  resizeCanvasToDisplaySize(canvas, device, context, format, null, options);
   const capabilities = runtimeCapabilities(device, format, adapter);
 
   return { device, context, format, capabilities };

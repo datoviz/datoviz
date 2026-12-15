@@ -370,8 +370,12 @@ bool _scene_visual_shader_desc_for_pass(
                 format_tag);
             shader->vertex_glsl =
                 _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_SPHERE_GBUFFER, false);
+            shader->vertex_wgsl =
+                _builtin_shader_wgsl(DVZ_SCENE_BUILTIN_SHADER_SPHERE_GBUFFER, false);
             shader->fragment_glsl =
                 _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_SPHERE_GBUFFER, true);
+            shader->fragment_wgsl =
+                _builtin_shader_wgsl(DVZ_SCENE_BUILTIN_SHADER_SPHERE_GBUFFER, true);
             shader->has_fragment_builtin = true;
             shader->fragment_builtin = (uint32_t)DVZ_SCENE_BUILTIN_SHADER_SPHERE_GBUFFER;
             shader->vertex_spirv_key = "sphere_gbuffer_vert";
@@ -390,8 +394,12 @@ bool _scene_visual_shader_desc_for_pass(
                 visual->topology, format_tag);
             shader->vertex_glsl =
                 _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_GBUFFER_NORMAL, false);
+            shader->vertex_wgsl =
+                _builtin_shader_wgsl(DVZ_SCENE_BUILTIN_SHADER_GBUFFER_NORMAL, false);
             shader->fragment_glsl =
                 _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_GBUFFER_NORMAL, true);
+            shader->fragment_wgsl =
+                _builtin_shader_wgsl(DVZ_SCENE_BUILTIN_SHADER_GBUFFER_NORMAL, true);
             shader->has_fragment_builtin = true;
             shader->fragment_builtin = (uint32_t)DVZ_SCENE_BUILTIN_SHADER_GBUFFER_NORMAL;
             shader->vertex_spirv_key = "primitive_lit_vert";

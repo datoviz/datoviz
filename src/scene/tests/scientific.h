@@ -135,6 +135,9 @@ void _test_scientific_planes_register(TstSuite* suite, const char* tags);
 /* src/scene/tests/scientific_queries.c (T05: cross-visual query arbitration). */
 void _test_scientific_queries_register(TstSuite* suite, const char* tags);
 
+/* src/scene/tests/paint_queries.c (RC4: ordered paint queries). */
+void _test_paint_queries_register(TstSuite* suite, const char* tags);
+
 /* src/scene/tests/scientific_freshness.c (T06: query freshness and stationary refresh). */
 void _test_scientific_freshness_register(TstSuite* suite, const char* tags);
 

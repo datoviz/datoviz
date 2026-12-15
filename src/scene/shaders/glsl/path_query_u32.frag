@@ -34,7 +34,7 @@ void main()
 {
     // Coverage uses the raster pixel, avoiding cancellation when huge proxy quads are clipped.
     vec2 pixel = gl_FragCoord.xy - viewport.rect.xy;
-    if ((mvp.flags & DVZ_PATH_QUERY_PIXEL_FRAME) != 0u && (fragEnds & DVZ_RECT_PAINT) != 0u)
+    if ((mvp.flags & DVZ_PATH_QUERY_PIXEL_FRAME) != 0u)
         pixel = material.standardParams.xy;
     float alpha = dvz_path_coverage(
         pixel, fragPoints01, fragPoints23, fragNears, fragWidths, fragNextWidths, fragEnds,

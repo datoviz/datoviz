@@ -268,7 +268,7 @@ static void _mark_query_static_upload(DvzWasmApiScene* scene)
 
 static bool _query_emit_result_scoped(
     DvzWasmApiScene* scene, DvzFigure* figure, const DvzPendingQueryRequest* pending,
-    DvzPathEnvelopeLayoutScope* layouts, DvzQueryResult* out_result)
+    DvzPathEnvelopeLayoutScope* layouts, bool skip_paint, DvzQueryResult* out_result)
 {
     ANN(scene);
     ANN(figure);
@@ -297,6 +297,39 @@ static bool _query_emit_result_scoped(
                                  ? DVZ_QUERY_STATUS_UNSUPPORTED_QUERY_PROFILE
                                  : DVZ_QUERY_STATUS_READBACK_FAILED;
         return false;
+    }
+
+    // Ordered paint composites over world content without depth, as in the native runtime: it
+    // answers a covered request first, and only a paint miss reaches the world routes below.
+    if (!skip_paint)
+    {
+        DvzSceneQueryPaintPass paint = {0};
+        DvzSceneQueryIdentityStep paint_step = _dvz_scene_query_paint_select(
+            figure, pending, out_result->profile, request_ndc, out_result, &paint);
+        if (paint_step == DVZ_SCENE_QUERY_IDENTITY_READY)
+        {
+            paint_step = _dvz_scene_query_paint_build(
+                &paint, &scene->scene->query_executor, &scene->caps, layouts, out_result);
+        }
+        if (paint_step == DVZ_SCENE_QUERY_IDENTITY_ANSWERED)
+            return false;
+        if (paint_step == DVZ_SCENE_QUERY_IDENTITY_READY)
+        {
+            scene->query_pending = *pending;
+            scene->query_input_revision = figure->query_input_revision;
+            scene->query_paint = paint;
+            scene->query_painting = true;
+            scene->query_plan = (DvzSceneQueryPlan){
+                .target_width = paint.target_width,
+                .target_height = paint.target_height,
+                .format = DVZ_FORMAT_R32_UINT,
+                .byte_size = sizeof(uint32_t),
+            };
+            scene->query_result = *out_result;
+            scene->query_panel = pending->panel;
+            scene->query_active = true;
+            return true;
+        }
     }
 
     // Several eligible visuals share one depth-tested identity pass, as in the native runtime.
@@ -339,7 +372,8 @@ static bool _query_emit_result_scoped(
         {
             const DvzPanelAttach* attach = &pending->panel->visuals[i];
             const DvzVisual* visual = attach->visual;
-            if (visual != NULL && visual->visible && attach->controller_mode != DVZ_CONTROLLER_FIXED &&
+            if (visual != NULL && visual->visible && !visual->paint &&
+                attach->controller_mode != DVZ_CONTROLLER_FIXED &&
                 (visual->query_capabilities & capability) != 0)
                 count++;
         }
@@ -360,7 +394,7 @@ static bool _query_emit_result_scoped(
     {
         const DvzPanelAttach* attach = &pending->panel->visuals[order[oi]];
         DvzVisual* visual = attach->visual;
-        if (visual == NULL || !visual->visible)
+        if (visual == NULL || !visual->visible || visual->paint)
             continue;
         if (attach->controller_mode == DVZ_CONTROLLER_FIXED)
             continue;
@@ -473,7 +507,9 @@ static bool _query_emit_result_scoped(
     DvzVisual* visual = _dvz_scene_query_candidate_visual(pending->panel, capability);
     if (visual == NULL)
     {
-        out_result->status = DVZ_QUERY_STATUS_NO_CAPABLE_VISUAL;
+        out_result->status = _dvz_scene_query_paint_capable(pending->panel, capability)
+                                 ? DVZ_QUERY_STATUS_MISS
+                                 : DVZ_QUERY_STATUS_NO_CAPABLE_VISUAL;
         return false;
     }
 
@@ -510,16 +546,18 @@ static bool _query_emit_result_scoped(
  * @param scene the WASM scene
  * @param figure the figure
  * @param pending the pending request
+ * @param skip_paint whether a current paint miss already answered the paint pass
  * @param out_result output result
  * @return whether GPU work was set up
  */
 static bool _query_emit_result(
     DvzWasmApiScene* scene, DvzFigure* figure, const DvzPendingQueryRequest* pending,
-    DvzQueryResult* out_result)
+    bool skip_paint, DvzQueryResult* out_result)
 {
     DvzPathEnvelopeLayoutScope layouts;
     _scene_path_envelope_layout_scope_init(&layouts);
-    bool needs_gpu = _query_emit_result_scoped(scene, figure, pending, &layouts, out_result);
+    bool needs_gpu =
+        _query_emit_result_scoped(scene, figure, pending, &layouts, skip_paint, out_result);
     _scene_path_envelope_layout_scope_destroy(&layouts);
     return needs_gpu;
 }
@@ -529,7 +567,9 @@ EMSCRIPTEN_KEEPALIVE
 uint32_t dvz_wasm_api_query_pending_count(uint32_t scene_handle)
 {
     DvzWasmApiScene* scene = _scene(scene_handle);
-    return scene != NULL && scene->scene != NULL ? scene->scene->pending_query_count : 0;
+    if (scene == NULL || scene->scene == NULL)
+        return 0;
+    return scene->scene->pending_query_count + (scene->query_deferred_active ? 1u : 0u);
 }
 
 
@@ -552,6 +592,28 @@ uint32_t dvz_wasm_api_query_readback_size(uint32_t scene_handle)
 
 
 
+/**
+ * Take the request being emitted, from the scene queue or from a deferred paint miss.
+ *
+ * @param owner the scene
+ * @param index queue index, or UINT32_MAX for the deferred request
+ * @param deferred the deferred request
+ * @param deferred_held whether the deferred request holds its freshness scope
+ * @param out the taken request
+ * @return whether the taken request holds its freshness scope
+ */
+static bool _query_take(
+    DvzScene* owner, uint32_t index, const DvzPendingQueryRequest* deferred, bool deferred_held,
+    DvzPendingQueryRequest* out)
+{
+    if (index != UINT32_MAX)
+        return _scene_query_take_pending(owner, index, out);
+    *out = *deferred;
+    return deferred_held;
+}
+
+
+
 EMSCRIPTEN_KEEPALIVE
 int dvz_wasm_api_emit_query_packets(uint32_t scene_handle, uint32_t figure_handle)
 {
@@ -565,20 +627,38 @@ int dvz_wasm_api_emit_query_packets(uint32_t scene_handle, uint32_t figure_handl
         return ret;
     }
 
+    // A paint miss of this figure runs its world-only pass before newer requests.
+    DvzPendingQueryRequest deferred = {0};
+    DvzSceneQueryStamp deferred_stamp = {0};
+    bool has_deferred = false, deferred_held = false;
+    if (scene->query_deferred_active && scene->query_deferred.panel != NULL &&
+        scene->query_deferred.panel->figure == figure->figure)
+    {
+        deferred = scene->query_deferred;
+        deferred_stamp = scene->query_deferred_stamp;
+        deferred_held = scene->query_deferred_held;
+        has_deferred = true;
+        scene->query_deferred_active = false;
+        scene->query_deferred_held = false;
+    }
     _clear_query(scene);
     _clear_payload(scene);
     DvzScene* owner = scene->scene;
     DvzFigure* target = figure->figure;
     if (owner == NULL)
         return _fail(scene, "invalid WASM query scene");
-    if (owner->pending_query_count == 0)
+    if (owner->pending_query_count == 0 && !has_deferred)
         return 0;
     if (!_scene_figure_resolve_layouts(target))
+    {
+        if (deferred_held)
+            _scene_query_release_taken(owner, &deferred);
         return _fail(scene, "WASM query layout resolution failed");
+    }
 
     uint32_t pending_index = UINT32_MAX;
-    DvzPendingQueryRequest pending = {0};
-    for (uint32_t i = 0; i < owner->pending_query_count; i++)
+    DvzPendingQueryRequest pending = deferred;
+    for (uint32_t i = 0; !has_deferred && i < owner->pending_query_count; i++)
     {
         if (owner->pending_queries[i].panel != NULL &&
             owner->pending_queries[i].panel->figure == target)
@@ -588,17 +668,20 @@ int dvz_wasm_api_emit_query_packets(uint32_t scene_handle, uint32_t figure_handl
             break;
         }
     }
-    if (pending_index == UINT32_MAX)
+    if (pending_index == UINT32_MAX && !has_deferred)
         return 0;
 
+    // The paint miss stays valid only while the scene is unchanged; otherwise paint runs again.
+    const bool skip_paint =
+        has_deferred && _scene_query_stamp_current(pending.panel, &deferred_stamp);
     DvzQueryResult immediate = {0};
-    bool needs_gpu = _query_emit_result(scene, target, &pending, &immediate);
+    bool needs_gpu = _query_emit_result(scene, target, &pending, skip_paint, &immediate);
     // Snapshot the content, view and identity state this readback will describe.
     (void)_scene_query_stamp_capture(pending.panel, &scene->query_stamp);
     if (!needs_gpu)
     {
         DvzPendingQueryRequest taken = {0};
-        const bool held = _scene_query_take_pending(owner, pending_index, &taken);
+        const bool held = _query_take(owner, pending_index, &deferred, deferred_held, &taken);
         if (!_push_taken_query_result(scene, &taken, held, &immediate))
             return _fail(scene, "WASM query result queue push failed");
         return 0;
@@ -628,8 +711,9 @@ int dvz_wasm_api_emit_query_packets(uint32_t scene_handle, uint32_t figure_handl
             return _fail(scene, "WASM query emitter creation failed");
     }
 
-    DvzFramePlan* query_frame_plan =
-        scene->query_composed ? scene->query_identity.plan : scene->query_plan.scratch.plan;
+    DvzFramePlan* query_frame_plan = scene->query_painting   ? scene->query_paint.plan
+                                     : scene->query_composed ? scene->query_identity.plan
+                                                             : scene->query_plan.scratch.plan;
     DvzDrp2CommandStream* query_stream = dvz_frame_plan_emitter_emit_drp2(
         executor->emitter, query_frame_plan, &query_caps, &scene->report, &emit_cfg);
     if (query_stream == NULL)
@@ -645,7 +729,7 @@ int dvz_wasm_api_emit_query_packets(uint32_t scene_handle, uint32_t figure_handl
         }
         _clear_query(scene);
         DvzPendingQueryRequest taken = {0};
-        const bool held = _scene_query_take_pending(owner, pending_index, &taken);
+        const bool held = _query_take(owner, pending_index, &deferred, deferred_held, &taken);
         if (!_push_taken_query_result(scene, &taken, held, &result))
             return _fail(scene, "WASM query emission failure push failed");
         return 0;
@@ -655,7 +739,7 @@ int dvz_wasm_api_emit_query_packets(uint32_t scene_handle, uint32_t figure_handl
         return -1;
     // The readback leaves the queue but keeps its freshness scope until it resolves or clears.
     scene->query_scope_held =
-        _scene_query_take_pending(owner, pending_index, &scene->query_pending);
+        _query_take(owner, pending_index, &deferred, deferred_held, &scene->query_pending);
     return 0;
 }
 
@@ -685,6 +769,27 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
         // destroyed visuals, and never report the old hit as current.
         if (!_finish_active_query(scene, &stamp, &result, NULL))
             return _fail(scene, "WASM query result queue push failed");
+        return 0;
+    }
+    if (scene->query_painting)
+    {
+        uint32_t token = 0;
+        dvz_memcpy(&token, sizeof(token), bytes, sizeof(token));
+        if (_dvz_scene_query_paint_finish(&scene->query_paint, token, &result))
+        {
+            if (!_finish_active_query(scene, &stamp, &result))
+                return _fail(scene, "WASM query result queue push failed");
+            return 0;
+        }
+        // No paint covers the request: its world-only pass runs on the next emit.
+        const DvzPendingQueryRequest pending = scene->query_pending;
+        const bool held = scene->query_scope_held;
+        scene->query_scope_held = false;
+        _clear_query(scene);
+        scene->query_deferred = pending;
+        scene->query_deferred_stamp = stamp;
+        scene->query_deferred_held = held;
+        scene->query_deferred_active = true;
         return 0;
     }
     if (scene->query_composed)

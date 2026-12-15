@@ -394,13 +394,6 @@ export const LIVE_EXAMPLES = [
     id: "showcases_protein",
     label: "Protein",
     scenarioId: "showcases_protein",
-    effectLimitations: [
-      {
-        effect: "ao",
-        status: "unavailable",
-        warning: "The desktop example enables ambient occlusion; the WebGPU route currently omits this post-processing effect, so molecular creases and contacts have less ambient-occlusion shading.",
-      },
-    ],
   },
   {
     id: "features_panel_multi",

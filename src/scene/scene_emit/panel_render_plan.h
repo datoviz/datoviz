@@ -129,6 +129,19 @@ typedef struct
 
 
 
+/* One ordered paint draw span with its normalized composition keys. */
+typedef struct
+{
+    DvzFramePlanDrawSpan span;
+    int32_t z_layer;
+    uint32_t parent_order;
+    uint32_t item_order;
+    uint32_t role_order;
+    uint32_t source_order;
+} DvzOrderedPaintWork;
+
+
+
 /*************************************************************************************************/
 /*  Functions                                                                                    */
 /*************************************************************************************************/
@@ -136,6 +149,15 @@ typedef struct
 const char* _scene_panel_render_visual_draw_position_attr(const DvzVisual* visual);
 
 bool _scene_panel_render_visual_is_visible_drawable(const DvzVisual* visual);
+
+int _scene_ordered_paint_compare(const void* lhs, const void* rhs);
+
+DvzOrderedPaintWork _scene_ordered_paint_work(
+    const DvzPanelAttach* attach, const DvzVisualDrawSpan* source, uint32_t visual_slot,
+    uint32_t source_order);
+
+uint32_t _scene_ordered_paint_spans(
+    DvzOrderedPaintWork* work, uint32_t count, DvzFramePlanDrawSpan* spans);
 
 bool _scene_panel_render_plan_content_rect(
     const DvzFigure* figure, const DvzPanel* panel, const DvzPanelRenderPlan* plan,

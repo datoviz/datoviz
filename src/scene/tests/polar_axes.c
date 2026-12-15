@@ -1055,10 +1055,8 @@ static int test_polar_wgsl_variants(TstContext* suite, const TstCase* item)
         const char* wgsl = _builtin_shader_wgsl(shader, true);
         if (wgsl == NULL)
         {
-            // Only the AO surface capture and the scene-occlusion depth pass have no WGSL
-            // source at all (preexisting global gaps, not polar ones).
-            AT(strcmp(key, "gbuffer_normal_frag") == 0 ||
-               strcmp(key, "scene_occlusion_depth_frag") == 0);
+            // Only the scene-occlusion depth pass lacks a WGSL source.
+            AT(strcmp(key, "scene_occlusion_depth_frag") == 0);
             without_wgsl++;
             continue;
         }
@@ -1096,7 +1094,7 @@ static int test_polar_wgsl_variants(TstContext* suite, const TstCase* item)
     log_info(
         "polar WGSL variants: %u polar fragments, %u without WGSL", done_count, without_wgsl);
     AT(done_count >= 30);
-    AT(without_wgsl == 2);
+    AT(without_wgsl == 1);
     return 0;
 }
 

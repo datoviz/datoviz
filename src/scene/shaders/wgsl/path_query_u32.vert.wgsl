@@ -207,6 +207,9 @@ fn main(input: VertexIn) -> VertexOut {
     output.gap_start = dvz_path_endpoint_delta(pixel, input.endpoint_start);
     output.gap_end = dvz_path_endpoint_delta(pixel, input.endpoint_end);
     let reference_clip = select(start_clip, end_clip, endpoint_end);
+    if ((mvp.flags & DVZ_PATH_QUERY_PIXEL_FRAME) != 0u) {
+        pixel += vec2f(0.5) - material.standard_params.xy;
+    }
     output.position = top_left_pixel_to_device_clip(pixel, reference_clip);
 
     var ends = 0u;

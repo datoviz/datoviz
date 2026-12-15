@@ -715,8 +715,7 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
         }
         _dvz_scene_query_apply_identity_state(
             plan, pending->panel, slot->visual, slot->attach, slot->node_slot, request_ndc,
-            !slot->query_frame_geometry,
-            pass->target_width, pass->target_height, token_flags);
+            !slot->query_frame_geometry, pass->target_width, pass->target_height, token_flags);
         if (slot->identity.physical_pixel_frame)
         {
             DvzFramePlanNode* render = dvz_frame_plan_last_render_node(plan);

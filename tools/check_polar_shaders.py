@@ -31,7 +31,7 @@ REGISTRY = ROOT / "src" / "scene" / "shaders" / "registry.c"
 CMAKE = ROOT / "CMakeLists.txt"
 
 # Listed fragments without a WGSL source at all (no browser route exists for them).
-NO_WGSL = {"gbuffer_normal.frag", "marker_item_state.frag", "scene_occlusion_depth.frag"}
+NO_WGSL = {"marker_item_state.frag", "scene_occlusion_depth.frag"}
 
 POLAR = "//#polar "
 POLAR_DECL = "//#polar-decl "

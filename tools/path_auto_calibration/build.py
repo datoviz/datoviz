@@ -10,6 +10,20 @@ import subprocess
 from pathlib import Path
 
 
+def source_hashes(root):
+    """Record tracked native build inputs using the measurement manifest's scope."""
+    paths = subprocess.check_output(
+        ['git', 'ls-files', '-z', '--', 'src', 'include', 'external', 'CMakeLists.txt', 'cmake'],
+        cwd=root,
+        text=True,
+    ).split('\0')
+    return {
+        p: hashlib.sha256((root / p).read_bytes()).hexdigest()
+        for p in paths
+        if p and (root / p).is_file() and '/tests/' not in p
+    }
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--build', type=Path, required=True)
@@ -19,7 +33,23 @@ def main():
     build = a.build.resolve()
     out = a.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
+    (out / 'identity.json').unlink(missing_ok=True)
     root = Path(__file__).resolve().parents[2]
+    cache = (build / 'CMakeCache.txt').read_text().splitlines()
+    home = next(
+        line.split('=', 1)[1] for line in cache if line.startswith('CMAKE_HOME_DIRECTORY:')
+    )
+    if Path(home).resolve() != root:
+        raise SystemExit('Build directory belongs to another source checkout.')
+    # Querying Ninja commands does not rebuild objects. Refresh them before linking the fixture.
+    with (out / 'native-build.log').open('w') as stream:
+        subprocess.run(
+            ['ninja', '-C', str(build), 'testing/dvztest_scene'],
+            stdout=stream,
+            stderr=subprocess.STDOUT,
+            check=True,
+        )
+    native_sources = source_hashes(root)
     fixture = Path(__file__).with_name('bench.c')
     text = fixture.read_text()
     if a.profiles:
@@ -68,6 +98,8 @@ def main():
     link.insert(i, str(out / 'bench.o'))
     with (out / 'link.log').open('w') as stream:
         subprocess.run(link, cwd=build, stdout=stream, stderr=subprocess.STDOUT, check=True)
+    if source_hashes(root) != native_sources:
+        raise SystemExit('Native source changed during fixture creation; rebuild the fixture.')
 
     def sha(p):
         return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -79,6 +111,7 @@ def main():
                 'canonical_fixture_sha256': sha(fixture),
                 'executable_sha256': sha(out / 'bench'),
                 'private_profile_override': bool(a.profiles),
+                'source_sha256': native_sources,
                 'profiles_sha256': sha(a.profiles) if a.profiles else None,
                 'compile_args': args,
                 'link_args': link,

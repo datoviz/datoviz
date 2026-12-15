@@ -63,11 +63,20 @@ Read optional fields only when their discriminator says they are present: for ex
 | `DVZ_SCENE_TARGET_GUIDE` | Deferred. | `DVZ_QUERY_STATUS_UNSUPPORTED_TARGET`; no visual id or hit payload. |
 | `DVZ_SCENE_TARGET_ALL_RENDERED` | Deferred while guide picking is absent. | `DVZ_QUERY_STATUS_UNSUPPORTED_TARGET`; no data-only fallback. |
 
-## Ordered Paint Limitation
+## Ordered Paint Queries
 
-In RC3, rendered paint queries are explicitly unsupported. A panel containing visible drawable paint returns `DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY` for supported query targets, including item, object, and face requests. This includes polygon fill/stroke roles and images explicitly opted into paint with `dvz_visual_set_paint()`. The diagnostic identifies a paint visual and reports no hit; it does not return an internal triangle ID or fall through to a background visual.
+**Published RC3 (`v0.4.0rc3`).** Rendered paint queries are unsupported. A panel containing visible drawable paint returns `DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY` for supported query targets, including item, object, and face requests. This covers polygon fill/stroke roles and images opted into paint with `dvz_visual_set_paint()`. The diagnostic identifies a paint visual and reports no hit; it does not return an internal triangle ID or fall through to a background visual. It applies to the whole panel, even outside a polygon or inside its holes, and even when the paint role has no query capabilities or uses a fixed controller. Hidden or empty paint, paint with no enabled draw spans, and paint with provably zero effective material alpha do not block a query; for material-shaded geometry, zero opacity or zero base-color alpha removes the whole contribution.
 
-The limitation applies conservatively to the whole panel, even outside a particular polygon's apparent coverage and even when the paint role has no query capabilities or uses a fixed controller. Existing per-visual identity passes cannot reproduce ordered paint composition or resolve its semantic region IDs. Hidden or empty paint does not block a query. Paint with no enabled draw spans or provably zero effective material alpha also does not block: for material-shaded geometry, either zero opacity or zero base-color alpha eliminates the whole contribution. These roles remain excluded from ordinary mesh/path identity queries even if their query capabilities are enabled. Unsupported targets and unavailable GPU query profiles retain their own diagnostic statuses. Composed GPU region picking is allocated to RC4. See [polygon paint and ordering](../how-to/choose-a-visual-family.md#planar-polygons-and-maps).
+**Development candidate (RC4 work, unreleased).** The current development source composes polygon paint queries on the GPU, natively and in WebGPU. Paint is queried before world content and uses the same order, viewport, clipping and coverage as the visible frame. A hit is the topmost covered region with positive alpha. It reports `DVZ_SCENE_TARGET_ITEM`, the polygon's semantic ID (64-bit) in `resolved_id`, and the fill or stroke role in `visual_id`; internal triangle IDs are never returned. Give the `"fill"` and `"stroke"` roles `DVZ_QUERY_CAPABILITY_ITEM` to make them pickable. If the topmost covering role lacks that capability, the request returns `DVZ_QUERY_STATUS_UNSUPPORTED_TARGET` instead of exposing what lies underneath. A request that no paint covers, such as a hole or empty space, continues to world visuals and returns `DVZ_QUERY_STATUS_MISS` when none answers. The RC3 exceptions for hidden, empty, span-disabled and zero-alpha paint still apply.
+
+The development candidate still returns an explicit unsupported status for the whole panel in these cases:
+
+- an image opted into paint is visible: `DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY`;
+- paint uses a fixed controller, or the request needs navigation depth: `DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY`;
+- a target other than none, object or item: `DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY`;
+- a hit policy other than frontmost: `DVZ_QUERY_STATUS_UNSUPPORTED_TARGET`.
+
+Browser evidence for paint picking currently covers Chrome on Linux only. See [polygon paint and ordering](../how-to/choose-a-visual-family.md#planar-polygons-and-maps).
 
 ## GPU Authority
 
@@ -75,7 +84,7 @@ Rendered visual queries are GPU-authoritative. CPU code may queue requests, trac
 
 Queries use the visual’s transforms, depth, clipping, visibility and viewport rules. Scientific identity queries use authored base geometry and effective vertex/material alpha, including transparent scalar NaNs. Zero effective alpha writes neither identity nor depth. Hover and selection ALPHA/SCALE/tint decorations do not alter base identity regions, so identity queries do not promise exact decorated-pixel coverage. Style-enabled or depth-cued points, sampled or MASK meshes, and view-dependent LIMB material alpha are explicitly unsupported by this identity profile.
 
-Native frontmost identity requests compose mesh FACE draws and mesh/point/sphere ITEM draws in one shared GPU depth pass. The winning token maps back to its visual and full 64-bit link key. This depth rule does not weight transparent contributions. Browser identity queries retain the single-candidate route and return `DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY` for multiple eligible candidates.
+Native frontmost identity requests compose mesh FACE draws and mesh/point/sphere ITEM draws in one shared GPU depth pass. The winning token maps back to its visual and full 64-bit link key. This depth rule does not weight transparent contributions. In RC3, browser identity queries use a single-candidate route and return `DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY` for multiple eligible candidates. The development candidate runs the same shared depth pass in WebGPU.
 
 ## Freshness And Delivery
 
@@ -90,7 +99,7 @@ Queued panel queries are asynchronous: a successful queue call means the request
 
 ## Current Support Shape
 
-Support is visual-family and backend specific. The native query implementation is GPU-backed for the active rendered-query families and exposes unsupported status for gaps. WebGPU live routes currently cover a promoted subset such as point/marker picking, point hover/selection, sphere and mesh selection, and image probing.
+Support is visual-family and backend specific. The native query implementation is GPU-backed for the active rendered-query families and exposes unsupported status for gaps. WebGPU live routes cover a promoted subset such as point/marker picking, point hover/selection, sphere and mesh selection, and image probing; the development candidate adds polygon paint picking.
 
 Do not assume every visual family supports every target kind, value kind, or result payload.
 

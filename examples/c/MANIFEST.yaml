@@ -3171,6 +3171,7 @@ examples:
         - primitive
         - segment
         - panzoom
+        - query-readback
     agent_copy_safe: true
     gallery:
       card: small
@@ -3314,8 +3315,7 @@ examples:
         - real-data
       rendering_effects:
         - effect: ao
-          status: unavailable
-          warning: The desktop example enables ambient occlusion; the WebGPU route currently omits this post-processing effect, so molecular creases and contacts have less ambient-occlusion shading.
+          status: supported
     agent_copy_safe: false
     dataset:
       name: RCSB PDB protein structure

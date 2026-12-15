@@ -159,6 +159,27 @@ static const char PRESENTATION_ENCODE_FRAGMENT_WGSL[] =
     "    return vec4f(linear_to_srgb(color.rgb), clamp(color.a, 0.0, 1.0));\n"
     "}\n";
 
+/**
+ * Emit a builtin technique shader: WGSL source for WebGPU, precompiled SPIR-V or GLSL otherwise.
+ *
+ * @param stream the DRP2 stream
+ * @param id the shader id
+ * @param stage the shader stage
+ * @param spirv_key the embedded SPIR-V resource key
+ * @param wgsl the WGSL source
+ * @param glsl the GLSL fallback source
+ * @param cfg the emission config
+ * @return whether the command was appended
+ */
+static bool _emit_shader_spirv_wgsl(
+    DvzDrp2CommandStream* stream, uint64_t id, const char* stage, const char* spirv_key,
+    const char* wgsl, const char* glsl, const DvzFramePlanEmitConfig* cfg)
+{
+    if (cfg == NULL || cfg->shader_format == DVZ_SCENE_SHADER_FORMAT_GLSL)
+        return _emit_shader_spirv(stream, id, stage, spirv_key, glsl, cfg);
+    return _emit_shader(stream, id, stage, wgsl, glsl, cfg);
+}
+
 static bool _create_pipeline_with_layout(
     DvzDrp2CommandStream* stream, uint64_t id, uint64_t vertex_shader_module_id,
     uint64_t fragment_shader_module_id, uint64_t bind_group_layout_id)
@@ -1310,16 +1331,18 @@ bool _emitter_prepare_gtao_targets(
     if (vs_id == 0)
         return false;
     if (ok && is_new)
-        ok = ok && _emit_shader_spirv(
+        ok = ok && _emit_shader_spirv_wgsl(
                        stream, vs_id, "VERTEX", "fullscreen_vert",
+                       _builtin_shader_wgsl(DVZ_SCENE_BUILTIN_SHADER_GTAO, false),
                        _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_GTAO, false), cfg);
 
     uint64_t fs_id = _obj_id(emitter, fs_key, &is_new);
     if (fs_id == 0)
         return false;
     if (ok && is_new)
-        ok = ok && _emit_shader_spirv(
+        ok = ok && _emit_shader_spirv_wgsl(
                        stream, fs_id, "FRAGMENT", "gtao_frag",
+                       _builtin_shader_wgsl(DVZ_SCENE_BUILTIN_SHADER_GTAO, true),
                        _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_GTAO, true), cfg);
 
     out->ao_pipeline_id = _obj_id(emitter, pipe_key, &is_new);
@@ -1339,8 +1362,9 @@ bool _emitter_prepare_gtao_targets(
             return false;
         if (ok && is_new)
             ok =
-                ok && _emit_shader_spirv(
+                ok && _emit_shader_spirv_wgsl(
                           stream, vs_id, "VERTEX", "fullscreen_vert",
+                          _builtin_shader_wgsl(DVZ_SCENE_BUILTIN_SHADER_GTAO_DENOISE, false),
                           _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_GTAO_DENOISE, false), cfg);
         for (uint32_t axis = 0; ok && axis < 2; axis++)
         {
@@ -1353,14 +1377,35 @@ bool _emitter_prepare_gtao_targets(
             {
                 const char* define = axis == 0 ? "#define DVZ_GTAO_DENOISE_AXIS 1\n"
                                                : "#define DVZ_GTAO_DENOISE_AXIS 2\n";
-                char* variant = _shader_glsl_variant(
-                    _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_GTAO_DENOISE, true), define);
-                if (variant == NULL)
+                const char* wgsl_const = axis == 0 ? "const DVZ_GTAO_DENOISE_AXIS: i32 = 1;\n"
+                                                   : "const DVZ_GTAO_DENOISE_AXIS: i32 = 2;\n";
+                // Each build may embed only one shader language: build the selected variant.
+                const bool wgsl_format =
+                    cfg != NULL && cfg->shader_format != DVZ_SCENE_SHADER_FORMAT_GLSL;
+                char* variant =
+                    wgsl_format
+                        ? NULL
+                        : _shader_glsl_variant(
+                              _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_GTAO_DENOISE, true),
+                              define);
+                char* wgsl_variant =
+                    wgsl_format
+                        ? _shader_wgsl_source_variant(
+                              _builtin_shader_wgsl(DVZ_SCENE_BUILTIN_SHADER_GTAO_DENOISE, true),
+                              wgsl_const)
+                        : NULL;
+                if (wgsl_format ? wgsl_variant == NULL : variant == NULL)
+                {
+                    _shader_glsl_variant_destroy(variant);
+                    _shader_glsl_variant_destroy(wgsl_variant);
                     return false;
-                ok = _emit_shader_spirv(
+                }
+                ok = _emit_shader_spirv_wgsl(
                     stream, fs_id, "FRAGMENT",
-                    axis == 0 ? "gtao_denoise_x_frag" : "gtao_denoise_y_frag", variant, cfg);
+                    axis == 0 ? "gtao_denoise_x_frag" : "gtao_denoise_y_frag", wgsl_variant,
+                    variant, cfg);
                 _shader_glsl_variant_destroy(variant);
+                _shader_glsl_variant_destroy(wgsl_variant);
             }
             out->denoise_pipeline_ids[axis] = _obj_id(emitter, pipe_key, &is_new);
             if (out->denoise_pipeline_ids[axis] == 0)
@@ -1384,8 +1429,10 @@ bool _emitter_prepare_gtao_targets(
         if (vs_id == 0)
             return false;
         if (ok && is_new)
-            ok = ok && _emit_shader_spirv(
+            ok = ok && _emit_shader_spirv_wgsl(
                            stream, vs_id, "VERTEX", "fullscreen_vert",
+                           _builtin_shader_wgsl(
+                               DVZ_SCENE_BUILTIN_SHADER_GTAO_VISIBILITY_PRESENTATION, false),
                            _builtin_shader_glsl(
                                DVZ_SCENE_BUILTIN_SHADER_GTAO_VISIBILITY_PRESENTATION, false),
                            cfg);
@@ -1394,8 +1441,10 @@ bool _emitter_prepare_gtao_targets(
         if (fs_id == 0)
             return false;
         if (ok && is_new)
-            ok = ok && _emit_shader_spirv(
+            ok = ok && _emit_shader_spirv_wgsl(
                            stream, fs_id, "FRAGMENT", "gtao_visibility_present_frag",
+                           _builtin_shader_wgsl(
+                               DVZ_SCENE_BUILTIN_SHADER_GTAO_VISIBILITY_PRESENTATION, true),
                            _builtin_shader_glsl(
                                DVZ_SCENE_BUILTIN_SHADER_GTAO_VISIBILITY_PRESENTATION, true),
                            cfg);

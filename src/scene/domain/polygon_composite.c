@@ -1129,3 +1129,75 @@ void _scene_prepare_composite_visuals(DvzFigure* figure)
         (void)_composite_prepare(composite);
     }
 }
+
+
+
+/**
+ * Return the polygon view owning one generated paint role.
+ *
+ * @param scene scene owning the composites
+ * @param visual candidate fill or stroke role
+ * @param out_stroke output: whether the role is the stroke role
+ * @return the owning active polygon view, or NULL when the visual is not its mesh fill or path
+ *     stroke role
+ */
+const DvzComposite* _scene_polygon_paint_owner(
+    const DvzScene* scene, const DvzVisual* visual, bool* out_stroke)
+{
+    if (scene == NULL || visual == NULL)
+        return NULL;
+    for (uint32_t i = 0; i < scene->composite_count; i++)
+    {
+        const DvzComposite* composite = &scene->composites[i];
+        if (!composite->active || (composite->type != DVZ_COMPOSITE_TYPE_POLYGON &&
+                                   composite->type != DVZ_COMPOSITE_TYPE_POLYGON_SET))
+            continue;
+        for (uint32_t j = 0; j < composite->visual_count; j++)
+        {
+            if (composite->visuals[j].visual != visual)
+                continue;
+            bool stroke = strcmp(composite->visuals[j].role, DVZ_POLYGON_COMPOSITE_STROKE_ROLE) == 0;
+            if (!stroke && strcmp(composite->visuals[j].role, DVZ_POLYGON_COMPOSITE_FILL_ROLE) != 0)
+                return NULL;
+            // The fill role is a mesh and the stroke role a path.
+            if (visual->type != (stroke ? DVZ_VISUAL_TYPE_PATH : DVZ_VISUAL_TYPE_MESH))
+                return NULL;
+            if (out_stroke != NULL)
+                *out_stroke = stroke;
+            return composite;
+        }
+    }
+    return NULL;
+}
+
+
+
+/**
+ * Return the semantic region count of a polygon view.
+ *
+ * @param composite polygon or polygon-set view
+ * @return region count
+ */
+uint32_t _scene_polygon_paint_region_count(const DvzComposite* composite)
+{
+    ANN(composite);
+    if (composite->type == DVZ_COMPOSITE_TYPE_POLYGON_SET)
+        return ((const DvzPolygons*)composite->source)->polygon_count;
+    return 1;
+}
+
+
+
+/**
+ * Return the semantic user ID of one polygon view region.
+ *
+ * @param composite polygon or polygon-set view
+ * @param region region index, below the region count
+ * @return the region's 64-bit user ID
+ */
+uint64_t _scene_polygon_paint_region_user_id(const DvzComposite* composite, uint32_t region)
+{
+    ANN(composite);
+    DvzPolygonsItem single = {0};
+    return _polygon_paint_item(composite, region, &single)->user_id;
+}

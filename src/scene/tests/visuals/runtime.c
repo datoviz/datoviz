@@ -3639,14 +3639,30 @@ int test_scene_visual_technique_provider_wgsl_preflight(TstContext* suite, const
         AT(_scene_visual_shader_desc_apply_pass_policy(
             &visual, providers[i], alpha, DVZ_CONTROLLER_APPLY, false, true, false,
             false, false, 1, false, false, false, &shader, &variant, &coverage_blend));
-        AT(shader.fragment_wgsl == NULL);
         DvzDiagnosticReport report;
         dvz_diagnostic_report_init(&report);
         DvzSceneResolvedShader resolved = {0};
-        AT(!_scene_runtime_shader_resolve(
-            &shader, &visual, providers[i], DVZ_SCENE_SHADER_FORMAT_WGSL, &resolved, &report));
-        AT(dvz_diagnostic_report_count(&report) == 1);
-        AT(strstr(dvz_diagnostic_report_get(&report, 0), "reason=missing WGSL source") != NULL);
+        if (providers[i] == DVZ_SCENE_WORK_PROVIDER_SURFACE_CAPTURE)
+        {
+            // GTAO surface capture has dedicated G-buffer WGSL, never the ordinary source.
+            AT(shader.vertex_wgsl ==
+               _builtin_shader_wgsl(DVZ_SCENE_BUILTIN_SHADER_GBUFFER_NORMAL, false));
+            AT(shader.fragment_wgsl ==
+               _builtin_shader_wgsl(DVZ_SCENE_BUILTIN_SHADER_GBUFFER_NORMAL, true));
+            AT(shader.fragment_wgsl != NULL);
+            AT(_scene_runtime_shader_resolve(
+                &shader, &visual, providers[i], DVZ_SCENE_SHADER_FORMAT_WGSL, &resolved, &report));
+            AT(dvz_diagnostic_report_count(&report) == 0);
+        }
+        else
+        {
+            AT(shader.fragment_wgsl == NULL);
+            AT(!_scene_runtime_shader_resolve(
+                &shader, &visual, providers[i], DVZ_SCENE_SHADER_FORMAT_WGSL, &resolved, &report));
+            AT(dvz_diagnostic_report_count(&report) == 1);
+            AT(strstr(dvz_diagnostic_report_get(&report, 0), "reason=missing WGSL source") !=
+               NULL);
+        }
         dvz_diagnostic_report_init(&report);
         AT(_scene_runtime_shader_resolve(
             &shader, &visual, providers[i], DVZ_SCENE_SHADER_FORMAT_GLSL, &resolved, &report));

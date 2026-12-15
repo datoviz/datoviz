@@ -249,6 +249,9 @@ int test_scene_graph(TstSuite* suite)
     TST_SCENE_GRAPH_GPU_CASE(test_scene_gtao_glsl_executes);
     TST_SCENE_GRAPH_GPU_CASE(test_scene_sphere_gtao_glsl_executes);
     TST_CASE(test_scene_gtao_ignores_ineligible_visuals);
+    TST_CASE(test_scene_gtao_wgsl_emission);
+    TST_CASE(test_scene_gtao_wgsl_consumer_variant);
+    TST_SCENE_GRAPH_GPU_CASE(test_scene_gtao_wgsl_parity);
     TST_CASE(test_scene_visual_alpha_mode_standard_blend);
     TST_CASE(test_scene_visual_additive_blend);
     TST_CASE(test_scene_visual_alpha_mode_splits_frame_plan_passes);
