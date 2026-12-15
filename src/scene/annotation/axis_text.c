@@ -899,7 +899,11 @@ void _axis_update_text(
     if (interactive && measure)
     {
         DvzTextLineBox sample = {0};
-        if (_axis_text_label_box(axis, "-00", tick_size, spec_size, &sample))
+        // Linked X axes over a unit interval also need the decimal point when
+        // panning across zero, before a negative fractional label appears.
+        const char* probe =
+            axis->panel->navigation_reserve && axis->dim == DVZ_DIM_X ? "-0.0" : "-00";
+        if (_axis_text_label_box(axis, probe, tick_size, spec_size, &sample))
         {
             if (axis->dim == DVZ_DIM_Y)
                 measure_extent = sample.layout_width;
@@ -961,6 +965,13 @@ void _axis_update_text(
                 rotated_measured = true;
                 // Rotated extents are recorded in unscaled pixels, like the reserves.
                 rotated_height = fmaxf(rotated_height, rbox[3] / text_scale);
+                // On an externally navigated grid any label may become the end tick.
+                // Measure its rotated box relative to its anchor, independent of pan.
+                if (navigating && axis->panel->navigation_reserve)
+                {
+                    overhang_lo = fmaxf(overhang_lo, (px - rbox[0]) / text_scale);
+                    overhang_hi = fmaxf(overhang_hi, (rbox[0] + rbox[2] - px) / text_scale);
+                }
                 overhang_lo = fmaxf(overhang_lo, (plot_lo_px - rbox[0]) / text_scale);
                 overhang_hi = fmaxf(overhang_hi, (rbox[0] + rbox[2] - plot_hi_px) / text_scale);
                 // The label rotates about its text-box centre.

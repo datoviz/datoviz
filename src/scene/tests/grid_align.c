@@ -1176,6 +1176,45 @@ static int test_grid_pan_layout(TstContext* suite, const TstCase* item)
 
 
 /**
+ * Rotated date labels on a linked panel can reach either edge during a drag.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return test status
+ */
+static int test_grid_rotated_navigation(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 800, 360, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 2);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* left = _ga_panel(grid, 0, 0, 0.0, 1.0, NULL, NULL);
+    DvzPanel* right = _ga_panel(grid, 0, 1, 0.0, 1.0, NULL, NULL);
+    DvzAxis* axis = dvz_panel_axis(right, DVZ_DIM_X);
+    DvzAxisStyle style = axis->style;
+    style.tick_label_angle = 0.5235988f;
+    style.tick_label_anchor = DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT;
+    AT(dvz_axis_set_style(axis, &style) == DVZ_OK);
+    const double values[] = {3.0, 7.0};
+    const char* labels[] = {"2006-01-01", "2006-07-01"};
+    AT(_ga_ticks(axis, values, labels, 2));
+    AT(dvz_panel_set_navigation_reserve(right, true) == DVZ_OK);
+    _ga_frame(figure);
+    _ga_frame(figure);
+    DvzRect before = _ga_plot(left);
+    AT(dvz_panel_set_domain(right, DVZ_DIM_X, 3.0, 13.0) == DVZ_OK);
+    _ga_frame(figure);
+    _ga_frame(figure);
+    AT(_ga_rect_eq(before, _ga_plot(left)));
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
  * External navigation updates the domains directly, without a panzoom controller.
  * Moving ticks across either end of a shared cell must leave its neighbours in place.
  *
@@ -1224,6 +1263,15 @@ static int test_grid_external_navigation(TstContext* suite, const TstCase* item)
     AT(dvz_figure_resize(figure, 1200, 400) == DVZ_OK);
     _ga_frame(figure);
     AT(_ga_plot(panels[0]).width > home[0].width);
+    // A unit interval gains a signed fractional tick during an ordinary drag.
+    AT(dvz_panel_set_domain(panels[0], DVZ_DIM_X, 0.0, 1.0) == DVZ_OK);
+    _ga_frame(figure);
+    _ga_frame(figure);
+    home[0] = _ga_plot(panels[0]);
+    AT(dvz_panel_set_domain(panels[0], DVZ_DIM_X, -0.5, 0.5) == DVZ_OK);
+    _ga_frame(figure);
+    _ga_frame(figure);
+    AT(_ga_rect_eq(_ga_plot(panels[0]), home[0]));
     AT(dvz_panel_set_navigation_reserve(panels[0], false) == DVZ_OK);
     dvz_scene_destroy(scene);
     return 0;
@@ -2609,6 +2657,7 @@ int test_scene_grid_align(TstSuite* suite)
     TST_CASE(test_grid_align_dense_titles);
     TST_CASE(test_grid_pan_layout);
     TST_CASE(test_grid_external_navigation);
+    TST_CASE(test_grid_rotated_navigation);
     TST_CASE(test_grid_align_log_ticks);
     TST_CASE(test_grid_align_resize_stable);
     TST_CASE(test_grid_align_emit_consistency);
