@@ -202,6 +202,35 @@ _panel(DvzScene* scene, DvzFigure** out_figure, double x0, double x1, double y0,
     return panel;
 }
 
+/* Finite doubles can either overflow float32 or silently collapse nearby coordinates. */
+static int test_infinite_line_precision(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = NULL;
+    DvzPanel* panel = _panel(scene, &figure, 0.0, 1.0, 0.0, 1.0);
+    ANN(panel);
+    DvzVisual* line = dvz_path(scene, 0);
+    DvzInfiniteLineDesc d = _slope(DVZ_INFINITE_LINE_SPACE_DATA, 0.0, 5.0, 1e-300);
+    AT(dvz_panel_add_visual_infinite_line(panel, line, NULL, &d) == DVZ_OK);
+    DvzInfiniteLineState st = _st(panel, line);
+    AT(st.status == DVZ_INFINITE_LINE_REFUSED && !line->visible);
+    AT(st.reason == DVZ_INFINITE_LINE_REASON_PRECISION);
+    AT(dvz_panel_remove_infinite_line(panel, line) == DVZ_OK);
+
+    panel = _panel(scene, &figure, 1e8, 1e8 + 1, 0.0, 1.0);
+    ANN(panel);
+    d = _slope(DVZ_INFINITE_LINE_SPACE_DATA, 1e8, 0.5, 0.0);
+    AT(dvz_panel_add_visual_infinite_line(panel, line, NULL, &d) == DVZ_OK);
+    st = _st(panel, line);
+    AT(st.status == DVZ_INFINITE_LINE_REFUSED && !line->visible);
+    AT(st.reason == DVZ_INFINITE_LINE_REASON_PRECISION);
+    AT(_st(panel, line).generation == st.generation);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
 /* The panel path: exact source view, per-frame upload, A4 no side effects, A5 lifecycle. */
 static int test_infinite_line_panel(TstContext* suite, const TstCase* item)
 {
@@ -323,6 +352,7 @@ int test_scene_infinite_line(TstSuite* suite)
     TST_GROUP("infinite-line");
     TST_CASE(test_infinite_line_golden);
     TST_CASE(test_infinite_line_edges);
+    TST_CASE(test_infinite_line_precision);
     TST_CASE(test_infinite_line_panel);
     TST_CASE(test_infinite_line_refused);
     return 0;

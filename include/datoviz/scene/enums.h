@@ -974,6 +974,7 @@ typedef enum
     DVZ_INFINITE_LINE_REASON_PANEL,     /* a projected, 3D or view-less panel, or a twin binding */
     DVZ_INFINITE_LINE_REASON_NONFINITE, /* a non-finite input, view or endpoint */
     DVZ_INFINITE_LINE_REASON_IDENTICAL, /* the two points coincide */
+    DVZ_INFINITE_LINE_REASON_PRECISION, /* float32 projection exceeds the pixel error bound */
 } DvzInfiniteLineReason;
 
 

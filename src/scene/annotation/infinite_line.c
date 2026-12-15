@@ -24,6 +24,7 @@
 /*  Includes                                                                                     */
 /*************************************************************************************************/
 
+#include <float.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -228,6 +229,24 @@ void _infinite_line_segment(
 
 
 
+/* Match the producer's quarter-pixel bound at the current view and plot size. Check the
+ * magnitude before narrowing, including finite endpoints of lines that miss the view. */
+static bool _line_axis_precise(const double view[2], double start, double stop, double pixels)
+{
+    const double span = fabs(view[1] - view[0]);
+    const double magnitude =
+        fmax(fmax(fabs(view[0]), fabs(view[1])), fmax(fabs(start), fabs(stop)));
+    if (!(span > 0 && pixels > 0 && magnitude < (double)FLT_MAX))
+        return false;
+    const float value = (float)magnitude;
+    if (value == FLT_MAX)
+        return false;
+    const double spacing = (double)nextafterf(value, INFINITY) - (double)value;
+    return spacing * pixels <= 0.25 * span;
+}
+
+
+
 /* Compute one attachment's state for the current view; true when it changed. */
 static bool _line_resolve(DvzPanel* panel, DvzPanelAttach* attach)
 {
@@ -255,6 +274,18 @@ static bool _line_resolve(DvzPanel* panel, DvzPanelAttach* attach)
     else
     {
         _infinite_line_segment(&attach->line, vx, vy, &next);
+        DvzRect plot = {0};
+        if (next.status == DVZ_INFINITE_LINE_OK &&
+            (!dvz_panel_plot_rect_px(panel, &plot) ||
+             !_line_axis_precise(vx, next.start[0], next.stop[0], plot.width) ||
+             !_line_axis_precise(vy, next.start[1], next.stop[1], plot.height)))
+        {
+            next.status = DVZ_INFINITE_LINE_REFUSED;
+            next.reason = DVZ_INFINITE_LINE_REASON_PRECISION;
+            next.line_case = DVZ_INFINITE_LINE_CASE_NONE;
+            memset(next.start, 0, sizeof(next.start));
+            memset(next.stop, 0, sizeof(next.stop));
+        }
     }
     DvzInfiniteLineState* cur = &attach->line_state;
     next.generation = cur->generation;

@@ -1010,7 +1010,8 @@ typedef struct DvzInfiniteLineDesc DvzInfiniteLineDesc;
  * Committed segment of an infinite line for its panel's current view.
  *
  * `start` and `stop` are the float64 endpoints in data coordinates, in Matplotlib's order; the
- * drawn path stores them as float32 positions like every path. `view_x` and `view_y` are the
+ * drawn path stores them as float32 positions like every path. A float32 spacing greater than
+ * a quarter of a plot pixel on either axis causes a PRECISION refusal. `view_x` and `view_y` are the
  * view limits used, in the panel's domain order.
  */
 struct DvzInfiniteLineState
