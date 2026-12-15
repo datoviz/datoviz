@@ -200,6 +200,11 @@ static void _guide_label_update(
     if (!_guide_data_to_panel_pixels(snapshot, x, y, &px, &py))
         return;
 
+    if (label->placement.mode == DVZ_TEXT_PLACEMENT_SCREEN &&
+        label->placement.anchor == DVZ_SCENE_ANCHOR_PANEL_TOP_LEFT &&
+        label->placement.position[0] == px && label->placement.position[1] == py)
+        return;
+
     label->placement.mode = DVZ_TEXT_PLACEMENT_SCREEN;
     label->placement.anchor = DVZ_SCENE_ANCHOR_PANEL_TOP_LEFT;
     label->placement.position[0] = px;
@@ -271,6 +276,13 @@ static bool _guide_line_upload(DvzGuideLine* guide)
         _guide_label_update(guide->label, &snapshot, guide->desc.value, 0.5 * (y0 + y1));
     }
 
+    // Labels depend on pixel layout. Geometry depends only on the transverse data extent.
+    const bool horizontal = guide->desc.orientation == DVZ_GUIDE_ORIENTATION_HORIZONTAL;
+    const float start = (float)(horizontal ? x0 : y0);
+    const float end = (float)(horizontal ? x1 : y1);
+    if (!guide->dirty && guide->realized_extent[0] == start && guide->realized_extent[1] == end)
+        return true;
+
     DvzColor colors[1] = {guide->desc.color};
     float widths[1] = {guide->desc.stroke_width_px};
     DvzVisualDataUpdate updates[] = {
@@ -279,7 +291,11 @@ static bool _guide_line_upload(DvzGuideLine* guide)
         {.attr_name = "color", .data = colors, .item_count = 1},
         {.attr_name = "stroke_width_px", .data = widths, .item_count = 1},
     };
-    return dvz_visual_set_data_many(guide->line_visual, updates, 4) == 0;
+    if (dvz_visual_set_data_many(guide->line_visual, updates, 4) != 0)
+        return false;
+    guide->realized_extent[0] = start;
+    guide->realized_extent[1] = end;
+    return true;
 }
 
 
@@ -321,6 +337,13 @@ static bool _guide_span_upload(DvzGuideSpan* span)
         sx1 = v1;
         _guide_label_update(span->label, &snapshot, 0.5 * (v0 + v1), 0.5 * (y0 + y1));
     }
+
+    // Labels depend on pixel layout. Geometry depends only on the transverse data extent.
+    const bool horizontal = span->desc.orientation == DVZ_GUIDE_ORIENTATION_HORIZONTAL;
+    const float start = (float)(horizontal ? x0 : y0);
+    const float end = (float)(horizontal ? x1 : y1);
+    if (!span->dirty && span->realized_extent[0] == start && span->realized_extent[1] == end)
+        return true;
 
     const vec3 positions[6] = {
         {(float)sx0, (float)sy0, 0.0f},
@@ -372,6 +395,8 @@ static bool _guide_span_upload(DvzGuideSpan* span)
             return false;
     }
 
+    span->realized_extent[0] = start;
+    span->realized_extent[1] = end;
     return true;
 }
 
@@ -594,7 +619,10 @@ void _scene_prepare_guide_visuals(DvzFigure* figure)
         if (!guide->active || guide->panel == NULL || guide->panel->figure != figure)
             continue;
         if (!_guide_line_upload(guide))
+        {
             log_error("failed to prepare guide-line visual %u", i);
+            continue;
+        }
         guide->dirty = false;
     }
     for (uint32_t i = 0; i < scene->guide_span_count; i++)
@@ -603,7 +631,10 @@ void _scene_prepare_guide_visuals(DvzFigure* figure)
         if (!span->active || span->panel == NULL || span->panel->figure != figure)
             continue;
         if (!_guide_span_upload(span))
+        {
             log_error("failed to prepare guide-span visual %u", i);
+            continue;
+        }
         span->dirty = false;
     }
 }

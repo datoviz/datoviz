@@ -722,11 +722,14 @@ void _scene_prepare_band_visuals(DvzFigure* figure)
     for (uint32_t i = 0; i < scene->band_count; i++)
     {
         DvzBand* band = &scene->bands[i];
-        if (!band->active || band->panel == NULL || band->panel->figure != figure)
+        if (!band->active || !band->dirty || band->panel == NULL || band->panel->figure != figure)
             continue;
         if (!_band_upload_fill(band) || !_band_upload_center_line(band) ||
             !_band_upload_bound_lines(band))
+        {
             log_error("failed to prepare band visual %u", i);
+            continue;
+        }
         band->dirty = false;
     }
 }

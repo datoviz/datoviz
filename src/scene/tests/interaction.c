@@ -2941,6 +2941,21 @@ int test_scene_guide_line_and_span_prepare_visuals(TstContext* suite, const TstC
     AC(vspan->label->placement.position[0], 440.0, 1e-4);
     AC(vspan->label->placement.position[1], 300.0, 1e-4);
 
+    // Preparing an unchanged plot must not schedule another frame or invalidate picking.
+    const uint64_t frame = figure->frame_revision;
+    const uint64_t query = figure->query_input_revision;
+    _scene_prepare_guide_visuals(figure);
+    AT(figure->frame_revision == frame);
+    AT(figure->query_input_revision == query);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, -5.0, 15.0) == 0);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_Y, -4.0, 4.0) == 0);
+    _scene_prepare_guide_visuals(figure);
+    AT(dvz_visual_data(hline->line_visual, "position_start", &line_start_view) == 0);
+    AT(dvz_visual_data(vspan->fill_visual, "position", &fill_position_view) == 0);
+    AC(((const float*)line_start_view.data)[0], -5.0f, 1e-6f);
+    AC(((const float*)fill_position_view.data)[1], -4.0f, 1e-6f);
+    AC(hline->label->placement.position[1], 225.0, 1e-4);
+
     dvz_scene_destroy(scene);
     return 0;
 }
@@ -3040,6 +3055,18 @@ int test_scene_bars_prepare_visuals(TstContext* suite, const TstCase* item)
     AC(horizontal_positions[6], 3.0f, 1e-6f);
     AC(horizontal_positions[7], 9.0f, 1e-6f);
 
+    // Preparing an unchanged plot must not schedule another frame or invalidate picking.
+    const uint64_t frame = figure->frame_revision;
+    const uint64_t query = figure->query_input_revision;
+    _scene_prepare_bars_visuals(figure);
+    AT(figure->frame_revision == frame);
+    AT(figure->query_input_revision == query);
+    AT(dvz_bars_set_intervals(bars, starts, ends, values, 2) == 0);
+    AT(bars->dirty);
+    _scene_prepare_bars_visuals(figure);
+    AT(!bars->dirty);
+    AT(figure->frame_revision > frame);
+
     dvz_scene_destroy(scene);
     return 0;
 }
@@ -3125,6 +3152,18 @@ int test_scene_band_prepare_visuals(TstContext* suite, const TstCase* item)
     AC(bounds_positions[6], 0.0f, 1e-6f);
     AC(bounds_positions[7], 1.0f, 1e-6f);
     AC(bounds_widths[0], 1.25f, 1e-6f);
+
+    // Preparing an unchanged plot must not schedule another frame or invalidate picking.
+    const uint64_t frame = figure->frame_revision;
+    const uint64_t query = figure->query_input_revision;
+    _scene_prepare_band_visuals(figure);
+    AT(figure->frame_revision == frame);
+    AT(figure->query_input_revision == query);
+    AT(dvz_band_set_center(band, x, center_y, 5) == 0);
+    AT(band->dirty);
+    _scene_prepare_band_visuals(figure);
+    AT(!band->dirty);
+    AT(figure->frame_revision > frame);
 
     dvz_scene_destroy(scene);
     return 0;

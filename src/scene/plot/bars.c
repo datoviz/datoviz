@@ -548,10 +548,13 @@ void _scene_prepare_bars_visuals(DvzFigure* figure)
     for (uint32_t i = 0; i < scene->bars_count; i++)
     {
         DvzBars* bars = &scene->bars[i];
-        if (!bars->active || bars->panel == NULL || bars->panel->figure != figure)
+        if (!bars->active || !bars->dirty || bars->panel == NULL || bars->panel->figure != figure)
             continue;
         if (!_bars_upload_fill(bars) || !_bars_upload_outline(bars))
+        {
             log_error("failed to prepare bars visual %u", i);
+            continue;
+        }
         bars->dirty = false;
     }
 }

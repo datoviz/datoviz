@@ -1516,6 +1516,7 @@ struct DvzGuideLine
     DvzScene* scene;
     DvzPanel* panel;
     DvzGuideLineDesc desc;
+    float realized_extent[2];
     bool active;
     bool dirty;
     uint64_t version;
@@ -1529,6 +1530,7 @@ struct DvzGuideSpan
     DvzScene* scene;
     DvzPanel* panel;
     DvzGuideSpanDesc desc;
+    float realized_extent[2];
     bool active;
     bool dirty;
     uint64_t version;

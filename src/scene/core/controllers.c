@@ -17,6 +17,7 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "_alloc.h"
 #include "_assertions.h"
@@ -595,7 +596,7 @@ static bool _scene_controller_interacting(const DvzController* controller)
  * @param source source controller
  * @param target target controller
  * @param components component bitmask
- * @return whether propagation was applied
+ * @return whether propagation changed the target state
  */
 static bool _scene_controller_link_copy(
     DvzController* source, DvzController* target, uint32_t components)
@@ -610,15 +611,35 @@ static bool _scene_controller_link_copy(
     switch (source->type)
     {
     case DVZ_CONTROLLER_TYPE_PANZOOM:
+    {
         if (source->panzoom == NULL || target->panzoom == NULL)
             return false;
+        // Link propagation runs even when idle. Only wake views for a real state change.
+        const DvzPanzoom before = *target->panzoom;
+        DvzPanzoom* after = target->panzoom;
         _scene_controller_link_copy_panzoom(source, target, components);
-        return true;
+        return memcmp(before.pan, after->pan, sizeof(vec2)) != 0 ||
+               memcmp(before.pan_center, after->pan_center, sizeof(vec2)) != 0 ||
+               memcmp(before.zoom, after->zoom, sizeof(vec2)) != 0 ||
+               memcmp(before.zoom_center, after->zoom_center, sizeof(vec2)) != 0;
+    }
     case DVZ_CONTROLLER_TYPE_ARCBALL:
+    {
         if (source->arcball == NULL || target->arcball == NULL)
             return false;
-        _scene_controller_link_copy_arcball(source->arcball, target->arcball, components);
-        return true;
+        const DvzArcball before = *target->arcball;
+        DvzArcball* after = target->arcball;
+        _scene_controller_link_copy_arcball(source->arcball, after, components);
+        return before.interacting != after->interacting || before.orbit_active != after->orbit_active ||
+               before.zoom != after->zoom ||
+               memcmp(before.mat, after->mat, sizeof(mat4)) != 0 ||
+               memcmp(before.rotation, after->rotation, sizeof(vec4)) != 0 ||
+               memcmp(before.orbit_pivot, after->orbit_pivot, sizeof(vec3)) != 0 ||
+               memcmp(before.orbit_translation, after->orbit_translation, sizeof(vec3)) != 0 ||
+               memcmp(before.pan, after->pan, sizeof(vec2)) != 0 ||
+               memcmp(before.pan_center, after->pan_center, sizeof(vec2)) != 0 ||
+               memcmp(before.zoom_offset, after->zoom_offset, sizeof(vec2)) != 0;
+    }
     default:
         return false;
     }

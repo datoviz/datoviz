@@ -1447,11 +1447,22 @@ int test_controller_link_panzoom_two_way_target_drives_source(
     DvzPanzoom* target_pz = dvz_controller_panzoom(target);
     ANN(source_pz);
     ANN(target_pz);
+    DvzFigure* figure = dvz_figure(scene, 800, 400, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    AT(dvz_panel_bind_controller(panel, source, DVZ_DIM_MASK_XY) == 0);
+    const uint64_t initial = figure->frame_revision;
     target_pz->interacting = true;
     dvz_panzoom_pan(target_pz, (vec2){-0.25f, +0.15f});
     dvz_panzoom_zoom(target_pz, (vec2){1.6f, 2.2f});
 
     _dvz_scene_controller_links_propagate(scene);
+    AT(figure->frame_revision > initial);
+    const uint64_t settled = figure->frame_revision;
+    const uint64_t query = figure->query_input_revision;
+    _dvz_scene_controller_links_propagate(scene);
+    AT(figure->frame_revision == settled);
+    AT(figure->query_input_revision == query);
+
 
     AC(source_pz->pan[0], target_pz->pan[0], 1e-6f);
     AC(source_pz->pan[1], target_pz->pan[1], 1e-6f);
@@ -1655,8 +1666,19 @@ int test_controller_link_destroy_stops_arcball_propagation(
     DvzControllerLink* link = dvz_controller_link(
         scene, source, target, DVZ_CONTROLLER_LINK_ROTATION, DVZ_CONTROLLER_LINK_ONE_WAY);
     ANN(link);
+    DvzFigure* figure = dvz_figure(scene, 800, 400, 0);
+    DvzPanel* panel = dvz_panel_full(figure);
+    AT(dvz_panel_bind_controller(panel, target, DVZ_DIM_MASK_XYZ) == 0);
+    const uint64_t initial = figure->frame_revision;
     dvz_arcball_rotate_axis(source_arcball, 0.35f, (vec3){0.0f, 1.0f, 0.0f});
     _dvz_scene_controller_links_propagate(scene);
+    AT(figure->frame_revision > initial);
+    const uint64_t settled = figure->frame_revision;
+    const uint64_t query = figure->query_input_revision;
+    _dvz_scene_controller_links_propagate(scene);
+    AT(figure->frame_revision == settled);
+    AT(figure->query_input_revision == query);
+
 
     mat4 source_model = GLM_MAT4_IDENTITY_INIT;
     mat4 target_model = GLM_MAT4_IDENTITY_INIT;
