@@ -64,6 +64,25 @@ static DvzPanzoom* _scene_panel_bound_panzoom(const DvzPanel* panel, DvzDim dim)
 
 
 /**
+ * Check for a drag or a departure from the home transform on either bound dimension.
+ *
+ * @param panel panel whose controllers to inspect
+ * @return whether the panel is navigating
+ */
+bool _scene_panel_panzoom_active(const DvzPanel* panel)
+{
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        const DvzPanzoom* pz = _scene_panel_bound_panzoom(panel, (DvzDim)i);
+        if (pz != NULL && (pz->interacting || pz->pan[i] != 0 || pz->zoom[i] != 1))
+            return true;
+    }
+    return false;
+}
+
+
+
+/**
  * Compose a panel panzoom payload from its per-dimension bindings.
  *
  * @param panel the panel

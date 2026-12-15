@@ -99,9 +99,9 @@ void _scene_panel_view_dirty(DvzPanel* panel)
     DvzAxis* x_axis = _panel_axis_slot(panel, DVZ_DIM_X);
     DvzAxis* y_axis = _panel_axis_slot(panel, DVZ_DIM_Y);
     if (x_axis != NULL && x_axis->panel != NULL)
-        _axis_mark_dirty(x_axis);
+        _axis_mark_view_dirty(x_axis);
     if (y_axis != NULL && y_axis->panel != NULL)
-        _axis_mark_dirty(y_axis);
+        _axis_mark_view_dirty(y_axis);
     _scene_notify_query_input_changed(panel->figure);
 }
 
@@ -234,6 +234,7 @@ DvzResult dvz_panel_set_view2d(DvzPanel* panel, const DvzPanelView2DDesc* desc)
     {
         if (_scene_panel_has_mixed_geometry(panel))
             return DVZ_ERROR;
+        panel->pan_reserve = (DvzPanReserve){0};
         panel->view2d_enabled = false;
         if (panel->active_view_kind == DVZ_PANEL_VIEW_KIND_2D)
             panel->active_view_kind = DVZ_PANEL_VIEW_KIND_NONE;
@@ -259,6 +260,7 @@ DvzResult dvz_panel_set_view2d(DvzPanel* panel, const DvzPanelView2DDesc* desc)
          !_panel_domain_settable(panel, DVZ_DIM_Y, desc->domain_y[0], desc->domain_y[1])))
         return -1;
 
+    panel->pan_reserve = (DvzPanReserve){0};
     panel->view2d = *desc;
     panel->view2d_enabled = true;
     panel->active_view_kind = DVZ_PANEL_VIEW_KIND_2D;
@@ -288,6 +290,7 @@ DvzResult dvz_panel_clear_view2d(DvzPanel* panel)
         return DVZ_ERROR;
     if (_scene_panel_has_mixed_geometry(panel))
         return DVZ_ERROR;
+    panel->pan_reserve = (DvzPanReserve){0};
     panel->view2d_enabled = false;
     if (panel->active_view_kind == DVZ_PANEL_VIEW_KIND_2D)
         panel->active_view_kind = DVZ_PANEL_VIEW_KIND_NONE;

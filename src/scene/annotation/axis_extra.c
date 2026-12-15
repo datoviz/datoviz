@@ -953,6 +953,7 @@ dvz_panel_set_domain_at(DvzPanel* panel, DvzDim dim, uint32_t index, double min,
     twin->tick_cache_valid = false;
     twin->dirty = true;
     twin->version++;
+    panel->pan_reserve = (DvzPanReserve){0};
     _scene_panel_view_dirty(panel);
     return DVZ_OK;
 }

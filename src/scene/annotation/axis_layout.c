@@ -426,6 +426,11 @@ void _scene_panel_refresh_axis_reserve(DvzPanel* panel)
             *lo = fmaxf(*lo, overhang);
         if (aligned || other->panel != panel || _axis_has_explicit_reserve(axis))
             continue;
+        if (panel->panzoom != NULL && x)
+        {
+            *lo = fmaxf(*lo, axis->measure_overhang_lo_px);
+            *hi = fmaxf(*hi, axis->measure_overhang_hi_px);
+        }
         if (low == NULL && high == NULL)
         {
             float* opposite = x ? &reserve.top_px : &reserve.right_px;
@@ -456,5 +461,7 @@ void _scene_panel_refresh_axis_reserve(DvzPanel* panel)
     }
     // Polar axes replace the hidden Cartesian axes of a projected panel: their measured labels.
     (void)_scene_panel_polar_reserve_add(panel, &reserve);
+    if (!aligned)
+        _scene_panel_reserve_max(&reserve, &panel->pan_reserve.floor);
     _scene_panel_set_axis_reserve(panel, &reserve);
 }

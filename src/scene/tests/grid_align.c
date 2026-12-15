@@ -1081,6 +1081,101 @@ static int test_grid_align_dense_titles(TstContext* suite, const TstCase* item)
 
 
 /**
+ * Exercise first-pan geometry and return to the authored view.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return test status
+ */
+static int test_grid_pan_layout(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t aligned = 0; aligned < 2; aligned++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 900, 450, 0);
+        DvzGrid* grid = dvz_figure_grid(figure, 1, 2);
+        if (aligned)
+            AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+        DvzPanel* a = _ga_panel(grid, 0, 0, -6.35, 6.35, NULL, "value");
+        DvzPanel* b = _ga_panel(grid, 0, 1, 0, 6, NULL, NULL);
+        DvzController* controller = dvz_panzoom(scene, NULL);
+        AT(dvz_panel_bind_controller(a, controller, DVZ_DIM_MASK_XY) == DVZ_OK);
+        DvzPanzoom* pz = dvz_controller_panzoom(controller);
+        for (uint32_t i = 0; i < 3; i++)
+            _ga_frame(figure);
+        DvzRect home = _ga_plot(a);
+        DvzRect sibling = _ga_plot(b);
+        const float pans[] = {0.02f, 0.1f, 0.35f, 0.7f, 1, 2, 10};
+        for (uint32_t i = 0; i < sizeof(pans) / sizeof(pans[0]); i++)
+        {
+            AT(dvz_panzoom_pan(pz, (vec2){pans[i], pans[i]}) == DVZ_OK);
+            for (uint32_t frame = 0; frame < 2; frame++)
+            {
+                _ga_frame(figure);
+                AT(_ga_rect_eq(_ga_plot(a), home));
+                AT(_ga_rect_eq(_ga_plot(b), sibling));
+            }
+        }
+
+        // Grow for four-digit labels on the first frame and keep the new space
+        // through a smaller pan, including when a client inspects the axis.
+        AT(dvz_panzoom_pan(pz, (vec2){1000, 1000}) == DVZ_OK);
+        _ga_frame(figure);
+        DvzRect wide = _ga_plot(a);
+        AT(wide.x > home.x && wide.width < home.width);
+        DvzAxis* y = dvz_panel_axis(a, DVZ_DIM_Y);
+        DvzAxis* x = dvz_panel_axis(a, DVZ_DIM_X);
+        DvzRect outer = _ga_outer(a);
+        AT(wide.x - outer.x >= y->measure_tick_label_px - GA_EPS);
+        AT(wide.x - outer.x >= y->column_tick_label_px - GA_EPS);
+        AT(outer.x + outer.width - wide.x - wide.width >= x->measure_overhang_hi_px - GA_EPS);
+        AT((dvz_panel_layout_flags(a) & DVZ_PANEL_LAYOUT_CONTENT_OVERFLOW) == 0);
+        AT(dvz_panzoom_pan(pz, (vec2){0.02f, 0.02f}) == DVZ_OK);
+        _ga_frame(figure);
+        _ga_frame(figure);
+        AT(_ga_rect_eq(_ga_plot(a), wide));
+
+        AT(dvz_panzoom_zoom(pz, (vec2){2, 2}) == DVZ_OK);
+        _ga_frame(figure);
+        _ga_frame(figure);
+        AT(_ga_rect_eq(_ga_plot(a), wide));
+
+        // Reset, an authored domain and a new viewport each release the extra space.
+        AT(dvz_panzoom_reset(pz) == DVZ_OK);
+        _ga_frame(figure);
+        _ga_frame(figure);
+        AT(_ga_rect_eq(_ga_plot(a), home));
+        AT(_ga_rect_eq(_ga_plot(b), sibling));
+        for (uint32_t resize = 0; resize < 2; resize++)
+        {
+            AT(dvz_panzoom_pan(pz, (vec2){1000, 1000}) == DVZ_OK);
+            _ga_frame(figure);
+            AT(_ga_rect_eq(_ga_plot(a), wide));
+            AT(dvz_panzoom_pan(pz, (vec2){0.02f, 0.02f}) == DVZ_OK);
+            if (resize)
+            {
+                AT(dvz_figure_resize(figure, 1100, 500) == DVZ_OK);
+            }
+            else
+            {
+                AT(dvz_panel_set_domain(a, DVZ_DIM_Y, -6.35, 6.35) == DVZ_OK);
+            }
+            _ga_frame(figure);
+            _ga_frame(figure);
+            AT(_ga_eq(_ga_plot(a).x, home.x));
+            if (resize)
+                AT(_ga_plot(a).width > home.width);
+        }
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
  * Log tick labels feed the bands: wider labels grow at once, narrower ones shrink when idle.
  */
 static int test_grid_align_log_ticks(TstContext* suite, const TstCase* item)
@@ -2451,6 +2546,7 @@ int test_scene_grid_align(TstSuite* suite)
     TST_CASE(test_grid_align_plot_aspect);
     TST_CASE(test_grid_align_small_panels);
     TST_CASE(test_grid_align_dense_titles);
+    TST_CASE(test_grid_pan_layout);
     TST_CASE(test_grid_align_log_ticks);
     TST_CASE(test_grid_align_resize_stable);
     TST_CASE(test_grid_align_emit_consistency);

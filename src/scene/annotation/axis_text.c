@@ -889,6 +889,27 @@ void _axis_update_text(
     if (rotated && !text_ready)
         goto cleanup;
 
+    // On interactive grids, leave room for a sign and two digits before the first
+    // pan. A tick anywhere in the plot can become an end tick during navigation.
+    const bool interactive = text_ready && axis->panel->panzoom != NULL &&
+                             axis->style.show_tick_labels && !rotated &&
+                             !axis->explicit_ticks_enabled && !axis->calendar_enabled;
+    if (interactive && measure)
+    {
+        DvzTextLineBox sample = {0};
+        if (_axis_text_label_box(axis, "-00", tick_size, spec_size, &sample))
+        {
+            if (axis->dim == DVZ_DIM_Y)
+                measure_extent = sample.layout_width;
+            else
+            {
+                float frac = _axis_text_anchor_fraction(axis->style.tick_label_anchor);
+                measure_lo = frac * sample.layout_width;
+                measure_hi = (1.0f - frac) * sample.layout_width;
+            }
+        }
+    }
+
     // A partial secondary axis (converter undefined on part of the parent range, such as 1/x
     // across 0) crowds its automatic ticks toward the singular point. Cull the tick labels whose
     // boxes overlap a label already kept, walking from the widest-spaced end, with the greedy
@@ -957,6 +978,11 @@ void _axis_update_text(
                 _axis_text_box_anchor(&box, frac, far ? box.descent : -box.ascent, anchor);
             if (measure_ok && has_box)
             {
+                if (interactive)
+                {
+                    measure_lo = fmaxf(measure_lo, frac * box_w);
+                    measure_hi = fmaxf(measure_hi, (1.0f - frac) * box_w);
+                }
                 float left = px - frac * box_w * text_scale;
                 measure_extent = fmaxf(measure_extent, box_h);
                 measure_lo = fmaxf(measure_lo, (plot_lo_px - left) / text_scale);

@@ -70,6 +70,7 @@ typedef enum
 bool _axis_dim_supported(DvzDim dim);
 
 void _axis_mark_dirty(DvzAxis* axis);
+void _axis_mark_view_dirty(DvzAxis* axis);
 
 DvzAxis* _panel_axis_slot(DvzPanel* panel, DvzDim dim);
 

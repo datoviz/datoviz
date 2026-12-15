@@ -604,6 +604,20 @@ bool _axis_dim_supported(DvzDim dim)
  */
 void _axis_mark_dirty(DvzAxis* axis)
 {
+    if (axis != NULL && axis->panel != NULL)
+        axis->panel->pan_reserve = (DvzPanReserve){0};
+    _axis_mark_view_dirty(axis);
+}
+
+
+
+/**
+ * Refresh a derived view without treating layout feedback as an authored edit.
+ *
+ * @param axis the affected axis
+ */
+void _axis_mark_view_dirty(DvzAxis* axis)
+{
     if (axis == NULL)
         return;
     axis->tick_cache_valid = false;
@@ -799,6 +813,7 @@ static int _panel_set_domain(DvzPanel* panel, DvzDim dim, double min, double max
         panel->view2d_domain_y_set = true;
     }
     _axis_init(axis, panel, dim);
+    panel->pan_reserve = (DvzPanReserve){0};
     axis->domain = (DvzDataDomain){.min = min, .max = max};
     axis->domain_set = true;
     axis->tick_lstep = 0.0;
@@ -891,8 +906,11 @@ DvzAxis* dvz_panel_axis(DvzPanel* panel, DvzDim dim)
         _axis_mark_dirty(axis);
         return axis;
     }
+    // Retrieving an already enabled axis does not change the authored layout.
+    if (!axis->enabled)
+        panel->pan_reserve = (DvzPanReserve){0};
     axis->enabled = true;
-    _axis_mark_dirty(axis);
+    _axis_mark_view_dirty(axis);
     return axis;
 }
 

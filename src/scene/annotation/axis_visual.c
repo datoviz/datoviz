@@ -1311,6 +1311,37 @@ static void _axis_align_grid(DvzGrid* grid)
 
 
 /**
+ * Hold the previous frame's guide space during native panzoom navigation.
+ * New measurements can grow it. Reset, resize and authored edits release it.
+ *
+ * @param panel panel about to lay out its axes
+ */
+static void _axis_begin_pan_layout(DvzPanel* panel)
+{
+    DvzPanReserve* saved = &panel->pan_reserve;
+    const DvzFigure* figure = panel->figure;
+    const bool aligned = _scene_panel_is_aligned(panel);
+    if (!_scene_panel_panzoom_active(panel) || saved->width != figure->width ||
+        saved->height != figure->height || saved->scale != figure->user_scale ||
+        saved->aligned != aligned)
+        saved->floor = (DvzPanelReserve){0};
+    else if (aligned && panel->natural_valid)
+    {
+        _scene_panel_reserve_max(&saved->floor, &panel->natural_band);
+        _scene_panel_reserve_max(&saved->floor, &panel->natural_overhang);
+    }
+    else if (!aligned)
+        saved->floor = panel->axis_reserve;
+
+    saved->aligned = aligned;
+    saved->width = figure->width;
+    saved->height = figure->height;
+    saved->scale = figure->user_scale;
+}
+
+
+
+/**
  * Rebuild all enabled panel axis visuals before FramePlan emission.
  *
  * Panels of aligned grids are resolved grid by grid after the other panels.
@@ -1324,8 +1355,11 @@ void _scene_prepare_axis_visuals(DvzFigure* figure)
     for (uint32_t pi = 0; pi < figure->panel_count; pi++)
     {
         DvzPanel* panel = &figure->panels[pi];
+        if (panel->figure != figure)
+            continue;
         _scene_panel_check_grid_paint(panel);
         _scene_panel_prepare_infinite_lines(panel);
+        _axis_begin_pan_layout(panel);
         // Aligned grid panels are laid out with their grid below.
         if (_scene_panel_is_aligned(panel))
             continue;

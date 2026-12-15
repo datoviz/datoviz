@@ -118,6 +118,7 @@ _grid_align_required(const DvzGrid* grid, const DvzGridPanel* attachment, DvzPan
     const DvzPanel* panel = attachment->panel;
     DvzPanelReserve edge = panel->natural_valid ? panel->natural_band : panel->reserve;
     _scene_panel_reserve_max(&edge, &panel->min_reserve);
+    _scene_panel_reserve_max(&edge, &panel->pan_reserve.floor);
     if (panel->natural_valid)
         _scene_panel_reserve_max(&edge, &panel->natural_overhang);
     const DvzPanelReserve padding = _grid_align_padding(panel);

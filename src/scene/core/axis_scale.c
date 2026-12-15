@@ -979,6 +979,7 @@ static void _axis_scale_store(DvzPanel* panel, DvzDim dim, const DvzAxisScaleDes
         axis->dirty = true;
         axis->version++;
     }
+    panel->pan_reserve = (DvzPanReserve){0};
     _scene_panel_view_dirty(panel);
     _scene_notify_request_frame(panel->figure);
 }
@@ -1055,6 +1056,7 @@ DvzResult dvz_panel_set_scale_at(
     twin->tick_cache_valid = false;
     twin->dirty = true;
     twin->version++;
+    panel->pan_reserve = (DvzPanReserve){0};
     _scene_panel_view_dirty(panel);
     _scene_notify_request_frame(panel->figure);
     return DVZ_OK;

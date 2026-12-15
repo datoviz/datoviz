@@ -937,6 +937,7 @@ bool _scene_panel_source_domains(
 bool _scene_panel_attach_viewport_to_data(
     DvzPanel* panel, const DvzPanelAttach* attach, const double viewport[4],
     const double figure_px[2], double out_data[2]);
+bool _scene_panel_panzoom_active(const DvzPanel* panel);
 bool _scene_panel_panzoom_extent(const DvzPanel* panel, float out[4]);
 bool _scene_panel_has_mixed_geometry(const DvzPanel* panel);
 void _scene_panel_panzoom_zoom(const DvzPanel* panel, double out[2]);
@@ -2642,6 +2643,15 @@ struct DvzPanelAttach
 
 
 
+typedef struct DvzPanReserve
+{
+    DvzPanelReserve floor;
+    uint32_t width, height;
+    float scale;
+    bool aligned;
+} DvzPanReserve;
+
+
 struct DvzPanel
 {
     DvzFigure*  figure;
@@ -2658,6 +2668,7 @@ struct DvzPanel
     DvzPanelAttach visuals[DVZ_SCENE_MAX_VISUALS];
     DvzPanelReserve base_reserve;
     DvzPanelReserve axis_reserve;
+    DvzPanReserve pan_reserve;
     DvzPanelReserve colorbar_reserve;
     DvzPanelReserve legend_reserve;
     DvzPanelReserve title_reserve;
