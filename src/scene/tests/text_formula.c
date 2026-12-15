@@ -1380,7 +1380,10 @@ static int test_text_formula_symbols(TstContext* suite, const TstCase* item)
     DvzTextStyle style = _tf_style(16.0f);
     DvzTextMarkupCheck diag = {DVZ_STRUCT_INIT_FIELDS(DvzTextMarkupCheck)};
     extent = (DvzTextExtent){DVZ_STRUCT_INIT_FIELDS(DvzTextExtent)};
+    tst_log_capture_begin(suite);
     AT(dvz_text_measure_check(scene, &style, "a $\\circledS$ b", &extent, &diag) == DVZ_ERROR);
+    AT(tst_log_capture_count(suite) == 0);
+    tst_log_capture_end(suite);
     AT(diag.status == DVZ_ERROR);
     AT(strcmp(diag.code, "text.mathtext.missing_glyph") == 0);
     AT(strcmp(diag.construct, "circledS") == 0);

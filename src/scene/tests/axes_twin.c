@@ -1921,8 +1921,13 @@ static int test_axes2_twin_text(TstContext* suite, const TstCase* item)
     pl.position[1] = 100.0;
     const DvzTextPlacement before = unclipped->placement;
     const uint32_t visuals_before = panel->visual_count;
+    // A missing twin is a queryable refusal. Malformed placements below still log errors.
+    pl.domain_x = 1;
+    AT(dvz_text_set_placement(unclipped, &pl) != DVZ_OK);
+    AT(memcmp(&before, &unclipped->placement, sizeof(before)) == 0);
+    pl.domain_x = 0;
     pl.domain_y = 1;
-    AT_EXPECTED_ERROR_STRICT(suite, dvz_text_set_placement(unclipped, &pl) != DVZ_OK);
+    AT(dvz_text_set_placement(unclipped, &pl) != DVZ_OK);
     AT(memcmp(&before, &unclipped->placement, sizeof(before)) == 0);
     AT(panel->visual_count == visuals_before);
     pl.domain_y = 2;

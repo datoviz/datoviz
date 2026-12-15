@@ -178,7 +178,9 @@ DvzResult dvz_text_measure_check(
         if (!_text_formula_extent(
                 scene, resolved.font, resolved.renderer, string, size_px, &extent, &err))
         {
-            log_warn("formula measure refused: %s", _math_code_name(err.code));
+            // Checked measurements return the refusal details directly to the caller.
+            if (check == NULL)
+                log_warn("formula measure refused: %s", _math_code_name(err.code));
             return _measure_refuse(
                 check, _math_code_name(err.code), err.construct, err.byte_offset, err.message);
         }

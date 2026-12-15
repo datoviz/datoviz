@@ -811,14 +811,17 @@ DvzResult dvz_text_set_placement(DvzText* text, const DvzTextPlacement* placemen
     DvzTextPlacement resolved = _text_default_placement();
     if (placement != NULL && !_text_placement_resolve(placement, &resolved))
         return -1;
-    // Twin domains must exist on the text's panel (the panel is left unchanged on refusal).
-    if (text->panel != NULL && (resolved.domain_x != 0 || resolved.domain_y != 0))
+    // A caller can probe twin support before adding the axis. Refuse the placement
+    // without mutating text or reporting an attachment error for this expected case.
+    if (text->panel != NULL &&
+        ((resolved.domain_x &&
+          !_scene_panel_domain_exists(text->panel, DVZ_DIM_X, resolved.domain_x)) ||
+         (resolved.domain_y &&
+          !_scene_panel_domain_exists(text->panel, DVZ_DIM_Y, resolved.domain_y))))
     {
-        DvzVisualAttachDesc domains = dvz_visual_attach_desc();
-        domains.domain_x = resolved.domain_x;
-        domains.domain_y = resolved.domain_y;
-        if (!_panel_attach_domains_valid(text->panel, &domains))
-            return -1;
+        log_debug(
+            "text placement needs a twin axis (x=%u, y=%u)", resolved.domain_x, resolved.domain_y);
+        return -1;
     }
     text->placement = resolved;
     if (text->item_count == 1 && text->positions != NULL)
