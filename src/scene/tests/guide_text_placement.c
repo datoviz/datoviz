@@ -1786,8 +1786,7 @@ static int test_guide_text_gpu_tick_label_alignment(TstContext* suite, const Tst
         float a = cases[k].angle * (float)M_PI / 180.0f;
         float dx = cosf(a), dy = -sinf(a), nx = sinf(a), ny = cosf(a);
         float spine_y = _gt_x_spine_center(rgba, fw, fh, dev, plot);
-        AT(spine_y >= plot.y + plot.height + 0.5f * user - 0.25f);
-        AT(spine_y <= plot.y + plot.height + 0.5f * user + 1.0f);
+        AT(fabsf(spine_y - (roundf(plot.y + plot.height) + 0.5f * user)) < 0.25f);
         float line_y = spine_y + 2.0f * tick;
         float spacing = plot.width / 4.0f;
         float side = cases[k].anchor == DVZ_AXIS_TICK_LABEL_ANCHOR_RIGHT  ? -0.3f :

@@ -1102,8 +1102,9 @@ static int test_axis_tick_direction(TstContext* suite, const TstCase* item)
                     if (style.show_spine)
                     {
                         origin = _axis_test_spine_offset_px(axis);
-                        AT(origin >= 0.5f * style.spine_width * scale - 1e-3f);
-                        AT(origin <= 0.5f * style.spine_width * scale + 1.0f + 1e-3f);
+                        // The raster boundary differs from the layout edge by at most half a pixel.
+                        float width = fmaxf(1.0f, roundf(style.spine_width * scale));
+                        AT(fabsf(origin - 0.5f * width) <= 0.5f + 1e-3f);
                     }
                     else
                         AT(_axis_test_spine_offset_px(axis) < 0.0f);
@@ -1121,7 +1122,8 @@ static int test_axis_tick_direction(TstContext* suite, const TstCase* item)
                     if (style.show_spine &&
                         style.major_tick_direction == DVZ_AXIS_TICK_DIRECTION_OUT)
                     {
-                        AT(hi <= -0.5f * style.spine_width * scale + 1e-3f);
+                        AT(hi <= 1e-3f);
+                        AC(hi, -origin, 1e-3f);
                         AC(hi - lo, style.major_tick_length * scale, 1e-2f);
                     }
                     n = _axis_test_tick_span_px(axis, minor_color, &lo, &hi);

@@ -535,7 +535,8 @@ static int test_scene_dpi_user_scale_axis_text_gap(TstContext* suite, const TstC
     cfg.target_width = 800;
     cfg.target_height = 600;
 
-    float offsets[2] = {0};
+    AT(style.major_tick_direction == DVZ_AXIS_TICK_DIRECTION_OUT);
+    AT(style.major_tick_length >= style.minor_tick_length);
     for (uint32_t pass = 0; pass < 2; pass++)
     {
         cfg.user_scale = pass == 0 ? 1.0f : 2.0f;
@@ -553,22 +554,18 @@ static int test_scene_dpi_user_scale_axis_text_gap(TstContext* suite, const TstC
         {
             if (strcmp(y_axis->text_labels[i], "amplitude") != 0)
                 continue;
-            offsets[pass] = plot.x - y_axis->text_positions[i][0];
+            // The label follows the outward ticks from the rasterized spine centre.
+            float scale = cfg.user_scale;
+            float offset = roundf(plot.x) - y_axis->text_positions[i][0];
+            float expected = 0.5f * roundf(style.spine_width * scale) +
+                             scale * (style.major_tick_length + style.tick_gap_px +
+                                      2.25f * style.tick_size_px + style.label_gap_px);
+            AT(fabsf(offset - expected) < 1e-3f);
             found_label = true;
             break;
         }
         AT(found_label);
     }
-
-    // Default outward ticks start on the spine centre, at least half a spine width outside the
-    // plot, and push the label out by the major tick length past it. The drawn spine centre
-    // snaps to a pixel up to one pixel further out, and the label follows the drawn marks.
-    AT(style.major_tick_direction == DVZ_AXIS_TICK_DIRECTION_OUT);
-    AT(style.major_tick_length >= style.minor_tick_length);
-    const float expected = 0.5f * style.spine_width + style.major_tick_length + style.tick_gap_px +
-                           2.25f * style.tick_size_px + style.label_gap_px;
-    AT(offsets[0] >= expected - 1e-4f && offsets[0] <= expected + 1.0f + 1e-4f);
-    AT(offsets[1] >= 2.0f * expected - 1e-4f && offsets[1] <= 2.0f * expected + 1.0f + 1e-4f);
 
     dvz_scene_destroy(scene);
     return 0;

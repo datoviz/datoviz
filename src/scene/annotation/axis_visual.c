@@ -396,57 +396,35 @@ static void _axis_append_line(
 
 
 /**
- * Return the snapped centre of a spine lying just outside one low plot edge.
- *
- * The spine's inner edge sits on the plot edge or up to one pixel outside it after pixel
- * snapping; it never covers the plot.
+ * Place a spine against the rasterized plot boundary. Snapping the stroke first and
+ * then pushing it outside the continuous rectangle can leave a blank row or column.
+ * Account for the panel origin and the inverted visual Y axis before rounding.
  *
  * @param snapshot the panel frame snapshot
- * @param dim the visual dimension across the spine (Y for the x spine, X for the y spine)
- * @param edge low plot edge in visual coordinates
+ * @param dim visual dimension across the spine
+ * @param edge plot edge in visual coordinates
  * @param width_px spine width in pixels
+ * @param high whether this is the top or right edge
  * @return spine centre in visual coordinates
  */
-static float
-_axis_spine_center(const DvzPanelFrameResolved* snapshot, DvzDim dim, float edge, float width_px)
+static float _axis_spine_center(
+    const DvzPanelFrameResolved* snapshot, DvzDim dim, float edge, float width_px, bool high)
 {
     ANN(snapshot);
     float pixel = _axis_visual_pixel_size(snapshot, dim);
-    float center = edge - 0.5f * width_px * pixel;
     if (!(pixel > 0.0f))
-        return center;
-    center = _axis_snap_visual_pixel_center(snapshot, center, dim, width_px);
-    if (center + 0.5f * width_px * pixel > edge + 1e-3f * pixel)
-        center -= pixel;
-    return center;
-}
-
-
-
-/**
- * Return the snapped centre of a spine lying just outside one high plot edge (top or right).
- *
- * Mirror of _axis_spine_center(): the inner edge sits on the plot edge or up to one pixel
- * outside it.
- *
- * @param snapshot the panel frame snapshot
- * @param dim the visual dimension across the spine
- * @param edge high plot edge in visual coordinates
- * @param width_px spine width in pixels
- * @return spine centre in visual coordinates
- */
-static float
-_axis_spine_center_hi(const DvzPanelFrameResolved* snapshot, DvzDim dim, float edge, float width_px)
-{
-    ANN(snapshot);
-    float pixel = _axis_visual_pixel_size(snapshot, dim);
-    float center = edge + 0.5f * width_px * pixel;
-    if (!(pixel > 0.0f))
-        return center;
-    center = _axis_snap_visual_pixel_center(snapshot, center, dim, width_px);
-    if (center - 0.5f * width_px * pixel < edge - 1e-3f * pixel)
-        center += pixel;
-    return center;
+        return edge;
+    float sign = dim == DVZ_DIM_X ? 1.0f : -1.0f;
+    // Use the layout coordinates directly so exact half-pixel edges do not drift
+    // across the rounding threshold during a round trip through visual coordinates.
+    DvzRect plot = snapshot->plot_px;
+    float boundary = dim == DVZ_DIM_X ? plot.x + (high ? plot.width : 0.0f)
+                                      : plot.y + (high ? 0.0f : plot.height);
+    float base = snapshot->plot_view[(dim == DVZ_DIM_X ? 0 : 2) + (high ? 1 : 0)];
+    boundary += sign * (edge - base) / pixel;
+    float snapped = edge + sign * (roundf(boundary) - boundary) * pixel;
+    float width = fmaxf(1.0f, roundf(width_px));
+    return snapped + (high ? 0.5f : -0.5f) * width * pixel;
 }
 
 
@@ -482,8 +460,7 @@ static bool _axis_spine_geometry_side(
     float width = axis->style.spine_width * user_scale;
     if (!(width > 0.0f) || !isfinite(width))
         return false;
-    *out_center = far ? _axis_spine_center_hi(snapshot, across, *out_edge, width)
-                      : _axis_spine_center(snapshot, across, *out_edge, width);
+    *out_center = _axis_spine_center(snapshot, across, *out_edge, width, far);
     return true;
 }
 
@@ -560,9 +537,9 @@ static bool _axis_side_spine_outer(
         return false;
     float pixel = _axis_visual_pixel_size(snapshot, DVZ_DIM_X);
     if (side == DVZ_AXIS_SIDE_LEFT)
-        *out_edge = _axis_spine_center(snapshot, DVZ_DIM_X, edge, width) - 0.5f * width * pixel;
+        *out_edge = _axis_spine_center(snapshot, DVZ_DIM_X, edge, width, false) - 0.5f * width * pixel;
     else
-        *out_edge = _axis_spine_center_hi(snapshot, DVZ_DIM_X, edge, width) + 0.5f * width * pixel;
+        *out_edge = _axis_spine_center(snapshot, DVZ_DIM_X, edge, width, true) + 0.5f * width * pixel;
     return true;
 }
 

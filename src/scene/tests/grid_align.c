@@ -1473,7 +1473,7 @@ static int _ga_spine_outside(float user_scale, bool align)
     AT(dvz_grid_set_align(grid, align ? DVZ_GRID_ALIGN_RESERVES : DVZ_GRID_ALIGN_NONE) == DVZ_OK);
     DvzPanel* panel = _ga_panel(grid, 0, 0, 0.0, 0.3, "x", "y");
     DvzAxis* axes[2] = {dvz_panel_axis(panel, DVZ_DIM_X), dvz_panel_axis(panel, DVZ_DIM_Y)};
-    const float widths[2] = {2.0f, 3.0f};
+    const float widths[2] = {1.1f, 3.0f};
     for (uint32_t i = 0; i < 2; i++)
     {
         DvzAxisStyle style = axes[i]->style;
@@ -1491,18 +1491,15 @@ static int _ga_spine_outside(float user_scale, bool align)
     AT(_ga_spine_segment(axes[0], xs));
     AT(_ga_spine_segment(axes[1], ys));
 
-    // The x spine lies below the plot: its inner edge is on the plot bottom or up to one pixel
-    // below it after snapping, never inside the plot.
+    // The first covered spine pixel must border the last plot pixel, even for
+    // fractional stroke widths. Check both orientations in framebuffer coordinates.
     float bottom = plot.y + plot.height;
     float xc = xs[1];
-    AT(_ga_eq(xs[1], xs[3]));
-    AT(xc - 0.5f * wx >= bottom - 1e-3f);
-    AT(xc - 0.5f * wx <= bottom + 1.0f + 1e-3f);
-    // The y spine lies left of the plot, likewise.
     float yc = ys[0];
+    AT(_ga_eq(xs[1], xs[3]));
     AT(_ga_eq(ys[0], ys[2]));
-    AT(yc + 0.5f * wy <= plot.x + 1e-3f);
-    AT(yc + 0.5f * wy >= plot.x - 1.0f - 1e-3f);
+    AT(_ga_eq(xc - 0.5f * roundf(wx), roundf(bottom)));
+    AT(_ga_eq(yc + 0.5f * roundf(wy), roundf(plot.x)));
     // The y spine spans the plot height; the x spine runs from the y spine's outer edge to the
     // plot's right edge, closing the corner.
     AT(_ga_eq(fminf(ys[1], ys[3]), plot.y));
@@ -1513,6 +1510,14 @@ static int _ga_spine_outside(float user_scale, bool align)
     DvzRect outer = _ga_outer(panel);
     AT(yc - 0.5f * wy >= outer.x - 1e-3f);
     AT(xc + 0.5f * wx <= outer.y + outer.height + 1e-3f);
+
+    AT(dvz_figure_resize(figure, 513, 347) == DVZ_OK);
+    _ga_frame(figure);
+    plot = _ga_plot(panel);
+    AT(_ga_spine_segment(axes[0], xs));
+    AT(_ga_spine_segment(axes[1], ys));
+    AT(_ga_eq(xs[1] - 0.5f * roundf(wx), roundf(plot.y + plot.height)));
+    AT(_ga_eq(ys[0] + 0.5f * roundf(wy), roundf(plot.x)));
 
     dvz_scene_destroy(scene);
     return 0;
@@ -2122,9 +2127,9 @@ static int test_grid_align_gpu_spines(TstContext* suite, const TstCase* item)
     AT(bottom_x >= 0);
     AT(abs(top_x - bottom_x) <= 1);
     // The 2 px spine sits just left of the plot: no red column inside the plot.
-    AT((float)top_x >= pa[0].x - 4.0f);
-    AT((float)top_x + 2.0f <= pa[0].x + 1e-3f);
-    uint32_t inside = (uint32_t)ceilf(pa[0].x);
+    uint32_t inside = (uint32_t)roundf(pa[0].x);
+    AT((uint32_t)top_x + 2 == inside);
+    AT(_ga_red_column(aligned, top_y, inside - 1, inside) == (int)inside - 1);
     AT(_ga_red_column(aligned, top_y, inside, inside + 4) < 0);
 
     // Control: per-panel reserves put the two spines at different columns (the y label of the
