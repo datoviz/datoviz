@@ -51,33 +51,46 @@ def test_acquisition_preserves_history_and_never_joins_sweeps(gallery):
     _, daq = gallery
     size = daq.SAMPLE_COUNT
     stride = 2 * daq.CHANNEL_COUNT
-    assert not list(daq._updates(0, 0))
+    values = np.full((size, daq.CHANNEL_COUNT), 0.125, dtype=np.float32)
+    assert not list(daq._updates(values, 0, 0))
     assert daq.ROWS[0] == daq.CHANNEL_COUNT - 1
     assert daq.ROWS[-1] == 0
-    # Cover normal progress, wrap, and a delayed frame that missed a whole sweep.
     for previous, head in [(128, 192), (size - 16, size + 48), (0, size + 48)]:
-        chunks = list(daq._updates(previous, head))
+        chunks = list(daq._updates(values, previous, head))
         assert 1 <= len(chunks) <= 2
         assert sum(len(data) for _, data in chunks) == min(size, head - previous + 1) * stride
         for offset, data in chunks:
             assert offset % stride == 0 and offset + len(data) <= size * stride
             lines = data.reshape(-1, daq.CHANNEL_COUNT, 2, 3)
             assert np.all(np.abs(lines[:, :, 1, 0] - lines[:, :, 0, 0]) < 2 / daq.SAMPLE_RATE)
-            assert np.all(lines[:, :, :, 1] > -0.5)
-            assert np.all(lines[:, :, :, 1] < daq.CHANNEL_COUNT - 0.5)
         last = chunks[-1][1][-stride:].reshape(-1, 2, 3)
         np.testing.assert_array_equal(last[:, 0], last[:, 1])
-
-    # The neighbor of the previous seam reconnects to its original endpoint.
-    end = daq._intervals(126, 127, 128)[1::2]
-    first = next(daq._updates(128, 192))[1][:stride:2]
-    np.testing.assert_array_equal(first, end)
+        np.testing.assert_array_equal(last[:, 0, 1], daq.ROWS)
 
 
-def test_acquisition_advances_between_sweeps(gallery):
+def test_daq_matches_c_prefill_and_full_redraw_through_wrap(gallery):
     _, daq = gallery
-    samples = np.arange(256)
-    first = daq._samples(samples)
-    second = daq._samples(samples + daq.SAMPLE_COUNT)
-    assert np.all(np.max(np.abs(first - second), axis=0) > 0.01)
-    np.testing.assert_array_equal(second[64:], daq._samples(samples[64:] + daq.SAMPLE_COUNT))
+    from examples.python.gallery.daq_replay import library_path
+
+    if not library_path().exists():
+        pytest.skip("Build streaming_daq_replay for C/Python parity checks")
+    with daq.Acquisition(daq.CHANNEL_COUNT, daq.SAMPLE_COUNT, daq.SAMPLE_RATE) as model:
+        # Reference data from the C showcase at the end of daq_model_prefill().
+        assert model.head == 17500
+        np.testing.assert_allclose(
+            model.values[[0, 7499, 7500, 9999], [0, 31, 32, 63]],
+            [-0.00182126, -0.01738122, 0.07486034, 0.01712027],
+            atol=2e-6,
+        )
+        events = np.flatnonzero(model.events)
+        np.testing.assert_array_equal(events, [1329, 3679, 6180, 8681])
+        np.testing.assert_array_equal(model.events[events], [2, 1, 1, 3])
+        vertices = daq._intervals(model.values, 0, daq.SAMPLE_COUNT, model.head)
+        for target in (17564, 19999, 20000, 20001, 20129, 30129, 53585):
+            previous = model.head
+            model.advance(target - previous)
+            assert model.head == target
+            for offset, data in daq._updates(model.values, previous, target):
+                vertices[offset:offset + len(data)] = data
+            expected = daq._intervals(model.values, 0, daq.SAMPLE_COUNT, target)
+            np.testing.assert_array_equal(vertices, expected)

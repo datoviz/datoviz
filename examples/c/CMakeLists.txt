@@ -266,7 +266,21 @@ if(TARGET datoviz_app AND DVZ_HAS_GLFW AND TARGET datoviz_gui)
     dvz_add_example(
         showcases streaming_daq
         "showcases/streaming_daq.c;showcases/streaming_daq_model.c")
+
+    # The Python adaptation consumes the same model without adding DAQ symbols to libdatoviz.
+    add_library(streaming_daq_replay SHARED
+        showcases/streaming_daq_replay.c showcases/streaming_daq_model.c)
+    target_link_libraries(streaming_daq_replay PRIVATE datoviz_common)
+    target_compile_definitions(streaming_daq_replay PRIVATE DVZ_SHARED)
+    if(UNIX)
+        target_link_libraries(streaming_daq_replay PRIVATE m)
+    endif()
+    set_target_properties(streaming_daq_replay PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/examples/c/showcases/$<0:>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/examples/c/showcases/$<0:>")
+    add_dependencies(example_c_showcases_streaming_daq streaming_daq_replay)
     if(MSVC)
+        target_compile_options(streaming_daq_replay PRIVATE /experimental:c11atomics)
         target_compile_options(
             example_c_showcases_streaming_daq PRIVATE /experimental:c11atomics)
     endif()
