@@ -99,6 +99,7 @@ void _path_stroke_endpoint_disks(
     float out_disks[8]);
 void _path_stroke_link_neighbours(
     float* widths, uint32_t* flags, uint64_t first_segment, uint64_t end_segment, bool closed);
+bool _path_stroke_uniform_width(const DvzVisualAttr* attr, uint64_t count, float* value);
 bool _path_stroke_source_usable(const DvzVisual* visual);
 bool _path_stroke_cache_rebuild(DvzVisual* visual);
 bool _path_stroke_cache_build(DvzVisual* visual, DvzPathGpuCache* cache, const float* position);

@@ -18,6 +18,7 @@
 
 #include "_assertions.h"
 #include "_scene.h"
+#include "_visual_internal.h"
 #include "stroke/internal.h"
 
 
@@ -58,6 +59,19 @@ bool _path_stroke_upload_payloads(
     const DvzPathGpuCache* cache =
         visual->type == DVZ_VISUAL_TYPE_VECTOR ? &_visual_family_state(visual)->vector.path_gpu : &_visual_family_state(visual)->path.gpu;
     return _path_stroke_bundle_payloads(cache, out_payloads, out_count);
+}
+
+
+
+/** Describe the packed endpoint and neighbour widths of one stroke bundle. */
+static DvzVisualUploadPayload _path_stroke_width_payload(const DvzPathGpuCache* cache)
+{
+    return (DvzVisualUploadPayload){
+        .name = "line_width",
+        .data = cache->line_width,
+        .item_size = DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float),
+        .item_count = cache->vertex_count,
+    };
 }
 
 
@@ -109,12 +123,7 @@ bool _path_stroke_bundle_payloads(
         .item_size = sizeof(DvzColor),
         .item_count = cache->vertex_count,
     };
-    out_payloads[5] = (DvzVisualUploadPayload){
-        .name = "line_width",
-        .data = cache->line_width,
-        .item_size = DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float),
-        .item_count = cache->vertex_count,
-    };
+    out_payloads[5] = _path_stroke_width_payload(cache);
     out_payloads[6] = (DvzVisualUploadPayload){
         .name = "path_flags",
         .data = cache->path_flags,
@@ -378,9 +387,43 @@ static DvzPathGpuCache* _path_stroke_cache(DvzVisual* visual)
 
 
 /**
+ * Refresh just the packed widths of a committed path when no other attribute changed.
+ * An interrupted emission leaves an uncommitted serial and retries the full bundle.
+ *
+ * @param visual retained visual
+ * @param cache unscaled stroke bundle
+ * @return whether the width stream alone changed
+ */
+static bool _path_stroke_update_width(DvzVisual* visual, DvzPathGpuCache* cache)
+{
+    if (visual->type != DVZ_VISUAL_TYPE_PATH ||
+        _visual_family_state(visual)->path.rectangle_paint ||
+        _visual_family_state(visual)->path.line.mode != DVZ_PATH_LINE_STROKED || cache->dirty ||
+        cache->invalid_skip || cache->segment_count == 0 ||
+        cache->committed_serial != cache->content_serial || cache->committed_serial == 0)
+        return false;
+    int index = _attr_index(visual, "line_width");
+    if (index < 0 || !visual->attrs[index].dirty_item_count)
+        return false;
+    for (uint32_t i = 0; i < visual->attr_count; i++)
+        if (i != (uint32_t)index && visual->attrs[i].dirty_item_count)
+            return false;
+    float width = 0;
+    if (!_path_stroke_uniform_width(&visual->attrs[index], cache->point_count, &width))
+        return false;
+    for (uint64_t i = 0; i < cache->vertex_count * DVZ_PATH_VERTEX_WIDTH_FLOATS; i++)
+        cache->line_width[i] = width;
+    cache->content_serial++;
+    return true;
+}
+
+
+
+/**
  * Resolve pending path-stroke upload payloads for a path-like visual.
  *
- * The bundle is rebuilt when its CPU cache or a retained attribute is dirty, or when the last
+ * A uniform width-only edit can update one stream in a committed bundle. Otherwise the
+ * bundle is rebuilt when its CPU cache or a retained attribute is dirty, or when the last
  * rebuild skipped unusable attributes, and re-emitted from the retained CPU cache while no
  * successful emission has committed it, so a failed attempt cannot consume it. A bundle already
  * staged by this attempt, for another attachment, is neither rebuilt nor emitted again. The
@@ -417,6 +460,12 @@ bool _path_stroke_derived_upload_payloads(
     // rebuild leaves the generation foreign, so the next usable one repeats this.
     if (_vector_resources_foreign(visual, cache->resident_generation))
         cache->dirty = true;
+    if (attrs_dirty && _path_stroke_update_width(visual, cache))
+    {
+        out_payloads[0] = _path_stroke_width_payload(cache);
+        *out_count = 1;
+        return true;
+    }
     // An invalid bundle is never re-emitted from its older retained content.
     if (cache->dirty || attrs_dirty || cache->invalid_skip)
     {

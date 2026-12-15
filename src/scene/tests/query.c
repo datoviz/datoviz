@@ -3214,6 +3214,43 @@ int test_scene_path_query_resolves_item(TstContext* suite, const TstCase* item)
         AT(query.hit);
     }
 
+    // Two paths use composed picking. A shared width change must affect coverage without
+    // re-uploading other geometry. A varying width must take the full rebuild path.
+    path_position[0][2] = 0;
+    AT(dvz_visual_set_data(path, "position", path_position, 3) == DVZ_OK);
+    AT(dvz_path_set_endpoint_gaps(path, 0, 0) == DVZ_OK);
+    DvzVisual* second = dvz_path(scene, 0);
+    dvz_visual_set_query_capabilities(second, DVZ_QUERY_CAPABILITY_ITEM);
+    vec3 other_pos[3] = {{-0.75f, 0.75f, 0}, {0, 0.75f, 0}, {0.75f, 0.75f, 0}};
+    AT(dvz_visual_set_data(second, "position", other_pos, 3) == DVZ_OK);
+    AT(dvz_visual_set_data(second, "color", path_color, 3) == DVZ_OK);
+    AT(dvz_visual_set_data(second, "line_width", path_width, 3) == DVZ_OK);
+    AT(dvz_panel_add_visual(panel, second, NULL) == DVZ_OK);
+    _dvz_scene_query_timing_enable(scene, true);
+    DvzQueryRequest repeated = dvz_query_request();
+    repeated.target = DVZ_SCENE_TARGET_ITEM;
+    const float widths[][3] = {{2, 2, 2}, {12, 12, 14}, {12, 12, 12}};
+    for (uint32_t i = 0; i < 6; i++)
+    {
+        if (i >= 2 && i <= 4)
+            AT(dvz_visual_set_data(path, "line_width", widths[i - 2], 3) == DVZ_OK);
+        if (i == 5)
+            AT(dvz_path_set_endpoint_gaps(path, 0, 20) == DVZ_OK);
+        AT(dvz_panel_query_now_px(panel, runtime, 48, 36, &repeated, &query) == DVZ_OK);
+        AT(query.hit == (i != 2 && i != 5));
+        if (query.hit)
+            AT(query.visual_id == _scene_visual_public_id(scene, path));
+        const DvzSceneQueryTiming* t = &scene->query_executor.last_timing;
+        AT(t->static_upload_count == (i == 0 ? 2u : i == 1 ? 0u : 1u));
+        if (i == 2 || i == 4)
+            AT(t->static_upload_bytes == 8 * DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float));
+        if (i == 3 || i == 5)
+            AT(t->static_upload_bytes > 8 * DVZ_PATH_VERTEX_WIDTH_FLOATS * sizeof(float));
+    }
+    AT(dvz_visual_set_visible(path, false) == DVZ_OK);
+    AT(dvz_panel_query_now_px(panel, runtime, 48, 32, &repeated, &query) == DVZ_OK);
+    AT(!query.hit);
+
     AT(dvz_gpu_ctx_error_count(ctx) == 0);
     dvz_scene_destroy(scene);
     dvz_drp2_runtime_destroy(runtime);
@@ -4917,6 +4954,30 @@ int test_scene_mesh_query_resolves_item(TstContext* suite, const TstCase* item)
     AT(query.visual_id == _scene_visual_public_id(scene, overlapping_mesh));
     AT(query.face_id == 1);
     AT(query.link_key == 0);
+
+    // A second pixel reads the retained slots. Moving the front mesh behind the other
+    // invalidates only its geometry. Restore it for the ITEM blocker check below.
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        if (i > 0)
+        {
+            for (uint32_t j = 0; j < 6; j++)
+                near_pos[j][2] = i == 1 ? 0.5f : -0.5f;
+            AT(dvz_visual_set_data(overlapping_mesh, "position", near_pos, 6) == DVZ_OK);
+        }
+        AT(dvz_panel_query_px(
+               panel, 16.0, 32.0,
+               &(DvzQueryRequest){
+                   DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest), .request_id = 890 + i,
+                   .target = DVZ_SCENE_TARGET_FACE}) == DVZ_OK);
+        AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+        AT(_dvz_scene_query_timing_get(scene, &timing));
+        AT(timing.static_upload_count == (i == 0 ? 0u : 1u));
+        AT(timing.static_upload_bytes == (i == 0 ? 0 : first_upload_bytes));
+        AT(dvz_scene_poll_query(scene, &query));
+        AT(query.hit && query.face_id == 0);
+        AT(query.visual_id == _scene_visual_public_id(scene, i == 1 ? mesh : overlapping_mesh));
+    }
 
     AT(dvz_panel_query_px(
            panel, 48.0, 32.0,

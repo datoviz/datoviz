@@ -614,6 +614,9 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
         slot->pending = *pending;
         slot->pending.request.target = slot->target;
         slot->identity = (DvzSceneQueryIdentity){
+            .retained_geometry = pass->retain_geometry_slots && i < DVZ_QUERY_GEOMETRY_SLOTS
+                                     ? &executor->geometry_slots[i]
+                                     : NULL,
             .plan = plan,
             .token_base = (uint32_t)next_base,
             .blocker = slot->blocker,
@@ -661,7 +664,8 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_build(
         executor->last_timing.derived_vertex_count += slot->plan.derived_vertex_count;
         executor->last_timing.static_upload_bytes += slot->plan.static_upload_bytes;
         executor->last_timing.retained_resource_bytes += slot->plan.retained_resource_bytes;
-        executor->last_timing.static_upload_count++;
+        if (slot->plan.static_cache_key_count == 0 || slot->plan.static_upload_bytes > 0)
+            executor->last_timing.static_upload_count++;
     }
     /* The pass outlives this call (browser decode is asynchronous): drop the borrowed scope. */
     for (uint32_t i = 0; i < count; i++)
@@ -838,6 +842,8 @@ bool _dvz_scene_query_identity_process(
     executor->active_query_target = pending->request.target;
     executor->active_query_profile = profile;
 
+    // Only the synchronous native executor retains the per-slot geometry resources.
+    pass.retain_geometry_slots = true;
     step = _dvz_scene_query_identity_build(
         &pass, executor, caps, request_ndc, layouts, out_result);
     if (step != DVZ_SCENE_QUERY_IDENTITY_READY)
@@ -848,6 +854,28 @@ bool _dvz_scene_query_identity_process(
     bool ok = _dvz_scene_query_execute_readback(
         figure->scene, executor, caps, pass.plan, pass.target_width, pass.target_height,
         pass.payload_format, (uint8_t*)payload, pass.payload_size, &executed);
+    // A failed execution may have overwritten any subset of the previous buffers.
+    // Publish only the entries present in a successfully executed pass.
+    for (uint32_t i = 0; i < DVZ_QUERY_GEOMETRY_SLOTS; i++)
+    {
+        DvzQueryGeometrySlot* entry = &executor->geometry_slots[i];
+        *entry = (DvzQueryGeometrySlot){0};
+        if (!ok || i >= pass.count)
+            continue;
+        const DvzQueryIdentitySlot* slot = &pass.slots[i];
+        if (!slot->contributed ||
+            slot->plan.static_cache_key_count != DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT)
+            continue;
+        entry->visual_id = slot->visual->id;
+        entry->vertex_count = slot->metadata.vertex_count;
+        entry->index_count = slot->metadata.index_count;
+        entry->target = slot->target;
+        entry->blocker = slot->blocker;
+        entry->token_base = slot->identity.token_base;
+        entry->token_count = slot->identity.token_count;
+        for (uint32_t k = 0; k < DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT; k++)
+            entry->versions[k] = slot->plan.static_cache_keys[k];
+    }
     if (!ok)
     {
         out_result->status =

@@ -119,6 +119,7 @@ struct DvzSceneQuerySchema
  * plan, render node and readback of its own. */
 struct DvzSceneQueryIdentity
 {
+    const DvzQueryGeometrySlot* retained_geometry;
     DvzFramePlan* plan;
     char prefix[DVZ_SCENE_LABEL_SIZE / 2];
     uint32_t token_base;
@@ -440,6 +441,9 @@ bool _dvz_scene_query_plan_close_frame(
     const DvzFramePlanVisualMeta* metadata, uint32_t target_width, uint32_t target_height,
     uint32_t format, bool panel_frame);
 
+bool _dvz_scene_query_reuse_geometry(
+    const DvzSceneQueryBuildContext* ctx, DvzSceneQueryPlan* plan);
+
 bool _dvz_scene_query_encode_ids(
     const DvzSceneQueryBuildContext* ctx, uint32_t* ids, uint64_t count);
 
@@ -464,6 +468,7 @@ typedef enum
  * runs its plan synchronously, browser packets run it asynchronously. */
 typedef struct DvzSceneQueryIdentityPass
 {
+    bool retain_geometry_slots;
     DvzFigure* figure;
     DvzPendingQueryRequest pending;
     DvzQueryProfile profile;

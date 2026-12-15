@@ -1644,8 +1644,24 @@ struct DvzRequestFreshnessScope
 };
 
 
+// Retain the first few native identity slots. Additional slots always upload.
+#define DVZ_QUERY_GEOMETRY_SLOTS 8
+typedef struct DvzQueryGeometrySlot
+{
+    DvzId visual_id;
+    uint32_t vertex_count;
+    uint32_t index_count;
+    DvzSceneTargetKind target;
+    uint32_t token_base;
+    bool blocker;
+    uint64_t token_count;
+    uint64_t versions[DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT];
+} DvzQueryGeometrySlot;
+
+
 struct DvzSceneRequestExecutor
 {
+    DvzQueryGeometrySlot geometry_slots[DVZ_QUERY_GEOMETRY_SLOTS];
     DvzDrp2Runtime* runtime;
     DvzFramePlanEmitter* emitter;
     DvzDrp2RuntimeConfig runtime_cfg;

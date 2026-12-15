@@ -1404,6 +1404,30 @@ int test_scene_path_stroke_endpoint_gap_retry(TstContext* suite, const TstCase* 
     _test_scene_stream_destroy(stream);
     AT(!_scene_figure_has_pending_render_work(figure));
 
+    // A uniform width edit leaves every position, flag, index and gap unchanged.
+    float widths[] = {7, 7, 7, 7};
+    AT(dvz_visual_set_data(path, "stroke_width_px", widths, 4) == DVZ_OK);
+    stream = _path_line_emit(figure, &report);
+    AT(stream != NULL);
+    AT(_path_line_buffer_writes(stream, "_line_width", NULL, NULL) == 1);
+    AT(_path_line_buffer_writes(stream, "_index", NULL, NULL) == 0);
+    AT(_path_line_buffer_writes(stream, "_path_distance", NULL, NULL) == 0);
+    AT(gpu->line_width[0] == 7 && gpu->line_width[5] == 7);
+    _test_scene_stream_destroy(stream);
+    AT(!_scene_figure_has_pending_render_work(figure));
+
+    float retry_widths[] = {9, 9, 9, 9};
+    AT(dvz_visual_set_data(path, "stroke_width_px", retry_widths, 4) == DVZ_OK);
+    AT(_path_line_emit_fails_on_payload(suite, figure, "line_width", 0));
+    AT(_path_stroke_upload_uncommitted(path));
+    stream = _path_line_emit(figure, &report);
+    AT(stream != NULL);
+    AT(_path_line_buffer_writes(stream, "_line_width", NULL, NULL) == 1);
+    AT(_path_line_buffer_writes(stream, "_index", NULL, NULL) == 1);
+    AT(gpu->line_width[0] == 9 && gpu->line_width[5] == 9);
+    _test_scene_stream_destroy(stream);
+    AT(!_path_stroke_upload_uncommitted(path));
+
     AT(dvz_path_set_endpoint_gaps(path, 3.0f, 5.0f) == DVZ_OK);
     AT(_scene_figure_has_pending_render_work(figure));
     AT(_path_line_emit_fails(suite, figure));

@@ -700,8 +700,6 @@ static bool _mesh_query_build(
     uint64_t versions[DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT] = {0};
     if (!_mesh_query_static_versions(ctx->visual, versions))
         return false;
-    /* Identity contributions always upload: their resources are per-slot and the retained
-     * single-visual cache tracks only the standalone `query0_` resources. */
     bool owned = _dvz_scene_query_plan_owned(ctx);
     /* Textured meshes evaluate their rendered coverage (D03); their per-request texture and
      * attribute uploads are outside the retained geometry cache, so they always upload. An
@@ -717,6 +715,16 @@ static bool _mesh_query_build(
     bool include_static_uploads =
         !owned || textured || scaled ||
         _mesh_query_needs_static_upload(ctx->executor, ctx->visual, versions);
+
+    // Encoded face tokens depend on the preceding contributions as well as geometry.
+    // Mutable item-state alpha is outside the static version vector.
+    if (!owned && !textured && !scaled && ctx->identity->retained_geometry != NULL &&
+        !_scene_query_has_item_state(ctx->visual))
+    {
+        for (uint32_t k = 0; k < DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT; k++)
+            out_plan->static_cache_keys[k] = versions[k];
+        include_static_uploads = !_dvz_scene_query_reuse_geometry(ctx, out_plan);
+    }
 
     uint64_t vertex_count = 0;
     uint32_t topology = 0;

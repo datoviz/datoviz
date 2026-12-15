@@ -222,6 +222,62 @@ void _stroke_query_mark_last_upload_uniform(DvzFramePlan* plan)
 
 
 /**
+ * Reuse unscaled authored paths only. Envelope, rectangle and tessellated geometry
+ * depend on the current view. Material uniforms are always refreshed separately.
+ *
+ * @param ctx query contribution
+ * @param desc stroke query descriptor
+ * @param scale logical stroke width scale
+ * @param plan output plan
+ * @return whether to reuse geometry, optionally with replacement widths in scratch
+ */
+static bool _stroke_query_reuse_path(
+    const DvzSceneQueryBuildContext* ctx, const DvzStrokeQueryDesc* desc, float scale,
+    DvzSceneQueryPlan* plan)
+{
+    const DvzVisual* visual = ctx->visual;
+    if (ctx->identity == NULL || ctx->identity->retained_geometry == NULL ||
+        visual->type != DVZ_VISUAL_TYPE_PATH ||
+        desc->geometry_ctx != _path_stroke_query_geometry_scaled || ctx->physical_pixel_frame ||
+        _visual_family_state(visual)->path.rectangle_paint ||
+        _scene_query_attach_scaled(ctx->panel, visual, ctx->attach))
+        return false;
+    const DvzPathState* path = &_visual_family_state(visual)->path;
+    const DvzVisualAttr* position = NULL;
+    const DvzVisualAttr* width = NULL;
+    const DvzVisualAttr* color = NULL;
+    if (!_stroke_query_attr(visual, "position", sizeof(vec3), &position) ||
+        !_stroke_query_attr(visual, "line_width", sizeof(float), &width))
+        return false;
+    uint64_t* keys = plan->static_cache_keys;
+    keys[0] = position->version;
+    const DvzQueryGeometrySlot* prior = ctx->identity->retained_geometry;
+    // Match geometry first. A shared width change only needs a new width stream.
+    keys[1] = prior->versions[1];
+    if (_stroke_query_attr(visual, "color", sizeof(DvzColor), &color))
+        keys[2] = color->version;
+    keys[3] = path->line.subpaths_version;
+    dvz_memcpy(&keys[4], sizeof(keys[4]), &path->gap_start_px, sizeof(float));
+    dvz_memcpy(&keys[5], sizeof(keys[5]), &path->gap_end_px, sizeof(float));
+    dvz_memcpy(&keys[6], sizeof(keys[6]), &scale, sizeof(float));
+    bool reuse = _dvz_scene_query_reuse_geometry(ctx, plan);
+    keys[1] = width->version;
+    if (!reuse || prior->versions[1] == width->version)
+        return reuse;
+    float value = 0;
+    if (!_path_stroke_uniform_width(width, position->item_count, &value))
+        return false;
+    uint64_t n = (uint64_t)prior->vertex_count * DVZ_PATH_VERTEX_WIDTH_FLOATS;
+    if (!_stroke_query_alloc("path", (void**)&plan->scratch.query_line_width, n, sizeof(float)))
+        return false;
+    for (uint64_t i = 0; i < n; i++)
+        plan->scratch.query_line_width[i] = value * scale;
+    return true;
+}
+
+
+
+/**
  * Build a stroke-family r32uint item query plan.
  *
  * @param ctx build context
@@ -251,29 +307,6 @@ bool _stroke_query_build(
 
     uint64_t vertex_count = 0;
     uint64_t index_count = 0;
-    bool built = desc->geometry_ctx != NULL
-                     ? desc->geometry_ctx(ctx, &out_plan->scratch, &vertex_count, &index_count)
-                     : desc->geometry(ctx->visual, &out_plan->scratch, &vertex_count, &index_count);
-    if (!built)
-    {
-        _scene_query_scratch_destroy(&out_plan->scratch);
-        return false;
-    }
-
-    // Nonlinear axes: the query draws the attachment's scaled geometry, like the render.
-    float* query_rows[4] = {
-        out_plan->scratch.query_position_start, out_plan->scratch.query_position_curr,
-        out_plan->scratch.query_position_end, out_plan->scratch.query_position_next};
-    for (uint32_t r = 0; r < 4 && !desc->scaled_geometry; r++)
-    {
-        if (!_scene_query_scale_inplace(
-                ctx->panel, ctx->visual, ctx->attach, query_rows[r], vertex_count, 3))
-        {
-            _scene_query_scratch_destroy(&out_plan->scratch);
-            return false;
-        }
-    }
-
     // Rectangle pixel frames use physical render widths. Other query targets retain logical
     // panel dimensions and apply only the user scale.
     const float screen_scale = ctx->physical_pixel_frame
@@ -281,16 +314,49 @@ bool _stroke_query_build(
                                    : _scene_scale_or_one(ctx->figure->user_scale);
     // Path vertices carry their own and their neighbours' widths; all of them scale together.
     const uint32_t width_floats = desc->path_stroke ? DVZ_PATH_VERTEX_WIDTH_FLOATS : 1u;
-    for (uint64_t i = 0; i < vertex_count; i++)
+    const bool reuse = _stroke_query_reuse_path(ctx, desc, screen_scale, out_plan);
+    if (reuse)
     {
-        for (uint32_t k = 0; k < width_floats; k++)
-            out_plan->scratch.query_line_width[width_floats * i + k] *= screen_scale;
-        if (desc->path_stroke)
+        vertex_count = ctx->identity->retained_geometry->vertex_count;
+        index_count = ctx->identity->retained_geometry->index_count;
+    }
+    else
+    {
+        bool built =
+            desc->geometry_ctx != NULL
+                ? desc->geometry_ctx(ctx, &out_plan->scratch, &vertex_count, &index_count)
+                : desc->geometry(ctx->visual, &out_plan->scratch, &vertex_count, &index_count);
+        if (!built)
         {
-            out_plan->scratch.query_path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * i + 4] *=
-                screen_scale;
-            out_plan->scratch.query_path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * i + 8] *=
-                screen_scale;
+            _scene_query_scratch_destroy(&out_plan->scratch);
+            return false;
+        }
+
+        // Nonlinear axes: the query draws the attachment's scaled geometry, like the render.
+        float* query_rows[4] = {
+            out_plan->scratch.query_position_start, out_plan->scratch.query_position_curr,
+            out_plan->scratch.query_position_end, out_plan->scratch.query_position_next};
+        for (uint32_t r = 0; r < 4 && !desc->scaled_geometry; r++)
+        {
+            if (!_scene_query_scale_inplace(
+                    ctx->panel, ctx->visual, ctx->attach, query_rows[r], vertex_count, 3))
+            {
+                _scene_query_scratch_destroy(&out_plan->scratch);
+                return false;
+            }
+        }
+
+        for (uint64_t i = 0; i < vertex_count; i++)
+        {
+            for (uint32_t k = 0; k < width_floats; k++)
+                out_plan->scratch.query_line_width[width_floats * i + k] *= screen_scale;
+            if (desc->path_stroke)
+            {
+                out_plan->scratch.query_path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * i + 4] *=
+                    screen_scale;
+                out_plan->scratch.query_path_distance[DVZ_PATH_VERTEX_DATA_FLOATS * i + 8] *=
+                    screen_scale;
+            }
         }
     }
 
@@ -314,7 +380,7 @@ bool _stroke_query_build(
         return false;
     }
 
-    if (!_dvz_scene_query_encode_ids(ctx, out_plan->scratch.query_ids, vertex_count))
+    if (!reuse && !_dvz_scene_query_encode_ids(ctx, out_plan->scratch.query_ids, vertex_count))
     {
         log_error("%s query identity token range overflow", desc->label);
         _scene_query_scratch_destroy(&out_plan->scratch);
@@ -351,48 +417,66 @@ bool _stroke_query_build(
     // Straight strokes pull their four row arrays from storage windows, as in rendering.
     const bool pulled = !desc->path_stroke;
     bool ok = plan != NULL;
-    ok = ok && dvz_frame_plan_upload_bytes(
-                   plan, position_start_id, 0, position_bytes, "position_start",
-                   out_plan->scratch.query_position_start);
-    if (ok && pulled)
-        _stroke_query_mark_last_upload_storage(plan, 3 * sizeof(float));
-    if (desc->path_stroke)
+    if (!reuse)
     {
         ok = ok && dvz_frame_plan_upload_bytes(
-                       plan, position_id, 0, position_bytes, "position",
-                       out_plan->scratch.query_position_curr);
+                       plan, position_start_id, 0, position_bytes, "position_start",
+                       out_plan->scratch.query_position_start);
+        if (ok && pulled)
+            _stroke_query_mark_last_upload_storage(plan, 3 * sizeof(float));
+        if (desc->path_stroke)
+        {
+            ok = ok && dvz_frame_plan_upload_bytes(
+                           plan, position_id, 0, position_bytes, "position",
+                           out_plan->scratch.query_position_curr);
+        }
+        ok = ok && dvz_frame_plan_upload_bytes(
+                       plan, position_end_id, 0, position_bytes, "position_end",
+                       out_plan->scratch.query_position_end);
+        if (ok && pulled)
+            _stroke_query_mark_last_upload_storage(plan, 3 * sizeof(float));
+        ok = ok &&
+             (!desc->path_stroke || dvz_frame_plan_upload_bytes(
+                                        plan, position_next_id, 0, position_bytes, "position_next",
+                                        out_plan->scratch.query_position_next));
+        ok = ok && dvz_frame_plan_upload_bytes(
+                       plan, id_id, 0, id_bytes, "query_id", out_plan->scratch.query_ids);
+        if (ok && pulled)
+            _stroke_query_mark_last_upload_storage(plan, sizeof(uint32_t));
+        ok = ok && dvz_frame_plan_upload_bytes(
+                       plan, line_width_id, 0, width_bytes, "line_width",
+                       out_plan->scratch.query_line_width);
+        if (ok && pulled)
+            _stroke_query_mark_last_upload_storage(plan, sizeof(float));
+        if (desc->path_stroke)
+        {
+            ok = ok &&
+                 dvz_frame_plan_upload_bytes(
+                     plan, path_flags_id, 0, flags_bytes, "path_flags",
+                     out_plan->scratch.query_path_flags) &&
+                 dvz_frame_plan_upload_bytes(
+                     plan, path_distance_id, 0, distance_bytes, "path_distance",
+                     out_plan->scratch.query_path_distance);
+        }
+        ok = ok && dvz_frame_plan_upload_bytes(
+                       plan, index_id, 0, index_bytes, "index", out_plan->scratch.query_indices);
+        if (ok)
+            _stroke_query_mark_last_upload_index(plan, sizeof(uint32_t));
     }
-    ok = ok && dvz_frame_plan_upload_bytes(
-                   plan, position_end_id, 0, position_bytes, "position_end",
-                   out_plan->scratch.query_position_end);
-    if (ok && pulled)
-        _stroke_query_mark_last_upload_storage(plan, 3 * sizeof(float));
-    ok = ok && (!desc->path_stroke ||
-                dvz_frame_plan_upload_bytes(
-                    plan, position_next_id, 0, position_bytes, "position_next",
-                    out_plan->scratch.query_position_next));
-    ok = ok && dvz_frame_plan_upload_bytes(
-                   plan, id_id, 0, id_bytes, "query_id", out_plan->scratch.query_ids);
-    if (ok && pulled)
-        _stroke_query_mark_last_upload_storage(plan, sizeof(uint32_t));
-    ok = ok && dvz_frame_plan_upload_bytes(
-                   plan, line_width_id, 0, width_bytes, "line_width",
-                   out_plan->scratch.query_line_width);
-    if (ok && pulled)
-        _stroke_query_mark_last_upload_storage(plan, sizeof(float));
-    if (desc->path_stroke)
+    else if (out_plan->scratch.query_line_width != NULL)
     {
         ok = ok && dvz_frame_plan_upload_bytes(
-                       plan, path_flags_id, 0, flags_bytes, "path_flags",
-                       out_plan->scratch.query_path_flags) &&
-             dvz_frame_plan_upload_bytes(
-                 plan, path_distance_id, 0, distance_bytes, "path_distance",
-                 out_plan->scratch.query_path_distance);
+                       plan, line_width_id, 0, width_bytes, "line_width",
+                       out_plan->scratch.query_line_width);
+        out_plan->static_upload_bytes = width_bytes;
     }
-    ok = ok && dvz_frame_plan_upload_bytes(
-                   plan, index_id, 0, index_bytes, "index", out_plan->scratch.query_indices);
-    if (ok)
-        _stroke_query_mark_last_upload_index(plan, sizeof(uint32_t));
+    if (desc->path_stroke)
+    {
+        out_plan->retained_resource_bytes = 4 * position_bytes + id_bytes + width_bytes +
+                                            flags_bytes + distance_bytes + index_bytes;
+        if (!reuse)
+            out_plan->static_upload_bytes = out_plan->retained_resource_bytes;
+    }
     // An override is copied into the plan, which may outlive the caller's descriptor.
     DvzSceneMaterialParams* material_copy = NULL;
     if (ok && (desc->material_params != NULL || ctx->physical_pixel_frame))

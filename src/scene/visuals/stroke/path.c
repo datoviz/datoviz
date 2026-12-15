@@ -528,6 +528,32 @@ bool _path_stroke_source_usable(const DvzVisual* visual)
 
 
 /**
+ * Detect a shared stroke width. Every endpoint and neighbouring width in the derived
+ * stream is then identical, including at the ends of disconnected subpaths.
+ *
+ * @param attr retained per-point widths
+ * @param count required number of points
+ * @param value output common width
+ * @return whether the width stream can be filled directly
+ */
+bool _path_stroke_uniform_width(const DvzVisualAttr* attr, uint64_t count, float* value)
+{
+    if (attr->data == NULL || attr->item_size != sizeof(float) || attr->item_count != count ||
+        count == 0)
+        return false;
+    const float* widths = (const float*)attr->data;
+    if (!isfinite(widths[0]) || widths[0] <= 0)
+        return false;
+    for (uint64_t i = 1; i < count; i++)
+        if (widths[i] != widths[0])
+            return false;
+    *value = widths[0];
+    return true;
+}
+
+
+
+/**
  * Rebuild one path visual's derived adjacency-style upload cache.
  *
  * Unusable attributes (missing, inconsistent, fewer than two points, subpath lengths that do not

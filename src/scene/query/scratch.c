@@ -678,6 +678,32 @@ bool _dvz_scene_query_plan_close_frame(
 
 
 /**
+ * Match a native identity slot and restore its range of encoded tokens on a hit.
+ * The caller supplies all revisions that affect the uploaded rows. A miss records the
+ * same key for publication after successful execution.
+ *
+ * @param ctx identity contribution
+ * @param plan plan with static geometry keys
+ * @return whether the retained buffers match
+ */
+bool _dvz_scene_query_reuse_geometry(const DvzSceneQueryBuildContext* ctx, DvzSceneQueryPlan* plan)
+{
+    DvzSceneQueryIdentity* identity = ctx->identity;
+    const DvzQueryGeometrySlot* entry = identity->retained_geometry;
+    plan->static_cache_key_count = DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT;
+    if (entry->visual_id != ctx->visual->id || entry->target != ctx->pending->request.target ||
+        entry->token_base != identity->token_base || entry->blocker != identity->blocker)
+        return false;
+    for (uint32_t k = 0; k < DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT; k++)
+        if (entry->versions[k] != plan->static_cache_keys[k])
+            return false;
+    identity->token_count = entry->token_count;
+    return true;
+}
+
+
+
+/**
  * Encode explicit one-based family IDs as identity-pass tokens in place.
  *
  * Zero stays zero (no identity, the query shader discards it). Outside an identity pass the IDs
