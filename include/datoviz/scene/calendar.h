@@ -48,9 +48,18 @@ typedef struct DvzCalendarReadings
     double coordinate_origin;
     uint32_t selected_frequency, selected_interval;
 } DvzCalendarReadings;
-/** Return the detached UTC/C-locale default calendar descriptor. */
+/**
+ * Create a calendar tick descriptor with UTC dates and C locale labels.
+ *
+ * @return the default descriptor by value
+ */
 DVZ_EXPORT DvzCalendarTickSpec dvz_calendar_tick_spec(void);
-/* Pointer factory supports runtimes without struct-by-value FFI. */
+/**
+ * Write the defaults for callers that cannot receive a struct by value.
+ *
+ * @param spec destination for the default descriptor
+ * @return DVZ_OK on success or DVZ_CALENDAR_INVALID if spec is NULL
+ */
 DVZ_EXPORT DvzResult dvz_calendar_tick_spec_default(DvzCalendarTickSpec* spec);
 /** Resolve an immutable request into original epoch-day positions and UTF-8 labels.
  *
@@ -59,6 +68,11 @@ DVZ_EXPORT DvzResult dvz_calendar_tick_spec_default(DvzCalendarTickSpec* spec);
  * output count, text, or iteration bounds return DVZ_CALENDAR_OVERFLOW. On any
  * failure readings remains unchanged. No allocation, callbacks, timezone state,
  * platform date functions, locale changes, or renderer mutation occur.
+ *
+ * @param spec tick intervals and label formats
+ * @param input data and view limits, display geometry and revision
+ * @param readings destination for tick positions, labels and offset
+ * @return DVZ_OK on success or the calendar error described above
  */
 DVZ_EXPORT DvzResult dvz_calendar_resolve(
     const DvzCalendarTickSpec* spec, const DvzCalendarResolverInput* input,

@@ -91,6 +91,7 @@ The generated top-level facade currently adapts these policy-declared calls. Oth
 | Scene buffers | `dvz_scene_buffer_set_data()` |
 | Indexed item state | `dvz_item_state_buffer_update()`, `dvz_visual_set_item_state_buffer()` |
 | Mesh fragment clipping | `dvz_mesh_set_fragment_clip()` |
+| Rectangles and surface quads | `dvz_path_rectangle()`, `dvz_surface_quads()` |
 | Bands and bars | `dvz_band_set_bounds()`, `dvz_band_set_center()`, `dvz_bars_set_intervals()` |
 | Axis and colorbar ticks | `dvz_axis_set_ticks()`, `dvz_axis_set_minor_ticks()`, `dvz_colorbar_set_ticks()` |
 | Text arrays | `dvz_text_set_items()`, `dvz_text_set_strings()`, `dvz_text_set_positions()`, `dvz_text_set_offsets()`, `dvz_text_set_anchors()`, `dvz_text_set_sizes()`, `dvz_text_set_colors()`, `dvz_text_set_angles()` |
@@ -99,6 +100,8 @@ The generated top-level facade currently adapts these policy-declared calls. Oth
 | Window strings | `dvz_view_window()` |
 | Retained GUI table | `dvz_gui_table()`, `dvz_gui_table_draw()`, `dvz_gui_table_get_filter()`, `dvz_gui_table_get_selection()`, `dvz_gui_table_get_sort()`, `dvz_gui_table_set_column_bool()`, `dvz_gui_table_set_column_color()`, `dvz_gui_table_set_column_double()`, `dvz_gui_table_set_column_int64()`, `dvz_gui_table_set_column_text()`, `dvz_gui_table_set_matches()`, `dvz_gui_table_set_rows()`, `dvz_gui_table_set_selection()`, `dvz_gui_table_set_styles()`, `dvz_gui_table_set_visible()` |
 | Retained GUI tree | `dvz_gui_tree_draw()`, `dvz_gui_tree_get_expanded()`, `dvz_gui_tree_get_filter()`, `dvz_gui_tree_get_selection()`, `dvz_gui_tree_set_annotations()`, `dvz_gui_tree_set_expanded()`, `dvz_gui_tree_set_matches()`, `dvz_gui_tree_set_projection()`, `dvz_gui_tree_set_rows()`, `dvz_gui_tree_set_selection()`, `dvz_gui_tree_set_styles()`, `dvz_gui_tree_set_swatches()`, `dvz_gui_tree_set_visible()` |
+
+`dvz_path_rectangle()` takes four `float32` corners in an array of shape `(4, 2)`. For `n` quads, pass `dvz_surface_quads()` the vertex positions as a `float32` array of shape `(n, 4, 3)`. Supply fill and edge colors as two `uint8` arrays of shape `(n, 4)` and line widths as a `float32` array of shape `(n,)`.
 
 Retained GUI setters accept Python sequences or contiguous NumPy arrays and copy model data at the
 native boundary. `dvz_gui_tree_draw()` and `dvz_gui_table_draw()` each make one native draw call and

@@ -10533,7 +10533,13 @@ try:
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_axis_calendar_readings')
 else:
-    dvz_axis_calendar_readings.__doc__ = """/** Resolve current visible source readings, leaving output unchanged on failure. */"""
+    dvz_axis_calendar_readings.__doc__ = """/**
+ * Resolve the visible calendar ticks in the original epoch-day coordinates.
+ *
+ * @param axis axis with calendar ticks enabled
+ * @param readings destination for the visible ticks, unchanged on failure
+ * @return DVZ_OK on success or a calendar error code
+ */"""
     dvz_axis_calendar_readings.argtypes = [ctypes.POINTER(DvzAxis), ctypes.POINTER(DvzCalendarReadings)]
     dvz_axis_calendar_readings.restype = ctypes.c_int32
 
@@ -10796,6 +10802,11 @@ else:
  * and revision; a later install starts a new lifetime. Transports retaining source identity
  * across clear/replacement must guard stale updates across that boundary themselves.
  * Invalid installs leave all previous guide state unchanged. Calendar minors are disabled.
+ *
+ * @param axis linear primary axis to update
+ * @param spec calendar settings to copy, or NULL to clear calendar ticks
+ * @param input resolver input to copy, ignored when spec is NULL
+ * @return DVZ_OK on success or a calendar error code
  */"""
     dvz_axis_set_calendar.argtypes = [ctypes.POINTER(DvzAxis), ctypes.POINTER(DvzCalendarTickSpec), ctypes.POINTER(DvzCalendarResolverInput)]
     dvz_axis_set_calendar.restype = ctypes.c_int32
@@ -12178,6 +12189,11 @@ else:
  * output count, text, or iteration bounds return DVZ_CALENDAR_OVERFLOW. On any
  * failure readings remains unchanged. No allocation, callbacks, timezone state,
  * platform date functions, locale changes, or renderer mutation occur.
+ *
+ * @param spec tick intervals and label formats
+ * @param input data and view limits, display geometry and revision
+ * @param readings destination for tick positions, labels and offset
+ * @return DVZ_OK on success or the calendar error described above
  */"""
     dvz_calendar_resolve.argtypes = [ctypes.POINTER(DvzCalendarTickSpec), ctypes.POINTER(DvzCalendarResolverInput), ctypes.POINTER(DvzCalendarReadings)]
     dvz_calendar_resolve.restype = ctypes.c_int32
@@ -12188,7 +12204,11 @@ try:
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_calendar_tick_spec')
 else:
-    dvz_calendar_tick_spec.__doc__ = """/** Return the detached UTC/C-locale default calendar descriptor. */"""
+    dvz_calendar_tick_spec.__doc__ = """/**
+ * Create a calendar tick descriptor with UTC dates and C locale labels.
+ *
+ * @return the default descriptor by value
+ */"""
     dvz_calendar_tick_spec.argtypes = []
     dvz_calendar_tick_spec.restype = DvzCalendarTickSpec
 
@@ -12198,6 +12218,12 @@ try:
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_calendar_tick_spec_default')
 else:
+    dvz_calendar_tick_spec_default.__doc__ = """/**
+ * Write the defaults for callers that cannot receive a struct by value.
+ *
+ * @param spec destination for the default descriptor
+ * @return DVZ_OK on success or DVZ_CALENDAR_INVALID if spec is NULL
+ */"""
     dvz_calendar_tick_spec_default.argtypes = [ctypes.POINTER(DvzCalendarTickSpec)]
     dvz_calendar_tick_spec_default.restype = ctypes.c_int32
 
@@ -33381,7 +33407,11 @@ try:
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_stock_marker_desc_v1')
 else:
-    dvz_stock_marker_desc_v1.__doc__ = """/** Initialize an empty V1 stock marker descriptor; inputs are borrowed during each call. */"""
+    dvz_stock_marker_desc_v1.__doc__ = """/**
+ * Create a V1 stock marker descriptor. Each call borrows its inputs for the duration of the call.
+ *
+ * @return an empty descriptor
+ */"""
     dvz_stock_marker_desc_v1.argtypes = []
     dvz_stock_marker_desc_v1.restype = DvzStockMarkerDescV1
 
@@ -33391,7 +33421,11 @@ try:
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_stock_marker_style_v1')
 else:
-    dvz_stock_marker_style_v1.__doc__ = """/** Initialize the V1 stock marker style with DISC and antialiasing. */"""
+    dvz_stock_marker_style_v1.__doc__ = """/**
+ * Create the default V1 stock marker style.
+ *
+ * @return a DISC style with antialiasing enabled
+ */"""
     dvz_stock_marker_style_v1.argtypes = []
     dvz_stock_marker_style_v1.restype = DvzStockMarkerStyleV1
 
@@ -33431,7 +33465,12 @@ try:
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_stock_marker_validate_v1')
 else:
-    dvz_stock_marker_validate_v1.__doc__ = """/** Validate bounded, aligned V1 inputs without allocation or a native context. */"""
+    dvz_stock_marker_validate_v1.__doc__ = """/**
+ * Check input bounds and alignment without allocating memory or creating a native context.
+ *
+ * @param desc V1 stock marker descriptor to validate
+ * @return DVZ_OK for valid inputs or DVZ_ERROR otherwise
+ */"""
     dvz_stock_marker_validate_v1.argtypes = [ctypes.POINTER(DvzStockMarkerDescV1)]
     dvz_stock_marker_validate_v1.restype = ctypes.c_int32
 

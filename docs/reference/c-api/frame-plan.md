@@ -171,7 +171,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:118._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:232._
+    _Declared in `include/datoviz/scene/types.h`:234._
 
 ## Diagnostic { #diagnostic }
 
@@ -319,7 +319,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:127._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:263._
+    _Declared in `include/datoviz/scene/types.h`:265._
 
 ## Emission { #emission }
 
@@ -499,7 +499,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:509._
     };
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:271._
+    _Declared in `include/datoviz/scene/types.h`:273._
 
 <a id="type-dvzframeplanemitter"></a>
 
@@ -509,7 +509,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:509._
     typedef struct DvzFramePlanEmitter DvzFramePlanEmitter;
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:53._
+    _Declared in `include/datoviz/scene/types.h`:55._
 
 ## Frame { #frame }
 
@@ -990,7 +990,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:300._
     typedef struct DvzFramePlan DvzFramePlan;
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:55._
+    _Declared in `include/datoviz/scene/types.h`:57._
 
 <a id="type-dvzframeplancopydesc"></a>
 
@@ -1028,7 +1028,7 @@ _Declared in `include/datoviz/scene/frame_plan.h`:300._
     typedef struct DvzFramePlanNode DvzFramePlanNode;
     ```
 
-    _Declared in `include/datoviz/scene/types.h`:56._
+    _Declared in `include/datoviz/scene/types.h`:58._
 
 <a id="type-dvzframeplannodetype"></a>
 

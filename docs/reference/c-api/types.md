@@ -45,9 +45,16 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzAxisConvertKind`](scene.md#type-dvzaxisconvertkind) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzAxisConvertStep`](scene.md#type-dvzaxisconvertstep) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzAxisDesc`](scene.md#type-dvzaxisdesc) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzAxisLabelFormat`](scene.md#type-dvzaxislabelformat) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzAxisMajorLocator`](scene.md#type-dvzaxismajorlocator) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzAxisMajorReason`](scene.md#type-dvzaxismajorreason) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzAxisMajorStatus`](scene.md#type-dvzaxismajorstatus) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzAxisMajorTickState`](scene.md#type-dvzaxismajortickstate) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzAxisMinorLocator`](scene.md#type-dvzaxisminorlocator) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzAxisMinorStatus`](scene.md#type-dvzaxisminorstatus) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzAxisMinorTickState`](scene.md#type-dvzaxisminortickstate) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzAxisMirrorDesc`](scene.md#type-dvzaxismirrordesc) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzAxisMirrorParts`](scene.md#type-dvzaxismirrorparts) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzAxisRole`](scene.md#type-dvzaxisrole) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzAxisScaleDesc`](scene.md#type-dvzaxisscaledesc) | record | Scene API | `include/datoviz/scene/types.h` |
 | [`DvzAxisScaleKind`](scene.md#type-dvzaxisscalekind) | enum | Scene API | `include/datoviz/scene/enums.h` |
@@ -324,6 +331,13 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzImageViews`](runtime-vklite.md#type-dvzimageviews) | typedef | vklite API | `include/datoviz/vklite/images.h` |
 | [`DvzImages`](runtime-vklite.md#type-dvzimages) | typedef | vklite API | `include/datoviz/vklite/images.h` |
 | [`DvzIndex`](runtime-math.md#type-dvzindex) | typedef | Math API | `include/datoviz/math/types.h` |
+| [`DvzInfiniteLineCase`](scene.md#type-dvzinfinitelinecase) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzInfiniteLineDesc`](scene.md#type-dvzinfinitelinedesc) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzInfiniteLineMode`](scene.md#type-dvzinfinitelinemode) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzInfiniteLineReason`](scene.md#type-dvzinfinitelinereason) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzInfiniteLineSpace`](scene.md#type-dvzinfinitelinespace) | enum | Scene API | `include/datoviz/scene/enums.h` |
+| [`DvzInfiniteLineState`](scene.md#type-dvzinfinitelinestate) | record | Scene API | `include/datoviz/scene/types.h` |
+| [`DvzInfiniteLineStatus`](scene.md#type-dvzinfinitelinestatus) | enum | Scene API | `include/datoviz/scene/enums.h` |
 | [`DvzInputCallback`](app.md#type-dvzinputcallback) | typedef | App, Window, And I/O API | `include/datoviz/input/router.h` |
 | [`DvzInputEvent`](app.md#type-dvzinputevent) | record | App, Window, And I/O API | `include/datoviz/input/router.h` |
 | [`DvzInputEventType`](app.md#type-dvzinputeventtype) | enum | App, Window, And I/O API | `include/datoviz/input/router.h` |

@@ -2826,11 +2826,22 @@ DVZ_EXPORT DvzResult dvz_axis_set_ticks(DvzAxis* axis, const DvzAxisTicks* ticks
  * and revision; a later install starts a new lifetime. Transports retaining source identity
  * across clear/replacement must guard stale updates across that boundary themselves.
  * Invalid installs leave all previous guide state unchanged. Calendar minors are disabled.
+ *
+ * @param axis linear primary axis to update
+ * @param spec calendar settings to copy, or NULL to clear calendar ticks
+ * @param input resolver input to copy, ignored when spec is NULL
+ * @return DVZ_OK on success or a calendar error code
  */
 DVZ_EXPORT DvzResult dvz_axis_set_calendar(
     DvzAxis* axis, const DvzCalendarTickSpec* spec, const DvzCalendarResolverInput* input);
 
-/** Resolve current visible source readings, leaving output unchanged on failure. */
+/**
+ * Resolve the visible calendar ticks in the original epoch-day coordinates.
+ *
+ * @param axis axis with calendar ticks enabled
+ * @param readings destination for the visible ticks, unchanged on failure
+ * @return DVZ_OK on success or a calendar error code
+ */
 DVZ_EXPORT DvzResult dvz_axis_calendar_readings(
     const DvzAxis* axis, DvzCalendarReadings* readings);
 
@@ -5569,11 +5580,24 @@ DVZ_EXPORT const DvzVolumeState* dvz_volume_state(const DvzVisual* visual);
 
 
 
-/** Initialize the V1 stock marker style with DISC and antialiasing. */
+/**
+ * Create the default V1 stock marker style.
+ *
+ * @return a DISC style with antialiasing enabled
+ */
 DVZ_EXPORT DvzStockMarkerStyleV1 dvz_stock_marker_style_v1(void);
-/** Initialize an empty V1 stock marker descriptor; inputs are borrowed during each call. */
+/**
+ * Create a V1 stock marker descriptor. Each call borrows its inputs for the duration of the call.
+ *
+ * @return an empty descriptor
+ */
 DVZ_EXPORT DvzStockMarkerDescV1 dvz_stock_marker_desc_v1(void);
-/** Validate bounded, aligned V1 inputs without allocation or a native context. */
+/**
+ * Check input bounds and alignment without allocating memory or creating a native context.
+ *
+ * @param desc V1 stock marker descriptor to validate
+ * @return DVZ_OK for valid inputs or DVZ_ERROR otherwise
+ */
 DVZ_EXPORT DvzResult dvz_stock_marker_validate_v1(const DvzStockMarkerDescV1* desc);
 /**
  * Copy a complete immutable stock batch into one scene visual; no attachment is made.
