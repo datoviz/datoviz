@@ -1,8 +1,17 @@
 # Interactive Mesh Performance Handoff
 
-Status: active non-blocking v0.4-final measurement work and preserved early-v0.5 implementation sequence. Updated: 2026-10-18.
+Status: active non-blocking v0.4-final measurement work and preserved early-v0.5 implementation sequence. Updated 2026-12-15.
 
 This handoff records execution evidence and task order for large semantically partitioned meshes. Durable query behavior lives in [GPU_QUERY_SYSTEM.md](../../spec/scene/interaction/GPU_QUERY_SYSTEM.md), asynchronous completion in [ASYNC_QUERY_EXECUTION.md](../../spec/scene/proposals/future/ASYNC_QUERY_EXECUTION.md), mesh-part state in [MESH_PART_STATE.md](../../spec/scene/proposals/future/MESH_PART_STATE.md), and embedded presentation in [GUI_VIEWPORT_PRESENTATION.md](../../spec/architecture/GUI_VIEWPORT_PRESENTATION.md).
+
+## Library-wide performance review after RC4
+
+Schedule the broader audit after RC4, preferably after v0.4. Keep the existing release checks and address demonstrated correctness regressions as they arise. The W39 fixes in `695c76c82` and `24d5dd178` provide starting cases.
+
+- Replay identical input over a standalone scene, a scene with an overlay and an embedded viewport. Measure queue age, frame time and time to settle after input stops. Include small pointer motions during scrolling, panel crossings, drag capture, focus loss and mixed keyboard input. Preserve the original events for replay. Check whether batching within one viewport changes the intended target or zoom anchor.
+- For each visual family, change one thing at a time. Test camera, width, color, visibility, selection, clipping and topology. Count CPU expansion, allocations, uploaded bytes by stream, submissions, readback waits and GPU time for drawing and picking separately. Check that unchanged data stays resident where possible.
+- Compare retained and fresh results for the same scene. Verify pixels, frontmost identity, blockers and selection after edits, reordering, failed uploads and resource recreation. Exercise more than eight picking contributions and compare simple, scaled and textured scenes. Measure memory cost as well as time.
+- Use evidence to decide whether to share more geometry between drawing and picking, defer or supersede hover work, or represent common style changes with a uniform. Preserve click accuracy and refresh the identity under a stationary pointer when the scene settles.
 
 ## Opt-in Nonblocking GUI Presentation — October 18 2026
 
