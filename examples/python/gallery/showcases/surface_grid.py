@@ -14,7 +14,6 @@ from examples.python.gallery import common as ex
 
 SURFACE_ROWS = 80
 SURFACE_COLS = 96
-INITIAL_ANGLES = (ctypes.c_float * 3)(0.58, -0.18, 0.22)
 
 PANEL_BG = dvz.DvzColor(13, 18, 24, 255)
 COLOR_LOW = dvz.DvzColor(42, 132, 148, 255)
@@ -74,10 +73,10 @@ def _surface_geometry(heights, colors):
 
 def _surface_material():
     material = dvz.dvz_phong_material_desc()
-    material.phong.ambient = 0.34
-    material.phong.diffuse = 0.72
-    material.phong.specular = 0.22
-    material.phong.shininess = 40.0
+    material.phong.ambient = 0.5
+    material.phong.diffuse = 0.8
+    material.phong.specular = 0.3
+    material.phong.shininess = 24.0
     return material
 
 
@@ -141,13 +140,15 @@ def _add_wireframe(scene, panel, geometry, positions) -> None:
 
 
 def _setup_camera(panel) -> None:
+    # Match the C example's default 3D camera for this grid.
+    extent = 1.8
     camera = dvz.dvz_camera_desc()
-    camera.view.eye[:] = (3.25, 2.25, 3.20)
+    camera.view.eye[:] = (-0.25 * extent, 2.0 * extent, 4.0 * extent)
     camera.view.target[:] = (0.0, 0.0, 0.0)
     camera.view.up[:] = (0.0, 1.0, 0.0)
-    camera.projection.fov_y = 0.58
+    camera.projection.fov_y = 0.66
     camera.projection.near_clip = 0.05
-    camera.projection.far_clip = 100.0
+    camera.projection.far_clip = 100.0 * extent
     if dvz.dvz_panel_set_camera_desc(panel, ctypes.byref(camera)) != 0:
         raise RuntimeError("dvz_panel_set_camera_desc() failed")
 
@@ -159,7 +160,6 @@ def _build_scene():
 
     try:
         scene, figure, panel = ex.scene_panel()
-        ex.set_panel_directional_light(scene, panel, (-0.32, -0.58, -0.74))
         dvz.dvz_panel_set_background_color(panel, PANEL_BG)
         _setup_camera(panel)
         _add_surface(scene, panel, geometry)
@@ -169,19 +169,12 @@ def _build_scene():
         dvz.dvz_geometry_destroy(geometry)
 
 
-def _configure_view(view, scene, panel) -> None:
-    arcball = dvz.dvz_view_arcball(view, panel, None)
-    if not arcball:
-        raise RuntimeError("dvz_view_arcball() failed")
-    if dvz.dvz_arcball_set(arcball, INITIAL_ANGLES) != 0:
-        raise RuntimeError("dvz_arcball_set() failed")
-
-
 def main() -> None:
     scene, figure, panel = _build_scene()
 
     def configure(view) -> None:
-        _configure_view(view, scene, panel)
+        if not dvz.dvz_view_arcball(view, panel, None):
+            raise RuntimeError("dvz_view_arcball() failed")
 
     ex.run_with_view(scene, figure, "Surface Grid", configure)
 
