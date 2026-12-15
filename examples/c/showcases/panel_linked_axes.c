@@ -906,6 +906,7 @@ DvzScenarioSpec dvz_showcase_linked_panel_axes_scenario(void)
                         DVZ_SCENARIO_REQ_FRAME_CALLBACKS,
         .init = _scenario_init,
         .frame = _scenario_frame,
+        .frame_preview_only = true,
         .destroy = _scenario_destroy,
     };
 }

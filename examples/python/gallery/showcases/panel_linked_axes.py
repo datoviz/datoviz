@@ -139,10 +139,9 @@ def _set_domains(panel, x0: float, x1: float, y0: float, y1: float) -> None:
 
 
 def _configure_panel(panel) -> None:
-    dvz.dvz_panel_set_background_color(panel, ex.BG)
+    dvz.dvz_panel_set_background_color(panel, ex.PANEL_BG)
     border = dvz.dvz_panel_border_desc()
-    border.visible = True
-    border.color = dvz.DvzColor(ex.BLUE.r, ex.BLUE.g, ex.BLUE.b, 220)
+    border.color = dvz.DvzColor(48, 54, 61, 220)
     border.width_px = 2.25
     border.inset_px = 1.125
     if dvz.dvz_panel_set_border(panel, ctypes.byref(border)) != 0:
@@ -164,15 +163,7 @@ def _add_axes(panel, x_label: bytes | None, y_label: bytes) -> None:
             raise RuntimeError("dvz_axis_set_tick_policy() failed")
 
     for axis, vertical in ((x_axis, False), (y_axis, True)):
-        style = dvz.dvz_axis_style()
-        style.tick_size_px = 11.0
-        style.label_size_px = 14.0
-        style.tick_gap_px = 7.0
-        style.label_gap_px = 14.0 if vertical else 0.0
-        style.grid_color[:] = (96, 165, 250, 145)
-        style.spine_color[:] = (217, 226, 236, 210)
-        style.major_tick_color[:] = (217, 226, 236, 230)
-        style.minor_tick_color[:] = (217, 226, 236, 210)
+        style = ex.showcase_axis_style(11, 14, 7, 14 if vertical else 0, 145, 210)
         if dvz.dvz_axis_set_style(axis, ctypes.byref(style)) != 0:
             raise RuntimeError("dvz_axis_set_style() failed")
         if dvz.dvz_axis_set_grid(axis, True) != 0:
@@ -338,7 +329,7 @@ def _build_scene():
 def _configure_view(view, scene, left_panels, summary) -> None:
     first_x = None
     for panel in left_panels:
-        x_controller, x_panzoom = ex.bind_panzoom(view, scene, panel, dvz.DVZ_DIM_MASK_X)
+        x_controller, _ = ex.bind_panzoom(view, scene, panel, dvz.DVZ_DIM_MASK_X)
         _, y_panzoom = ex.bind_panzoom(view, scene, panel, dvz.DVZ_DIM_MASK_Y)
         if not dvz.dvz_panzoom_zoom_limits(
             y_panzoom, (ctypes.c_float * 2)(1.0, 1.0), (ctypes.c_float * 2)(1.0, 1.0)
@@ -346,8 +337,6 @@ def _configure_view(view, scene, left_panels, summary) -> None:
             raise RuntimeError("dvz_panzoom_zoom_limits() failed")
         if first_x is None:
             first_x = x_controller
-            if dvz.dvz_panzoom_zoom(x_panzoom, (ctypes.c_float * 2)(1.36, 1.0)) != 0:
-                raise RuntimeError("dvz_panzoom_zoom(left X) failed")
         else:
             link = dvz.dvz_controller_link(
                 scene,

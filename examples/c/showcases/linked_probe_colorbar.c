@@ -84,9 +84,6 @@ typedef struct LinkedProbeState
     ProbeMarker source_marker;
     ProbeMarker derived_marker;
     DvzText* readout;
-    bool cursor_valid;
-    double cursor_x;
-    double cursor_y;
     double last_raw;
     double last_derived;
     bool last_hit;
@@ -612,27 +609,6 @@ static bool _bind_linked_panzoom(
 
 
 /**
- * Queue one source-panel pixel query at the current probe coordinate.
- *
- * @param state workflow state
- */
-static void _queue_probe(LinkedProbeState* state)
-{
-    if (state == NULL || !state->cursor_valid || state->source_panel == NULL)
-        return;
-
-    DvzQueryRequest request = dvz_query_request();
-    request.request_id = PROBE_REQUEST_ID;
-    request.target = DVZ_SCENE_TARGET_PIXEL;
-    if (dvz_panel_query_px(state->source_panel, state->cursor_x, state->cursor_y, &request) != 0)
-    {
-        dvz_fprintf(stderr, "dvz_panel_query_px() failed\n");
-    }
-}
-
-
-
-/**
  * Return whether a query result differs from the last displayed value.
  *
  * @param state workflow state
@@ -703,10 +679,11 @@ static void _set_probe(LinkedProbeState* state, float x, float y)
     if (dvz_panel_data_to_position(
             state->source_panel, DVZ_PANEL_COORD_PANEL_PX, (const double[2]){x, y}, panel_px))
     {
-        state->cursor_valid = true;
-        state->cursor_x = panel_px[0];
-        state->cursor_y = panel_px[1];
-        _queue_probe(state);
+        DvzQueryRequest request = dvz_query_request();
+        request.request_id = PROBE_REQUEST_ID;
+        request.target = DVZ_SCENE_TARGET_PIXEL;
+        if (dvz_panel_query_px(state->source_panel, panel_px[0], panel_px[1], &request) != 0)
+            dvz_fprintf(stderr, "dvz_panel_query_px() failed\n");
     }
 }
 
@@ -773,8 +750,6 @@ static void _linked_probe_post_frame(DvzScenarioContext* ctx, void* user_data)
             _store_query_result(state, &query, (float)data[0], (float)data[1]);
         }
     }
-
-    _queue_probe(state);
 }
 
 

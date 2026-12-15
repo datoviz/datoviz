@@ -19,14 +19,14 @@ RAW_SHAPE = (528, 456, 320, 4)
 DOWNSAMPLE = 2
 SLICE_AXIS = dvz.DVZ_VOLUME_AXIS_Y
 SLICE_POSITION = 0.50
-VOLUME_OPACITY = 0.85
-SLICE_OPACITY = 1.0
-VOLUME_STEPS = 192
+VOLUME_OPACITY = 0.8
+SLICE_OPACITY = 0.5
+VOLUME_STEPS = 80
 BRAIN_SCALAR_TISSUE_FLOOR = 32
-INITIAL_ANGLES = (ctypes.c_float * 3)(-0.42, +0.26, -0.16)
+INITIAL_ANGLES = (ctypes.c_float * 3)(-1.178841, +0.095422, -0.171283)
 
 FRAME_BG = dvz.DvzColor(13, 18, 24, 255)
-PANEL_BG = dvz.DvzColor(18, 25, 32, 255)
+PANEL_BG = ex.PANEL_BG
 CYAN = dvz.DvzColor(76, 201, 240, 255)
 MINT = dvz.DvzColor(128, 255, 219, 255)
 TEXT = dvz.DvzColor(217, 226, 236, 255)
@@ -334,8 +334,9 @@ def _configure_view(view, scene, panel) -> None:
     arcball = dvz.dvz_controller_arcball(controller)
     if not arcball:
         raise RuntimeError("dvz_controller_arcball() failed")
-    if dvz.dvz_arcball_set(arcball, INITIAL_ANGLES) != 0:
-        raise RuntimeError("dvz_arcball_set() failed")
+    dvz.dvz_arcball_initial(arcball, INITIAL_ANGLES)
+    dvz.dvz_arcball_zoom(arcball, 2.759362)
+    dvz.dvz_arcball_pan(arcball, (ctypes.c_float * 2)(-0.428839, 0.095638))
 
 
 def main() -> None:

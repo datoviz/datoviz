@@ -18,7 +18,9 @@ PATHS = (Path("data/examples/cortical_activity/prepared/cortical_activity.bin"),
 HEADER_SIZE = 112
 ACTIVITY_MIN, ACTIVITY_MID, ACTIVITY_MAX = 5.668, 10.387, 15.783
 ANATOMY = np.array([65, 69, 74], dtype=np.float32)
-MAGMA = np.array([[0, 0, 4], [81, 18, 124], [183, 55, 121], [252, 137, 97], [252, 253, 191]], dtype=np.float32)
+START_MS = 106.0
+LOOP_SECONDS = 3.6
+SWAY_SECONDS = 14.4
 INITIAL_ANGLES = (ctypes.c_float * 3)(+0.065367, -1.124700, +0.325712)
 
 
@@ -77,31 +79,99 @@ def _normals(positions: np.ndarray, indices: np.ndarray) -> np.ndarray:
     return normals
 
 
-def _magma(values: np.ndarray) -> np.ndarray:
-    coordinate = np.clip(values, 0.0, 1.0) * (len(MAGMA) - 1)
-    lower = coordinate.astype(np.int32)
-    upper = np.minimum(lower + 1, len(MAGMA) - 1)
-    local = (coordinate - lower)[:, None]
-    return (1.0 - local) * MAGMA[lower] + local * MAGMA[upper]
+def _activity_scale(scene, panel):
+    cmap = dvz.dvz_colormap_builtin(scene, dvz.DVZ_BUILTIN_COLORMAP_MAGMA)
+    desc = dvz.dvz_scale_desc()
+    desc.kind = dvz.DVZ_SCALE_CONTINUOUS
+    desc.label = b"dSPM"
+    scale = dvz.dvz_scale(scene, ctypes.byref(desc))
+    if not scale or not cmap:
+        raise RuntimeError("Could not create the activity scale")
+    if (dvz.dvz_scale_set_domain(scale, ACTIVITY_MIN, ACTIVITY_MAX) != 0
+            or dvz.dvz_scale_set_view_range(scale, ACTIVITY_MIN, ACTIVITY_MAX) != 0
+            or dvz.dvz_scale_set_colormap(scale, cmap) != 0):
+        raise RuntimeError("Could not set activity limits")
+    bar = dvz.dvz_colorbar_desc()
+    bar.title = b"dSPM"
+    bar.reserve_px = 88
+    bar.ramp_width_px = 18
+    bar.edge_offset_px = 20
+    bar.plot_gap_px = 12
+    bar.text_renderer = dvz.DVZ_TEXT_RENDERER_MSDF_ATLAS
+    colorbar = dvz.dvz_colorbar(panel, scale, ctypes.byref(bar))
+    if not colorbar or dvz.dvz_colorbar_set_ticks(colorbar, [ACTIVITY_MIN, ACTIVITY_MID, ACTIVITY_MAX]) != 0:
+        raise RuntimeError("Could not create the dSPM colorbar")
+
+    # Sample the same map once instead of crossing the C boundary per vertex per frame.
+    lut = np.empty((256, 3), dtype=np.float32)
+    color = dvz.DvzColor()
+    for i in range(len(lut)):
+        if not dvz.dvz_colormap_sample(cmap, i / 255, ctypes.byref(color)):
+            raise RuntimeError("Could not sample the activity colormap")
+        lut[i] = color.r, color.g, color.b
+    return lut
 
 
-def _colors(data: CorticalData, time_ms: float) -> np.ndarray:
+def _readout(panel):
+    overlay = dvz.dvz_overlay(panel, 0)
+    if not overlay:
+        raise RuntimeError("Could not create the activity overlay")
+    desc = dvz.dvz_overlay_card_desc()
+    desc.text = b"Auditory cortical activity"
+    desc.placement = dvz.DVZ_OVERLAY_CARD_PLACEMENT_BOTTOM_LEFT
+    desc.offset_px[:] = (30, -42)
+    card = dvz.dvz_overlay_card(overlay, ctypes.byref(desc))
+    style = dvz.dvz_overlay_card_style()
+    style.background_color = dvz.DvzColor(22, 27, 34, 224)
+    style.text_color = dvz.DvzColor(201, 209, 217, 255)
+    style.padding_px[:] = (12, 7)
+    style.min_width_px = 620
+    style.height_px = 34
+    style.glyph_advance_px = 7.5
+    style.text_size_px = 14
+    style.text_renderer = dvz.DVZ_TEXT_RENDERER_MSDF_ATLAS
+    style.max_text_chars = 192
+    if not card or dvz.dvz_overlay_card_set_style(card, ctypes.byref(style)) != 0:
+        raise RuntimeError("Could not style the activity caption")
+    return card
+
+
+def _rotation(seconds):
+    axis = np.array([-0.016549280, 0.923842950, -0.382413810])
+    pivot = np.array([0.006792430, -0.048680960, 0.159077950])
+    x, y, z = axis / np.linalg.norm(axis)
+    skew = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    angle = np.deg2rad(12.0) * np.sin(seconds * (2 * np.pi / SWAY_SECONDS))
+    rotation = np.eye(3) + np.sin(angle) * skew + (1 - np.cos(angle)) * (skew @ skew)
+    transform = np.eye(4, dtype=np.float32)
+    transform[:3, :3] = rotation
+    transform[:3, 3] = pivot - rotation @ pivot
+    return ((ctypes.c_float * 4) * 4).from_buffer_copy(transform.T.copy())
+
+
+def _colors(data: CorticalData, time_ms: float, lut: np.ndarray) -> np.ndarray:
     upper = int(np.clip(np.searchsorted(data.times, time_ms, side="left"), 1, len(data.times) - 1))
     lower = upper - 1
     alpha = float((time_ms - data.times[lower]) / (data.times[upper] - data.times[lower]))
     source = (1.0 - alpha) * data.values[lower] + alpha * data.values[upper]
-    render = np.sum(data.interpolation_weights * source[data.interpolation_indices], axis=1)
-    normalized = np.clip((render - ACTIVITY_MIN) / (ACTIVITY_MAX - ACTIVITY_MIN), 0.0, 1.0)
-    visibility = np.clip((render - ACTIVITY_MIN) / (ACTIVITY_MID - ACTIVITY_MIN), 0.0, 1.0)[:, None]
-    rgb = (1.0 - visibility) * ANATOMY + visibility * _magma(normalized)
-    return np.column_stack((np.clip(rgb + 0.5, 0, 255).astype(np.uint8), np.full(len(rgb), 255, np.uint8)))
+    render = np.einsum("ij,ij->i", data.interpolation_weights, source[data.interpolation_indices])
+    active = render > ACTIVITY_MIN
+    values = render[active] - ACTIVITY_MIN
+    normalized = np.minimum(values / (ACTIVITY_MAX - ACTIVITY_MIN), 1.0)
+    visibility = np.minimum(values / (ACTIVITY_MID - ACTIVITY_MIN), 1.0)[:, None]
+    colors = np.empty((len(render), 4), dtype=np.uint8)
+    colors[:] = (*ANATOMY, 255)
+    rgb = lut[np.rint(normalized * 255).astype(np.int32)]
+    colors[active, :3] = np.rint(ANATOMY + visibility * (rgb - ANATOMY))
+    return colors
 
 
 def _build_scene():
     data = _load()
     normals = _normals(data.positions, data.indices)
-    peak_time = float(data.times[np.unravel_index(np.argmax(data.values), data.values.shape)[0]])
     scene, figure, panel = ex.scene_panel()
+    dvz.dvz_panel_set_background_color(panel, ex.PANEL_BG)
+    lut = _activity_scale(scene, panel)
     ex.set_panel_directional_light(scene, panel, (-0.35, +0.55, +0.75))
     camera = dvz.dvz_camera_desc()
     camera.view.eye[:] = (-0.125, +1.0, +2.0)
@@ -110,7 +180,7 @@ def _build_scene():
     dvz.dvz_panel_set_camera_desc(panel, ctypes.byref(camera))
 
     mesh = dvz.dvz_mesh(scene, 0)
-    dvz.dvz_visual_set_data_many(mesh, {"position": data.positions, "normal": normals, "color": _colors(data, peak_time)})
+    dvz.dvz_visual_set_data_many(mesh, {"position": data.positions, "normal": normals, "color": _colors(data, START_MS, lut)})
     dvz.dvz_visual_set_index_data(mesh, data.indices)
     material = dvz.dvz_phong_material_desc()
     material.phong.ambient = 0.225
@@ -119,16 +189,19 @@ def _build_scene():
     material.phong.shininess = 56.687
     dvz.dvz_visual_set_material(mesh, ctypes.byref(material))
     ex.add_visual(panel, mesh)
-    return scene, figure, panel, mesh, data, peak_time
+    return scene, figure, panel, mesh, data, lut, _readout(panel)
 
 
 def main() -> None:
-    scene, figure, panel, mesh, data, peak_time = _build_scene()
+    scene, figure, panel, mesh, data, lut, readout = _build_scene()
     print(f"cortical_activity: {len(data.positions)} render vertices, {len(data.times)} time samples")
     first, last = float(data.times[0]), float(data.times[-1])
-    rate = (last - first) / 3.6
+    rate = (last - first) / LOOP_SECONDS
+    arcball = None
+    rotation_time = previous = 0.0
 
     def configure(view) -> None:
+        nonlocal arcball
         arcball = dvz.dvz_view_arcball(view, panel, None)
         if not arcball or dvz.dvz_arcball_set(arcball, INITIAL_ANGLES) != 0:
             raise RuntimeError("arcball setup failed")
@@ -137,11 +210,18 @@ def main() -> None:
         dvz.dvz_arcball_pan(arcball, pan)
 
     def on_frame(_view, frame_index: int, elapsed: float) -> None:
-        if frame_index % 2:
-            return
-        time_ms = first + ((peak_time - first + rate * elapsed) % (last - first))
-        if dvz.dvz_visual_set_data(mesh, "color", _colors(data, time_ms)) != 0:
+        nonlocal previous, rotation_time
+        if not dvz.dvz_arcball_is_interacting(arcball):
+            rotation_time += elapsed - previous
+        previous = elapsed
+        if dvz.dvz_visual_set_transform(mesh, _rotation(rotation_time)) != 0:
+            raise RuntimeError("cortical rotation failed")
+        time_ms = first + ((START_MS - first + rate * elapsed) % (last - first))
+        if dvz.dvz_visual_set_data(mesh, "color", _colors(data, time_ms, lut)) != 0:
             raise RuntimeError("cortical activity update failed")
+        caption = f"{time_ms:3.0f} ms after left-ear tone  |  MEG dSPM  |  OpenNeuro ds000248 v1.2.4"
+        if dvz.dvz_overlay_card_set_text(readout, caption.encode()) != 0:
+            raise RuntimeError("cortical time update failed")
 
     ex.run_with_frame_callback(scene, figure, "Human Auditory Cortical Activity", on_frame, configure)
 

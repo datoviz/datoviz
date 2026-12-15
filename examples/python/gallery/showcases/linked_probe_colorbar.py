@@ -78,7 +78,7 @@ def _set_image_domain(panel) -> None:
 
 
 def _add_scale(scene):
-    scale = ex.continuous_scale(scene, b"python_linked_probe_colorbar")
+    scale = ex.continuous_scale(scene, b"python_linked_probe_colorbar", palette=ex.GRAPHITE_CYAN)
     fmt = dvz.dvz_format_desc()
     fmt.precision = 2
     fmt.trim_trailing_zeros = True
@@ -204,14 +204,7 @@ def _add_axes(panel) -> None:
     ticks.min_pixel_spacing = 90.0
     ticks.minor_per_interval = 1
     for axis, vertical in ((x_axis, False), (y_axis, True)):
-        style = dvz.dvz_axis_style()
-        style.tick_size_px = 12.0
-        style.label_size_px = 15.0
-        style.label_gap_px = 42.0 if vertical else 30.0
-        style.grid_color[:] = (96, 165, 250, 120)
-        style.spine_color[:] = (217, 226, 236, 190)
-        style.major_tick_color[:] = (217, 226, 236, 210)
-        style.minor_tick_color[:] = (217, 226, 236, 160)
+        style = ex.showcase_axis_style(12, 15, 8, 42 if vertical else 30)
         if dvz.dvz_axis_set_style(axis, ctypes.byref(style)) != 0:
             raise RuntimeError("dvz_axis_set_style() failed")
         if dvz.dvz_axis_set_grid(axis, True) != 0:
@@ -270,7 +263,7 @@ def _build_scene():
     if not source or not derived_panel:
         raise RuntimeError("dvz_grid_panel() failed")
     for panel in (source, derived_panel):
-        dvz.dvz_panel_set_background_color(panel, ex.BG)
+        dvz.dvz_panel_set_background_color(panel, ex.PANEL_BG)
         _set_image_domain(panel)
 
     measurement, derived = _fields()
@@ -283,8 +276,8 @@ def _build_scene():
 
     source_marker = _add_probe_marker(scene, source)
     derived_marker = _add_probe_marker(scene, derived_panel)
-    _add_text(source, b"measurement", 96.0, 74.0, 18.0, ex.BLUE)
-    _add_text(derived_panel, b"derived", 96.0, 74.0, 18.0, ex.BLUE)
+    _add_text(source, b"measurement", 96.0, 74.0, 18.0, ex.GRAPHITE_CYAN[2])
+    _add_text(derived_panel, b"derived", 96.0, 74.0, 18.0, ex.GRAPHITE_CYAN[2])
     readout = _add_text(source, _readout_text(PROBE_X, PROBE_Y), 78.0, 56.0, 16.0, ex.TEXT)
     return scene, figure, source, derived_panel, source_marker, derived_marker, readout
 
@@ -347,6 +340,7 @@ def main() -> None:
             )
         cursor = state["cursor"]
         if cursor is not None:
+            state["cursor"] = None
             ex.queue_panel_query(
                 source, cursor[0], cursor[1], PROBE_REQUEST_ID, dvz.DVZ_SCENE_TARGET_PIXEL
             )

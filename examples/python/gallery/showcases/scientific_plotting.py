@@ -97,10 +97,9 @@ def _set_domain(panel, x0: float, x1: float, y0: float, y1: float) -> None:
 
 
 def _configure_panel(panel) -> None:
-    dvz.dvz_panel_set_background_color(panel, ex.BG)
+    dvz.dvz_panel_set_background_color(panel, ex.PANEL_BG)
     border = dvz.dvz_panel_border_desc()
-    border.visible = True
-    border.color = dvz.DvzColor(ex.BLUE.r, ex.BLUE.g, ex.BLUE.b, 220)
+    border.color = dvz.DvzColor(48, 54, 61, 220)
     border.width_px = 2.0
     border.inset_px = 1.0
     if dvz.dvz_panel_set_border(panel, ctypes.byref(border)) != 0:
@@ -127,16 +126,8 @@ def _add_axes(
         if dvz.dvz_axis_set_tick_policy(axis, ctypes.byref(ticks)) != 0:
             raise RuntimeError("dvz_axis_set_tick_policy() failed")
 
-    for axis, vertical in ((x_axis, False), (y_axis, True)):
-        style = dvz.dvz_axis_style()
-        style.tick_size_px = 10.0
-        style.label_size_px = 13.0
-        style.tick_gap_px = 6.0
-        style.label_gap_px = 18.0 if vertical else 0.0
-        style.grid_color[:] = (96, 165, 250, 105)
-        style.spine_color[:] = (217, 226, 236, 210)
-        style.major_tick_color[:] = (217, 226, 236, 230)
-        style.minor_tick_color[:] = (217, 226, 236, 190)
+    for axis in (x_axis, y_axis):
+        style = ex.showcase_axis_style(10, 13, 6, 18, 105)
         if dvz.dvz_axis_set_style(axis, ctypes.byref(style)) != 0:
             raise RuntimeError("dvz_axis_set_style() failed")
 
@@ -154,7 +145,7 @@ def _add_axes(
 
 def _add_label(panel, text: bytes, position, offset, color) -> None:
     style = dvz.dvz_text_style()
-    style.size_px = 14.0
+    style.size_px = 23.0
     style.renderer = dvz.DVZ_TEXT_RENDERER_MSDF_ATLAS
     style.color[:] = color
 

@@ -190,7 +190,7 @@ static void _fill_trace_interval(StreamingDaqState* state, uint32_t interval)
             for (uint32_t j = 0; j < TRACE_VERTICES_PER_INTERVAL; j++)
             {
                 state->trace_positions[vertex + j][0] = x0;
-                state->trace_positions[vertex + j][1] = row + 0.5f;
+                state->trace_positions[vertex + j][1] = row;
                 state->trace_positions[vertex + j][2] = 0.0f;
             }
             vertex += TRACE_VERTICES_PER_INTERVAL;
@@ -201,8 +201,8 @@ static void _fill_trace_interval(StreamingDaqState* state, uint32_t interval)
             state->model.display_values[(uint64_t)interval * config->channel_count + channel];
         const float value1 =
             state->model.display_values[(uint64_t)next * config->channel_count + channel];
-        const float y0 = row + 0.5f + 0.58f * state->gain * value0;
-        const float y1 = row + 0.5f + 0.58f * state->gain * value1;
+        const float y0 = row + 0.58f * state->gain * value0;
+        const float y1 = row + 0.58f * state->gain * value1;
         state->trace_positions[vertex + 0u][0] = x0;
         state->trace_positions[vertex + 0u][1] = y0;
         state->trace_positions[vertex + 0u][2] = 0.0f;
@@ -668,10 +668,10 @@ static bool _configure_axes(StreamingDaqState* state)
     }
 
     const double tick_values[] = {
-        _row_y(state, 0u) + 0.5,  _row_y(state, 32u) + 0.5,  _row_y(state, 64u) + 0.5,
-        _row_y(state, 96u) + 0.5, _row_y(state, 127u) + 0.5,
+        _row_y(state, 0u), _row_y(state, 16u), _row_y(state, 32u),
+        _row_y(state, 48u), _row_y(state, 63u),
     };
-    const char* tick_labels[] = {"AP000", "AP032", "AP064", "AP096", "AP127"};
+    const char* tick_labels[] = {"AP000", "AP016", "AP032", "AP048", "AP063"};
     DvzAxisTicks ticks = {
         DVZ_STRUCT_INIT_FIELDS(DvzAxisTicks),
         .count = 5u,

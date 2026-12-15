@@ -15,9 +15,9 @@ from examples.python.gallery import common as ex
 SURFACE_ROWS = 80
 SURFACE_COLS = 96
 
-PANEL_BG = dvz.DvzColor(13, 18, 24, 255)
-COLOR_LOW = dvz.DvzColor(42, 132, 148, 255)
-COLOR_HIGH = dvz.DvzColor(88, 214, 238, 255)
+PANEL_BG = ex.PANEL_BG
+COLOR_LOW = ex.GRAPHITE_CYAN[2]
+COLOR_HIGH = ex.GRAPHITE_CYAN[1]
 WIREFRAME = dvz.DvzColor(14, 34, 38, 92)
 
 
@@ -132,8 +132,6 @@ def _add_wireframe(scene, panel, geometry, positions) -> None:
             raise RuntimeError("dvz_visual_set_data_many(wireframe) failed")
         if dvz.dvz_segment_set_caps(wire, dvz.DVZ_SEGMENT_CAP_BUTT, dvz.DVZ_SEGMENT_CAP_BUTT) != 0:
             raise RuntimeError("dvz_segment_set_caps() failed")
-        if dvz.dvz_visual_set_alpha_mode(wire, dvz.DVZ_ALPHA_BLENDED) != 0:
-            raise RuntimeError("dvz_visual_set_alpha_mode(wireframe) failed")
         ex.add_visual(panel, wire)
     finally:
         dvz.dvz_geometry_edges_destroy(edges)

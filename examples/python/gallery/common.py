@@ -31,9 +31,34 @@ def color_array(*colors):
     return np.array([[c.r, c.g, c.b, c.a] for c in colors], dtype=np.uint8)
 
 
-def continuous_scale(scene, name: bytes = b"python_gallery_scale"):
-    colors = (dvz.DvzColor * 4)(BG, CYAN, GREEN, YELLOW)
-    colormap = dvz.dvz_colormap_custom(scene, name, colors, 4)
+# Keep showcase tokens aligned with examples/c/example_style.c.
+PANEL_BG = dvz.DvzColor(22, 27, 34, 255)
+GRAPHITE_CYAN = (
+    dvz.DvzColor(29, 43, 54, 255),
+    dvz.DvzColor(76, 201, 240, 255),
+    dvz.DvzColor(128, 255, 219, 255),
+    dvz.DvzColor(255, 183, 3, 255),
+)
+
+
+def showcase_axis_style(tick_size=16, label_size=20, tick_gap=8, label_gap=0, grid_alpha=160, minor_alpha=220):
+    style = dvz.dvz_axis_style()
+    style.spine_width = style.major_tick_width = 1.5
+    style.minor_tick_width = style.grid_width = 1.0
+    style.tick_size_px = tick_size
+    style.label_size_px = label_size
+    style.tick_gap_px = tick_gap
+    style.label_gap_px = label_gap
+    style.grid_color[:] = (48, 54, 61, grid_alpha)
+    style.spine_color[:] = style.major_tick_color[:] = (201, 209, 217, 255)
+    style.minor_tick_color[:] = (140, 151, 165, minor_alpha)
+    style.show_grid = True
+    return style
+
+
+def continuous_scale(scene, name: bytes = b"python_gallery_scale", *, palette=(BG, CYAN, GREEN, YELLOW)):
+    colors = (dvz.DvzColor * len(palette))(*palette)
+    colormap = dvz.dvz_colormap_custom(scene, name, colors, len(palette))
     if not colormap:
         raise RuntimeError("dvz_colormap_custom() failed")
 
@@ -205,33 +230,7 @@ def run_with_view(scene, figure, title: str, configure_view):
 
 
 def run_with_frame_callback(scene, figure, title: str, on_frame, configure_view=None):
-    app = dvz.dvz_app(scene)
-    if not app:
-        raise RuntimeError("dvz_app() failed")
-    callback_set = False
-    try:
-        view = _view(app, figure, title)
-        if configure_view is not None:
-            configure_view(view)
-
-        state = {"index": 0, "start": time.monotonic()}
-
-        def frame_callback(view_arg, _user_data):
-            frame_index = state["index"]
-            elapsed = time.monotonic() - state["start"]
-            on_frame(view_arg, frame_index, elapsed)
-            state["index"] = frame_index + 1
-            dvz.dvz_view_request_frame(view_arg)
-
-        if dvz.dvz_view_set_frame_callback(view, frame_callback, None) != 0:
-            raise RuntimeError("dvz_view_set_frame_callback() failed")
-        callback_set = True
-        _run_app(app, view)
-    finally:
-        if callback_set:
-            dvz.dvz_view_set_frame_callback(view, None, None)
-        dvz.dvz_app_destroy(app)
-        dvz.dvz_scene_destroy(scene)
+    run_with_input_callbacks(scene, figure, title, on_frame=on_frame, configure_view=configure_view)
 
 
 def run_with_input_callbacks(
@@ -250,6 +249,22 @@ def run_with_input_callbacks(
     router = None
     input_subscription = 0
     frame_callback_set = False
+    failure = None
+
+    def checked(callback):
+        # ctypes cannot unwind through C. Stop the loop and re-raise on the Python side.
+        def invoke(*args):
+            nonlocal failure
+            if failure is not None:
+                return
+            try:
+                callback(*args)
+            except BaseException as exc:
+                failure = exc
+                dvz.dvz_app_stop(app)
+
+        return invoke
+
     try:
         view = _view(app, figure, title)
         if configure_view is not None:
@@ -260,6 +275,7 @@ def run_with_input_callbacks(
             if not router:
                 raise RuntimeError("dvz_view_input() failed")
 
+            @checked
             def input_callback(_router, event_ptr, _user_data):
                 event = event_ptr.contents
                 if event.type != dvz.DVZ_INPUT_EVENT_POINTER:
@@ -274,6 +290,7 @@ def run_with_input_callbacks(
         if on_frame is not None:
             state = {"index": 0, "start": time.monotonic()}
 
+            @checked
             def frame_callback(view_arg, _user_data):
                 frame_index = state["index"]
                 elapsed = time.monotonic() - state["start"]
@@ -285,7 +302,10 @@ def run_with_input_callbacks(
                 raise RuntimeError("dvz_view_set_frame_callback() failed")
             frame_callback_set = True
 
-        _run_app(app, view)
+        dvz.dvz_app_run(app, SMOKE_FRAMES if SMOKE_MODE else 0)
+        if failure is not None:
+            raise failure
+        capture_smoke(view)
     finally:
         if input_subscription and router:
             dvz.dvz_input_unsubscribe(router, input_subscription)

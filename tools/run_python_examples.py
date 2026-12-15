@@ -227,6 +227,10 @@ def run_one(example: Example, args: argparse.Namespace, logs: Path, captures: Pa
     ):
         status = "fail"
         detail = "vulkan-validation-error"
+    # Also cover examples that register ctypes callbacks outside the gallery helpers.
+    if status == "pass" and re.search(r"Exception ignored (?:on calling|in) (?:a )?ctypes callback", completed.stdout):
+        status = "fail"
+        detail = "python-callback-error"
     if status == "pass" and capture_path is not None and not capture_path.is_file():
         status = "fail"
         detail = "missing-capture"
