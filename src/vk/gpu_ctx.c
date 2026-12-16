@@ -565,12 +565,13 @@ void dvz_gpu_ctx_config_enable_canvas_extensions(DvzGpuCtxConfig* cfg, bool enab
 
 
 /**
- * Create an owned GPU context from a configuration.
+ * Create an owned GPU context, optionally enabling sample-rate shading when supported.
  *
  * @param cfg the GPU-context configuration
+ * @param optional_sample_shading whether to enable sampleRateShading if the GPU supports it
  * @return allocated GPU context, or NULL on failure
  */
-DvzGpuCtx* dvz_gpu_ctx(const DvzGpuCtxConfig* cfg)
+static DvzGpuCtx* _gpu_ctx_create(const DvzGpuCtxConfig* cfg, bool optional_sample_shading)
 {
     if (!_gpu_ctx_config_validate(cfg))
         return NULL;
@@ -602,7 +603,15 @@ DvzGpuCtx* dvz_gpu_ctx(const DvzGpuCtxConfig* cfg)
         return NULL;
     }
     // Cache immutable topology while the physical device is live, outside frame timing.
-    dvz_gpu_probe_memprops(&ctx->instance->gpus[cfg->gpu_index]);
+    DvzGpu* gpu = &ctx->instance->gpus[cfg->gpu_index];
+    dvz_gpu_probe_memprops(gpu);
+
+    // Record the optional feature in the owned config so the settings fingerprint includes it.
+    if (optional_sample_shading && dvz_gpu_features10(gpu)->sampleRateShading)
+    {
+        ctx->cfg.features10.sampleRateShading = VK_TRUE;
+        ctx->cfg.has_features10 = true;
+    }
 
     DvzDeviceConfig dcfg = dvz_device_config(ctx->instance);
     if (!dvz_device_config_set_gpu_index(&dcfg, cfg->gpu_index))
@@ -615,9 +624,9 @@ DvzGpuCtx* dvz_gpu_ctx(const DvzGpuCtxConfig* cfg)
         dvz_gpu_ctx_destroy(ctx);
         return NULL;
     }
-    if (cfg->has_features10)
+    if (ctx->cfg.has_features10)
     {
-        dvz_device_config_set_features10(&dcfg, &cfg->features10);
+        dvz_device_config_set_features10(&dcfg, &ctx->cfg.features10);
     }
     if (cfg->has_features12)
     {
@@ -654,6 +663,33 @@ DvzGpuCtx* dvz_gpu_ctx(const DvzGpuCtxConfig* cfg)
 
     return ctx;
 }
+
+
+
+/**
+ * Create an owned GPU context from a configuration.
+ *
+ * @param cfg the GPU-context configuration
+ * @return allocated GPU context, or NULL on failure
+ */
+DvzGpuCtx* dvz_gpu_ctx(const DvzGpuCtxConfig* cfg)
+{
+    return _gpu_ctx_create(cfg, false);
+}
+
+
+
+/**
+ * Create an internally configured GPU context with sample-rate shading when supported.
+ *
+ * @param cfg the GPU-context configuration
+ * @return allocated GPU context, or NULL on failure
+ */
+DvzGpuCtx* _dvz_gpu_ctx_optional_sample_shading(const DvzGpuCtxConfig* cfg)
+{
+    return _gpu_ctx_create(cfg, true);
+}
+
 
 
 /**
@@ -721,7 +757,7 @@ DvzGpuCtx* dvz_interop_gpu_ctx_ex(
     };
     dvz_gpu_ctx_config_features13(&cfg, &features13);
 
-    return dvz_gpu_ctx(&cfg);
+    return _dvz_gpu_ctx_optional_sample_shading(&cfg);
 }
 
 

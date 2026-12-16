@@ -9,7 +9,10 @@ const float DVZ_STROKE_CLIP_EPS = 1e-5;
  * pixel wide, close to the area coverage of a one-pixel box filter, so a pixel-snapped line one
  * or two pixels wide covers whole rows. The half-coverage contour stays on the edge.
  */
-const float DVZ_STROKE_AA_HALF = 0.5;
+#ifndef DVZ_STROKE_FILTER_WIDTH
+#define DVZ_STROKE_FILTER_WIDTH 1.0
+#endif
+#define DVZ_STROKE_AA_HALF (0.5 * DVZ_STROKE_FILTER_WIDTH)
 
 
 /* Strokes narrower than one pixel. Their two edge ramps would overlap, the inner end of each ramp
@@ -21,13 +24,13 @@ const float DVZ_STROKE_AA_HALF = 0.5;
  */
 float dvz_stroke_ramp_width(float lineWidth)
 {
-    return max(lineWidth, 1.0);
+    return max(lineWidth, DVZ_STROKE_FILTER_WIDTH);
 }
 
 
 float dvz_stroke_width_opacity(float lineWidth)
 {
-    return clamp(lineWidth, 0.0, 1.0);
+    return clamp(lineWidth / DVZ_STROKE_FILTER_WIDTH, 0.0, 1.0);
 }
 
 

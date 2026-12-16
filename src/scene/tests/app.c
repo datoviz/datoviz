@@ -43,6 +43,7 @@
 #include "datoviz/gui.h"
 #include "datoviz/scene.h"
 #include "datoviz/stream.h"
+#include "../../vk/_gpu_ctx.h"
 #include "datoviz/vk/device.h"
 #include "datoviz/vk/gpu_ctx.h"
 #include "datoviz/window.h"
@@ -394,7 +395,7 @@ static DvzGpuCtx* _app_test_gpu_ctx(const TstSuite* suite)
     features13.dynamicRendering = true;
     features13.synchronization2 = true;
     dvz_gpu_ctx_config_features13(&gpu_cfg, &features13);
-    return dvz_gpu_ctx(&gpu_cfg);
+    return _dvz_gpu_ctx_optional_sample_shading(&gpu_cfg);
 }
 
 
@@ -6409,22 +6410,23 @@ int test_app_offscreen_path_far_joint_bodies_share_ownership(
 
 
 /**
- * Add one opaque red path with per-point widths to a panel for the depth-ownership test.
+ * Add one opaque path with per-point widths to a panel for the depth-ownership tests.
  *
  * @param scene the scene
  * @param panel the panel
  * @param positions point positions
  * @param widths point widths in pixels
  * @param count point count, at most 4
+ * @param color uniform path color
  * @return 0 on success
  */
 static int _app_add_depth_path(
-    DvzScene* scene, DvzPanel* panel, const vec3* positions, const float* widths, uint32_t count)
+    DvzScene* scene, DvzPanel* panel, const vec3* positions, const float* widths, uint32_t count,
+    DvzColor color)
 {
     DvzVisual* visual = dvz_path(scene, 0);
     ANN(visual);
-    const DvzColor red = dvz_color_rgba(255, 0, 0, 255);
-    const DvzColor colors[4] = {red, red, red, red};
+    const DvzColor colors[4] = {color, color, color, color};
     AT(count <= 4);
     AT(dvz_visual_set_alpha_mode(visual, DVZ_ALPHA_OPAQUE) == DVZ_OK);
     AT(dvz_visual_set_data(visual, "position", positions, count) == DVZ_OK);
@@ -6479,6 +6481,7 @@ int test_app_offscreen_path_far_joint_depth_ownership(TstContext* suite, const T
     const double j[2] = {-9000.0, 129.25};
     const double b[2] = {1000.0, 151.5};
     const double probe[2] = {128.5, 149.5};
+    const DvzColor path_color = dvz_color_rgba(255, 0, 0, 255);
     // Camera-space depth (distance from the eye) of each row and the orthographic clip planes.
     const double eye_z = 3.0, near_clip = 0.1, far_clip = 10.0;
     const double world_z[4] = {1.0, 0.0, 0.0, -1.0};
@@ -6514,7 +6517,8 @@ int test_app_offscreen_path_far_joint_depth_ownership(TstContext* suite, const T
         DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
         ANN(panel);
         AT(dvz_panel_set_camera_desc(panel, &camera) == DVZ_OK);
-        AT(_app_add_depth_path(scene, panel, (const vec3*)positions, widths, 4) == 0);
+        AT(_app_add_depth_path(
+               scene, panel, (const vec3*)positions, widths, 4, path_color) == 0);
         DvzCapabilitySnapshot caps = dvz_capability_snapshot();
         DvzDiagnosticReport report;
         dvz_diagnostic_report_init(&report);
@@ -6644,8 +6648,10 @@ int test_app_offscreen_path_far_joint_depth_ownership(TstContext* suite, const T
         dvz_panel_set_background_color(panel, dvz_color_rgba(0, 0, 0, 255));
         const float wide_widths[2] = {40.0f, 40.0f};
         const float narrow_widths[2] = {4.0f, 4.0f};
-        AT(_app_add_depth_path(scene, panel, (const vec3*)&positions[0], wide_widths, 2) == 0);
-        AT(_app_add_depth_path(scene, panel, (const vec3*)&positions[2], narrow_widths, 2) == 0);
+        AT(_app_add_depth_path(
+               scene, panel, (const vec3*)&positions[0], wide_widths, 2, path_color) == 0);
+        AT(_app_add_depth_path(
+               scene, panel, (const vec3*)&positions[2], narrow_widths, 2, path_color) == 0);
         DvzApp* app = _app_test_create(suite, scene);
         if (app == NULL)
         {
@@ -6674,6 +6680,175 @@ int test_app_offscreen_path_far_joint_depth_ownership(TstContext* suite, const T
         dvz_free(control.rgba);
         dvz_app_destroy(app);
         dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+// Rows probed by the fringe test: the near stroke's main row, its faint row, and far-only ink.
+enum
+{
+    APP_FRINGE_MAIN,
+    APP_FRINGE_FAINT,
+    APP_FRINGE_FAR_ONLY,
+    APP_FRINGE_ROWS
+};
+
+#define APP_FRINGE_NEAR_WIDTH 0.694f
+#define APP_FRINGE_NEAR_Y     64.25f
+
+
+
+/**
+ * Capture a thin green near path over a wide red far path and read their linear contributions.
+ *
+ * @param suite the test suite
+ * @param multisampled whether the panel uses 4x MSAA
+ * @param far_first whether the far path is added, and so drawn, first
+ * @param ink output linear {near, far} contribution of every probed row
+ * @return 0 on success, -1 when setup is unavailable, 1 on failure
+ */
+static int _app_capture_depth_fringe(
+    TstContext* suite, bool multisampled, bool far_first, float ink[APP_FRINGE_ROWS][2])
+{
+    const uint32_t size = 128;
+    const uint32_t rows[APP_FRINGE_ROWS] = {64, 63, 60};
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, size, size, 0);
+    ANN(figure);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0.0f, 0.0f, 1.0f, 1.0f});
+    ANN(panel);
+    // Orthographic view from z = 3 that keeps world xy as NDC; larger z is nearer.
+    DvzCameraDesc camera = dvz_camera_desc();
+    glm_vec3_copy((vec3){0.0f, 0.0f, 3.0f}, camera.view.eye);
+    glm_vec3_copy((vec3){0.0f, 0.0f, 0.0f}, camera.view.target);
+    glm_vec3_copy((vec3){0.0f, 1.0f, 0.0f}, camera.view.up);
+    camera.projection.type = DVZ_CAMERA_ORTHOGRAPHIC;
+    camera.projection.ortho_height = 2.0f;
+    camera.projection.near_clip = 0.1f;
+    camera.projection.far_clip = 10.0f;
+    AT(dvz_panel_set_camera_desc(panel, &camera) == DVZ_OK);
+    dvz_panel_set_background_color(panel, dvz_color_rgba(0, 0, 0, 255));
+    if (multisampled)
+    {
+        DvzMsaaDesc msaa = dvz_msaa_desc();
+        msaa.enabled = true;
+        msaa.sample_count = 4;
+        msaa.alpha_to_coverage = false;
+        AT(dvz_panel_set_msaa(panel, &msaa) == DVZ_OK);
+    }
+
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        const bool is_far = (i == 0) == far_first;
+        const double y = is_far ? 64.5 : (double)APP_FRINGE_NEAR_Y;
+        const float width = is_far ? 20.0f : APP_FRINGE_NEAR_WIDTH;
+        const float widths[2] = {width, width};
+        vec3 positions[2] = {0};
+        _app_px_to_ndc(size, size, 16.0, y, positions[0]);
+        _app_px_to_ndc(size, size, 112.0, y, positions[1]);
+        positions[0][2] = positions[1][2] = is_far ? -0.5f : 0.5f;
+        const DvzColor color =
+            is_far ? dvz_color_rgba(255, 0, 0, 255) : dvz_color_rgba(0, 255, 0, 255);
+        AT(_app_add_depth_path(scene, panel, (const vec3*)positions, widths, 2, color) == 0);
+    }
+
+    TstScientificCapture capture = _test_scientific_capture(suite, scene, figure, size, size, 1);
+    dvz_scene_destroy(scene);
+    if (capture.skipped)
+        return -1;
+    const bool valid = capture.rgba != NULL && capture.width == size && capture.height == size;
+    for (uint32_t i = 0; valid && i < APP_FRINGE_ROWS; i++)
+    {
+        const uint8_t* pixel = _pixel_at(capture.rgba, size, size, size / 2, rows[i]);
+        const DvzColorf linear =
+            dvz_color_to_linear(dvz_color_rgba(pixel[0], pixel[1], pixel[2], 255));
+        ink[i][0] = linear.g;
+        ink[i][1] = linear.r;
+        log_info(
+            "depth fringe %s %s row %u: near %.3f far %.3f", multisampled ? "4x" : "1x",
+            far_first ? "far first" : "near first", rows[i], ink[i][0], ink[i][1]);
+    }
+    _test_scientific_capture_release(&capture);
+    return valid ? 0 : 1;
+}
+
+
+
+/**
+ * Keep a far stroke visible around the partial coverage of an independent near stroke.
+ *
+ * Two opaque paths at distinct depths, with no shared ownership: a green near stroke 0.694 px wide
+ * centred at y = 64.25, over a red far stroke 20 px wide that fully covers every probed row. Rows
+ * 64 and 63 hold the near stroke's main and faint coverage. Red plus green below one, in linear
+ * light, is black background leaking through.
+ *
+ * - 1x, near first: the near stroke writes depth over its whole footprint, so it hides the far
+ *   stroke and the background shows through its partial coverage. This is the existing contract.
+ * - 1x, far first: the near stroke blends over the far one and nothing leaks.
+ * - 4x with sampleRateShading: only the samples the near stroke reaches write its depth, so the
+ *   far stroke fills the others in either order. The four standard sample rows lie at 1/8, 3/8,
+ *   5/8 and 7/8 of the pixel. With a half-pixel filter, the near-first leak is about 0.15 in both
+ *   rows, against 0.41 and 0.89 when the pixel is shaded once.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+int test_app_offscreen_path_depth_fringe_msaa(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    TST_SCENE_APP_REQUIRE_VKLITE(suite);
+
+    const float max_leak = 60.0f / 255.0f;
+    float ink[2][APP_FRINGE_ROWS][2] = {0};
+
+    // 1. Single-sample contract, in both orders.
+    for (uint32_t order = 0; order < 2; order++)
+    {
+        const bool far_first = order == 1;
+        const int rc = _app_capture_depth_fringe(suite, false, far_first, ink[order]);
+        if (rc < 0)
+        {
+            tst_skip(suite, "GPU context creation failed");
+            return 0;
+        }
+        AT(rc == 0);
+        AT(ink[order][APP_FRINGE_FAR_ONLY][0] < 0.02f);
+        AT(ink[order][APP_FRINGE_FAR_ONLY][1] > 0.98f);
+        for (uint32_t row = APP_FRINGE_MAIN; row <= APP_FRINGE_FAINT; row++)
+        {
+            // Strokes under one pixel are shaded one pixel wide and scaled by their width.
+            const float center = row == APP_FRINGE_MAIN ? 64.5f : 63.5f;
+            const float expected = APP_FRINGE_NEAR_WIDTH *
+                                   _app_edge_coverage(fabsf(center - APP_FRINGE_NEAR_Y) - 0.5f);
+            AT(fabsf(ink[order][row][0] - expected) < 0.03f);
+            AT(fabsf(ink[order][row][1] - (far_first ? 1.0f - expected : 0.0f)) < 0.03f);
+        }
+    }
+
+    // 2. Check both draw orders on the same device as the single-sample control.
+    if (!_test_scientific_sample_shading(suite))
+        return 0;
+    for (uint32_t order = 0; order < 2; order++)
+    {
+        AT(_app_capture_depth_fringe(suite, true, order == 1, ink[order]) == 0);
+        const float* main_row = ink[order][APP_FRINGE_MAIN];
+        const float* faint_row = ink[order][APP_FRINGE_FAINT];
+        AT(ink[order][APP_FRINGE_FAR_ONLY][0] < 0.02f);
+        AT(ink[order][APP_FRINGE_FAR_ONLY][1] > 0.98f);
+        // The near stroke keeps its ink: one main row, and its width summed across the stroke.
+        AT(main_row[0] > 0.45f);
+        AT(fabsf(main_row[0] + faint_row[0] - APP_FRINGE_NEAR_WIDTH) < 0.1f);
+        // The far stroke survives around it, without leaking more background than allowed.
+        AT(main_row[1] > 0.15f);
+        AT(faint_row[1] > 0.6f);
+        const float leak_limit = order == 1 ? 0.03f : max_leak;
+        AT(1.0f - main_row[0] - main_row[1] < leak_limit);
+        AT(1.0f - faint_row[0] - faint_row[1] < leak_limit);
     }
     return 0;
 }
@@ -14299,6 +14474,23 @@ DvzApp* _test_scientific_app(TstContext* suite, DvzScene* scene)
 
 
 /**
+ * Check whether the app fixture can exercise per-sample shading.
+ *
+ * @param suite the active test context
+ * @return true when the device feature is enabled
+ */
+bool _test_scientific_sample_shading(TstContext* suite)
+{
+    DvzGpuCtx* ctx = _test_scientific_resources(suite).gpu_ctx;
+    if (ctx != NULL && dvz_device_features10(dvz_gpu_ctx_device(ctx))->sampleRateShading)
+        return true;
+    tst_skip(suite, "sampleRateShading unsupported");
+    return false;
+}
+
+
+
+/**
  * Borrow the active shared fixture's GPU resources for lifecycle assertions.
  *
  * @param suite the active test context
@@ -16503,6 +16695,7 @@ int test_scene_app(TstSuite* suite)
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_raster_viewport_offset);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_far_joint_bodies_share_ownership);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_far_joint_depth_ownership);
+    TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_depth_fringe_msaa);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_path_closed_star_seam_has_pixels);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_pixel_square_has_nonblank_pixels);
     TST_SCENE_APP_SHARED_CASE(test_app_offscreen_points_edl_renders);

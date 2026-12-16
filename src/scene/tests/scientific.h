@@ -67,6 +67,14 @@ void _test_scientific_add_gpu_case(
 DvzApp* _test_scientific_app(TstContext* suite, DvzScene* scene);
 
 /**
+ * Check whether the app fixture can exercise per-sample shading.
+ *
+ * @param suite active test context
+ * @return true when enabled, otherwise mark the test skipped
+ */
+bool _test_scientific_sample_shading(TstContext* suite);
+
+/**
  * Borrow the active shared fixture's GPU resources for lifecycle assertions.
  *
  * @param suite active test context

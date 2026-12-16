@@ -1875,6 +1875,7 @@ int test_app_offscreen_path_raster_viewport_offset(TstContext* suite, const TstC
 int test_app_offscreen_path_far_joint_bodies_share_ownership(
     TstContext* suite, const TstCase* item);
 int test_app_offscreen_path_far_joint_depth_ownership(TstContext* suite, const TstCase* item);
+int test_app_offscreen_path_depth_fringe_msaa(TstContext* suite, const TstCase* item);
 
 int test_app_offscreen_path_closed_star_seam_has_pixels(TstContext* suite, const TstCase* item);
 

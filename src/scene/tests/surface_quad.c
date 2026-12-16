@@ -214,6 +214,103 @@ static int test_surface_quads_styles(TstContext* suite, const TstCase* item)
 
 
 /**
+ * Capture a tilted red quad with a green ring, over black and in front of a hidden blue quad.
+ *
+ * @param suite test context
+ * @param msaa whether to request four samples
+ * @return capture, without pixels on failure
+ */
+static TstScientificCapture _surface_quads_tilted(TstContext* suite, bool msaa)
+{
+    TstScientificCapture capture = {0};
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 128, 128, 0);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0, 0, 1, 1});
+    dvz_panel_set_background_color(panel, (DvzColor){0, 0, 0, 255});
+    // The farther quad is last, so only depth testing can hide it.
+    const vec3 p[] = {{-.6f, -.35f, 0},   {.35f, -.6f, 0},   {.6f, .35f, 0},   {-.35f, .6f, 0},
+                      {-.3f, -.18f, .5f}, {.18f, -.3f, .5f}, {.3f, .18f, .5f}, {-.18f, .3f, .5f}};
+    const DvzColor red = {255, 0, 0, 255}, green = {0, 255, 0, 255}, blue = {0, 0, 255, 255};
+    const DvzColor fills[] = {red, blue}, edges[] = {green, blue};
+    const float widths[] = {6, 6};
+    DvzVisual* quads =
+        dvz_surface_quads(scene, p, fills, edges, widths, DVZ_PATH_JOIN_MITER, 4, 2);
+    DvzMsaaDesc desc = dvz_msaa_desc();
+    desc.alpha_to_coverage = false;
+    bool ready = quads != NULL && (!msaa || dvz_panel_set_msaa(panel, &desc) == DVZ_OK) &&
+                 dvz_panel_add_visual(panel, quads, NULL) == DVZ_OK;
+    if (ready)
+        capture = _test_scientific_capture(suite, scene, figure, 128, 128, 2);
+    dvz_scene_destroy(scene);
+    return capture;
+}
+
+
+
+/**
+ * Check solid regions and depth, then count blended boundary pixels.
+ *
+ * @param capture tilted-quad capture
+ * @param outer output number of green/background mixtures
+ * @param inner output number of red/green mixtures
+ * @return whether fill, background and hidden depth are correct
+ */
+static bool
+_surface_quads_mixed(const TstScientificCapture* capture, uint32_t* outer, uint32_t* inner)
+{
+    *outer = *inner = 0;
+    if (capture->rgba == NULL || capture->width != 128 || capture->height != 128)
+        return false;
+    for (uint32_t i = 0; i < 128 * 128; i++)
+    {
+        const uint8_t* pixel = capture->rgba + 4 * i;
+        if (pixel[2] != 0)
+            return false;
+        *outer += pixel[0] == 0 && pixel[1] > 0 && pixel[1] < 255;
+        *inner += pixel[0] > 0 && pixel[1] > 0;
+    }
+    const uint8_t* center = _test_scientific_pixel(capture, 64, 64);
+    const uint8_t* corner = _test_scientific_pixel(capture, 4, 4);
+    return center[0] == 255 && center[1] == 0 && corner[0] == 0 && corner[1] == 0;
+}
+
+
+
+/**
+ * Compare binary sloped edges at one sample with resolved per-sample edges at four.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return test status
+ */
+static int test_surface_quads_msaa(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    uint32_t outer = 0, inner = 0;
+    TstScientificCapture capture = _surface_quads_tilted(suite, false);
+    if (capture.skipped)
+        return 0;
+    bool valid = _surface_quads_mixed(&capture, &outer, &inner);
+    _test_scientific_capture_release(&capture);
+    AT(valid && outer == 0 && inner == 0);
+
+    // The shared device need not enable sample shading; 4x must still render there.
+    capture = _surface_quads_tilted(suite, true);
+    valid = _surface_quads_mixed(&capture, &outer, &inner);
+    _test_scientific_capture_release(&capture);
+    AT(valid);
+
+    if (!_test_scientific_sample_shading(suite))
+        return 0;
+    // Each boundary crosses over 200 pixels; per-pixel coverage would leave nearly none mixed.
+    AT(outer > 100);
+    AT(inner > 100);
+    return 0;
+}
+
+
+
+/**
  * Validate surface profiles before allocation and require WGSL with depth writes.
  *
  * @param suite test context
@@ -293,4 +390,5 @@ void _test_surface_quads_register(TstSuite* suite, const char* tags)
     _test_scientific_add_gpu_case(suite, "surface_quads_cube", test_surface_quads_cube, tags);
     _test_scientific_add_gpu_case(suite, "surface_quads_styles", test_surface_quads_styles, tags);
     _test_scientific_add_gpu_case(suite, "surface_quads_depth", test_surface_quads_depth, tags);
+    _test_scientific_add_gpu_case(suite, "surface_quads_msaa", test_surface_quads_msaa, tags);
 }

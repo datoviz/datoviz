@@ -406,8 +406,9 @@ float dvz_path_coverage_edge(
 {
     ownedAway = false;
     opacity = 0.0;
-    // The exact pixel centre: both segments of a joint evaluate the same point.
-    vec2 p = floor(pixel) + 0.5;
+    // Both segments must evaluate the same position. Sample shading supplies the exact
+    // raster sample in gl_FragCoord, which must retain its subpixel offset.
+    vec2 p = DVZ_STROKE_FILTER_WIDTH < 1.0 ? pixel : floor(pixel) + 0.5;
     vec2 q0 = points01.xy;
     vec2 q1 = points01.zw;
     vec2 q2 = points23.xy;

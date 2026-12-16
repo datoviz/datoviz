@@ -5028,7 +5028,7 @@ dvz_app_with_resources(DvzScene* scene, const DvzAppConfig* config, const DvzApp
             dvz_gpu_ctx_config_enable_canvas_extensions(&gpu_cfg, true);
         _app_gpu_config_add_glfw_extensions(app, &gpu_cfg, &resolved);
 
-        app->gpu_ctx = dvz_gpu_ctx(&gpu_cfg);
+        app->gpu_ctx = _dvz_gpu_ctx_optional_sample_shading(&gpu_cfg);
         app->owns_gpu_ctx = app->gpu_ctx != NULL;
         if (app->gpu_ctx == NULL)
         {

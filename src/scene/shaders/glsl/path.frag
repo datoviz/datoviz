@@ -8,6 +8,10 @@
 #include "scene_occlusion.glsl"
 #endif
 
+// Depth-writing strokes shaded per sample use a smaller filter footprint. The
+// default keeps the pixel-frequency profile, including on single-sample devices.
+layout(constant_id = 0) const float pathFilterWidth = 1.0;
+#define DVZ_STROKE_FILTER_WIDTH pathFilterWidth
 #include "stroke.glsl"
 #include "path_gap.glsl"
 #include "path_join.glsl"
