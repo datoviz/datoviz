@@ -773,7 +773,7 @@ int test_scene_glyph_emit_glsl(TstContext* suite, const TstCase* item)
                     cmd->u.create_bind_group.entry_count == 3 &&
                     cmd->u.create_bind_group.entries[2].binding_type ==
                         DVZ_DRP2_BINDING_TYPE_UNIFORM_BUFFER &&
-                    cmd->u.create_bind_group.entries[2].size == 4 * sizeof(float);
+                    cmd->u.create_bind_group.entries[2].size == 8 * sizeof(float);
                 glyph_params_buffer_id = cmd->u.create_bind_group.entries[2].resource_id;
             }
         }
@@ -812,7 +812,7 @@ int test_scene_glyph_emit_glsl(TstContext* suite, const TstCase* item)
         if (cmd->type != DVZ_DRP2_COMMAND_WRITE_BUFFER)
             continue;
         if (cmd->u.write_buffer.buffer_id == glyph_params_buffer_id)
-            found_glyph_params_write = cmd->u.write_buffer.size == 4 * sizeof(float);
+            found_glyph_params_write = cmd->u.write_buffer.size == 8 * sizeof(float);
         if (cmd->u.write_buffer.buffer_id == position_buffer_id)
             found_position_upload = cmd->u.write_buffer.size == 6 * 3 * sizeof(float);
         if (cmd->u.write_buffer.buffer_id == bounds_buffer_id)

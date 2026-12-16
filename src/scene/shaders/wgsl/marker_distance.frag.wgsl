@@ -14,7 +14,8 @@ struct FragmentIn {
 @group(1) @binding(1) var samp: sampler;
 
 struct GlyphParams {
-    params: vec4f,
+    params: vec4f, // distance range, encoding, stroke width in pixels, edge-from-face flag
+    edge: vec4f,
 }
 
 @group(1) @binding(2) var<uniform> glyph: GlyphParams;
@@ -23,11 +24,15 @@ fn median3(r: f32, g: f32, b: f32) -> f32 {
     return max(min(r, g), min(max(r, g), b));
 }
 
-fn screen_pixel_range(uv: vec2f) -> f32 {
-    let pixel_range = max(glyph.params.x, 1.0);
-    let unit_range = vec2f(pixel_range) / vec2f(textureDimensions(tex));
-    let screen_tex_size = vec2f(1.0) / fwidth(uv);
-    return max(0.5 * dot(unit_range, screen_tex_size), 1.0);
+// Use the exact marker scale: fwidth() would widen the edges and strokes of rotated markers.
+fn screen_pixel_range(tex_rect: vec4f, size: f32) -> f32 {
+    let texels = abs(tex_rect.zw - tex_rect.xy) * vec2f(textureDimensions(tex));
+    let pixels_per_texel = vec2f(size) / max(texels, vec2f(1e-6));
+    return max(0.5 * max(glyph.params.x, 1.0) * (pixels_per_texel.x + pixels_per_texel.y), 1.0);
+}
+
+fn distance_opacity(sd: f32, pixel_range: f32, offset: f32) -> f32 {
+    return clamp(pixel_range * (sd - 0.5) + offset + 0.5, 0.0, 1.0);
 }
 
 //#polar-include "polar_clip.wgsl"
@@ -49,12 +54,27 @@ fn main(input: FragmentIn) -> @location(0) vec4f {
     let uv = mix(input.tex_rect.xy, input.tex_rect.zw, marker_uv);
     let texel = textureSample(tex, samp, uv);
     var sd = texel.r;
-    if i32(glyph.params.y + 0.5) == 2 {
+    let is_msdf = i32(glyph.params.y + 0.5) == 2;
+    if is_msdf {
         sd = median3(texel.r, texel.g, texel.b);
     }
-    let opacity = clamp(screen_pixel_range(uv) * (sd - 0.5) + 0.5, 0.0, 1.0);
+    let pixel_range = screen_pixel_range(input.tex_rect, input.size);
     let color = semantic_color_to_linear(input.color);
-    let output = vec4f(color.rgb, scene_opaque_alpha(color.a) * opacity);
+    let opacity = scene_opaque_alpha(color.a) * distance_opacity(sd, pixel_range, 0.0);
+    var output = vec4f(color.rgb, opacity);
+    let half_width = 0.5 * glyph.params.z;
+    if is_msdf && half_width > 0.0 {
+        // Alpha stores true distance for round stroke joins. Composite the edge
+        // over the fill in linear light and use straight color for blending.
+        let stroke = distance_opacity(texel.a, pixel_range, half_width) -
+            distance_opacity(texel.a, pixel_range, -half_width);
+        let edge = select(semantic_color_to_linear(glyph.edge), color, glyph.params.w > 0.5);
+        let edge_alpha = scene_opaque_alpha(edge.a) * stroke;
+        let visible_fill = opacity * (1.0 - edge_alpha);
+        let alpha = visible_fill + edge_alpha;
+        let rgb = (visible_fill * color.rgb + edge_alpha * edge.rgb) / max(alpha, 1e-8);
+        output = vec4f(rgb, alpha);
+    }
     if output.a <= 0.0 {
         discard;
     }
