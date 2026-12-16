@@ -67,6 +67,8 @@ int test_vklite_graphics_spec_bounds(TstContext* suite, const TstCase* tstitem)
         graphics, VK_SHADER_STAGE_VERTEX_BIT, 0, DVZ_MAX_SPEC_CONST_SIZE - sizeof(value),
         sizeof(value), &value);
     AT(graphics->spec_info[0].mapEntryCount == 1);
+    AT(graphics->spec_info[0].pMapEntries == graphics->spec_entries[0]);
+    AT(graphics->spec_info[0].pData == graphics->spec_data[0]);
     AT(graphics->spec_info[0].dataSize == DVZ_MAX_SPEC_CONST_SIZE);
 
     dvz_graphics_free(graphics);

@@ -248,6 +248,8 @@ void dvz_graphics_spec(
 
     VkSpecializationInfo* spec_info = &graphics->spec_info[shader_idx];
     ANN(spec_info);
+    spec_info->pMapEntries = graphics->spec_entries[shader_idx];
+    spec_info->pData = graphics->spec_data[shader_idx];
     spec_info->mapEntryCount = DVZ_MAX(spec_info->mapEntryCount, index + 1);
     spec_info->dataSize = DVZ_MAX(spec_info->dataSize, offset + size);
     ASSERT(spec_info->dataSize <= DVZ_MAX_SPEC_CONST_SIZE);
