@@ -44,6 +44,7 @@
 
 /* Weighted tracks keep at least this fraction of their space for plots in very small cells. */
 #define GRID_ALIGN_MIN_PLOT_FRACTION 0.25f
+#define GRID_ALIGN_MIN_PLOT_HEIGHT_PX 16.0f
 
 
 
@@ -219,6 +220,7 @@ static void _grid_align_band_step(
  * @param gutter inter-track gutter
  * @param band_lo leading band per track
  * @param band_hi trailing band per track
+ * @param row_floor_px minimum useful height of the lightest weighted row (zero for columns)
  * @param starts output track starts
  * @param sizes output track sizes
  * @param band_scale output band scale per track (1 when bands fit)
@@ -226,8 +228,8 @@ static void _grid_align_band_step(
  */
 static bool _grid_align_axis(
     const DvzGridTrack* tracks, uint32_t count, float extent, float leading, float trailing,
-    float gutter, const float* band_lo, const float* band_hi, float* starts, float* sizes,
-    float* band_scale)
+    float gutter, const float* band_lo, const float* band_hi, float row_floor_px, float* starts,
+    float* sizes, float* band_scale)
 {
     ANN(tracks);
     ANN(band_lo);
@@ -241,6 +243,7 @@ static bool _grid_align_axis(
     float fixed_px = 0.0f;
     float weight = 0.0f;
     float weighted_bands = 0.0f;
+    float lightest = 0.0f;
     for (uint32_t i = 0; i < count; i++)
     {
         if (!isfinite(tracks[i].value) || tracks[i].value < 0.0f)
@@ -249,6 +252,8 @@ static bool _grid_align_axis(
             fixed_px += tracks[i].value;
         else
         {
+            if (tracks[i].value > 0.0f && (lightest == 0.0f || tracks[i].value < lightest))
+                lightest = tracks[i].value;
             weight += tracks[i].value;
             weighted_bands += band_lo[i] + band_hi[i];
         }
@@ -264,7 +269,11 @@ static bool _grid_align_axis(
 
     // Small cells: scale the weighted bands so plots keep a minimum share of the space.
     float weighted_scale = 1.0f;
-    const float min_plot = GRID_ALIGN_MIN_PLOT_FRACTION * remaining;
+    float min_plot = GRID_ALIGN_MIN_PLOT_FRACTION * remaining;
+    // Keep dense rows readable when full-size labels fit beside a short plot. Preserve the
+    // proportional floor on very small grids and the ratios of unequal weighted tracks.
+    if (row_floor_px > 0.0f && lightest > 0.0f)
+        min_plot = fminf(min_plot, row_floor_px * (weight / lightest));
     if (weighted_bands > 0.0f && remaining - weighted_bands < min_plot)
         weighted_scale = fmaxf(0.0f, (remaining - min_plot) / weighted_bands);
     const float plot_total = remaining - weighted_scale * weighted_bands;
@@ -449,10 +458,12 @@ bool _scene_grid_reserve_fits(
     float y[DVZ_SCENE_MAX_GRID_ROWS], h[DVZ_SCENE_MAX_GRID_ROWS], sy[DVZ_SCENE_MAX_GRID_ROWS];
     if (!_grid_align_axis(
             grid->col_sizes, grid->cols, (float)width, grid->margins.left_px,
-            grid->margins.right_px, grid->gutter_x_px, demand.col_lo, demand.col_hi, x, w, sx) ||
+            grid->margins.right_px, grid->gutter_x_px, demand.col_lo, demand.col_hi, 0.0f,
+            x, w, sx) ||
         !_grid_align_axis(
             grid->row_sizes, grid->rows, (float)height, grid->margins.top_px,
-            grid->margins.bottom_px, grid->gutter_y_px, demand.row_lo, demand.row_hi, y, h, sy))
+            grid->margins.bottom_px, grid->gutter_y_px, demand.row_lo, demand.row_hi,
+            GRID_ALIGN_MIN_PLOT_HEIGHT_PX * scale, y, h, sy))
         return false;
 
     const DvzGridCell cell = match->cell;
@@ -573,15 +584,16 @@ bool _scene_grid_apply_aligned(DvzGrid* grid, uint32_t content_width, uint32_t c
         if (!_grid_align_axis(
                 grid->col_sizes, grid->cols, (float)content_width, grid->margins.left_px,
                 grid->margins.right_px, grid->gutter_x_px, bands->col_lo, bands->col_hi,
-                col_starts, col_sizes, grid->col_band_scale))
+                0.0f, col_starts, col_sizes, grid->col_band_scale))
             return false;
         if (pass == 0 && !_grid_align_title_bands(grid, col_sizes, &effective))
             break;
     }
     if (!_grid_align_axis(
             grid->row_sizes, grid->rows, (float)content_height, grid->margins.top_px,
-            grid->margins.bottom_px, grid->gutter_y_px, bands->row_lo, bands->row_hi, row_starts,
-            row_sizes, grid->row_band_scale))
+            grid->margins.bottom_px, grid->gutter_y_px, bands->row_lo, bands->row_hi,
+            GRID_ALIGN_MIN_PLOT_HEIGHT_PX * _grid_align_user_scale(grid), row_starts, row_sizes,
+            grid->row_band_scale))
     {
         return false;
     }

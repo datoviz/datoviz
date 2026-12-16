@@ -916,6 +916,25 @@ void _axis_update_text(
         }
     }
 
+    // Fixed labels enter and leave an externally navigated grid as it pans. Reserve the widest
+    // one, on screen or not, so no label crossing an edge moves the neighbouring panels.
+    if (measure && measure_ok && axis->panel->navigation_reserve &&
+        _scene_panel_is_aligned(axis->panel) &&
+        axis->dim == DVZ_DIM_X && axis->style.show_tick_labels && !_axis_text_rotated(axis) &&
+        !axis->calendar_enabled && axis->explicit_ticks_enabled && axis->explicit_tick_labels_set)
+    {
+        const float frac = _axis_text_anchor_fraction(axis->style.tick_label_anchor);
+        for (uint32_t i = 0; i < axis->explicit_tick_count; i++)
+        {
+            DvzTextLineBox box = {0};
+            if (!_axis_text_label_box(
+                    axis, axis->explicit_tick_labels[i], tick_size, spec_size, &box))
+                continue;
+            measure_lo = fmaxf(measure_lo, frac * box.layout_width);
+            measure_hi = fmaxf(measure_hi, (1.0f - frac) * box.layout_width);
+        }
+    }
+
     // A partial secondary axis (converter undefined on part of the parent range, such as 1/x
     // across 0) crowds its automatic ticks toward the singular point. Cull the tick labels whose
     // boxes overlap a label already kept, walking from the widest-spaced end, with the greedy
@@ -1112,17 +1131,27 @@ void _axis_update_text(
                          : axis->label_position == DVZ_GUIDE_LABEL_POSITION_END ? 1.0f
                                                                                 : 0.5f;
         DvzTextLineBox label_box = {0};
-        bool endpoint_box =
-            axis->label_position != DVZ_GUIDE_LABEL_POSITION_CENTRE &&
+        bool compressed = axis->measure_valid && fraction == 0.5f &&
+                          (axis->panel->layout_flags & DVZ_PANEL_LAYOUT_BAND_COMPRESSED);
+        bool has_box =
+            (compressed || axis->label_position != DVZ_GUIDE_LABEL_POSITION_CENTRE) &&
             _text_visual_measure_line_box_markup(
                 axis->panel->figure, axis->text_visual, axis->label, axis->label_markup,
                 _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE), spec_size,
                 &label_box);
+        bool endpoint_box = has_box && fraction != 0.5f;
         if (axis->dim == DVZ_DIM_X)
         {
             _axis_text_visual_to_pixels(
                 snapshot, fraction == 0.5f ? 0.5f * (x0 + x1) : x0 + fraction * (x1 - x0),
                 far ? y1 : y0, &px, &py);
+            // Spend the label gap before clipping text. Never move into the tick row.
+            if (compressed && has_box && !label_plan.has_offset_label)
+            {
+                float available = far ? py : snapshot->panel_px.height - py;
+                float excess = distance + label_box.layout_height * text_scale - available;
+                distance -= fminf(_axis_text_label_gap(axis), fmaxf(0.0f, excess));
+            }
             py += out_sign * distance;
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles, axis->label,
@@ -1139,6 +1168,13 @@ void _axis_update_text(
             _axis_text_visual_to_pixels(
                 snapshot, far ? x1 : x0,
                 fraction == 0.5f ? 0.5f * (y0 + y1) : y0 + fraction * (y1 - y0), &px, &py);
+            // Keep a rotated label in its panel when the plot centre is off-centre.
+            if (compressed && has_box)
+            {
+                float half = 0.5f * label_box.layout_width * text_scale;
+                if (2.0f * half <= snapshot->panel_px.height)
+                    py = fminf(fmaxf(py, half), snapshot->panel_px.height - half);
+            }
             px -= out_sign * distance;
             _axis_append_text_item(
                 &count, labels, strings, positions, anchors, sizes, colors, angles, axis->label,

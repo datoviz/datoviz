@@ -827,6 +827,39 @@ static int test_grid_align_plot_aspect(TstContext* suite, const TstCase* item)
 
 
 /**
+ * A short plot can still leave full-size labels visible in a dense row.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return test status
+ */
+static int test_grid_dense_row_labels(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 3, 3);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panels[9] = {0};
+    for (uint32_t i = 0; i < 9; i++)
+        panels[i] = dvz_grid_panel(grid, i / 3, i % 3);
+    const DvzPanelReserve labels = {.top_px = 48.0f, .bottom_px = 80.0f};
+    for (uint32_t i = 0; i < 9; i++)
+        AT(dvz_panel_set_min_reserve(panels[i], &labels) == DVZ_OK);
+    _ga_frame(figure);
+    for (uint32_t i = 0; i < 9; i++)
+    {
+        AC(_ga_plot(panels[i]).height, 32.0f, GA_EPS);
+        AT((dvz_panel_layout_flags(panels[i]) & DVZ_PANEL_LAYOUT_BAND_COMPRESSED) == 0);
+    }
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
  * Very small cells compress the bands but keep valid, non-empty plots.
  */
 static int test_grid_align_small_panels(TstContext* suite, const TstCase* item)
@@ -1026,6 +1059,16 @@ static int test_grid_align_dense_titles(TstContext* suite, const TstCase* item)
     _ga_frame(figure);
     for (uint32_t i = 0; i < 9; i++)
     {
+        AT(_ga_plot(panels[i]).height >= 16.0f - GA_EPS);
+        AT((dvz_panel_layout_flags(panels[i]) & DVZ_PANEL_LAYOUT_BAND_COMPRESSED) == 0);
+    }
+
+    // Below the plot floor, compress the bands and keep every plot usable.
+    AT(dvz_figure_resize(figure, 600, 240) == DVZ_OK);
+    _ga_frame(figure);
+    _ga_frame(figure);
+    for (uint32_t i = 0; i < 9; i++)
+    {
         DvzRect plot = _ga_plot(panels[i]);
         DvzRect outer = _ga_outer(panels[i]);
         AT(plot.width > 1.0f);
@@ -1209,6 +1252,85 @@ static int test_grid_rotated_navigation(TstContext* suite, const TstCase* item)
     _ga_frame(figure);
     AT(_ga_rect_eq(before, _ga_plot(left)));
     dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Fixed X labels of different widths cross both edges without moving the aligned panels.
+ * Without external navigation, the reserve still follows the labels that pass the plot end.
+ *
+ * @param suite test context
+ * @param item test case
+ * @return test status
+ */
+static int test_grid_fixed_label_navigation(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const double values[] = {1.0, 2.0, 3.0, 4.0};
+    const char* labels[] = {"1", "label 2", "3", "lab 4"};
+    for (uint32_t navigated = 0; navigated < 2; navigated++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 900, 300, 0);
+        DvzGrid* grid = dvz_figure_grid(figure, 1, 3);
+        AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+        DvzPanel* panels[3] = {0};
+        DvzRect home[3] = {0};
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            panels[i] = _ga_panel(grid, 0, i, 0.0, 1.0, NULL, NULL);
+            AT(dvz_panel_set_domain(panels[i], DVZ_DIM_X, 0.5, 4.5) == DVZ_OK);
+            AT(_ga_ticks(dvz_panel_axis(panels[i], DVZ_DIM_X), values, labels, 4));
+            AT(dvz_panel_set_navigation_reserve(panels[i], navigated != 0) == DVZ_OK);
+        }
+        _ga_frame(figure);
+        _ga_frame(figure);
+        for (uint32_t i = 0; i < 3; i++)
+            home[i] = _ga_plot(panels[i]);
+        DvzAxis* axis = dvz_panel_axis(panels[0], DVZ_DIM_X);
+
+        if (navigated)
+        {
+            // The reserve is half the widest centred label, with no numeric sample.
+            float width = 0.0f, height = 0.0f;
+            const float size = axis->style.tick_size_px;
+            AT(_text_visual_measure(
+                figure, axis->text_visual, labels[1], size, size, &width, &height));
+            AC(axis->measure_overhang_lo_px, 0.5f * width, GA_EPS);
+            AC(axis->measure_overhang_hi_px, 0.5f * width, GA_EPS);
+            // At least one label stays visible. The second frame lets an idle band shrink.
+            for (int32_t step = -29; step <= 29; step++)
+            {
+                const double delta = 0.1 * step;
+                AT(dvz_panel_set_domain(panels[0], DVZ_DIM_X, 0.5 + delta, 4.5 + delta) == DVZ_OK);
+                for (uint32_t frame = 0; frame < 2; frame++)
+                {
+                    _ga_frame(figure);
+                    for (uint32_t i = 0; i < 3; i++)
+                        AT(_ga_rect_eq(_ga_plot(panels[i]), home[i]));
+                }
+            }
+        }
+        else
+        {
+            // Inner labels need no side room; a label at the plot end does.
+            AC(axis->measure_overhang_hi_px, 0.0f, GA_EPS);
+            AT(dvz_panel_set_domain(panels[0], DVZ_DIM_X, 0.01, 4.01) == DVZ_OK);
+            _ga_frame(figure);
+            _ga_frame(figure);
+            AT(axis->measure_overhang_hi_px > 1.0f);
+            AT(_ga_plot(panels[0]).width < home[0].width);
+            AT(dvz_panel_set_domain(panels[0], DVZ_DIM_X, 0.5, 4.5) == DVZ_OK);
+            _ga_frame(figure);
+            _ga_frame(figure);
+            for (uint32_t i = 0; i < 3; i++)
+                AT(_ga_rect_eq(_ga_plot(panels[i]), home[i]));
+        }
+        dvz_scene_destroy(scene);
+    }
     return 0;
 }
 
@@ -2653,11 +2775,13 @@ int test_scene_grid_align(TstSuite* suite)
     TST_CASE(test_grid_align_tick_direction_bands);
     TST_CASE(test_grid_align_explicit_reserves);
     TST_CASE(test_grid_align_plot_aspect);
+    TST_CASE(test_grid_dense_row_labels);
     TST_CASE(test_grid_align_small_panels);
     TST_CASE(test_grid_align_dense_titles);
     TST_CASE(test_grid_pan_layout);
     TST_CASE(test_grid_external_navigation);
     TST_CASE(test_grid_rotated_navigation);
+    TST_CASE(test_grid_fixed_label_navigation);
     TST_CASE(test_grid_align_log_ticks);
     TST_CASE(test_grid_align_resize_stable);
     TST_CASE(test_grid_align_emit_consistency);
