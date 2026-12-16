@@ -112,6 +112,38 @@ def _ctypes_alignment_is_effective(requested):
     return ctypes.alignment(_AlignmentProbe) == requested
 
 
+def _ctypes_aligned_fields(fields, size_alignment=1):
+    """Insert the bytes that the natural ctypes layout misses on the running target.
+
+    Each field is (name, type) or (name, type, alignment); opaque C bytes have no name. Offsets
+    depend on the pointer size, so alignment padding is computed here, at import.
+    """
+    out = []
+    padding_count = 0
+
+    def append_padding(size):
+        nonlocal padding_count
+        out.append((f'_ctypes_padding_{padding_count}', ctypes.c_uint8 * size))
+        padding_count += 1
+
+    def align(alignment):
+        members = {'_fields_': [*out, ('_end', ctypes.c_uint8)]}
+        prefix = type('_LayoutPrefix', (ctypes.Structure,), members)
+        padding = -prefix._end.offset % alignment
+        if padding:
+            append_padding(padding)
+
+    for name, ctype, *alignment in fields:
+        if alignment:
+            align(alignment[0])
+        if name is None:
+            append_padding(ctypes.sizeof(ctype))
+        else:
+            out.append((name, ctype))
+    align(size_alignment)
+    return out
+
+
 def _ptr_value(obj):
     if obj is None:
         return None
@@ -6000,7 +6032,6 @@ DvzAxes3DSelection._fields_ = [
     ('label_angle_deg', ctypes.c_float),
     ('tick_target', ctypes.c_uint32),
     ('labels_hidden', ctypes.c_bool),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 3)),
     ('culled_labels', ctypes.c_uint32),
 ]
 
@@ -6128,7 +6159,6 @@ DvzAxisStyle._fields_ = [
     ('show_minor_ticks', ctypes.c_bool),
     ('show_grid', ctypes.c_bool),
     ('show_tick_labels', ctypes.c_bool),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 3)),
     ('tick_label_angle', ctypes.c_float),
     ('tick_label_anchor', ctypes.c_int),
     ('grid_dash', DvzStrokeDash),
@@ -6143,7 +6173,6 @@ DvzAxisStyle._fields_ = [
     ('tick_label_color', (ctypes.c_uint8 * 4)),
     ('axis_label_color', (ctypes.c_uint8 * 4)),
     ('minor_grid_color', (ctypes.c_uint8 * 4)),
-    ('_ctypes_padding_1', (ctypes.c_uint8 * 1)),
     ('minor_grid_width', ctypes.c_float),
     ('minor_grid_dash', DvzStrokeDash),
 ]
@@ -6159,7 +6188,6 @@ DvzAxisTickPolicy._fields_ = [
     ('minor_locator', ctypes.c_int),
     ('minor_ndivs', ctypes.c_uint32),
     ('minor_sub_count', ctypes.c_uint32),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
     ('minor_subs', (ctypes.c_double * 16)),
     ('major_locator', ctypes.c_uint32),
     ('label_format', ctypes.c_uint32),
@@ -6177,7 +6205,6 @@ DvzAxisTicks._fields_ = [
     ('struct_size', ctypes.c_uint32),
     ('flags', ctypes.c_uint32),
     ('count', ctypes.c_uint32),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
     ('values', ctypes.POINTER(ctypes.c_double)),
     ('labels', ctypes.POINTER(ctypes.c_char_p)),
 ]
@@ -6228,7 +6255,6 @@ DvzBezierTessellationDesc._fields_ = [
 
 DvzBounds._fields_ = [
     ('valid', ctypes.c_bool),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 3)),
     ('dims', ctypes.c_uint32),
     ('min', (ctypes.c_double * 3)),
     ('max', (ctypes.c_double * 3)),
@@ -6247,13 +6273,11 @@ DvzBox._fields_ = [
 
 DvzCalendarReadings._fields_ = [
     ('count', ctypes.c_uint32),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
     ('positions', (ctypes.c_double * 64)),
     ('labels', ((ctypes.c_char * 128) * 64)),
     ('offset', (ctypes.c_char * 128)),
     ('revision', ctypes.c_uint64),
     ('epoch', (ctypes.c_char * 20)),
-    ('_ctypes_padding_1', (ctypes.c_uint8 * 4)),
     ('coordinate_origin', ctypes.c_double),
     ('selected_frequency', ctypes.c_uint32),
     ('selected_interval', ctypes.c_uint32),
@@ -6333,7 +6357,6 @@ DvzCanvasConfig._fields_ = [
     ('present_mode', ctypes.c_int),
     ('frame_slot_count', ctypes.c_uint32),
     ('enable_video_sink', ctypes.c_bool),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 3)),
     ('timing_history', ctypes.c_size_t),
 ]
 
@@ -6363,9 +6386,7 @@ DvzCapabilitySnapshot._fields_ = [
     ('supports_render_target_sampling', ctypes.c_bool),
     ('supports_color_blending', ctypes.c_bool),
     ('supports_readback', ctypes.c_bool),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 1)),
     ('min_texture_copy_bytes_per_row_alignment', ctypes.c_uint32),
-    ('_ctypes_padding_1', (ctypes.c_uint8 * 4)),
     ('max_readback_size', ctypes.c_uint64),
     ('texture_format_r32uint', ctypes.c_bool),
     ('texture_format_rg32uint', ctypes.c_bool),
@@ -6374,7 +6395,6 @@ DvzCapabilitySnapshot._fields_ = [
     ('query_profile_u32_r32', ctypes.c_bool),
     ('query_profile_u64_rg32', ctypes.c_bool),
     ('query_profile_u64_2xr32', ctypes.c_bool),
-    ('_ctypes_padding_2', (ctypes.c_uint8 * 1)),
 ]
 
 
@@ -6621,14 +6641,11 @@ DvzDrp2RenderPipelineDesc._fields_ = [
     ('vertex_buffer_slots', ctypes.c_uint32),
     ('topology', ctypes.c_int),
     ('bind_group_layout_count', ctypes.c_uint32),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
     ('bind_group_layout_ids', ctypes.POINTER(ctypes.c_uint64)),
     ('binding_count', ctypes.c_uint32),
-    ('_ctypes_padding_1', (ctypes.c_uint8 * 4)),
     ('binding_strides', ctypes.POINTER(ctypes.c_uint32)),
     ('binding_step_modes', ctypes.POINTER(ctypes.c_uint32)),
     ('attr_count', ctypes.c_uint32),
-    ('_ctypes_padding_2', (ctypes.c_uint8 * 4)),
     ('attr_bindings', ctypes.POINTER(ctypes.c_uint32)),
     ('attr_locations', ctypes.POINTER(ctypes.c_uint32)),
     ('attr_formats', ctypes.POINTER(ctypes.c_int)),
@@ -6695,7 +6712,6 @@ DvzFieldGeometry._fields_ = [
     ('flags', ctypes.c_uint32),
     ('axis_order', (ctypes.c_uint32 * 3)),
     ('axis_flip', (ctypes.c_bool * 3)),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 1)),
     ('origin', (ctypes.c_double * 3)),
     ('spacing', (ctypes.c_double * 3)),
     ('unit', (ctypes.c_char * 32)),
@@ -6812,7 +6828,6 @@ DvzFramePlanEmitConfig._fields_ = [
     ('shader_format', ctypes.c_int),
     ('color_pipeline', ctypes.c_int),
     ('external_color_target', ctypes.c_bool),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 7)),
     ('color_target_id', ctypes.c_uint64),
     ('color_target_format', ctypes.c_int),
     ('target_width', ctypes.c_uint32),
@@ -6822,7 +6837,6 @@ DvzFramePlanEmitConfig._fields_ = [
     ('render_scale', ctypes.c_float),
     ('user_scale', ctypes.c_float),
     ('fullscreen_triangle', ctypes.c_bool),
-    ('_ctypes_padding_1', (ctypes.c_uint8 * 3)),
     ('runtime_resource_scope_id', ctypes.c_uint64),
     ('clear_color', (ctypes.c_float * 4)),
 ]
@@ -7130,7 +7144,6 @@ DvzGuiDataStyle._fields_ = [
     ('background', DvzColor),
     ('accent', DvzColor),
     ('reserved', (ctypes.c_uint32 * 4)),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
 ]
 
 
@@ -7140,7 +7153,6 @@ DvzGuiTableColumnDesc._fields_ = [
     ('column_id', ctypes.c_uint32),
     ('type', ctypes.c_uint32),
     ('initial_width', ctypes.c_float),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
     ('title', ctypes.c_char_p),
     ('format', ctypes.c_char_p),
     ('reserved', (ctypes.c_uint32 * 4)),
@@ -7154,10 +7166,8 @@ DvzGuiTreeAnnotation._fields_ = [
     ('value_text', ctypes.c_char_p),
     ('tooltip', ctypes.c_char_p),
     ('label_span_count', ctypes.c_uint32),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
     ('label_spans', ctypes.POINTER(DvzGuiTreeTextSpan)),
     ('secondary_span_count', ctypes.c_uint32),
-    ('_ctypes_padding_1', (ctypes.c_uint8 * 4)),
     ('secondary_spans', ctypes.POINTER(DvzGuiTreeTextSpan)),
     ('reserved', (ctypes.c_uint32 * 2)),
 ]
@@ -7213,19 +7223,16 @@ DvzGuideHit._fields_ = [
     ('part', ctypes.c_int),
     ('box_px', DvzRect),
     ('point_px', (ctypes.c_float * 2)),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
     ('data_value', ctypes.c_double),
     ('item_index', ctypes.c_uint32),
     ('hit', ctypes.c_bool),
     ('has_data_value', ctypes.c_bool),
     ('has_item_index', ctypes.c_bool),
     ('label', (ctypes.c_char * 128)),
-    ('_ctypes_padding_1', (ctypes.c_uint8 * 1)),
     ('axis_role', ctypes.c_uint32),
     ('axis_side', ctypes.c_int),
     ('axis_domain', ctypes.c_uint32),
     ('has_axis', ctypes.c_bool),
-    ('_ctypes_padding_2', (ctypes.c_uint8 * 3)),
 ]
 
 
@@ -7239,7 +7246,6 @@ DvzGuideLayout._fields_ = [
     ('part', ctypes.c_int),
     ('box_px', DvzRect),
     ('anchor_px', (ctypes.c_float * 2)),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
     ('data_value', ctypes.c_double),
     ('item_index', ctypes.c_uint32),
     ('has_box', ctypes.c_bool),
@@ -7251,7 +7257,6 @@ DvzGuideLayout._fields_ = [
     ('axis_side', ctypes.c_int),
     ('axis_domain', ctypes.c_uint32),
     ('has_axis', ctypes.c_bool),
-    ('_ctypes_padding_1', (ctypes.c_uint8 * 3)),
 ]
 
 
@@ -7355,7 +7360,6 @@ DvzQueryResult._fields_ = [
     ('freshness_serial', ctypes.c_uint64),
     ('status', ctypes.c_int),
     ('hit', ctypes.c_bool),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 3)),
     ('scene_id', ctypes.c_uint64),
     ('figure_id', ctypes.c_uint64),
     ('panel_id', ctypes.c_uint64),
@@ -7368,13 +7372,10 @@ DvzQueryResult._fields_ = [
     ('raw_parent_target', ctypes.c_int),
     ('raw_parent_id', ctypes.c_uint64),
     ('raw_target', ctypes.c_int),
-    ('_ctypes_padding_1', (ctypes.c_uint8 * 4)),
     ('raw_id', ctypes.c_uint64),
     ('resolved_parent_target', ctypes.c_int),
-    ('_ctypes_padding_2', (ctypes.c_uint8 * 4)),
     ('resolved_parent_id', ctypes.c_uint64),
     ('resolved_target', ctypes.c_int),
-    ('_ctypes_padding_3', (ctypes.c_uint8 * 4)),
     ('resolved_id', ctypes.c_uint64),
     ('item_id', ctypes.c_uint64),
     ('group_id', ctypes.c_uint64),
@@ -7388,22 +7389,16 @@ DvzQueryResult._fields_ = [
     ('link_key', ctypes.c_uint64),
     ('link_channel', ctypes.c_uint32),
     ('has_visual_position', ctypes.c_bool),
-    ('_ctypes_padding_4', (ctypes.c_uint8 * 3)),
     ('visual_position', (ctypes.c_double * 3)),
     ('has_data_position', ctypes.c_bool),
-    ('_ctypes_padding_5', (ctypes.c_uint8 * 7)),
     ('data_position', (ctypes.c_double * 3)),
     ('has_uvw', ctypes.c_bool),
-    ('_ctypes_padding_6', (ctypes.c_uint8 * 7)),
     ('uvw', (ctypes.c_double * 3)),
     ('has_depth', ctypes.c_bool),
-    ('_ctypes_padding_7', (ctypes.c_uint8 * 7)),
     ('depth', ctypes.c_double),
     ('has_display_rgba', ctypes.c_bool),
-    ('_ctypes_padding_8', (ctypes.c_uint8 * 7)),
     ('display_rgba', (ctypes.c_double * 4)),
     ('value_kind', ctypes.c_int),
-    ('_ctypes_padding_9', (ctypes.c_uint8 * 4)),
     ('scalar', ctypes.c_double),
     ('vector', (ctypes.c_double * 4)),
     ('category_id', ctypes.c_int64),
@@ -7484,10 +7479,8 @@ DvzInstanceConfig._fields_ = [
 
 DvzInteropBufferExport._fields_ = [
     ('version', ctypes.c_uint32),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
     ('memory_handle', ctypes.c_ssize_t),
     ('memory_handle_type', ctypes.c_uint32),
-    ('_ctypes_padding_1', (ctypes.c_uint8 * 4)),
     ('allocation_size', ctypes.c_uint64),
     ('offset', ctypes.c_uint64),
     ('size', ctypes.c_uint64),
@@ -7497,10 +7490,8 @@ DvzInteropBufferExport._fields_ = [
     ('flags', ctypes.c_uint32),
     ('device_uuid_valid', ctypes.c_uint32),
     ('device_uuid', (ctypes.c_uint8 * 16)),
-    ('_ctypes_padding_2', (ctypes.c_uint8 * 4)),
     ('semaphore_handle', ctypes.c_ssize_t),
     ('semaphore_handle_type', ctypes.c_uint32),
-    ('_ctypes_padding_3', (ctypes.c_uint8 * 4)),
     ('semaphore_value', ctypes.c_uint64),
 ]
 
@@ -7514,7 +7505,6 @@ DvzInteropBufferExportConfig._fields_ = [
     ('export_flags', ctypes.c_uint32),
     ('semaphore', ctypes.POINTER(DvzSemaphore)),
     ('semaphore_handle_type', ctypes.c_uint32),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
     ('semaphore_value', ctypes.c_uint64),
 ]
 
@@ -7635,14 +7625,13 @@ DvzLimbMaterial._fields_ = [
 
 if _ctypes_alignment_is_effective(16):
     DvzMVP._align_ = 16
-    DvzMVP._fields_ = [
-        ('model', ((ctypes.c_float * 4) * 4)),
-        ('view', ((ctypes.c_float * 4) * 4)),
-        ('proj', ((ctypes.c_float * 4) * 4)),
+    DvzMVP._fields_ = _ctypes_aligned_fields([
+        ('model', ((ctypes.c_float * 4) * 4), 16),
+        ('view', ((ctypes.c_float * 4) * 4), 16),
+        ('proj', ((ctypes.c_float * 4) * 4), 16),
         ('time', ctypes.c_float),
         ('flags', ctypes.c_uint32),
-        ('_ctypes_padding_0', (ctypes.c_uint8 * 8)),
-    ]
+    ])
     if ctypes.sizeof(DvzMVP) > 0 and ctypes.alignment(DvzMVP) == 16:
         _DATOVIZ_CTYPES_LAYOUT_RECORDS.append('DvzMVP')
     else:
@@ -7780,7 +7769,6 @@ DvzPanelBackgroundDesc._fields_ = [
     ('type', ctypes.c_int),
     ('color', (ctypes.c_float * 4)),
     ('gradient', DvzPanelBackgroundGradient),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
     ('image', DvzPanelBackgroundImage),
 ]
 
@@ -7813,7 +7801,7 @@ DvzPanelDesc._fields_ = [
 
 if _ctypes_alignment_is_effective(16):
     DvzPanelFrameInfo._align_ = 16
-    DvzPanelFrameInfo._fields_ = [
+    DvzPanelFrameInfo._fields_ = _ctypes_aligned_fields([
         ('struct_size', ctypes.c_uint32),
         ('flags', ctypes.c_uint32),
         ('snapshot_id', ctypes.c_uint64),
@@ -7821,7 +7809,6 @@ if _ctypes_alignment_is_effective(16):
         ('panel_id', ctypes.c_uint64),
         ('view_id', ctypes.c_uint64),
         ('view_kind', ctypes.c_int),
-        ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
         ('panel_revision', ctypes.c_uint64),
         ('layout_revision', ctypes.c_uint64),
         ('view_revision', ctypes.c_uint64),
@@ -7841,22 +7828,19 @@ if _ctypes_alignment_is_effective(16):
         ('plot_view', (ctypes.c_float * 4)),
         ('view_extent', (ctypes.c_float * 4)),
         ('controller_extent', (ctypes.c_float * 4)),
-        ('_ctypes_padding_1', (ctypes.c_uint8 * 4)),
         ('source_data_x', (ctypes.c_double * 2)),
         ('source_data_y', (ctypes.c_double * 2)),
         ('visible_data_x', (ctypes.c_double * 2)),
         ('visible_data_y', (ctypes.c_double * 2)),
         ('data_to_view_padding', ctypes.c_uint64),
-        ('data_to_view', ((ctypes.c_float * 4) * 4)),
+        ('data_to_view', ((ctypes.c_float * 4) * 4), 16),
         ('has_view2d', ctypes.c_bool),
         ('has_valid_source_x', ctypes.c_bool),
         ('has_valid_source_y', ctypes.c_bool),
         ('has_valid_visible_x', ctypes.c_bool),
         ('has_valid_visible_y', ctypes.c_bool),
-        ('_ctypes_padding_2', (ctypes.c_uint8 * 3)),
         ('diagnostics', DvzDiagnosticReport),
-        ('_ctypes_padding_3', (ctypes.c_uint8 * 4)),
-    ]
+    ])
     if ctypes.sizeof(DvzPanelFrameInfo) > 0 and ctypes.alignment(DvzPanelFrameInfo) == 16:
         _DATOVIZ_CTYPES_LAYOUT_RECORDS.append('DvzPanelFrameInfo')
     else:
@@ -7880,7 +7864,6 @@ DvzPanelTitleDesc._fields_ = [
     ('reserve_px', ctypes.c_float),
     ('gap_px', ctypes.c_float),
     ('title_flags', ctypes.c_uint32),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
 ]
 
 
@@ -7894,35 +7877,30 @@ DvzPanelView2DDesc._fields_ = [
     ('domain_y', (ctypes.c_double * 2)),
     ('has_domain_x', ctypes.c_bool),
     ('has_domain_y', ctypes.c_bool),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 6)),
 ]
 
 
 if _ctypes_alignment_is_effective(16):
     DvzPanelView2DState._align_ = 16
-    DvzPanelView2DState._fields_ = [
+    DvzPanelView2DState._fields_ = _ctypes_aligned_fields([
         ('struct_size', ctypes.c_uint32),
         ('flags', ctypes.c_uint32),
         ('view_id', ctypes.c_uint64),
         ('revision', ctypes.c_uint64),
         ('enabled', ctypes.c_bool),
-        ('_ctypes_padding_0', (ctypes.c_uint8 * 3)),
         ('mode', ctypes.c_int),
         ('aspect', ctypes.c_int),
-        ('_ctypes_padding_1', (ctypes.c_uint8 * 4)),
         ('padding', ctypes.c_double),
         ('domain_x', (ctypes.c_double * 2)),
         ('domain_y', (ctypes.c_double * 2)),
         ('has_domain_x', ctypes.c_bool),
         ('has_domain_y', ctypes.c_bool),
-        ('_ctypes_padding_2', (ctypes.c_uint8 * 2)),
         ('view_extent', (ctypes.c_float * 4)),
         ('data_to_view_padding', (ctypes.c_uint32 * 3)),
-        ('data_to_view', ((ctypes.c_float * 4) * 4)),
+        ('data_to_view', ((ctypes.c_float * 4) * 4), 16),
         ('has_valid_source_x', ctypes.c_bool),
         ('has_valid_source_y', ctypes.c_bool),
-        ('_ctypes_padding_3', (ctypes.c_uint8 * 14)),
-    ]
+    ])
     if ctypes.sizeof(DvzPanelView2DState) > 0 and ctypes.alignment(DvzPanelView2DState) == 16:
         _DATOVIZ_CTYPES_LAYOUT_RECORDS.append('DvzPanelView2DState')
     else:
@@ -7945,11 +7923,9 @@ DvzPanelView3DState._fields_ = [
     ('view_id', ctypes.c_uint64),
     ('revision', ctypes.c_uint64),
     ('enabled', ctypes.c_bool),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 3)),
     ('view', DvzCameraView),
     ('projection', DvzCameraProjection),
     ('has_explicit_orthographic_bounds', ctypes.c_bool),
-    ('_ctypes_padding_1', (ctypes.c_uint8 * 3)),
     ('orthographic_bounds', (ctypes.c_float * 6)),
     ('model_matrix', ((ctypes.c_float * 4) * 4)),
     ('view_matrix', ((ctypes.c_float * 4) * 4)),
@@ -8030,7 +8006,6 @@ DvzPointerDragEvent._fields_ = [
     ('last_pos', (ctypes.c_float * 2)),
     ('shift', (ctypes.c_float * 2)),
     ('is_press_valid', ctypes.c_bool),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 3)),
 ]
 
 
@@ -8053,7 +8028,6 @@ DvzPointerEvent._fields_ = [
     ('button', ctypes.c_int),
     ('mods', ctypes.c_int),
     ('content_scale', ctypes.c_float),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
     ('timestamp_ns', ctypes.c_uint64),
     ('user_data', ctypes.c_void_p),
 ]
@@ -8075,7 +8049,6 @@ DvzPolarAxesState._fields_ = [
 DvzPolygonRing._fields_ = [
     ('xy', ctypes.c_void_p),
     ('count', ctypes.c_uint32),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
 ]
 
 
@@ -8085,7 +8058,6 @@ DvzPolygonDesc._fields_ = [
     ('outer', DvzPolygonRing),
     ('holes', ctypes.POINTER(DvzPolygonRing)),
     ('hole_count', ctypes.c_uint32),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
 ]
 
 
@@ -8110,7 +8082,6 @@ DvzQueryRequest._fields_ = [
     ('target', ctypes.c_int),
     ('hit_policy', ctypes.c_int),
     ('profile', ctypes.c_int),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
 ]
 
 
@@ -8326,7 +8297,6 @@ DvzShaderCompileRequest._fields_ = [
 
 DvzShaderCompileResult._fields_ = [
     ('status', ctypes.c_int),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
     ('spirv', ctypes.POINTER(ctypes.c_uint32)),
     ('spirv_size', ctypes.c_uint64),
     ('diagnostics', ctypes.c_char_p),
@@ -8514,7 +8484,6 @@ DvzTextItem._fields_ = [
     ('size_px', ctypes.c_float),
     ('color', DvzColor),
     ('angle', ctypes.c_float),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
 ]
 
 
@@ -8548,13 +8517,10 @@ DvzTextPlacement._fields_ = [
     ('offset', (ctypes.c_float * 2)),
     ('text_anchor', (ctypes.c_float * 2)),
     ('has_text_anchor', ctypes.c_bool),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 3)),
     ('angle', ctypes.c_float),
     ('depth_test', ctypes.c_bool),
-    ('_ctypes_padding_1', (ctypes.c_uint8 * 3)),
     ('domain_x', ctypes.c_uint32),
     ('domain_y', ctypes.c_uint32),
-    ('_ctypes_padding_2', (ctypes.c_uint8 * 4)),
 ]
 
 
@@ -8569,10 +8535,8 @@ DvzTextStyle._fields_ = [
     ('bold', ctypes.c_bool),
     ('italic', ctypes.c_bool),
     ('underline', ctypes.c_bool),
-    ('_ctypes_padding_0', (ctypes.c_uint8 * 1)),
     ('markup', ctypes.c_uint32),
     ('reserved0', ctypes.c_uint32),
-    ('_ctypes_padding_1', (ctypes.c_uint8 * 4)),
 ]
 
 
@@ -8817,18 +8781,16 @@ DvzVisualShaderDesc._fields_ = [
 
 if _ctypes_alignment_is_effective(16):
     DvzVisualTransformDesc._align_ = 16
-    DvzVisualTransformDesc._fields_ = [
+    DvzVisualTransformDesc._fields_ = _ctypes_aligned_fields([
         ('struct_size', ctypes.c_uint32),
         ('flags', ctypes.c_uint32),
         ('kind', ctypes.c_int),
         ('input_space', ctypes.c_int),
         ('output_space', ctypes.c_int),
-        ('_ctypes_padding_0', (ctypes.c_uint8 * 4)),
         ('transform_id', ctypes.c_uint64),
         ('label', ctypes.c_char_p),
-        ('_ctypes_padding_1', (ctypes.c_uint8 * 8)),
-        ('matrix', ((ctypes.c_float * 4) * 4)),
-    ]
+        ('matrix', ((ctypes.c_float * 4) * 4), 16),
+    ])
     if ctypes.sizeof(DvzVisualTransformDesc) > 0 and ctypes.alignment(DvzVisualTransformDesc) == 16:
         _DATOVIZ_CTYPES_LAYOUT_RECORDS.append('DvzVisualTransformDesc')
     else:

@@ -66,6 +66,12 @@ def main() -> int:
     with args.abi.open() as f:
         abi = json.load(f)
     facts = abi.get('records', {})
+    pointer_size = ctypes.sizeof(ctypes.c_void_p)
+    if abi.get('pointer_size', pointer_size) != pointer_size:
+        raise SystemExit(
+            f'ABI facts are for {abi["pointer_size"]}-byte pointers but this interpreter uses '
+            f'{pointer_size}-byte pointers; regenerate them for this target'
+        )
     active_records = set(raw._DATOVIZ_CTYPES_LAYOUT_RECORDS)
 
     missing_portable = sorted(PORTABLE_REQUIRED_RECORDS - active_records)

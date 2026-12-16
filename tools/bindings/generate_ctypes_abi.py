@@ -10,7 +10,14 @@ import tempfile
 from pathlib import Path
 
 from extract_api import DEFAULT_OUTPUT as DEFAULT_API
-from extract_api import DEFAULT_POLICY, ROOT_DIR, _compile_args, _headers_from_policy
+from extract_api import (
+    DEFAULT_POLICY,
+    DEFINES,
+    INCLUDE_DIRS,
+    ROOT_DIR,
+    _compile_args,
+    _headers_from_policy,
+)
 
 
 DEFAULT_OUTPUT = ROOT_DIR / 'build' / 'bindings' / 'ctypes_abi.json'
@@ -23,11 +30,17 @@ def _header_for_record(record: dict) -> str | None:
     return file[len('include/') :]
 
 
-def _compile_and_run(source: Path, output: Path, clang: str) -> str:
-    exe = output.with_suffix('.exe')
-    cmd = [clang, *_compile_args(clang), str(source), '-o', str(exe)]
-    subprocess.run(cmd, cwd=ROOT_DIR, check=True)
-    result = subprocess.run([str(exe)], cwd=ROOT_DIR, check=True, text=True, stdout=subprocess.PIPE)
+def _compile_and_run(source: Path, output: Path, clang: str, node: str | None = None) -> str:
+    """Build and run one probe; with `node`, `clang` is emcc and the probe is a wasm32 module."""
+    exe = output.with_suffix('.js' if node else '.exe')
+    if node:
+        args = ['-x', 'c', '-std=gnu11']
+        args += [f'-I{path}' for path in INCLUDE_DIRS] + [f'-D{name}' for name in DEFINES]
+    else:
+        args = _compile_args(clang)
+    subprocess.run([clang, *args, str(source), '-o', str(exe)], cwd=ROOT_DIR, check=True)
+    run = [node, str(exe)] if node else [str(exe)]
+    result = subprocess.run(run, cwd=ROOT_DIR, check=True, text=True, stdout=subprocess.PIPE)
     return result.stdout
 
 
@@ -44,7 +57,7 @@ def _source_for_header(header: str, records: list[dict]) -> str:
         'int main(void)',
         '{',
         '    int first_record = 1;',
-        '    printf("{\\"records\\":{");',
+        '    printf("{\\"pointer_size\\":%zu,\\"records\\":{", sizeof(void*));',
     ]
     for index, record in enumerate(records):
         name = record['name']
@@ -81,7 +94,7 @@ def _source_for_header(header: str, records: list[dict]) -> str:
     return '\n'.join(lines) + '\n'
 
 
-def generate(api: dict, clang: str) -> dict:
+def generate(api: dict, clang: str, node: str | None = None) -> dict:
     records_by_header: dict[str, list[dict]] = {}
     for record in api.get('records', []):
         if record.get('opaque') or not record.get('fields'):
@@ -91,19 +104,22 @@ def generate(api: dict, clang: str) -> dict:
             records_by_header.setdefault(header, []).append(record)
 
     merged: dict[str, dict] = {}
+    pointer_size: int | None = None
     with tempfile.TemporaryDirectory(prefix='datoviz-ctypes-abi-') as tmp:
         tmpdir = Path(tmp)
         for header, records in sorted(records_by_header.items()):
             source = tmpdir / (header.replace('/', '_').replace('.', '_') + '.c')
             source.write_text(_source_for_header(header, records))
             output = tmpdir / source.stem
-            data = json.loads(_compile_and_run(source, output, clang))
+            data = json.loads(_compile_and_run(source, output, clang, node))
+            pointer_size = data['pointer_size']
             merged.update(data.get('records', {}))
 
     return {
         'schema_version': 1,
         'generator': 'tools/bindings/generate_ctypes_abi.py',
         'headers': _headers_from_policy(DEFAULT_POLICY) or [],
+        'pointer_size': pointer_size,
         'records': dict(sorted(merged.items())),
     }
 
@@ -113,11 +129,13 @@ def main() -> int:
     parser.add_argument('--api', type=Path, default=DEFAULT_API)
     parser.add_argument('--output', type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument('--clang', default='clang', help='clang executable')
+    parser.add_argument('--emcc', help='emcc executable; probe wasm32 instead of the host')
+    parser.add_argument('--node', default='node', help='Node.js executable running wasm32 probes')
     args = parser.parse_args()
 
     with args.api.open() as f:
         api = json.load(f)
-    facts = generate(api, args.clang)
+    facts = generate(api, args.emcc or args.clang, args.node if args.emcc else None)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(facts, indent=2, sort_keys=True) + '\n')
     print(f"wrote {args.output} ({len(facts['records'])} records)")
