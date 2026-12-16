@@ -44,15 +44,41 @@
 /*  Helpers                                                                                      */
 /*************************************************************************************************/
 
+/**
+ * Return the decimals that write the multiples of one step, two digits past its leading one.
+ *
+ * @param step the tick step
+ * @return decimal places in [0, 12], before trailing zeros are trimmed
+ */
 static uint32_t _axis_decimal_places(double step)
 {
     if (!isfinite(step) || step <= 0.0)
         return 6;
-    double exponent = floor(log10(step));
-    if (exponent >= 0.0)
-        return 0;
-    uint32_t decimals = (uint32_t)(-exponent) + 2;
-    return decimals > 12 ? 12 : decimals;
+    const double decimals = 2.0 - floor(log10(step));
+    return (uint32_t)fmin(fmax(decimals, 0.0), 12.0);
+}
+
+
+
+/**
+ * Return the smallest nonzero gap between consecutive ticks.
+ *
+ * @param ticks tick values
+ * @param count number of ticks
+ * @param fallback value returned without two distinct finite ticks
+ * @return the gap
+ */
+static double _axis_min_gap(const double* ticks, uint32_t count, double fallback)
+{
+    ANN(ticks);
+    double gap = INFINITY;
+    for (uint32_t i = 1; i < count; i++)
+    {
+        const double next = fabs(ticks[i] - ticks[i - 1]);
+        if (next > 0.0 && next < gap)
+            gap = next;
+    }
+    return isfinite(gap) ? gap : fallback;
 }
 
 
@@ -96,14 +122,29 @@ static void _axis_format_compact_number(double value, double step, char* out, ui
 }
 
 
+/**
+ * Format one tick value with `%.6g`, or with the fewest more digits that keep it within a
+ * thousandth of the step.
+ *
+ * @param value tick value
+ * @param step tick step, or 0 when unknown
+ * @param out output buffer
+ * @param out_size output buffer size
+ */
 static void _axis_format_numeric_tick(double value, double step, char* out, uint32_t out_size)
 {
     ANN(out);
     if (out_size == 0)
         return;
-    if (isfinite(step) && step > 0.0 && fabs(value) < 0.5 * step * 1e-9)
+    const bool has_step = isfinite(step) && step > 0.0;
+    if (has_step && fabs(value) < 0.5 * step * 1e-9)
         value = 0.0;
-    dvz_snprintf(out, out_size, "%.6g", value);
+    for (int precision = 6; precision <= 15; precision++)
+    {
+        dvz_snprintf(out, out_size, "%.*g", precision, value);
+        if (!has_step || !isfinite(value) || fabs(strtod(out, NULL) - value) <= 1e-3 * step)
+            break;
+    }
 }
 
 
@@ -266,8 +307,8 @@ static void _axis_format_log_non_decade(double value, double base, char* out, ui
 
 
 static void _axis_format_tick_label(
-    const DvzAxis* axis, double value, double visible_min, double visible_max, char* out,
-    uint32_t out_size)
+    const DvzAxis* axis, double value, double step, double visible_min, double visible_max,
+    char* out, uint32_t out_size)
 {
     ANN(axis);
     ANN(out);
@@ -310,7 +351,7 @@ static void _axis_format_tick_label(
             return;
         }
     }
-    _axis_format_numeric_tick(value, axis->tick_lstep, out, out_size);
+    _axis_format_numeric_tick(value, step, out, out_size);
 }
 
 
@@ -374,7 +415,7 @@ static bool _axis_label_plan_numeric_offset(
     if (!_axis_numeric_offset(ticks, tick_count, visible_min, visible_max, &offset))
         return false;
 
-    double step = tick_count >= 2 ? fabs(ticks[1] - ticks[0]) : axis->tick_lstep;
+    const double step = _axis_min_gap(ticks, tick_count, axis->tick_lstep);
     if (axis->units != NULL)
     {
         DvzUnitFormatContext offset_context = {
@@ -493,10 +534,11 @@ bool _axis_label_plan(
     if (_axis_label_plan_numeric_offset(axis, ticks, tick_count, range_min, range_max, out))
         return true;
 
+    const double step = _axis_min_gap(ticks, tick_count, axis->tick_lstep);
     for (uint32_t i = 0; i < tick_count; i++)
     {
         _axis_format_tick_label(
-            axis, ticks[i], range_min, range_max, out->tick_labels[i],
+            axis, ticks[i], step, range_min, range_max, out->tick_labels[i],
             sizeof(out->tick_labels[i]));
     }
     return true;

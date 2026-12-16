@@ -20,11 +20,13 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "_assertions.h"
 #include "_log.h"
 #include "_scene.h"
+#include "annotation/axis_internal.h"
 #include "annotation/prepare_internal.h"
 #include "annotation/text_internal.h"
 #include "datoviz/scene.h"
@@ -1402,6 +1404,329 @@ static int test_grid_external_navigation(TstContext* suite, const TstCase* item)
 
 
 /**
+ * Parse one complete numeric label.
+ *
+ * @param label the label
+ * @param out output value
+ * @return whether the whole label is a number
+ */
+static bool _ga_label_value(const char* label, double* out)
+{
+    ANN(label);
+    ANN(out);
+    char* end = NULL;
+    *out = strtod(label, &end);
+    return end != label && *end == '\0';
+}
+
+
+
+/**
+ * Return whether one axis shows at least two numeric tick labels that state their tick values,
+ * once the offset text is added.
+ *
+ * @param axis the axis, with its text laid out
+ * @return whether the labels are readable and truthful
+ */
+static bool _ga_labels_true(const DvzAxis* axis)
+{
+    ANN(axis);
+    double offset = 0.0;
+    for (uint32_t i = 0; i < axis->text_count; i++)
+        if (!axis->text_tick_valid[i] && strcmp(axis->text_labels[i], axis->label) != 0 &&
+            !_ga_label_value(axis->text_labels[i], &offset))
+            return false;
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < axis->text_count; i++)
+    {
+        if (!axis->text_tick_valid[i])
+            continue;
+        double value = 0.0;
+        if (!_ga_label_value(axis->text_labels[i], &value) ||
+            fabs(offset + value - axis->text_tick_values[i]) > 1e-6)
+            return false;
+        count++;
+    }
+    return count >= 2;
+}
+
+
+
+/**
+ * Return whether every plot rectangle equals its home rectangle.
+ *
+ * @param panels the panels
+ * @param home the home plot rectangles
+ * @param count number of panels
+ * @return whether no plot moved
+ */
+static bool _ga_all_home(DvzPanel* const* panels, const DvzRect* home, uint32_t count)
+{
+    ANN(panels);
+    ANN(home);
+    for (uint32_t i = 0; i < count; i++)
+        if (!_ga_rect_eq(_ga_plot(panels[i]), home[i]))
+            return false;
+    return true;
+}
+
+
+
+/**
+ * Set one domain of a panel to its home interval scaled about the centre.
+ *
+ * @param panel the panel
+ * @param dim the dimension
+ * @param home home minimum and maximum
+ * @param scale visible fraction of the home interval, 1 for exactly home
+ * @return whether the domain was accepted
+ */
+static bool _ga_zoom_domain(DvzPanel* panel, DvzDim dim, const double home[2], double scale)
+{
+    const double mid = 0.5 * (home[0] + home[1]);
+    const double half = 0.5 * scale * (home[1] - home[0]);
+    const double lo = scale == 1.0 ? home[0] : mid - half;
+    const double hi = scale == 1.0 ? home[1] : mid + half;
+    return dvz_panel_set_domain(panel, dim, lo, hi) == DVZ_OK;
+}
+
+
+
+/**
+ * Linked external zoom over shared siblings moves no plot and keeps readable labels, although the
+ * host applies the same tick settings again on each step.
+ */
+static int test_grid_hold_shared_zoom(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const double xs[2] = {0.1169, 1.0188};
+    const double ys[2] = {0.2222, 1.0043};
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 640, 480, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 2, 3);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panels[6] = {0};
+    DvzRect home[6] = {0};
+    for (uint32_t i = 0; i < 6; i++)
+    {
+        panels[i] = _ga_panel(grid, i / 3, i % 3, ys[0], ys[1], NULL, NULL);
+        AT(_ga_zoom_domain(panels[i], DVZ_DIM_X, xs, 1.0));
+        AT(dvz_panel_set_navigation_reserve(panels[i], true) == DVZ_OK);
+    }
+    _ga_frame(figure);
+    _ga_frame(figure);
+    for (uint32_t i = 0; i < 6; i++)
+        home[i] = _ga_plot(panels[i]);
+
+    const DvzAxisTickPolicy policy = dvz_axis_tick_policy();
+    for (int32_t step = 1; step <= 24; step++)
+    {
+        const int32_t depth = step <= 12 ? step : 24 - step;
+        const double scale = depth == 0 ? 1.0 : pow(0.887, depth);
+        for (uint32_t i = 0; i < 6; i++)
+        {
+            AT(_ga_zoom_domain(panels[i], DVZ_DIM_X, xs, scale));
+            AT(_ga_zoom_domain(panels[i], DVZ_DIM_Y, ys, scale));
+            for (uint32_t d = 0; d < 2; d++)
+            {
+                DvzAxis* axis = dvz_panel_axis(panels[i], d == 0 ? DVZ_DIM_X : DVZ_DIM_Y);
+                AT(dvz_axis_clear_ticks(axis) == DVZ_OK);
+                AT(dvz_axis_set_tick_policy(axis, &policy) == DVZ_OK);
+            }
+        }
+        // The second frame would let an idle band shrink.
+        for (uint32_t frame = 0; frame < 2; frame++)
+        {
+            _ga_frame(figure);
+            AT(_ga_all_home(panels, home, 6));
+            for (uint32_t i = 0; i < 6; i++)
+            {
+                AT(_ga_labels_true(dvz_panel_axis(panels[i], DVZ_DIM_X)));
+                AT(_ga_labels_true(dvz_panel_axis(panels[i], DVZ_DIM_Y)));
+            }
+        }
+    }
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Zooming across zero brings signed fractions without moving the panel or its still sibling,
+ * with a native panzoom and with external domains.
+ */
+static int test_grid_hold_signed_fractions(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const double xs[2] = {-3.0, 4.0};
+    const double ys[2] = {-4.0, 3.0};
+    for (uint32_t native = 0; native < 2; native++)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, 800, 400, 0);
+        DvzGrid* grid = dvz_figure_grid(figure, 1, 2);
+        AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+        DvzPanel* panels[2] = {
+            _ga_panel(grid, 0, 0, ys[0], ys[1], NULL, NULL),
+            _ga_panel(grid, 0, 1, 0.0, 6.0, NULL, NULL)};
+        AT(_ga_zoom_domain(panels[0], DVZ_DIM_X, xs, 1.0));
+        DvzPanzoom* pz = NULL;
+        if (native)
+        {
+            DvzController* controller = dvz_panzoom(scene, NULL);
+            AT(dvz_panel_bind_controller(panels[0], controller, DVZ_DIM_MASK_XY) == DVZ_OK);
+            pz = dvz_controller_panzoom(controller);
+        }
+        else
+            AT(dvz_panel_set_navigation_reserve(panels[0], true) == DVZ_OK);
+        for (uint32_t i = 0; i < 3; i++)
+            _ga_frame(figure);
+        const DvzRect home[2] = {_ga_plot(panels[0]), _ga_plot(panels[1])};
+
+        for (int32_t step = 1; step <= 24; step++)
+        {
+            const int32_t depth = step <= 12 ? step : 24 - step;
+            const double scale = depth == 0 ? 1.0 : pow(0.887, depth);
+            if (native)
+            {
+                const float zoom = (float)(1.0 / scale);
+                AT(dvz_panzoom_zoom(pz, (vec2){zoom, zoom}) == DVZ_OK);
+            }
+            else
+            {
+                AT(_ga_zoom_domain(panels[0], DVZ_DIM_X, xs, scale));
+                AT(_ga_zoom_domain(panels[0], DVZ_DIM_Y, ys, scale));
+            }
+            for (uint32_t frame = 0; frame < 2; frame++)
+            {
+                _ga_frame(figure);
+                AT(_ga_all_home(panels, home, 2));
+                AT(_ga_labels_true(dvz_panel_axis(panels[0], DVZ_DIM_X)));
+                AT(_ga_labels_true(dvz_panel_axis(panels[0], DVZ_DIM_Y)));
+            }
+        }
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/**
+ * Labels that no step can fit grow the bands at once. The space stays until a layout edit, a
+ * resize or the home view releases it.
+ */
+static int test_grid_hold_overflow_release(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 800, 400, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 2);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panels[2] = {
+        _ga_panel(grid, 0, 0, 0.0, 60.0, NULL, NULL),
+        _ga_panel(grid, 0, 1, 0.0, 60.0, NULL, NULL)};
+    for (uint32_t i = 0; i < 2; i++)
+        AT(dvz_panel_set_navigation_reserve(panels[i], true) == DVZ_OK);
+    _ga_frame(figure);
+    _ga_frame(figure);
+    const DvzRect home[2] = {_ga_plot(panels[0]), _ga_plot(panels[1])};
+    const float band = home[0].x - _ga_outer(panels[0]).x;
+
+    for (uint32_t release = 0; release < 3; release++)
+    {
+        // Every step with two visible ticks needs four-decimal labels.
+        AT(dvz_panel_set_domain(panels[0], DVZ_DIM_Y, 0.6118, 0.6128) == DVZ_OK);
+        _ga_frame(figure);
+        const DvzRect wide = _ga_plot(panels[0]);
+        AT(wide.x > home[0].x + 5.0f);
+        AT(wide.width < home[0].width);
+        AT((dvz_panel_layout_flags(panels[0]) & DVZ_PANEL_LAYOUT_CONTENT_OVERFLOW) == 0);
+        AT(_ga_labels_true(dvz_panel_axis(panels[0], DVZ_DIM_Y)));
+
+        // Narrow labels away from home keep the space, also once the view is idle.
+        AT(dvz_panel_set_domain(panels[0], DVZ_DIM_Y, 10.0, 60.0) == DVZ_OK);
+        for (uint32_t frame = 0; frame < 4; frame++)
+        {
+            _ga_frame(figure);
+            AT(_ga_rect_eq(_ga_plot(panels[0]), wide));
+            AT((dvz_panel_layout_flags(panels[0]) & DVZ_PANEL_LAYOUT_SHRINK_PENDING) == 0);
+        }
+
+        if (release == 1)
+            AT(dvz_grid_set_gutter(grid, 10.0f, 10.0f) == DVZ_OK);
+        if (release == 2)
+            AT(dvz_figure_resize(figure, 900, 450) == DVZ_OK);
+        if (release > 0)
+        {
+            _ga_frame(figure);
+            _ga_frame(figure);
+            AT(_ga_eq(_ga_plot(panels[0]).x - _ga_outer(panels[0]).x, band));
+            AT(dvz_grid_set_gutter(grid, 0.0f, 0.0f) == DVZ_OK);
+            AT(dvz_figure_resize(figure, 800, 400) == DVZ_OK);
+        }
+        AT(dvz_panel_set_domain(panels[0], DVZ_DIM_Y, 0.0, 60.0) == DVZ_OK);
+        _ga_frame(figure);
+        _ga_frame(figure);
+        AT(_ga_all_home(panels, home, 2));
+    }
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Zooming between explicit ticks, so that none is visible, moves no plot.
+ */
+static int test_grid_hold_no_visible_tick(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const double values[] = {1.0, 2.0, 3.0, 4.0};
+    const char* labels[] = {"1", "2", "3", "4"};
+    const double xs[2] = {0.5, 4.5};
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 800, 400, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 2);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panels[2] = {0};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        panels[i] = _ga_panel(grid, 0, i, 0.0, 6.0, NULL, NULL);
+        AT(_ga_zoom_domain(panels[i], DVZ_DIM_X, xs, 1.0));
+        AT(_ga_ticks(dvz_panel_axis(panels[i], DVZ_DIM_X), values, labels, 4));
+        AT(dvz_panel_set_navigation_reserve(panels[i], true) == DVZ_OK);
+    }
+    _ga_frame(figure);
+    _ga_frame(figure);
+    const DvzRect home[2] = {_ga_plot(panels[0]), _ga_plot(panels[1])};
+    // The deepest zoom shows 2.04 to 2.96.
+    const double scales[] = {0.6, 0.23, 0.6, 1.0};
+    for (uint32_t step = 0; step < 4; step++)
+    {
+        for (uint32_t i = 0; i < 2; i++)
+        {
+            AT(_ga_zoom_domain(panels[i], DVZ_DIM_X, xs, scales[step]));
+            AT(_ga_ticks(dvz_panel_axis(panels[i], DVZ_DIM_X), values, labels, 4));
+        }
+        for (uint32_t frame = 0; frame < 2; frame++)
+        {
+            _ga_frame(figure);
+            AT(_ga_all_home(panels, home, 2));
+        }
+    }
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
  * Log tick labels feed the bands: wider labels grow at once, narrower ones shrink when idle.
  */
 static int test_grid_align_log_ticks(TstContext* suite, const TstCase* item)
@@ -2125,6 +2450,351 @@ static int test_grid_align_short_axis_explicit_ticks(TstContext* suite, const Ts
 
 
 
+/**
+ * Steps chosen to fit held bands keep to the tick space of short signed X axes.
+ */
+static int test_grid_hold_short_signed_x(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const double xs[2] = {-3.5, 3.5};
+    uint32_t held = 0;
+    for (uint32_t width = 340; width <= 480; width += 20)
+    {
+        DvzScene* scene = dvz_scene();
+        DvzFigure* figure = dvz_figure(scene, width, 240, 0);
+        DvzGrid* grid = dvz_figure_grid(figure, 1, 2);
+        AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+        DvzPanel* panel = _ga_panel(grid, 0, 0, 0.0, 6.0, NULL, NULL);
+        (void)_ga_panel(grid, 0, 1, 0.0, 6.0, NULL, NULL);
+        AT(_ga_zoom_domain(panel, DVZ_DIM_X, xs, 1.0));
+        AT(dvz_panel_set_navigation_reserve(panel, true) == DVZ_OK);
+        _ga_frame(figure);
+        _ga_frame(figure);
+        DvzAxis* axis = dvz_panel_axis(panel, DVZ_DIM_X);
+        for (uint32_t step = 1; step <= 40; step++)
+        {
+            const double scale = pow(0.95, step);
+            AT(_ga_zoom_domain(panel, DVZ_DIM_X, xs, scale));
+            _ga_frame(figure);
+            AT(_ga_labels_true(axis));
+            // From four intervals on, a step within the tick space always shows two ticks.
+            const uint32_t space = _ga_tick_space(panel, axis);
+            if (space < 4)
+                continue;
+            AT(scale * (xs[1] - xs[0]) / axis->tick_lstep <= space * (1.0 + 1e-6));
+            held += grid->held ? 1 : 0;
+        }
+        dvz_scene_destroy(scene);
+    }
+    AT(held > 0);
+    return 0;
+}
+
+
+
+/**
+ * Residual labels with a 2.5 step add up to their ticks while navigation holds the bands.
+ */
+static int test_grid_hold_offset_labels(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 400, 240, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 2);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panel = _ga_panel(grid, 0, 0, 0.0, 6.0, NULL, NULL);
+    (void)_ga_panel(grid, 0, 1, 0.0, 6.0, NULL, NULL);
+    AT(dvz_panel_set_navigation_reserve(panel, true) == DVZ_OK);
+    _ga_frame(figure);
+    _ga_frame(figure);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 100002.5, 100012.5) == DVZ_OK);
+    _ga_frame(figure);
+    AT(grid->held);
+    AT(_ga_labels_true(dvz_panel_axis(panel, DVZ_DIM_X)));
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * A panel with a single axis comes back home after an overflow: the slot of the unused dimension
+ * is initialized during the first layout and is not navigation.
+ */
+static int test_grid_hold_single_axis_home(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 800, 400, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 2);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panels[2] = {0};
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        panels[i] = dvz_grid_panel(grid, 0, i);
+        AT(dvz_panel_set_domain(panels[i], DVZ_DIM_Y, 0.0, 60.0) == DVZ_OK);
+        AT(dvz_panel_axis(panels[i], DVZ_DIM_Y) != NULL);
+        AT(dvz_panel_set_navigation_reserve(panels[i], true) == DVZ_OK);
+    }
+    _ga_frame(figure);
+    const uint64_t key = grid->layout_key;
+    _ga_frame(figure);
+    AT(!grid->held && grid->layout_key == key);
+    const DvzRect home[2] = {_ga_plot(panels[0]), _ga_plot(panels[1])};
+
+    AT(dvz_panel_set_domain(panels[0], DVZ_DIM_Y, 0.6118, 0.6128) == DVZ_OK);
+    _ga_frame(figure);
+    AT(grid->held);
+    AT(_ga_plot(panels[0]).x > home[0].x + 5.0f);
+    AT(dvz_panel_set_domain(panels[0], DVZ_DIM_Y, 0.0, 60.0) == DVZ_OK);
+    _ga_frame(figure);
+    _ga_frame(figure);
+    AT(!grid->held);
+    AT(_ga_all_home(panels, home, 2));
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Unit and datetime formatters edited in place from long to short labels release held bands.
+ */
+static int test_grid_hold_formatter_edits(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 900, 400, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 2);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panel = _ga_panel(grid, 0, 0, 0.0, 60.0, NULL, NULL);
+    (void)_ga_panel(grid, 0, 1, 0.0, 60.0, NULL, NULL);
+    DvzAxis* x = dvz_panel_axis(panel, DVZ_DIM_X);
+    DvzAxis* y = dvz_panel_axis(panel, DVZ_DIM_Y);
+
+    DvzUnitLadder* wordy = dvz_unit_ladder_create(scene, "u");
+    AT(dvz_unit_ladder_add(wordy, 1.0, "arbitrary units") == DVZ_OK);
+    DvzUnitLadder* terse = dvz_unit_ladder_create(scene, "u");
+    AT(dvz_unit_ladder_add(terse, 1.0, "u") == DVZ_OK);
+    DvzUnits* units = dvz_units_create(scene);
+    AT(dvz_units_set_ladder(units, wordy) == DVZ_OK);
+    AT(dvz_axis_set_units(y, units) == DVZ_OK);
+
+    const DvzTimestamp day = (DvzTimestamp)86400 * 1000000;
+    const DvzTimestamp start = 19782 * day;
+    DvzDateTimeFormat* format = dvz_datetime_format_create(scene);
+    AT(dvz_datetime_format_rule(format, DVZ_TIME_INTERVAL_DAY, "%Y-%m-%d %H:%M:%S") == DVZ_OK);
+    AT(dvz_axis_set_datetime(x, format) == DVZ_OK);
+    AT(dvz_axis_set_datetime_range(x, 0.0, 14.0, start, start + 14 * day) == DVZ_OK);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 0.0, 14.0) == DVZ_OK);
+    AT(dvz_panel_set_navigation_reserve(panel, true) == DVZ_OK);
+    _ga_frame(figure);
+    _ga_frame(figure);
+
+    // Pan away from home: the bands are held.
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 1.0, 15.0) == DVZ_OK);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_Y, 10.0, 70.0) == DVZ_OK);
+    _ga_frame(figure);
+    _ga_frame(figure);
+    AT(grid->held);
+    const DvzRect wide = _ga_plot(panel);
+    uint64_t key = grid->layout_key;
+
+    AT(dvz_units_set_ladder(units, terse) == DVZ_OK);
+    for (uint32_t i = 0; i < 3; i++)
+        _ga_frame(figure);
+    AT(grid->held && !grid->release && grid->layout_key != key);
+    const DvzRect narrow = _ga_plot(panel);
+    AT(narrow.x < wide.x - 5.0f);
+    key = grid->layout_key;
+
+    AT(dvz_datetime_format_rule(format, DVZ_TIME_INTERVAL_DAY, "%d") == DVZ_OK);
+    for (uint32_t i = 0; i < 3; i++)
+        _ga_frame(figure);
+    AT(grid->held && !grid->release && grid->layout_key != key);
+    const DvzRect last = _ga_plot(panel);
+    AT(last.x + last.width > narrow.x + narrow.width + 5.0f);
+
+    // Nothing else changed: the key is stable, then follows the fixed label and the mapping.
+    key = grid->layout_key;
+    _ga_frame(figure);
+    AT(grid->layout_key == key);
+    AT(dvz_units_set_fixed_label(units, "u") == DVZ_OK);
+    _ga_frame(figure);
+    AT(grid->layout_key != key);
+    key = grid->layout_key;
+    AT(dvz_axis_set_datetime_range(x, 0.0, 14.0, start, start + 28 * day) == DVZ_OK);
+    _ga_frame(figure);
+    AT(grid->layout_key != key);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Calendar settings are layout inputs. The view and revision of a calendar request are not.
+ */
+static int test_grid_calendar_layout_key(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 800, 400, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 1);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panel = _ga_panel(grid, 0, 0, 0.0, 1.0, NULL, NULL);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 0.0, 8.0) == DVZ_OK);
+    DvzAxis* axis = dvz_panel_axis(panel, DVZ_DIM_X);
+    DvzCalendarTickSpec spec = dvz_calendar_tick_spec();
+    spec.formatter = DVZ_CALENDAR_CONCISE_DATE;
+    DvzCalendarResolverInput input = {
+        .data_limits = {19782, 19790},
+        .view_limits = {19782, 19790},
+        .pixel_extent = 700,
+        .dpi = 100,
+        .revision = 1,
+        .coordinate_origin = 19782};
+    AT(dvz_axis_set_calendar(axis, &spec, &input) == DVZ_OK);
+    _ga_frame(figure);
+    uint64_t key = grid->layout_key;
+
+    input.revision = 2;
+    input.view_limits[1] = 19789;
+    AT(dvz_axis_set_calendar(axis, &spec, &input) == DVZ_OK);
+    _ga_frame(figure);
+    AT(grid->layout_key == key);
+
+    input.revision = 3;
+    spec.show_offset = spec.show_offset ? 0 : 1;
+    AT(dvz_axis_set_calendar(axis, &spec, &input) == DVZ_OK);
+    _ga_frame(figure);
+    AT(grid->layout_key != key);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * Rotated numeric labels stay inside their panel during a native zoom and pan.
+ */
+static int test_grid_hold_native_rotated(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 700, 360, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 2);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panel = _ga_panel(grid, 0, 0, -4.0, 3.0, NULL, NULL);
+    (void)_ga_panel(grid, 0, 1, 0.0, 6.0, NULL, NULL);
+    DvzAxis* axis = dvz_panel_axis(panel, DVZ_DIM_X);
+    DvzAxisStyle style = axis->style;
+    style.tick_label_angle = 0.5235988f;
+    style.tick_label_anchor = DVZ_AXIS_TICK_LABEL_ANCHOR_LEFT;
+    AT(dvz_axis_set_style(axis, &style) == DVZ_OK);
+    DvzController* controller = dvz_panzoom(scene, NULL);
+    AT(dvz_panel_bind_controller(panel, controller, DVZ_DIM_MASK_XY) == DVZ_OK);
+    DvzPanzoom* pz = dvz_controller_panzoom(controller);
+    for (uint32_t i = 0; i < 3; i++)
+        _ga_frame(figure);
+
+    for (uint32_t step = 1; step <= 24; step++)
+    {
+        const float zoom = powf(1.13f, (float)(step <= 12 ? step : 24 - step));
+        AT(dvz_panzoom_zoom(pz, (vec2){zoom, zoom}) == DVZ_OK);
+        AT(dvz_panzoom_pan(pz, (vec2){0.03f * (float)step, 0.0f}) == DVZ_OK);
+        _ga_frame(figure);
+        AT(grid->held);
+        AT(_ga_labels_true(axis));
+        const float width = _ga_outer(panel).width;
+        for (uint32_t i = 0; i < axis->text_count; i++)
+        {
+            if (!axis->text_box_valid[i])
+                continue;
+            AT(axis->text_boxes[i][0] >= -0.1f);
+            AT(axis->text_boxes[i][0] + axis->text_boxes[i][2] <= width + 0.1f);
+        }
+        // An accepted plan also keeps its end labels inside the held bands.
+        if (_axis_tick_labels_fit(axis, false))
+        {
+            float room = 0.0f, lo = 0.0f, hi = 0.0f;
+            AT(_axis_label_room(axis, &room, &lo, &hi));
+            AT(axis->rotated_overhang_lo_px <= lo + 0.1f);
+            AT(axis->rotated_overhang_hi_px <= hi + 0.1f);
+        }
+    }
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
+ * A reciprocal secondary axis spaces its ticks unevenly: accepted labels do not overlap.
+ */
+static int test_grid_hold_secondary_spacing(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 800, 360, 0);
+    DvzGrid* grid = dvz_figure_grid(figure, 1, 2);
+    AT(dvz_grid_set_align(grid, DVZ_GRID_ALIGN_RESERVES) == DVZ_OK);
+    DvzPanel* panel = _ga_panel(grid, 0, 0, 0.0, 6.0, NULL, NULL);
+    (void)_ga_panel(grid, 0, 1, 0.0, 6.0, NULL, NULL);
+    AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 1.0, 4.0) == DVZ_OK);
+    DvzAxisDesc desc = dvz_axis_desc();
+    desc.dim = DVZ_DIM_X;
+    desc.role = DVZ_AXIS_ROLE_SECONDARY;
+    desc.convert.step_count = 1;
+    desc.convert.steps[0].kind = DVZ_AXIS_CONVERT_RECIPROCAL;
+    desc.convert.steps[0].p[0] = 100.0;
+    DvzAxis* axis = dvz_panel_add_axis(panel, &desc);
+    AT(axis != NULL);
+    AT(dvz_panel_set_navigation_reserve(panel, true) == DVZ_OK);
+    _ga_frame(figure);
+    _ga_frame(figure);
+
+    uint32_t accepted = 0;
+    for (uint32_t step = 1; step <= 30; step++)
+    {
+        AT(dvz_panel_set_domain(panel, DVZ_DIM_X, 1.0, 4.0 + step) == DVZ_OK);
+        _ga_frame(figure);
+        AT(grid->held);
+        if (!_axis_tick_labels_fit(axis, false))
+            continue;
+        accepted++;
+        float previous[2] = {0};
+        bool first = true;
+        for (uint32_t i = 0; i < axis->text_count; i++)
+        {
+            if (!axis->text_tick_valid[i])
+                continue;
+            float width = 0.0f, height = 0.0f;
+            const float size = axis->text_sizes[i];
+            AT(_text_visual_measure(
+                figure, axis->text_visual, axis->text_labels[i], size, size, &width, &height));
+            const float lo = axis->text_positions[i][0] - axis->text_anchors[i][0] * width;
+            // Ticks ascend in the secondary unit, in either direction on screen.
+            AT(first || lo >= previous[1] - 1.0f || lo + width <= previous[0] + 1.0f);
+            previous[0] = lo;
+            previous[1] = lo + width;
+            first = false;
+        }
+    }
+    AT(accepted > 0);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
 
 #define GA_W 640
@@ -2782,11 +3452,22 @@ int test_scene_grid_align(TstSuite* suite)
     TST_CASE(test_grid_external_navigation);
     TST_CASE(test_grid_rotated_navigation);
     TST_CASE(test_grid_fixed_label_navigation);
+    TST_CASE(test_grid_hold_shared_zoom);
+    TST_CASE(test_grid_hold_signed_fractions);
+    TST_CASE(test_grid_hold_overflow_release);
+    TST_CASE(test_grid_hold_no_visible_tick);
     TST_CASE(test_grid_align_log_ticks);
     TST_CASE(test_grid_align_resize_stable);
     TST_CASE(test_grid_align_emit_consistency);
     TST_CASE(test_grid_align_short_axis_tick_space);
     TST_CASE(test_grid_align_short_axis_explicit_ticks);
+    TST_CASE(test_grid_hold_short_signed_x);
+    TST_CASE(test_grid_hold_offset_labels);
+    TST_CASE(test_grid_hold_single_axis_home);
+    TST_CASE(test_grid_hold_formatter_edits);
+    TST_CASE(test_grid_calendar_layout_key);
+    TST_CASE(test_grid_hold_native_rotated);
+    TST_CASE(test_grid_hold_secondary_spacing);
 #if defined(DVZ_DRP2_HAS_VKLITE) && DVZ_DRP2_HAS_VKLITE
     TstCaseDesc desc = tst_case_desc(
         "test_grid_align_gpu_spines", "test_grid_align_gpu_spines", test_grid_align_gpu_spines);

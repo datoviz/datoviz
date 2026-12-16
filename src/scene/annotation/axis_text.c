@@ -632,6 +632,161 @@ static float _axis_text_anchor_fraction(DvzAxisTickLabelAnchor anchor)
 
 
 /**
+ * Return whether any tick label of one axis may become an end label during navigation.
+ *
+ * @param axis the axis
+ * @return whether the panel has a panzoom or an externally navigated aligned grid
+ */
+static bool _axis_text_navigating(const DvzAxis* axis)
+{
+    ANN(axis);
+    return axis->panel->panzoom != NULL ||
+           (axis->panel->navigation_reserve && _scene_panel_is_aligned(axis->panel));
+}
+
+
+
+/**
+ * Return whether two neighbouring tick labels of one axis clear each other.
+ *
+ * Labels share one angle, so two boxes are apart exactly when they are apart along the text or
+ * across it.
+ *
+ * @param a first label: box centre x, y and unrotated width, height, in pixels (y down)
+ * @param b second label
+ * @param angle text angle in radians, counter-clockwise positive
+ * @param x whether the labels follow an X axis
+ * @param gap required clearance measured along the axis
+ * @return whether the labels are at least the gap apart
+ */
+static bool
+_axis_text_boxes_clear(const float a[4], const float b[4], float angle, bool x, float gap)
+{
+    ANN(a);
+    ANN(b);
+    const float eps = 0.01f;
+    const float c = cosf(angle);
+    const float s = sinf(angle);
+    const float dx = b[0] - a[0];
+    const float dy = b[1] - a[1];
+    const float along = fabsf(c * dx - s * dy) - 0.5f * (a[2] + b[2]);
+    const float across = fabsf(s * dx + c * dy) - 0.5f * (a[3] + b[3]);
+    return along + eps >= gap * fabsf(x ? c : s) || across + eps >= gap * fabsf(x ? s : c);
+}
+
+
+
+/**
+ * Check the visible tick labels of one axis against the bands navigation holds.
+ *
+ * Uses the labels, font, boxes and projected positions of _axis_update_text(). Neighbouring
+ * labels must not overlap. A replacement step also needs two visible ticks and a clear gap.
+ *
+ * @param axis the axis, with its current ticks computed
+ * @param replacement whether the ticks come from a replacement step, not the default one
+ * @return whether the labels fit, or no held band limits them
+ */
+bool _axis_tick_labels_fit(DvzAxis* axis, bool replacement)
+{
+    ANN(axis);
+    float room = 0.0f;
+    float room_lo = 0.0f;
+    float room_hi = 0.0f;
+    double min = 0.0;
+    double max = 0.0;
+    DvzPanelFrameResolved snapshot = {0};
+    if (!_axis_label_room(axis, &room, &room_lo, &room_hi) ||
+        !_axis_visible_domain(axis, &min, &max) ||
+        !_scene_panel_frame_snapshot(axis->panel, &snapshot))
+        return true;
+
+    // Positions are measured in unscaled pixels, like the boxes and the bands.
+    const bool x = axis->dim == DVZ_DIM_X;
+    const float text_scale = _axis_text_user_scale(axis);
+    float plot_min = 0.0f;
+    float plot_max = 0.0f;
+    _axis_plot_interval(&axis->panel->axes[(uint32_t)axis->dim], &plot_min, &plot_max);
+    float plot_lo = 0.0f;
+    float plot_hi = 0.0f;
+    float unused = 0.0f;
+    _axis_text_visual_to_pixels(&snapshot, plot_min, 0.0f, &plot_lo, &unused);
+    _axis_text_visual_to_pixels(&snapshot, plot_max, 0.0f, &plot_hi, &unused);
+
+    double values[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+    float positions[DVZ_SCENE_MAX_AXIS_TICKS] = {0};
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < axis->tick_count; i++)
+    {
+        const float p = _axis_text_tick_visual_position(
+            axis, axis->ticks[i], snapshot.controller_extent, plot_min, plot_max, min, max);
+        if (!isfinite(p) || p < plot_min - 0.0001f || p > plot_max + 0.0001f)
+            continue;
+        float px = 0.0f;
+        float py = 0.0f;
+        _axis_text_visual_to_pixels(&snapshot, p, p, &px, &py);
+        values[count] = axis->ticks[i];
+        positions[count++] = (x ? px : py) / text_scale;
+    }
+    if (replacement && count < 2)
+        return false;
+    DvzAxisLabelPlan plan = {0};
+    if (count == 0 || !_axis_label_plan(axis, values, count, min, max, &plan))
+        return !replacement;
+    if (!_axis_ensure_text_visual(axis) || !_axis_apply_text_renderer(axis))
+        return true;
+
+    const bool rotated = _axis_text_rotated(axis);
+    const float angle = rotated ? axis->style.tick_label_angle : 0.0f;
+    const float c = fabsf(cosf(angle));
+    const float s = fabsf(sinf(angle));
+    const float size = _axis_text_size(axis->style.tick_size_px, AXIS_TEXT_TICK_SIZE);
+    float spec_size = size;
+    if (plan.has_offset_label || axis->label[0] != '\0')
+        spec_size =
+            fmaxf(spec_size, _axis_text_size(axis->style.label_size_px, AXIS_TEXT_LABEL_SIZE));
+    // Home provides a stable allowance at either end. During navigation only the
+    // part of a projected box outside the plot consumes that allowance.
+    const float frac = _axis_text_anchor_fraction(axis->style.tick_label_anchor);
+    const float out_sign = _axis_far_side(axis) ? -1.0f : +1.0f;
+    const float gap = replacement ? 0.5f * size : 0.0f;
+    const float eps = 0.01f;
+    float previous[4] = {0};
+    for (uint32_t i = 0; i < count; i++)
+    {
+        DvzTextLineBox box = {0};
+        if (!_axis_text_label_box(axis, plan.tick_labels[i], size, spec_size, &box))
+            return true;
+        const float height = box.ascent + box.descent;
+        const float w = box.layout_width * c + height * s;
+        const float h = box.layout_width * s + height * c;
+        if ((x ? h : w) > room + eps)
+            return false;
+        float label[4] = {0.0f, 0.0f, box.layout_width, height};
+        if (x)
+        {
+            const float left = positions[i] - frac * w;
+            const float lo = plot_lo / text_scale - left;
+            const float hi = left + w - plot_hi / text_scale;
+            if (lo > room_lo + eps || hi > room_hi + eps)
+                return false;
+            label[0] = left + 0.5f * w;
+            label[1] = out_sign * 0.5f * h;
+        }
+        else
+        {
+            label[0] = -out_sign * 0.5f * w;
+            label[1] = positions[i] + 0.5f * box.descent;
+        }
+        if (i > 0 && !_axis_text_boxes_clear(previous, label, angle, x, gap))
+            return false;
+        memcpy(previous, label, sizeof(previous));
+    }
+    return true;
+}
+
+
+
+/**
  * Place one rotated X tick label the way Matplotlib does.
  *
  * The label rotates about its text-box centre. Its rotated axis-aligned bounding box has its
@@ -891,8 +1046,7 @@ void _axis_update_text(
 
     // On interactive grids, leave room for a sign and two digits before the first
     // pan. A tick anywhere in the plot can become an end tick during navigation.
-    const bool navigating = axis->panel->panzoom != NULL ||
-                            (axis->panel->navigation_reserve && _scene_panel_is_aligned(axis->panel));
+    const bool navigating = _axis_text_navigating(axis);
     const bool interactive = text_ready && navigating &&
                              axis->style.show_tick_labels && !rotated &&
                              !axis->explicit_ticks_enabled && !axis->calendar_enabled;
@@ -986,7 +1140,7 @@ void _axis_update_text(
                 rotated_height = fmaxf(rotated_height, rbox[3] / text_scale);
                 // On an externally navigated grid any label may become the end tick.
                 // Measure its rotated box relative to its anchor, independent of pan.
-                if (navigating && axis->panel->navigation_reserve)
+                if (navigating && axis->panel->navigation_reserve && !axis->panel->align_budget_valid)
                 {
                     overhang_lo = fmaxf(overhang_lo, (px - rbox[0]) / text_scale);
                     overhang_hi = fmaxf(overhang_hi, (rbox[0] + rbox[2] - px) / text_scale);
@@ -1010,7 +1164,7 @@ void _axis_update_text(
                 _axis_text_box_anchor(&box, frac, far ? box.descent : -box.ascent, anchor);
             if (measure_ok && has_box)
             {
-                if (interactive)
+                if (interactive && !axis->panel->align_budget_valid)
                 {
                     measure_lo = fmaxf(measure_lo, frac * box_w);
                     measure_hi = fmaxf(measure_hi, (1.0f - frac) * box_w);

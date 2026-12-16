@@ -814,6 +814,7 @@ static int _panel_set_domain(DvzPanel* panel, DvzDim dim, double min, double max
     }
     _axis_init(axis, panel, dim);
     panel->pan_reserve = (DvzPanReserve){0};
+    _scene_grid_align_domain_edited(panel);
     axis->domain = (DvzDataDomain){.min = min, .max = max};
     axis->domain_set = true;
     axis->tick_lstep = 0.0;

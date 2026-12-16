@@ -266,7 +266,14 @@ The engine resolves an aligned grid in every emitted frame, before guide lines a
 3. Lay out the axes again on the final plot rectangles, so tick density and log or symlog ticks follow the final size.
 4. If a label no longer fits, grow its band and repeat step 3 once.
 
-The first resolution sets the bands to the measured content. After that, a band grows at once but shrinks only when the visible data ranges of the grid's panels did not change since the previous frame. Until then the panel reports `DVZ_PANEL_LAYOUT_SHRINK_PENDING` and the engine requests one more frame. Shrinks under half a pixel are ignored. With the tick-density hysteresis, this keeps edges still during pan and zoom.
+The grid starts with bands that fit the measured content. A band can grow immediately. It can shrink only if every panel shows the same data ranges as in the previous frame. While a shrink is pending, the panel reports `DVZ_PANEL_LAYOUT_SHRINK_PENDING` and the engine requests another frame. Changes under half a pixel are ignored when shrinking.
+
+During navigation the grid keeps its bands as long as the labels fit. This keeps plot edges steady even when tick labels change.
+
+- The hold covers the whole grid while any panel is away from home. A panzoom is home at zero pan and unit zoom. For a host that sets domains directly, home means the domains in the first frame after enabling `dvz_panel_set_navigation_reserve()`.
+- Held bands cannot shrink. A label inside the plot span needs no extra space at the ends. If automatic linear labels need more room, the axis tries one finer step and then coarser steps on the 1, 2, 2.5, 5 ladder. A replacement must respect the tick spacing policy and leave at least two visible ticks with a gap between labels. The axis keeps the label precision.
+- If no step fits, the bands grow to fit the labels. Explicit, calendar, datetime, log, symlog, integer and multiple ticks keep their own plans and can also make the bands grow. An axis with no visible ticks keeps its last measured size.
+- Bands can shrink again at home or on the next idle frame after a change to the figure size, scale, grid tracks, margins, reserves, plot aspect, axis scale, labels, style, tick policy or explicit ticks. Lowering a minimum reserve or setting a new base domain on a panzoomed panel also releases the hold. Reapplying unchanged axis settings leaves it in place.
 
 Weighted columns reserve a quarter of the available space for plots. Weighted rows reserve the smaller of a quarter of the space and the amount needed for the lightest row to have a 16-pixel plot at the current user scale. When the bands leave less than this reserve, the bands of those tracks are scaled down and the panels report `DVZ_PANEL_LAYOUT_BAND_COMPRESSED`. A centred X label without offset text can use its gap to avoid clipping. A centred Y label can shift along its axis to fit inside the panel. Text may still be cut if the space runs out. Panel titles follow the same rule: in an aligned grid, Datoviz refuses a title only when the title band and the manual base reserve leave no plot in the panel's current cell, not when the other guide bands of that panel already fill it. `dvz_panel_layout_flags()` reports these states, and `dvz_panel_natural_reserve()` returns the measured bands and end-label overhang of the last frame.
 
@@ -458,7 +465,7 @@ This preserves stable positions of neighboring panels.
 
 There is no one-shot `dvz_figure_tight_layout()` call. Measured layout is a grid mode instead: an aligned grid (see [Aligned Reserves](#aligned-reserves)) measures tick labels and titles with the drawing font in every frame. It handles the concerns that used to keep margins manual:
 
-1. Tick labels change during pan and zoom: bands grow at once but shrink only after the view stops moving, and tick density keeps its own hysteresis.
+1. When labels change during pan and zoom, the axis fits automatic ticks to the held bands.
 2. Figures that need fixed panel sizes keep `DVZ_GRID_ALIGN_NONE`, explicit reserves, minimum reserves or free placement.
 3. Repeated frames with unchanged content leave the layout unchanged.
 

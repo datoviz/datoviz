@@ -13,7 +13,11 @@
  * the panels touching it need. Weighted tracks then share what remains so their plot extents
  * follow their weights. The frame loop (axis preparation) measures guide text, calls
  * _scene_grid_align_solve(), lays axes out again on the final rectangles, and grows once more if
- * the new labels no longer fit (_scene_grid_align_check()). */
+ * the new labels no longer fit (_scene_grid_align_check()).
+ *
+ * Navigation holds the bands. While a view is away from home they never shrink, and automatic
+ * ticks are fitted to the space they give (DvzPanel.align_budget). They grow only when no honest
+ * tick plan fits. Returning home or changing a layout input sizes them to the content again. */
 
 
 
@@ -24,9 +28,11 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "_assertions.h"
 #include "_scene.h"
+#include "core/panel_layout_internal.h"
 #include "core/scene_notify_internal.h"
 
 
@@ -45,6 +51,15 @@
 /* Weighted tracks keep at least this fraction of their space for plots in very small cells. */
 #define GRID_ALIGN_MIN_PLOT_FRACTION 0.25f
 #define GRID_ALIGN_MIN_PLOT_HEIGHT_PX 16.0f
+
+
+
+/*************************************************************************************************/
+/*  Macros                                                                                       */
+/*************************************************************************************************/
+
+/* Fold one scalar, array or padding-free struct lvalue into a layout key. */
+#define GRID_ALIGN_KEY(key, value) _grid_align_key((key), &(value), sizeof(value))
 
 
 
@@ -119,7 +134,6 @@ _grid_align_required(const DvzGrid* grid, const DvzGridPanel* attachment, DvzPan
     const DvzPanel* panel = attachment->panel;
     DvzPanelReserve edge = panel->natural_valid ? panel->natural_band : panel->reserve;
     _scene_panel_reserve_max(&edge, &panel->min_reserve);
-    _scene_panel_reserve_max(&edge, &panel->pan_reserve.floor);
     if (panel->natural_valid)
         _scene_panel_reserve_max(&edge, &panel->natural_overhang);
     const DvzPanelReserve padding = _grid_align_padding(panel);
@@ -405,9 +419,320 @@ static bool _grid_align_title_bands(const DvzGrid* grid, const float* sizes, Dvz
 
 
 
+/**
+ * Fold bytes into a layout key (FNV-1a).
+ *
+ * @param key the key, updated in place
+ * @param data the bytes
+ * @param size number of bytes
+ */
+static void _grid_align_key(uint64_t* key, const void* data, size_t size)
+{
+    ANN(key);
+    ANN(data);
+    const uint8_t* bytes = (const uint8_t*)data;
+    for (size_t i = 0; i < size; i++)
+        *key = (*key ^ bytes[i]) * UINT64_C(1099511628211);
+}
+
+
+
+/**
+ * Fold the contents of one axis's tick-label formatters into a layout key.
+ *
+ * Formatters are shared objects edited in place, so their pointers do not identify them.
+ *
+ * @param key the key, updated in place
+ * @param axis the axis
+ */
+static void _grid_align_key_formatters(uint64_t* key, const DvzAxis* axis)
+{
+    ANN(key);
+    ANN(axis);
+    const DvzUnits* units = axis->units;
+    const DvzDateTimeFormat* format = axis->datetime_range_set ? axis->datetime_format : NULL;
+    const bool flags[] = {units != NULL, format != NULL, axis->calendar_enabled};
+    GRID_ALIGN_KEY(key, flags);
+    if (units != NULL)
+    {
+        GRID_ALIGN_KEY(key, units->data_to_canonical);
+        GRID_ALIGN_KEY(key, units->display_mode);
+        _grid_align_key(key, units->fixed_label, strlen(units->fixed_label) + 1);
+        const DvzUnitLadder* ladder = units->ladder;
+        for (uint32_t i = 0; ladder != NULL && i < ladder->entry_count; i++)
+        {
+            GRID_ALIGN_KEY(key, ladder->entries[i].factor);
+            const char* label = ladder->entries[i].label;
+            _grid_align_key(key, label, strlen(label) + 1);
+        }
+    }
+    if (format != NULL)
+    {
+        GRID_ALIGN_KEY(key, axis->datetime_data0);
+        GRID_ALIGN_KEY(key, axis->datetime_data1);
+        GRID_ALIGN_KEY(key, axis->datetime_t0);
+        GRID_ALIGN_KEY(key, axis->datetime_t1);
+        for (uint32_t i = 0; i <= DVZ_TIME_INTERVAL_YEAR; i++)
+            _grid_align_key(key, format->rules[i], strlen(format->rules[i]) + 1);
+    }
+    if (axis->calendar_enabled)
+    {
+        // The rest of the resolver input (limits, pixel extent, revision) follows the view.
+        GRID_ALIGN_KEY(key, axis->calendar_spec);
+        GRID_ALIGN_KEY(key, axis->calendar_input.dpi);
+        GRID_ALIGN_KEY(key, axis->calendar_input.coordinate_origin);
+    }
+}
+
+
+
+/**
+ * Fold the settings that size one axis's guides into a layout key.
+ *
+ * Domains and computed ticks are left out because navigation changes them. So are colors.
+ *
+ * @param key the key, updated in place
+ * @param axis the axis
+ */
+static void _grid_align_key_axis(uint64_t* key, const DvzAxis* axis)
+{
+    ANN(key);
+    ANN(axis);
+    const DvzAxisStyle* style = &axis->style;
+    const DvzAxisTickPolicy* policy = &axis->tick_policy;
+    const bool flags[] = {
+        axis->explicit_ticks_enabled, axis->explicit_tick_labels_set, style->show_spine,
+        style->show_major_ticks,      style->show_minor_ticks,        style->show_tick_labels};
+    const uint32_t modes[] = {
+        (uint32_t)axis->role,
+        (uint32_t)axis->side,
+        axis->mirror_parts,
+        axis->label_markup,
+        (uint32_t)axis->label_position,
+        (uint32_t)style->text_renderer,
+        (uint32_t)style->tick_label_anchor,
+        (uint32_t)style->major_tick_direction,
+        (uint32_t)style->minor_tick_direction,
+        policy->target_count,
+        policy->log_numticks,
+        policy->major_locator,
+        policy->label_format,
+        (uint32_t)policy->label_decimals,
+        policy->label_ascii_minus};
+    const float sizes[] = {
+        style->spine_width,      style->major_tick_length, style->minor_tick_length,
+        style->reserve_px,       style->tick_gap_px,       style->label_gap_px,
+        style->tick_size_px,     style->label_size_px,     style->tick_label_angle,
+        style->plot_margin_left, style->plot_margin_right, style->plot_margin_bottom,
+        style->plot_margin_top,  policy->min_pixel_spacing};
+    const double formats[] = {policy->label_xmax, policy->major_base, policy->major_offset};
+    GRID_ALIGN_KEY(key, flags);
+    GRID_ALIGN_KEY(key, modes);
+    GRID_ALIGN_KEY(key, sizes);
+    GRID_ALIGN_KEY(key, formats);
+    GRID_ALIGN_KEY(key, policy->label_symbol);
+    _grid_align_key_formatters(key, axis);
+    _grid_align_key(key, axis->label, strlen(axis->label) + 1);
+    if (!axis->explicit_ticks_enabled)
+        return;
+    GRID_ALIGN_KEY(key, axis->explicit_tick_count);
+    for (uint32_t i = 0; i < axis->explicit_tick_count; i++)
+    {
+        GRID_ALIGN_KEY(key, axis->explicit_ticks[i]);
+        const char* label = axis->explicit_tick_labels[i];
+        _grid_align_key(key, label, strlen(label) + 1);
+    }
+}
+
+
+
+/**
+ * Return a key of every input that sizes an aligned grid, except the views.
+ *
+ * Comparing contents rather than dirty flags lets a host apply unchanged axis settings again on
+ * each navigation step. dvz_panel_set_min_reserve() handles minimum reserves.
+ *
+ * @param grid the aligned grid
+ * @return layout key
+ */
+static uint64_t _grid_align_layout_key(const DvzGrid* grid)
+{
+    ANN(grid);
+    uint64_t key = UINT64_C(14695981039346656037);
+    uint32_t size[2] = {0};
+    _scene_figure_content_size(grid->figure, &size[0], &size[1]);
+    const float scales[] = {_grid_align_user_scale(grid), _scene_screen_scale(grid->figure)};
+    GRID_ALIGN_KEY(&key, size);
+    GRID_ALIGN_KEY(&key, scales);
+    GRID_ALIGN_KEY(&key, grid->margins);
+    GRID_ALIGN_KEY(&key, grid->gutter_x_px);
+    GRID_ALIGN_KEY(&key, grid->gutter_y_px);
+    GRID_ALIGN_KEY(&key, grid->row_sizes);
+    GRID_ALIGN_KEY(&key, grid->col_sizes);
+    for (uint32_t pi = 0; pi < grid->panel_count; pi++)
+    {
+        const DvzGridPanel* attachment = &grid->panels[pi];
+        if (!_grid_align_attached(grid, attachment))
+            continue;
+        DvzPanel* panel = attachment->panel;
+        GRID_ALIGN_KEY(&key, panel->id);
+        GRID_ALIGN_KEY(&key, attachment->cell);
+        GRID_ALIGN_KEY(&key, panel->padding);
+        GRID_ALIGN_KEY(&key, panel->base_reserve);
+        GRID_ALIGN_KEY(&key, panel->title_reserve);
+        GRID_ALIGN_KEY(&key, panel->colorbar_reserve);
+        GRID_ALIGN_KEY(&key, panel->legend_reserve);
+        GRID_ALIGN_KEY(&key, panel->plot_aspect);
+        GRID_ALIGN_KEY(&key, panel->plot_anchor);
+        GRID_ALIGN_KEY(&key, panel->view2d_enabled);
+        GRID_ALIGN_KEY(&key, panel->view2d.aspect);
+        GRID_ALIGN_KEY(&key, panel->view2d.padding);
+        for (uint32_t dim = 0; dim < 2; dim++)
+        {
+            const DvzAxisScaleDesc* scale = &panel->axis_scales[dim];
+            GRID_ALIGN_KEY(&key, scale->kind);
+            if (scale->kind == DVZ_AXIS_SCALE_LINEAR)
+                continue;
+            GRID_ALIGN_KEY(&key, scale->base);
+            GRID_ALIGN_KEY(&key, scale->linthresh);
+            GRID_ALIGN_KEY(&key, scale->linscale);
+        }
+        DvzAxis* axes[4] = {0};
+        const uint32_t count = _scene_panel_axis_list(panel, axes);
+        // Hidden axes take no band. An unused slot joins the list during the first layout.
+        for (uint32_t i = 0; i < count; i++)
+            if (axes[i]->enabled)
+                _grid_align_key_axis(&key, axes[i]);
+    }
+    return key;
+}
+
+
+
+/**
+ * Return whether one panel's view is away from home, recording a new external home view.
+ *
+ * A panzoom is home at rest with no pan and unit zoom. An externally navigated panel is home at
+ * the domains of the first frame after navigation was enabled.
+ *
+ * @param panel the panel
+ * @return whether the panel is navigated
+ */
+static bool _grid_align_navigated(DvzPanel* panel)
+{
+    ANN(panel);
+    // An unused axis slot takes the default domain of _axis_init() during the first layout.
+    double view[4] = {-1.0, +1.0, -1.0, +1.0};
+    for (uint32_t dim = 0; dim < 2; dim++)
+    {
+        if (panel->axes[dim].panel == NULL)
+            continue;
+        view[2 * dim + 0] = panel->axes[dim].domain.min;
+        view[2 * dim + 1] = panel->axes[dim].domain.max;
+    }
+    bool away = false;
+    for (uint32_t i = 0; panel->navigation_reserve && i < 4; i++)
+    {
+        if (!panel->navigation_home_valid)
+            panel->navigation_home[i] = view[i];
+        away = away || view[i] != panel->navigation_home[i];
+    }
+    panel->navigation_home_valid = panel->navigation_reserve;
+    return away || _scene_panel_panzoom_active(panel);
+}
+
+
+
+/**
+ * Give each panel the space of the held bands, or no budget when the bands follow the content.
+ *
+ * The budget ignores small-cell compression, like the growth check.
+ *
+ * @param grid the aligned grid
+ */
+static void _grid_align_budgets(DvzGrid* grid)
+{
+    ANN(grid);
+    const float scale = _grid_align_user_scale(grid);
+    const DvzGridBands* bands = &grid->bands;
+    for (uint32_t pi = 0; pi < grid->panel_count; pi++)
+    {
+        const DvzGridPanel* attachment = &grid->panels[pi];
+        if (!_grid_align_attached(grid, attachment))
+            continue;
+        DvzPanel* panel = attachment->panel;
+        panel->align_budget_valid = grid->held && !grid->release;
+        if (!panel->align_budget_valid)
+            continue;
+        const DvzGridCell cell = attachment->cell;
+        const DvzPanelReserve padding = _grid_align_padding(panel);
+        panel->align_budget = (DvzPanelReserve){
+            .left_px = bands->col_lo[cell.col] / scale - padding.left_px,
+            .right_px = bands->col_hi[cell.col + cell.col_span - 1] / scale - padding.right_px,
+            .top_px = bands->row_lo[cell.row] / scale - padding.top_px,
+            .bottom_px = bands->row_hi[cell.row + cell.row_span - 1] / scale - padding.bottom_px,
+        };
+    }
+}
+
+
+
 /*************************************************************************************************/
 /*  Functions                                                                                    */
 /*************************************************************************************************/
+
+/**
+ * Decide whether navigation holds the bands of an aligned grid in this frame.
+ *
+ * Call after the panel reserve contributions are refreshed and before axes are laid out.
+ *
+ * @param grid the grid
+ */
+void _scene_grid_align_begin(DvzGrid* grid)
+{
+    if (!_scene_grid_is_aligned(grid))
+        return;
+    bool navigated = false;
+    for (uint32_t pi = 0; pi < grid->panel_count; pi++)
+        if (_grid_align_attached(grid, &grid->panels[pi]))
+            navigated = _grid_align_navigated(grid->panels[pi].panel) || navigated;
+    const uint64_t key = _grid_align_layout_key(grid);
+    grid->held = navigated && grid->bands.valid;
+    // Without a hold the bands already follow the content.
+    grid->release = grid->held && (grid->release || key != grid->layout_key);
+    grid->layout_key = key;
+    _grid_align_budgets(grid);
+}
+
+
+
+/**
+ * Let held bands shrink to the content of the next idle frame.
+ *
+ * @param panel a panel whose layout was edited
+ */
+void _scene_grid_align_release(DvzPanel* panel)
+{
+    if (_scene_panel_is_aligned(panel))
+        panel->grid->release = true;
+}
+
+
+
+/**
+ * Release held bands after a domain edit that gives a panzoomed panel a new base view.
+ *
+ * Other domain edits are navigation: an external host moves its panels, or follows a linked one.
+ *
+ * @param panel the edited panel
+ */
+void _scene_grid_align_domain_edited(DvzPanel* panel)
+{
+    if (panel != NULL && !panel->navigation_reserve && _scene_panel_panzoom_active(panel))
+        _scene_grid_align_release(panel);
+}
+
+
 
 /**
  * Check a title or minimum that exceeds the provisional panel. The grid allocates weighted
@@ -499,6 +824,8 @@ DvzResult dvz_grid_set_align(DvzGrid* grid, DvzGridAlign align)
         return DVZ_OK;
     grid->align = align;
     grid->bands = (DvzGridBands){0};
+    grid->held = false;
+    grid->release = false;
     for (uint32_t pi = 0; pi < grid->panel_count; pi++)
     {
         DvzGridPanel* attachment = &grid->panels[pi];
@@ -668,7 +995,8 @@ bool _scene_grid_apply_aligned(DvzGrid* grid, uint32_t content_width, uint32_t c
  *
  * The first solve sets every band to its content exactly. Later solves grow at once; a band
  * shrinks only when allowed (idle views) and by more than half a pixel. Otherwise the shrink is
- * flagged as pending and one more frame is requested.
+ * flagged as pending and one more frame is requested. Bands held by navigation do not shrink and
+ * request no frame.
  *
  * @param grid the grid
  * @param allow_shrink whether the grid's views did not move since the previous frame
@@ -682,6 +1010,8 @@ void _scene_grid_align_solve(DvzGrid* grid, bool allow_shrink, bool grow_only)
     _grid_align_target(grid, &target);
 
     bool pending = false;
+    const bool hold = grid->held && !grid->release;
+    const bool shrink = allow_shrink && !hold;
     if (!grid->bands.valid)
         grid->bands = target;
     else
@@ -690,18 +1020,23 @@ void _scene_grid_align_solve(DvzGrid* grid, bool allow_shrink, bool grow_only)
         for (uint32_t c = 0; c < grid->cols; c++)
         {
             _grid_align_band_step(
-                &bands->col_lo[c], target.col_lo[c], allow_shrink, grow_only, &pending);
+                &bands->col_lo[c], target.col_lo[c], shrink, grow_only, &pending);
             _grid_align_band_step(
-                &bands->col_hi[c], target.col_hi[c], allow_shrink, grow_only, &pending);
+                &bands->col_hi[c], target.col_hi[c], shrink, grow_only, &pending);
         }
         for (uint32_t r = 0; r < grid->rows; r++)
         {
             _grid_align_band_step(
-                &bands->row_lo[r], target.row_lo[r], allow_shrink, grow_only, &pending);
+                &bands->row_lo[r], target.row_lo[r], shrink, grow_only, &pending);
             _grid_align_band_step(
-                &bands->row_hi[r], target.row_hi[r], allow_shrink, grow_only, &pending);
+                &bands->row_hi[r], target.row_hi[r], shrink, grow_only, &pending);
         }
     }
+    pending = pending && !hold;
+    // The release ends once the bands match the content. Later labels are fitted to them again.
+    if (!grow_only && !pending)
+        grid->release = false;
+    _grid_align_budgets(grid);
 
     uint32_t content_width = 0;
     uint32_t content_height = 0;

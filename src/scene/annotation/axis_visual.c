@@ -1210,6 +1210,9 @@ cleanup:
 /**
  * Lay out both axes of one panel on its current plot rectangle.
  *
+ * While navigation holds the grid bands, an axis whose ticks all leave the view keeps its last
+ * measurement instead of the larger estimate used for unmeasured text.
+ *
  * @param panel the panel
  */
 static void _axis_update_panel_axes(DvzPanel* panel)
@@ -1222,7 +1225,20 @@ static void _axis_update_panel_axes(DvzPanel* panel)
         DvzAxis* axis = axes[i];
         if (axis->panel == NULL || axis->visual == NULL || axis->grid_visual == NULL)
             continue;
+        const bool keep = panel->align_budget_valid && axis->enabled && axis->measure_valid &&
+                          axis->style.show_tick_labels;
+        const float measured[4] = {
+            axis->measure_tick_label_px, axis->measure_label_px, axis->measure_overhang_lo_px,
+            axis->measure_overhang_hi_px};
         _axis_update_visual(axis);
+        if (keep && !axis->measure_valid)
+        {
+            axis->measure_valid = true;
+            axis->measure_tick_label_px = measured[0];
+            axis->measure_label_px = measured[1];
+            axis->measure_overhang_lo_px = measured[2];
+            axis->measure_overhang_hi_px = measured[3];
+        }
     }
 }
 
@@ -1232,9 +1248,8 @@ static void _axis_update_panel_axes(DvzPanel* panel)
  * Lay out and measure the axes of every panel of an aligned grid.
  *
  * @param grid the aligned grid
- * @param refresh_reserves whether to refresh the per-panel reserve contributions first
  */
-static void _axis_align_grid_pass(DvzGrid* grid, bool refresh_reserves)
+static void _axis_align_grid_pass(DvzGrid* grid)
 {
     ANN(grid);
     for (uint32_t pi = 0; pi < grid->panel_count; pi++)
@@ -1242,14 +1257,6 @@ static void _axis_align_grid_pass(DvzGrid* grid, bool refresh_reserves)
         DvzPanel* panel = grid->panels[pi].panel;
         if (panel == NULL || panel->figure != grid->figure || panel->grid != grid)
             continue;
-        if (refresh_reserves)
-        {
-            // Colorbar and legend bands are refreshed later in the frame for other panels; an
-            // aligned band must include them before it is solved.
-            _scene_panel_refresh_colorbar_reserve(panel);
-            _scene_panel_refresh_legend_reserve(panel);
-            _scene_panel_refresh_axis_reserve(panel);
-        }
         _axis_update_panel_axes(panel);
         // Polar axes replace the Cartesian axes of a projected panel: their label bands join
         // the natural measure in this frame, not one frame later.
@@ -1266,21 +1273,34 @@ static void _axis_align_grid_pass(DvzGrid* grid, bool refresh_reserves)
  * Order: measure guide text on the current rectangles, align the row/column bands and size the
  * cells (fixed plot aspect applies in panel geometry), lay axes out again on the final plot
  * rectangles, then grow once if the new labels no longer fit. At most three axis layouts per
- * panel per frame.
+ * panel per frame. During navigation the bands are held and tick labels are fitted to them first
+ * (_scene_grid_align_begin(), _axis_compute_ticks()).
  *
  * @param grid the aligned grid
  */
 static void _axis_align_grid(DvzGrid* grid)
 {
     ANN(grid);
-    _axis_align_grid_pass(grid, true);
+    for (uint32_t pi = 0; pi < grid->panel_count; pi++)
+    {
+        DvzPanel* panel = grid->panels[pi].panel;
+        if (panel == NULL || panel->figure != grid->figure || panel->grid != grid)
+            continue;
+        // Colorbar and legend bands are refreshed later in the frame for other panels; an
+        // aligned band must include them before it is solved.
+        _scene_panel_refresh_colorbar_reserve(panel);
+        _scene_panel_refresh_legend_reserve(panel);
+        _scene_panel_refresh_axis_reserve(panel);
+    }
+    _scene_grid_align_begin(grid);
+    _axis_align_grid_pass(grid);
     bool moving = _scene_grid_align_moving(grid);
     _scene_grid_align_solve(grid, !moving, false);
-    _axis_align_grid_pass(grid, false);
+    _axis_align_grid_pass(grid);
     if (_scene_grid_align_check(grid))
     {
         _scene_grid_align_solve(grid, false, true);
-        _axis_align_grid_pass(grid, false);
+        _axis_align_grid_pass(grid);
         (void)_scene_grid_align_check(grid);
     }
 }
@@ -1288,8 +1308,9 @@ static void _axis_align_grid(DvzGrid* grid)
 
 
 /**
- * Hold the previous frame's guide space during native panzoom navigation.
- * New measurements can grow it. Reset, resize and authored edits release it.
+ * Hold the previous frame's guide space during native panzoom navigation, outside aligned grids.
+ * New measurements can grow it. Reset, resize and authored edits release it. Aligned grids hold
+ * their shared bands instead (_scene_grid_align_begin()).
  *
  * @param panel panel about to lay out its axes
  */
@@ -1298,16 +1319,11 @@ static void _axis_begin_pan_layout(DvzPanel* panel)
     DvzPanReserve* saved = &panel->pan_reserve;
     const DvzFigure* figure = panel->figure;
     const bool aligned = _scene_panel_is_aligned(panel);
-    if (!_scene_panel_panzoom_active(panel) || saved->width != figure->width ||
-        saved->height != figure->height || saved->scale != figure->user_scale ||
-        saved->aligned != aligned)
+    if (aligned || saved->aligned || !_scene_panel_panzoom_active(panel) ||
+        saved->width != figure->width || saved->height != figure->height ||
+        saved->scale != figure->user_scale)
         saved->floor = (DvzPanelReserve){0};
-    else if (aligned && panel->natural_valid)
-    {
-        _scene_panel_reserve_max(&saved->floor, &panel->natural_band);
-        _scene_panel_reserve_max(&saved->floor, &panel->natural_overhang);
-    }
-    else if (!aligned)
+    else
         saved->floor = panel->axis_reserve;
 
     saved->aligned = aligned;

@@ -545,6 +545,7 @@ void _scene_panel_set_align_reserve(DvzPanel* panel, const DvzPanelReserve* rese
         bool was_active = panel->align_active;
         panel->align_active = false;
         panel->align_reserve = (DvzPanelReserve){0};
+        panel->align_budget_valid = false;
         panel->natural_valid = false;
         panel->layout_flags = 0;
         if (was_active)
@@ -577,6 +578,11 @@ DvzResult dvz_panel_set_min_reserve(DvzPanel* panel, const DvzPanelReserve* min_
         return DVZ_ERROR;
     if (_panel_reserve_equal(&panel->min_reserve, &next))
         return DVZ_OK;
+    // A lower minimum gives space back. A higher one only adds a floor to held bands.
+    const DvzPanelReserve last = panel->min_reserve;
+    if (next.left_px < last.left_px || next.right_px < last.right_px ||
+        next.top_px < last.top_px || next.bottom_px < last.bottom_px)
+        _scene_grid_align_release(panel);
     panel->min_reserve = next;
     if (!_panel_update_reserve(panel))
         _panel_mark_layout_changed(panel);
@@ -592,6 +598,8 @@ DvzResult dvz_panel_set_min_reserve(DvzPanel* panel, const DvzPanelReserve* min_
  * Enable before the first interactive frame when the host changes axis domains directly.
  * The measured bands allow signed two-digit labels and either end of the current tick set.
  * Wider labels can still grow the bands. Native panzoom controllers do this automatically.
+ * The domains of the next frame become the home view. The bands are held while the domains
+ * differ from it.
  *
  * @param panel the panel
  * @param enabled whether the host navigates the panel
@@ -604,6 +612,7 @@ DvzResult dvz_panel_set_navigation_reserve(DvzPanel* panel, bool enabled)
     if (panel->navigation_reserve != enabled)
     {
         panel->navigation_reserve = enabled;
+        panel->navigation_home_valid = false;
         _panel_mark_layout_changed(panel);
         _scene_notify_request_frame(panel->figure);
     }

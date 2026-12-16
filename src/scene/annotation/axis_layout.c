@@ -26,7 +26,6 @@
 /*************************************************************************************************/
 
 #define AXIS_EDGE_RESERVE_PX 18.0f
-#define AXIS_ROTATED_OVERHANG_PAD_PX 4.0f
 
 
 
@@ -301,6 +300,40 @@ float _axis_side_band_px(const DvzAxis* axis)
         return 0.0f;
     return _scene_panel_is_aligned(axis->panel) ? _axis_measured_reserve_px(axis)
                                                 : _axis_reserve_px(axis);
+}
+
+
+
+/**
+ * Return the space held grid bands leave for the tick labels of one axis.
+ *
+ * Everything else measured on the axis side (marks, gaps, axis label, title) keeps its size.
+ *
+ * @param axis the axis
+ * @param out_across output tick-label column width (Y) or row height (X) in unscaled pixels
+ * @param out_lo output space before the low plot end of an X axis
+ * @param out_hi output space past the high plot end of an X axis
+ * @return whether held bands limit the tick labels
+ */
+bool _axis_label_room(const DvzAxis* axis, float* out_across, float* out_lo, float* out_hi)
+{
+    ANN(axis);
+    ANN(out_across);
+    ANN(out_lo);
+    ANN(out_hi);
+    const DvzPanel* panel = axis->panel;
+    if (panel == NULL || !panel->align_budget_valid || !panel->natural_valid || !axis->enabled ||
+        !axis->measure_valid || !axis->style.show_tick_labels || _axis_has_explicit_reserve(axis))
+        return false;
+    DvzPanelReserve budget = panel->align_budget;
+    DvzPanelReserve band = panel->natural_band;
+    const DvzAxisSide side = _axis_resolved_side(axis);
+    *out_across = *_axis_reserve_side(&budget, side) -
+                  (*_axis_reserve_side(&band, side) - axis->measure_tick_label_px);
+    const float pad = _axis_rotated_extent(axis) ? AXIS_ROTATED_OVERHANG_PAD_PX : 0.0f;
+    *out_lo = budget.left_px - pad;
+    *out_hi = budget.right_px - pad;
+    return true;
 }
 
 

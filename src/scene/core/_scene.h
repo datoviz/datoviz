@@ -959,6 +959,9 @@ bool _scene_grid_is_aligned(const DvzGrid* grid);
 bool _scene_grid_reserve_fits(
     const DvzPanel* panel, float title_px, const DvzPanelReserve* minimum);
 bool _scene_panel_is_aligned(const DvzPanel* panel);
+void _scene_grid_align_begin(DvzGrid* grid);
+void _scene_grid_align_release(DvzPanel* panel);
+void _scene_grid_align_domain_edited(DvzPanel* panel);
 void _scene_grid_align_solve(DvzGrid* grid, bool allow_shrink, bool grow_only);
 bool _scene_grid_align_moving(DvzGrid* grid);
 bool _scene_grid_align_check(DvzGrid* grid);
@@ -2511,6 +2514,8 @@ struct DvzAxis
     bool tick_cache_valid;
     // The cached linear step was raised by the tick-space cap; it is not kept by hysteresis.
     bool tick_step_capped;
+    // Step imposed while label widths are fitted to held grid bands, 0 otherwise.
+    double tick_step_override;
     double explicit_ticks[DVZ_SCENE_MAX_AXIS_TICKS];
     char explicit_tick_labels[DVZ_SCENE_MAX_AXIS_TICKS][DVZ_SCENE_LABEL_SIZE];
     double ticks[DVZ_SCENE_MAX_AXIS_TICKS];
@@ -2688,6 +2693,9 @@ struct DvzPanel
     DvzPanelReserve axis_reserve;
     DvzPanReserve pan_reserve;
     bool navigation_reserve;
+    /* X and Y domains when external navigation was enabled: the view that releases held bands. */
+    bool navigation_home_valid;
+    double navigation_home[4];
     DvzPanelReserve colorbar_reserve;
     DvzPanelReserve legend_reserve;
     DvzPanelReserve title_reserve;
@@ -2699,6 +2707,9 @@ struct DvzPanel
     /* Aligned-grid layout: the band applied to each edge replaces the summed contributions. */
     bool align_active;
     DvzPanelReserve align_reserve;
+    /* Space the held grid bands give each edge, valid only while navigation holds them. */
+    bool align_budget_valid;
+    DvzPanelReserve align_budget;
     /* Measured guide bands and end-label overhang of the last aligned resolution. */
     bool natural_valid;
     DvzPanelReserve natural_band;
@@ -2833,6 +2844,11 @@ struct DvzGrid
     bool dirty;
     DvzGridAlign align;
     DvzGridBands bands;
+    /* Navigation keeps the bands (held) until every view is home or the layout inputs hashed in
+     * layout_key change (release). */
+    bool held;
+    bool release;
+    uint64_t layout_key;
     /* Band scale per track after small-cell compression (1 when bands fit). */
     float col_band_scale[DVZ_SCENE_MAX_GRID_COLS];
     float row_band_scale[DVZ_SCENE_MAX_GRID_ROWS];

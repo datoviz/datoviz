@@ -464,6 +464,30 @@ static double _axis_step_visible_count(double min, double max, double step)
 
 
 
+static double _axis_ladder_step(double step, int32_t shift);
+
+
+
+/**
+ * Return whether one imposed step respects the tick space.
+ *
+ * Like _axis_space_step(), a denser step is accepted only when the next coarser one would show
+ * fewer than two ticks.
+ *
+ * @param min visible data minimum
+ * @param max visible data maximum
+ * @param step tick step
+ * @param space tick space from _axis_tick_space(), 0 for no limit
+ * @return whether the step can be imposed
+ */
+static bool _axis_step_allowed(double min, double max, double step, uint32_t space)
+{
+    return _axis_step_fits_space(max - min, step, space) ||
+           _axis_step_visible_count(min, max, _axis_ladder_step(step, 1)) < 2.0;
+}
+
+
+
 /**
  * Return the linear step that fits the tick space, as Matplotlib's `MaxNLocator` picks it.
  *
@@ -1643,7 +1667,8 @@ static void _axis_compute_major_ticks(DvzAxis* axis)
 
     // A cached step is kept while its density stays near the target and it fits the tick
     // space. A step raised by the tick space is recomputed instead, so it follows the plot length.
-    const bool keep_lstep = axis->tick_lstep > 0.0 && isfinite(axis->tick_lstep) &&
+    const bool imposed = axis->tick_step_override > 0.0;
+    const bool keep_lstep = !imposed && axis->tick_lstep > 0.0 && isfinite(axis->tick_lstep) &&
                             !axis->tick_step_capped &&
                             _axis_step_fits_space(max - min, axis->tick_lstep, space);
     double current_density = keep_lstep ? (max - min) / axis->tick_lstep + 1.0 : 0.0;
@@ -1666,8 +1691,11 @@ static void _axis_compute_major_ticks(DvzAxis* axis)
         if (current_density >= 0.5 * (double)target && current_density <= 1.5 * (double)target)
             step = axis->tick_lstep;
     }
-    bool capped = false;
-    if (!_axis_step_fits_space(range, step, space))
+    // Like a capped step, an imposed one is chosen again for the next view.
+    bool capped = imposed;
+    if (imposed)
+        step = axis->tick_step_override;
+    else if (!_axis_step_fits_space(range, step, space))
     {
         step = _axis_space_step(min, max, space);
         capped = true;
@@ -2060,11 +2088,11 @@ static void _axis_compute_minor_ticks(DvzAxis* axis)
 
 
 /**
- * Compute major and minor tick values for one axis.
+ * Compute major and minor tick values for one axis, with its default or imposed step.
  *
  * @param axis the axis
  */
-void _axis_compute_ticks(DvzAxis* axis)
+static void _axis_compute_ticks_once(DvzAxis* axis)
 {
     ANN(axis);
     axis->minor_ticks_resolved = false;
@@ -2097,4 +2125,81 @@ void _axis_compute_ticks(DvzAxis* axis)
         }
     }
     _axis_compute_minor_ticks(axis);
+}
+
+
+
+/**
+ * Return a neighbour of one tick step in the ladder 1, 2, 2.5, 5 times a power of ten.
+ *
+ * @param step the tick step, positive and finite
+ * @param shift ladder positions to move, positive for coarser steps
+ * @return the neighbouring step
+ */
+static double _axis_ladder_step(double step, int32_t shift)
+{
+    static const double ladder[4] = {1.0, 2.0, 2.5, 5.0};
+    double exponent = floor(log10(step) + 1e-9);
+    const double mantissa = step / pow(10.0, exponent);
+    int32_t k = 0;
+    for (int32_t i = 1; i < 4; i++)
+        if (fabs(ladder[i] - mantissa) < fabs(ladder[k] - mantissa))
+            k = i;
+    k += shift;
+    for (; k < 0; k += 4)
+        exponent -= 1.0;
+    for (; k >= 4; k -= 4)
+        exponent += 1.0;
+    return ladder[k] * pow(10.0, exponent);
+}
+
+
+
+/**
+ * Compute major and minor tick values for one axis.
+ *
+ * While navigation holds the bands of an aligned grid, automatic linear ticks whose labels
+ * outgrow them take the nearest ladder step that fits: one step finer (0.2 for 0.25), then
+ * coarser ones, within the tick space of the plot. Labels keep their full precision. If no step
+ * with two visible ticks fits, the default ticks stay and the bands grow.
+ *
+ * @param axis the axis
+ */
+void _axis_compute_ticks(DvzAxis* axis)
+{
+    ANN(axis);
+    _axis_compute_ticks_once(axis);
+    double min = 0.0;
+    double max = 0.0;
+    if (axis->panel == NULL || !axis->panel->align_budget_valid || axis->explicit_ticks_enabled ||
+        axis->calendar_enabled || axis->secondary_invalid ||
+        axis->tick_policy.major_locator != DVZ_AXIS_MAJOR_LOCATOR_NICE ||
+        (axis->datetime_format != NULL && axis->datetime_range_set) ||
+        _axis_tick_scale(axis) != NULL || axis->tick_count == 0 || !(axis->tick_lstep > 0.0) ||
+        !_axis_visible_sorted_interval(axis, &min, &max) ||
+        _axis_tick_labels_fit(axis, false))
+        return;
+
+    const double step = axis->tick_lstep;
+    const uint32_t space = _axis_tick_space(axis);
+    const bool capped = axis->tick_step_capped;
+    bool fits = false;
+    for (int32_t shift = -1; !fits; shift += shift < 0 ? 2 : 1)
+    {
+        const double next = _axis_ladder_step(step, shift);
+        if (shift > 0 && _axis_step_visible_count(min, max, next) < 2.0)
+            break;
+        if (!_axis_step_allowed(min, max, next, space))
+            continue;
+        axis->tick_step_override = next;
+        _axis_compute_ticks_once(axis);
+        fits = _axis_tick_labels_fit(axis, true);
+    }
+    if (!fits)
+    {
+        axis->tick_step_override = step;
+        _axis_compute_ticks_once(axis);
+        axis->tick_step_capped = capped;
+    }
+    axis->tick_step_override = 0.0;
 }

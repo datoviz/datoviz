@@ -25,6 +25,7 @@
 #include "_log.h"
 #include "_scene.h"
 #include "annotation/axis_internal.h"
+#include "annotation/axis_labels_internal.h"
 #include "annotation/prepare_internal.h"
 #include "annotation/text_internal.h"
 #include "controller_internal.h"
@@ -2092,6 +2093,50 @@ static int test_axis_numeric_offset_labels(TstContext* suite, const TstCase* ite
     AT(!saw_plus_minus);
     AT(saw_negative_offset);
 
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+/**
+ * Offset, residual and plain labels keep the digits their tick step needs.
+ */
+static int test_axis_label_precision(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    static const struct
+    {
+        double min, max;
+        uint32_t count;
+        double ticks[5];
+        const char* offset;
+        const char* labels[5];
+    } cases[] = {
+        {100002.5, 100012.5, 5, {100002.5, 100005, 100007.5, 100010, 100012.5},
+         "+100002.5", {"0", "2.5", "5", "7.5", "10"}},
+        // Uneven explicit ticks: the smallest gap sets the decimals.
+        {1e7, 1e7 + 102.5, 3, {1e7, 1e7 + 100, 1e7 + 102.5}, "+10000000", {"0", "100", "102.5"}},
+        // Seven significant digits without an offset.
+        {19999, 20001.5, 3, {19999.05, 19999.1, 19999.15}, "", {"19999.05", "19999.1", "19999.15"}},
+        // Six digits are enough: unchanged.
+        {1000000, 1000200, 2, {1000000, 1000100}, "", {"1e+06", "1.0001e+06"}},
+        {0, 1, 3, {0, 0.25, 0.5}, "", {"0", "0.25", "0.5"}},
+    };
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 800, 600, 0);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0, 0, 1, 1});
+    DvzAxis* axis = dvz_panel_axis(panel, DVZ_DIM_X);
+    ANN(axis);
+    for (uint32_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+    {
+        DvzAxisLabelPlan plan = {0};
+        AT(_axis_label_plan(
+            axis, cases[i].ticks, cases[i].count, cases[i].min, cases[i].max, &plan));
+        AT(strcmp(plan.offset_label, cases[i].offset) == 0);
+        for (uint32_t j = 0; j < cases[i].count; j++)
+            AT(strcmp(plan.tick_labels[j], cases[i].labels[j]) == 0);
+    }
     dvz_scene_destroy(scene);
     return 0;
 }
@@ -4546,6 +4591,7 @@ int test_scene_axis(TstSuite* suite)
     TST_CASE(test_axis_explicit_reversed_ticks_grid_alignment);
     TST_CASE(test_axis_numeric_unit_labels);
     TST_CASE(test_axis_numeric_offset_labels);
+    TST_CASE(test_axis_label_precision);
     TST_CASE(test_axis_unit_offset_labels);
     TST_CASE(test_axis_datetime_labels);
     TST_CASE(test_axis_text_hidpi_scales_glyph_bounds);

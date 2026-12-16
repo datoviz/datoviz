@@ -34,6 +34,7 @@
 #define AXIS_TEXT_TICK_GAP 6.0f
 #define AXIS_TEXT_LABEL_GAP 16.0f
 #define AXIS_TEXT_Y_LABEL_ANGLE +1.57079632679f
+#define AXIS_ROTATED_OVERHANG_PAD_PX 4.0f
 
 
 
@@ -110,6 +111,8 @@ void _axis_maxn_reset(DvzAxis* axis);
 bool _axis_maxn_resolve(DvzAxis* axis, double start, double end);
 const DvzAxis* _scene_panel_axis_on_side(const DvzPanel* panel, DvzAxisSide side);
 float _axis_side_band_px(const DvzAxis* axis);
+bool _axis_label_room(const DvzAxis* axis, float* out_across, float* out_lo, float* out_hi);
+bool _axis_tick_labels_fit(DvzAxis* axis, bool replacement);
 bool _axis_convert_valid(const DvzAxisConvertDesc* desc);
 double _axis_convert_apply(const DvzAxisConvertDesc* desc, double x, bool inverse);
 bool _axis_secondary_visible(const DvzAxis* axis, double* out_min, double* out_max);
