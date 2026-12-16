@@ -1151,6 +1151,10 @@ bool _scene_builtin_shader_alpha_coverage_contract(DvzSceneBuiltinShader shader)
  */
 const char* _builtin_shader_wgsl(DvzSceneBuiltinShader shader, bool fragment)
 {
+    // WGSL uses the same expanded texture quad for bitmap and distance-field symbols.
+    // Only their fragment stages differ. GLSL has a separate distance vertex shader.
+    if (!fragment && shader == DVZ_SCENE_BUILTIN_SHADER_MARKER_DISTANCE)
+        shader = DVZ_SCENE_BUILTIN_SHADER_MARKER_BITMAP;
     const char* key = _builtin_shader_resource_key(shader, fragment);
     if (key == NULL)
         return NULL;

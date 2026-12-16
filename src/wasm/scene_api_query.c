@@ -777,9 +777,10 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
     {
         uint32_t token = 0;
         dvz_memcpy(&token, sizeof(token), bytes, sizeof(token));
-        if (_dvz_scene_query_paint_finish(&scene->query_paint, token, &result, NULL))
+        const DvzPanelAttach* winner = NULL;
+        if (_dvz_scene_query_paint_finish(&scene->query_paint, token, &result, &winner))
         {
-            if (!_finish_active_query(scene, &stamp, &result))
+            if (!_finish_active_query(scene, &stamp, &result, winner))
                 return _fail(scene, "WASM query result queue push failed");
             return 0;
         }
