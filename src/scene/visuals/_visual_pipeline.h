@@ -147,6 +147,7 @@ typedef struct DvzSceneVisualDesc
     uint32_t labels_lookup[DVZ_SCENE_LABELS_LOOKUP_CAPACITY][4];
     uint32_t glyph_atlas_encoding;
     float glyph_distance_range_px;
+    DvzFramePlanSymbolPaint symbol_paint;
     uint64_t volume_texture_id;
     uint64_t volume_transfer_texture_id;
     uint64_t volume_label_lookup_buffer_id;
@@ -279,6 +280,8 @@ typedef struct DvzSceneVisualPipelineDesc
     bool uses_textured_mesh_layout;
     bool needs_labels_layout;
     bool needs_glyph_layout;
+    // A pass can expand point items into quads while picking still draws points.
+    bool expand_points_to_quads;
     bool needs_volume_layout;
     bool needs_material_layout;
     bool needs_item_state_style_layout;
@@ -317,6 +320,7 @@ typedef struct DvzSceneVisualBindDesc
     uint64_t glyph_texture_id;
     uint32_t glyph_atlas_encoding;
     float glyph_distance_range_px;
+    DvzFramePlanSymbolPaint symbol_paint;
     bool uses_volume_set1;
     uint64_t volume_texture_id;
     uint64_t volume_transfer_texture_id;

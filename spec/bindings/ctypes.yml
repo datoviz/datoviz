@@ -125,6 +125,8 @@ layout_records:
   include:
     - DvzStockMarkerStyleV1
     - DvzStockMarkerDescV1
+    - DvzStockSymbolDescV1
+    - DvzStockSymbolStyleV1
     - DvzStockMarkerF64SpanV1
     - DvzStockMarkerU32SpanV1
     - DvzStockMarkerRGBA8SpanV1

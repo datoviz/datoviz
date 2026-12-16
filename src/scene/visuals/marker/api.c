@@ -34,7 +34,7 @@
 /*  Functions                                                                                    */
 /*************************************************************************************************/
 
-#define DVZ_MARKER_STYLE_KNOWN_FLAGS 0u
+#define DVZ_MARKER_STYLE_KNOWN_FLAGS DVZ_MARKER_STYLE_FLAGS_EDGE_FROM_FACE
 #define DVZ_SYMBOL_IMAGE_DESC_KNOWN_FLAGS 0u
 #define DVZ_SYMBOL_CUSTOM_ID_BASE ((DvzSymbolId)DVZ_MARKER_SHAPE_THIN_DIAMOND + 1u)
 #define DVZ_SYMBOL_ATLAS_GUTTER 1u
@@ -238,7 +238,58 @@ static uint32_t _symbol_atlas_channels(DvzSymbolSourceKind kind)
 
 
 /**
+ * Refresh the retained atlas rectangles of every visual sampling one atlas page.
+ *
+ * The payloads are rewritten in place, so refreshing cannot fail once a page is published.
+ *
+ * @param symbols the symbol set
+ * @param kind source kind of the replaced page
+ */
+static void _symbol_set_refresh_tex_rects(DvzSymbolSet* symbols, DvzSymbolSourceKind kind)
+{
+    ANN(symbols);
+    ANN(symbols->scene);
+    for (uint32_t i = 0; i < symbols->scene->visual_count; i++)
+    {
+        DvzVisual* visual = &symbols->scene->visuals[i];
+        const DvzVisualFamilyState* state = _visual_family_state(visual);
+        if (visual->type != DVZ_VISUAL_TYPE_MARKER || state == NULL ||
+            state->symbol_set != symbols || state->symbol_source_kind != kind)
+            continue;
+
+        const int shape_idx = _attr_index(visual, "shape");
+        const int rect_idx = _attr_index(visual, "tex_rect");
+        if (shape_idx < 0 || rect_idx < 0)
+            continue;
+        const DvzVisualAttr* shape = &visual->attrs[shape_idx];
+        DvzVisualAttr* rect = &visual->attrs[rect_idx];
+        if (shape->data == NULL || rect->data == NULL)
+            continue;
+
+        const uint32_t* ids = (const uint32_t*)shape->data;
+        float* uvs = (float*)rect->data;
+        for (uint64_t j = 0; j < shape->item_count && j < rect->item_count; j++)
+        {
+            const DvzSymbolSource* source = _symbol_set_source(symbols, ids[j]);
+            if (source != NULL && source->kind == kind)
+            {
+                dvz_memcpy(
+                    &uvs[4 * j], sizeof(source->atlas_uv), source->atlas_uv,
+                    sizeof(source->atlas_uv));
+            }
+        }
+        rect->dirty_first_item = 0;
+        rect->dirty_item_count = rect->item_count;
+        _visual_bump_version(&rect->version);
+        _scene_notify_visual_changed(visual);
+    }
+}
+
+
+/**
  * Rebuild one same-encoding symbol atlas page.
+ *
+ * On failure, the current page, the source rectangles and the bound visuals are unchanged.
  *
  * @param symbols the symbol set
  * @param kind source kind
@@ -273,23 +324,24 @@ static bool _symbol_set_rebuild_atlas_page(DvzSymbolSet* symbols, DvzSymbolSourc
     }
 
     DvzSymbolAtlasPage* page = &symbols->atlas_pages[kind];
-    if (page->data != NULL)
+    if (entry_count == 0)
     {
         dvz_free(page->data);
-        page->data = NULL;
-    }
-    dvz_memset(page, sizeof(DvzSymbolAtlasPage), 0, sizeof(DvzSymbolAtlasPage));
-    if (entry_count == 0)
+        dvz_memset(page, sizeof(DvzSymbolAtlasPage), 0, sizeof(DvzSymbolAtlasPage));
         return true;
+    }
 
     const uint64_t row_stride = (uint64_t)width * atlas_channels;
+    if (row_stride > UINT32_MAX)
+        return false;
     const uint64_t byte_size = row_stride * height;
-    if (row_stride > UINT32_MAX || byte_size == 0 || byte_size > (uint64_t)SIZE_MAX)
+    if (byte_size == 0 || byte_size > (uint64_t)SIZE_MAX)
         return false;
     uint8_t* atlas = (uint8_t*)dvz_calloc((DvzSize)byte_size, 1);
     if (atlas == NULL)
         return false;
 
+    // Nothing below can fail, so the source rectangles may change along with the texels.
     uint32_t x = 0;
     for (uint32_t i = 0; i < symbols->source_count; i++)
     {
@@ -309,22 +361,20 @@ static bool _symbol_set_rebuild_atlas_page(DvzSymbolSet* symbols, DvzSymbolSourc
                     atlas + dst_offset, (DvzSize)row_bytes, source->data + src_offset,
                     (DvzSize)row_bytes);
             }
-            else if (kind == DVZ_SYMBOL_SOURCE_MSDF && source_channels == 3 && atlas_channels == 4)
+            else
             {
+                // Only MSDF sources are expanded, from three to four channels.
+                // Framed SVG sources also carry the true distance in a fourth channel.
+                const uint32_t channels = source->channels;
                 for (uint32_t px = 0; px < source->width; px++)
                 {
-                    const uint8_t* src = source->data + src_offset + 3u * px;
+                    const uint8_t* src = source->data + src_offset + (uint64_t)channels * px;
                     uint8_t* dst = atlas + dst_offset + 4u * px;
                     dst[0] = src[0];
                     dst[1] = src[1];
                     dst[2] = src[2];
-                    dst[3] = 255u;
+                    dst[3] = channels == 4u ? src[3] : 255u;
                 }
-            }
-            else
-            {
-                dvz_free(atlas);
-                return false;
             }
         }
         source->atlas_x = dst_x;
@@ -336,6 +386,7 @@ static bool _symbol_set_rebuild_atlas_page(DvzSymbolSet* symbols, DvzSymbolSourc
         x += source->width + 2u * DVZ_SYMBOL_ATLAS_GUTTER;
     }
 
+    dvz_free(page->data);
     page->active = true;
     page->dirty = true;
     page->kind = kind;
@@ -345,6 +396,7 @@ static bool _symbol_set_rebuild_atlas_page(DvzSymbolSet* symbols, DvzSymbolSourc
     page->row_stride = (uint32_t)row_stride;
     page->byte_size = byte_size;
     page->data = atlas;
+    _symbol_set_refresh_tex_rects(symbols, kind);
     return true;
 }
 
@@ -384,6 +436,7 @@ static bool _marker_update_symbol_tex_rects(
     if (kind == DVZ_SYMBOL_SOURCE_NONE)
         return true;
 
+    bool framed = kind == DVZ_SYMBOL_SOURCE_MSDF;
     float* rects = (float*)dvz_calloc(item_count, 4 * sizeof(float));
     if (rects == NULL)
     {
@@ -398,11 +451,13 @@ static bool _marker_update_symbol_tex_rects(
             dvz_free(rects);
             return false;
         }
+        framed = framed && source->channels == 4;
         rects[4 * i + 0] = source->atlas_uv[0];
         rects[4 * i + 1] = source->atlas_uv[1];
         rects[4 * i + 2] = source->atlas_uv[2];
         rects[4 * i + 3] = source->atlas_uv[3];
     }
+    _visual_family_state(visual)->marker_framed = framed;
     int ret = dvz_visual_set_data(visual, "tex_rect", rects, item_count);
     dvz_free(rects);
     return ret == 0;
@@ -437,6 +492,8 @@ static DvzSymbolId _symbol_image_source(
 
     DvzSymbolImageDesc defaults = dvz_symbol_image_desc();
     DvzSymbolImageDesc image_desc = desc != NULL ? *desc : defaults;
+    if (width > UINT32_MAX / channels)
+        return DVZ_SYMBOL_ID_INVALID;
     const uint32_t tight_stride = width * channels;
     if (image_desc.row_stride == 0)
         image_desc.row_stride = tight_stride;
@@ -507,6 +564,7 @@ DvzPointStyleDesc _marker_style_to_point_style(const DvzMarkerStyle* style)
     ANN(style);
     DvzPointStyleDesc out = {
         DVZ_STRUCT_INIT_FIELDS(DvzPointStyleDesc),
+        .flags = style->flags,
         .edge_color = style->edge_color,
         .stroke_width_px = style->stroke_width_px,
         .aspect = style->aspect,
@@ -661,6 +719,31 @@ DvzSymbolId dvz_symbol_msdf(
     const DvzSymbolImageDesc* desc)
 {
     return _symbol_image_source(symbols, DVZ_SYMBOL_SOURCE_MSDF, name, msdf, width, height, desc, 3);
+}
+
+
+
+DvzSymbolId _scene_symbol_mtsdf(
+    DvzSymbolSet* symbols, const char* name, const void* mtsdf, uint32_t width, uint32_t height,
+    const DvzSymbolImageDesc* desc);
+
+/**
+ * Register an RGB MSDF symbol source with the true distance in its alpha channel.
+ *
+ * @param symbols the symbol set
+ * @param name optional diagnostic name
+ * @param mtsdf RGBA8 payload
+ * @param width source width in pixels
+ * @param height source height in pixels
+ * @param desc optional image source options
+ * @return the symbol id, or DVZ_SYMBOL_ID_INVALID on error
+ */
+DvzSymbolId _scene_symbol_mtsdf(
+    DvzSymbolSet* symbols, const char* name, const void* mtsdf, uint32_t width, uint32_t height,
+    const DvzSymbolImageDesc* desc)
+{
+    return _symbol_image_source(
+        symbols, DVZ_SYMBOL_SOURCE_MSDF, name, mtsdf, width, height, desc, 4);
 }
 
 

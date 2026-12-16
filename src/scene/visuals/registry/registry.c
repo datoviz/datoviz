@@ -261,6 +261,7 @@ static const DvzVisualFamilyAttrDesc STOCK_MARKER_ATTRS[] = {
     {"line_width", 4, SRC_ITEM_ONLY, true},
     {"shape", 4, SRC_ITEM_ONLY, true},
     {"edge_rgba8", 4, SRC_ITEM_ONLY, true},
+    {"angle", sizeof(float), SRC_ITEM_ONLY, false},
 };
 
 static const DvzVisualFamilyOps VISUAL_FAMILY_OPS[] = {

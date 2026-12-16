@@ -932,6 +932,16 @@ typedef struct DvzFramePlanDrawSpan
 } DvzFramePlanDrawSpan;
 
 
+// Paint belongs to the visual, independent of symbol atlas identity and UV coordinates.
+typedef struct DvzFramePlanSymbolPaint
+{
+    float width_px;
+    DvzColor edge;
+    bool edge_from_face;
+    uint32_t visual_index;
+} DvzFramePlanSymbolPaint;
+
+
 typedef struct DvzFramePlanVisualMeta
 {
     // Retained source attachment identity; zero for synthetic fixture/query metadata.
@@ -990,6 +1000,7 @@ typedef struct DvzFramePlanVisualMeta
     DvzVolumeState volume_state;
     uint32_t glyph_atlas_encoding;
     float glyph_distance_range_px;
+    DvzFramePlanSymbolPaint symbol_paint;
     bool has_draw_contract;
     char draw_contract_id[DVZ_SCENE_LABEL_SIZE];
     uint32_t draw_depth_policy;

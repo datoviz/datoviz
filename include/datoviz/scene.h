@@ -3945,9 +3945,9 @@ DVZ_EXPORT DvzResult dvz_point_set_style(DvzVisual* visual, const DvzPointStyleD
 /**
  * Create a scene-owned reusable symbol set.
  *
- * Built-in code-SDF symbols are marker-renderable today. Bitmap, SDF, and MSDF source payloads are
- * retained by the same object model; SVG-path import and atlas-backed marker rendering are later
- * parity slices.
+ * A set stores built-in shapes or atlas-backed bitmap, SDF and MSDF sources. Adding a source
+ * refreshes texture coordinates for visuals already using the set. Failed registration leaves
+ * the previously registered sources and their mappings unchanged.
  *
  * @param scene the scene
  * @param flags reserved flags
@@ -4062,8 +4062,9 @@ DVZ_EXPORT DvzSymbolId dvz_symbol_msdf(
  * Generate and register an MSDF symbol source from an SVG path string.
  *
  * The generated payload is copied into scene-owned storage through `dvz_symbol_msdf()`.
- * `desc->distance_range_px` controls the generated distance-field pixel range when nonzero. This
- * function returns `DVZ_SYMBOL_ID_INVALID` if Datoviz was built without msdfgen SVG support.
+ * The pixel range must be finite and defaults to 4 when nonpositive. Generated images
+ * ignore row_stride. Width times height must not exceed INT_MAX / 3. Without msdfgen SVG
+ * support, this function returns `DVZ_SYMBOL_ID_INVALID`.
  *
  * @param symbols the symbol set
  * @param name optional diagnostic name
@@ -4076,6 +4077,33 @@ DVZ_EXPORT DvzSymbolId dvz_symbol_msdf(
 DVZ_EXPORT DvzSymbolId dvz_symbol_svg_path(
     DvzSymbolSet* symbols, const char* name, const char* svg_path, uint32_t width, uint32_t height,
     const DvzSymbolImageDesc* desc);
+
+
+/**
+ * Generate and register an MSDF symbol source from an SVG path string and an explicit frame.
+ *
+ * The frame is the part of the SVG plane that the marker square covers, so its center is the
+ * marker anchor and the path keeps its position and scale. The frame and the dimensions must have
+ * the same aspect ratio. The path is filled with the nonzero winding rule.
+ *
+ * For visuals containing only framed paths, an outline style paints a centered stroke with
+ * round joins. The edge uses the style color unless DVZ_MARKER_STYLE_FLAGS_EDGE_FROM_FACE
+ * selects the item color. The item size covers the frame. Leave room inside the frame and
+ * the distance range for the stroke and antialiasing. The pixel range must be finite and
+ * defaults to 4 when nonpositive. The generated image ignores row_stride.
+ *
+ * @param symbols the symbol set
+ * @param name optional diagnostic name
+ * @param svg_path SVG path data string, with y pointing down
+ * @param frame left, top, right and bottom of the frame in SVG coordinates
+ * @param width generated atlas source width in pixels
+ * @param height generated atlas source height in pixels
+ * @param desc optional image source options
+ * @return the symbol id, or DVZ_SYMBOL_ID_INVALID on error
+ */
+DVZ_EXPORT DvzSymbolId dvz_symbol_svg_path_frame(
+    DvzSymbolSet* symbols, const char* name, const char* svg_path, const double frame[4],
+    uint32_t width, uint32_t height, const DvzSymbolImageDesc* desc);
 
 
 /**
@@ -5622,5 +5650,50 @@ DVZ_EXPORT DvzResult dvz_stock_marker_validate_v1(const DvzStockMarkerDescV1* de
  */
 DVZ_EXPORT DvzResult dvz_stock_marker_v1(
     DvzScene* scene, const DvzStockMarkerDescV1* desc, DvzVisual** out_visual);
+/**
+ * Create the default V1 stock symbol style.
+ *
+ * @return an undivided disc without stroke
+ */
+DVZ_EXPORT DvzStockSymbolStyleV1 dvz_stock_symbol_style_v1(void);
+/**
+ * Create a V1 stock symbol descriptor. Each call borrows its inputs for the duration of the call.
+ *
+ * @return an empty descriptor
+ */
+DVZ_EXPORT DvzStockSymbolDescV1 dvz_stock_symbol_desc_v1(void);
+/**
+ * Check a stock symbol batch without allocating memory or creating a native context.
+ *
+ * @param desc V1 stock symbol descriptor to validate
+ * @return DVZ_OK for valid inputs or DVZ_ERROR otherwise
+ */
+DVZ_EXPORT DvzResult dvz_stock_symbol_validate_v1(const DvzStockSymbolDescV1* desc);
+/**
+ * Copy one batch of vector symbols into an immutable, unattached scene visual.
+ *
+ * Items share a disc or an outline of at most 16 vertices. Vertices are x, y pairs
+ * in nominal diameters from the item position, y up, each coordinate within [-1, 1]. A CLOSED
+ * outline joins its last vertex to the first and paints its interior. OPEN_POLYGON closes
+ * only the fill, leaving two caps on the stroke. An OPEN chain and the
+ * independent vertex pairs of SEGMENTS paint only their stroke. The stroke is centered on the
+ * outline, so it extends past the nominal size. Miter joins longer than four half widths become
+ * bevels. A split disc also strokes its dividing diameter.
+ *
+ * Items have their own position, nominal diameter, counterclockwise rotation in radians, face
+ * color, and edge color. Diameters and the shared stroke width are logical pixels. Positions are
+ * attached as linear 2D DATA. A zero diameter hides the item. The face span is required; the edge
+ * span is required exactly when the stroke width is positive. A batch has at most 1048576 items.
+ *
+ * The accessibility, disjointness and output clearing rules of dvz_stock_marker_v1() apply: an
+ * output that is invalid or overlaps the scene, the descriptor or a declared span is not written.
+ *
+ * @param scene live scene owner
+ * @param desc readable V1 descriptor with readable spans, or NULL to fail with a cleared output
+ * @param out_visual writable aligned disjoint output; scene-owned visual on success
+ * @return DVZ_OK with a nonnull output, otherwise DVZ_ERROR
+ */
+DVZ_EXPORT DvzResult dvz_stock_symbol_v1(
+    DvzScene* scene, const DvzStockSymbolDescV1* desc, DvzVisual** out_visual);
 
 EXTERN_C_OFF

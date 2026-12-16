@@ -35,6 +35,7 @@
 #include "_visual_pipeline_internal.h"
 #include "_visual_internal.h"
 #include "annotation/scale_internal.h"
+#include "core/panel_layout_internal.h"
 #include "domain/buffer_internal.h"
 #include "scene_emit/visual_lowering.h"
 #include "datoviz/drp2/runtime.h"
@@ -88,6 +89,17 @@ bool _scene_visual_frame_plan_metadata(
     metadata->point_style_enabled = lowering.point_style_enabled;
     metadata->glyph_atlas_encoding = (uint32_t)_visual_family_state(visual)->glyph_atlas_encoding;
     metadata->glyph_distance_range_px = _visual_family_state(visual)->glyph_distance_range_px;
+    if (visual->type == DVZ_VISUAL_TYPE_MARKER && _visual_family_state(visual)->marker_framed &&
+        visual->material.point_style.aspect == DVZ_SHAPE_ASPECT_OUTLINE)
+    {
+        const DvzPointStyleDesc* style = &visual->material.point_style;
+        metadata->symbol_paint = (DvzFramePlanSymbolPaint){
+            .width_px = style->stroke_width_px * _scene_screen_scale(figure),
+            .edge = style->edge_color,
+            .edge_from_face = (style->flags & DVZ_MARKER_STYLE_FLAGS_EDGE_FROM_FACE) != 0,
+            .visual_index = visual_index,
+        };
+    }
     metadata->scale_index = _scene_scale_index(figure->scene, _visual_family_state(visual)->scale);
     if (_visual_family_state(visual)->field != NULL)
         metadata->image_color_role = _visual_family_state(visual)->field->desc.color_role;

@@ -13,6 +13,7 @@
 #include "_visual_pipeline_internal.h"
 #include "core/panel_layout_internal.h"
 #include "datoviz/drp2/enums.h"
+#include "datoviz/fileio/fileio.h"
 #include "marker/stock_internal.h"
 
 
@@ -210,7 +211,8 @@ static bool _stock_reference_clip(const DvzMVP* apply, double* point)
 const char* _stock_marker_error(const DvzVisual* v)
 {
     const DvzVisualFamilyState* f = _visual_family_state(v);
-    if (!f->stock_marker || v->attr_count != 6 || v->depth_test_enabled ||
+    const DvzStockMarkerOwned* o = f->stock_marker;
+    if (!o || v->attr_count != (o->symbol ? 7u : 6u) || v->depth_test_enabled ||
         v->alpha_mode != DVZ_ALPHA_BLENDED || v->blend_mode != DVZ_BLEND_SOURCE_OVER ||
         v->has_local_transform || v->scene_occluder || v->scene_occluded ||
         v->material.depth_cue_enabled || f->item_state_bank || f->buffer || f->field || f->scale ||
@@ -257,12 +259,24 @@ bool _stock_marker_bounds(const DvzVisual* v, DvzBounds* out, bool* force_3d)
  */
 bool _stock_marker_lowering(const DvzVisual* v, DvzVisualLowering* out)
 {
+    const DvzStockMarkerOwned* o = _visual_family_state(v)->stock_marker;
     *out = (DvzVisualLowering){0};
     out->renderable_kind = DVZ_RENDERABLE_POINT_LIKE;
     out->desc_kind = DVZ_SCENE_VISUAL_DESC_STOCK_MARKER;
     out->draw_position_attr = "position";
-    return _visual_family_state(v)->stock_marker != NULL;
+    // Only symbol batches declare a typed kind, which the frame-plan metadata carries.
+    out->has_point_like_kind = o && o->symbol;
+    out->point_like_kind = DVZ_SCENE_POINT_LIKE_MARKER;
+    return o != NULL;
 }
+
+
+
+/** Tell the symbol variant from a V1 profile by its seventh buffer, the item angles.
+ * @param v descriptor resolved by _stock_marker_desc()
+ * @return whether the descriptor draws a vector symbol
+ */
+static bool _stock_desc_is_symbol(const DvzSceneVisualDesc* v) { return v->vbuf_count == 7; }
 
 
 
@@ -281,8 +295,11 @@ bool _stock_marker_desc(
             e, m, m->position_id, "stock marker position missing", out, error))
         return false;
     const char* keys[] = {
-        m->color_id, m->size_id, m->line_width_id, m->shape_id, m->edge_rgba8_id};
-    for (uint32_t i = 0; i < 5; i++)
+        m->color_id, m->size_id,       m->line_width_id,
+        m->shape_id, m->edge_rgba8_id, m->angle_id};
+    // Keys are formatted even for absent attributes, so angle_id cannot identify a symbol.
+    const uint32_t count = m->point_like_kind == DVZ_SCENE_POINT_LIKE_MARKER ? 6 : 5;
+    for (uint32_t i = 0; i < count; i++)
     {
         uint64_t id = _scene_visual_desc_resource(e, keys[i]);
         if (!id)
@@ -316,7 +333,47 @@ bool _stock_marker_bind(
 
 
 
-/** Describe six instanced attributes and fixed ordered raster state.
+/** Describe the instanced items and the shared vertex-rate outline of a symbol batch.
+ * @param out pipeline facts to complete
+ */
+static void _stock_symbol_vertex_input(DvzSceneVisualPipelineDesc* out)
+{
+    // The first seven attributes follow the binding order, so that every stride slot is exact.
+    static const struct
+    {
+        uint32_t location;
+        DvzFormat format;
+        uint32_t stride;
+    } inputs[7] = {
+        {0, DVZ_FORMAT_R32G32B32_SFLOAT, 12},
+        {1, DVZ_FORMAT_R8G8B8A8_UNORM, 4},
+        {2, DVZ_FORMAT_R32_SFLOAT, 4},
+        {3, DVZ_FORMAT_R32_SFLOAT, 4},
+        {6, DVZ_FORMAT_R32G32_UINT, DVZ_STOCK_SYMBOL_STRIDE},
+        {4, DVZ_FORMAT_R8G8B8A8_UNORM, 4},
+        {5, DVZ_FORMAT_R32_SFLOAT, 4},
+    };
+    const uint32_t outline = 4;
+    out->vertex_buffer_count = out->binding_count = 7;
+    out->attr_count = 7 + DVZ_STOCK_SYMBOL_VERTICES / 2;
+    for (uint32_t i = 0; i < 7; i++)
+    {
+        _scene_visual_pipeline_attr(
+            out, i, i, inputs[i].location, inputs[i].format, inputs[i].stride);
+        out->step_modes[i] = i == outline ? DVZ_DRP2_VERTEX_STEP_MODE_VERTEX
+                                          : DVZ_DRP2_VERTEX_STEP_MODE_INSTANCE;
+    }
+    for (uint32_t i = 0; i < DVZ_STOCK_SYMBOL_VERTICES / 2; i++)
+    {
+        _scene_visual_pipeline_attr(
+            out, 7 + i, outline, 7 + i, DVZ_FORMAT_R32G32B32A32_SFLOAT, DVZ_STOCK_SYMBOL_STRIDE);
+        out->offsets[7 + i] = 8 + 16 * i;
+    }
+}
+
+
+
+/** Describe the vertex input and fixed ordered raster state.
  * @param v descriptor
  * @param picking unsupported query flag
  * @param depth containing pass depth presence
@@ -331,7 +388,6 @@ bool _stock_marker_pipeline(
     const DvzSceneVisualDesc* v, bool picking, bool depth, bool oit, DvzAlphaMode alpha,
     DvzControllerMode mode, DvzSceneShaderFormat format, DvzSceneVisualPipelineDesc* out)
 {
-    (void)v;
     (void)mode;
     (void)format;
     if (picking || oit || alpha != DVZ_ALPHA_BLENDED)
@@ -341,6 +397,11 @@ bool _stock_marker_pipeline(
     out->has_depth_state = depth;
     out->depth_compare_op = DVZ_COMPARE_OP_ALWAYS;
     out->needs_common_layout = true;
+    if (_stock_desc_is_symbol(v))
+    {
+        _stock_symbol_vertex_input(out);
+        return true;
+    }
     out->vertex_buffer_count = out->binding_count = out->attr_count = 6;
     const uint32_t formats[] = {DVZ_FORMAT_R32G32B32_SFLOAT, DVZ_FORMAT_R8G8B8A8_UNORM,
                                 DVZ_FORMAT_R32_SFLOAT,       DVZ_FORMAT_R32_SFLOAT,
@@ -351,6 +412,35 @@ bool _stock_marker_pipeline(
         out->step_modes[i] = DVZ_DRP2_VERTEX_STEP_MODE_INSTANCE;
     }
     return true;
+}
+
+
+
+/** Replace the V1 profile sources with the symbol sources.
+ * @param tag shader format suffix
+ * @param out shader facts, which keep the fragment output contract of the stock built-in
+ */
+static void _stock_symbol_shader(const char* tag, DvzSceneVisualShaderDesc* out)
+{
+    dvz_snprintf(out->vertex_key, sizeof(out->vertex_key), "_vs_marker_stock_symbol%s", tag);
+    dvz_snprintf(out->fragment_key, sizeof(out->fragment_key), "_fs_marker_stock_symbol%s", tag);
+    dvz_snprintf(out->pipeline_key, sizeof(out->pipeline_key), "_pipe_marker_stock_symbol%s", tag);
+    out->vertex_spirv_key = "marker_stock_symbol_vert";
+    out->fragment_spirv_key = "marker_stock_symbol_frag";
+    // A missing source stays NULL; the runtime reports it before emitting the draw.
+    out->vertex_glsl = out->fragment_glsl = NULL;
+    out->vertex_wgsl = out->fragment_wgsl = NULL;
+#if DVZ_HAS_GLSL_SHADERS
+    DvzSize glsl_size = 0;
+    out->vertex_glsl = dvz_resource_glsl(out->vertex_spirv_key, &glsl_size);
+    out->fragment_glsl = dvz_resource_glsl(out->fragment_spirv_key, &glsl_size);
+#endif
+#if DVZ_HAS_WGSL_SHADERS
+    DvzSize wgsl_size = 0;
+    out->vertex_wgsl = dvz_resource_wgsl(out->vertex_spirv_key, &wgsl_size);
+    out->fragment_wgsl = dvz_resource_wgsl(out->fragment_spirv_key, &wgsl_size);
+#endif
+    _scene_shader_desc_set_identity(out, "scene.stock_marker", "symbol_v1");
 }
 
 
@@ -367,7 +457,6 @@ bool _stock_marker_shader(
     const DvzSceneVisualDesc* v, bool picking, bool oit, const char* tag,
     DvzSceneVisualShaderDesc* out)
 {
-    (void)v;
     if (picking || oit)
         return false;
     dvz_snprintf(out->vertex_key, sizeof(out->vertex_key), "_vs_marker_stock%s", tag);
@@ -377,6 +466,8 @@ bool _stock_marker_shader(
     _scene_shader_desc_set_identity(out, "scene.stock_marker", "v1");
     out->vertex_spirv_key = "marker_stock_vert";
     out->fragment_spirv_key = "marker_stock_frag";
+    if (_stock_desc_is_symbol(v))
+        _stock_symbol_shader(tag, out);
     return true;
 }
 
@@ -392,7 +483,9 @@ bool _stock_marker_draw(
     const DvzSceneVisualDesc* v, DvzSceneShaderFormat format, DvzSceneVisualDrawDesc* out)
 {
     (void)format;
-    if (!v->vertex_count || v->vertex_count > 65536)
+    const uint32_t limit =
+        _stock_desc_is_symbol(v) ? DVZ_STOCK_SYMBOL_MAX_ITEMS : DVZ_STOCK_MARKER_MAX_ITEMS;
+    if (!v->vertex_count || v->vertex_count > limit)
         return false;
     *out = (DvzSceneVisualDrawDesc){.vertex_count = 6, .instance_count = v->vertex_count};
     return true;
@@ -420,6 +513,22 @@ static bool _stock_marker_attachment_shape(const DvzPanel* panel, const DvzPanel
            (a->viewport_rect == DVZ_VISUAL_VIEWPORT_PLOT ||
             a->viewport_rect == DVZ_VISUAL_VIEWPORT_AUTO) &&
            a->controller_mode == DVZ_CONTROLLER_APPLY;
+}
+
+
+
+/** Check that the retained lengths of a symbol batch survive physical scaling.
+ * @param o symbol batch
+ * @param screen_scale logical to physical factor
+ * @return whether the largest item and the stroke stay within the shader range
+ */
+static bool _stock_symbol_lengths(const DvzStockMarkerOwned* o, float screen_scale)
+{
+    const float width = (float)o->desc.style.stroke_width_px * screen_scale;
+    const double size = o->max_size_px * (double)screen_scale;
+    if (o->desc.style.stroke_width_px > 0 && width * .5f < FLT_MIN)
+        return false;
+    return isfinite(width) && 2 * size + 2 * (double)width + 2 <= sqrt((double)FLT_MAX) / 16;
 }
 
 
@@ -464,6 +573,9 @@ bool _stock_marker_stage(
     float screen_scale = _scene_screen_scale(figure);
     if (!isfinite(screen_scale) || screen_scale <= 0)
         return false;
+    // Symbols navigate like ordinary markers: rebased, but without a center error bound.
+    if (o->symbol)
+        return _stock_symbol_lengths(o, screen_scale);
     DvzStockMatrixInterval projection = {0}, view = {0}, model = {0}, pv = {0}, pvm = {0};
     if (!_stock_matrix_interval(mvp.proj, &projection) ||
         !_stock_matrix_interval(mvp.view, &view) || !_stock_matrix_interval(mvp.model, &model) ||

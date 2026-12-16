@@ -2400,6 +2400,7 @@ int test_scene_marker_api_and_emit_glsl(TstContext* suite, const TstCase* item)
     bool found_bitmap_pipeline = false;
     bool found_bitmap_image_layout = false;
     bool found_distance_glyph_layout = false;
+    bool found_distance_draw = false;
     bool found_material_bg = false;
     bool found_set1_bg = false;
     bool found_draw = false;
@@ -2439,7 +2440,6 @@ int test_scene_marker_api_and_emit_glsl(TstContext* suite, const TstCase* item)
             ANN(set1_label);
             found_bitmap_pipeline = true;
             AT(command->u.create_render_pipeline.attr_count == 6);
-            AT(command->u.create_render_pipeline.topology == DVZ_PRIMITIVE_TOPOLOGY_POINT_LIST);
             AT(command->u.create_render_pipeline.attr_locations[5] == 6);
             AT(command->u.create_render_pipeline.attr_formats[5] ==
                DVZ_FORMAT_R32G32B32A32_SFLOAT);
@@ -2447,11 +2447,13 @@ int test_scene_marker_api_and_emit_glsl(TstContext* suite, const TstCase* item)
             if (strstr(pipeline_label, "_pipe_marker_bitmapg") == pipeline_label)
             {
                 AT(strcmp(set1_label, "_bgl_img") == 0);
+                AT(command->u.create_render_pipeline.topology == DVZ_PRIMITIVE_TOPOLOGY_POINT_LIST);
                 found_bitmap_image_layout = true;
             }
             else if (strstr(pipeline_label, "_pipe_marker_distanceg") == pipeline_label)
             {
                 AT(strcmp(set1_label, "_bgl_glyph") == 0);
+                AT(command->u.create_render_pipeline.topology == DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
                 found_distance_glyph_layout = true;
             }
         }
@@ -2472,7 +2474,13 @@ int test_scene_marker_api_and_emit_glsl(TstContext* suite, const TstCase* item)
         {
             found_draw = found_draw || command->u.draw.vertex_count == 5;
             found_bitmap_draw = found_bitmap_draw || command->u.draw.vertex_count == 2;
-            AT(command->u.draw.instance_count == 1);
+            if (command->u.draw.vertex_count == 6)
+            {
+                AT(command->u.draw.instance_count == 2);
+                found_distance_draw = true;
+            }
+            else
+                AT(command->u.draw.instance_count == 1);
         }
         else if (command->type == DVZ_DRP2_COMMAND_CREATE_TEXTURE)
         {
@@ -2537,6 +2545,7 @@ int test_scene_marker_api_and_emit_glsl(TstContext* suite, const TstCase* item)
     for (uint32_t slot = 0; slot < 6; slot++)
         AT(found_vertex_slots[slot]);
     AT(found_draw);
+    AT(found_distance_draw);
     AT(found_bitmap_draw);
     AT(found_texture);
     AT(found_texture_upload);

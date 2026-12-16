@@ -475,6 +475,13 @@ typedef enum
 
 typedef enum
 {
+    DVZ_MARKER_STYLE_FLAGS_NONE = 0,
+    DVZ_MARKER_STYLE_FLAGS_EDGE_FROM_FACE = 0x0001, // Use the item color on framed path outlines.
+} DvzMarkerStyleFlags;
+
+
+typedef enum
+{
     DVZ_MARKER_SHAPE_DISC = 0,
     DVZ_MARKER_SHAPE_SQUARE,
     DVZ_MARKER_SHAPE_TRIANGLE,

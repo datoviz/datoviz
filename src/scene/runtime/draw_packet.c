@@ -397,6 +397,11 @@ bool _scene_draw_packet_init(
         _diagnostic(report, message);
         return false;
     }
+    if (pipeline->expand_points_to_quads)
+    {
+        draw_desc.instance_count = draw_desc.vertex_count;
+        draw_desc.vertex_count = 6;
+    }
     out->vertex_count = draw_desc.vertex_count;
     out->instance_count = draw_desc.instance_count;
     out->first_vertex = draw_desc.first_vertex;

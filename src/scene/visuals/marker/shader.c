@@ -58,7 +58,7 @@ bool _scene_marker_visual_shader_desc(
                 format_tag);
             _scene_shader_desc_set_builtin(out, DVZ_SCENE_BUILTIN_SHADER_MARKER_DISTANCE);
             _scene_shader_desc_set_identity(out, "scene.marker", "distance");
-            out->vertex_spirv_key = "marker_bitmap_vert";
+            out->vertex_spirv_key = "marker_distance_vert";
             out->fragment_spirv_key = "marker_distance_frag";
             return true;
         }

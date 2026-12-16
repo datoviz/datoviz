@@ -26,7 +26,7 @@
  * @param alignment required natural alignment
  * @return whether the range arithmetic is valid
  */
-static bool _stock_range(const void* p, uint64_t bytes, size_t alignment)
+bool _stock_range(const void* p, uint64_t bytes, size_t alignment)
 {
     return p && bytes && bytes <= SIZE_MAX && (uintptr_t)p % alignment == 0 &&
            bytes <= UINTPTR_MAX - (uintptr_t)p;
@@ -41,7 +41,7 @@ static bool _stock_range(const void* p, uint64_t bytes, size_t alignment)
  * @param alignment element alignment
  * @return whether the span has the required representation
  */
-static bool _stock_span(const void* p, uint64_t bytes, uint64_t expected, size_t alignment)
+bool _stock_span(const void* p, uint64_t bytes, uint64_t expected, size_t alignment)
 {
     return expected ? bytes == expected && _stock_range(p, bytes, alignment) : !p && !bytes;
 }
@@ -98,8 +98,8 @@ DvzResult dvz_stock_marker_validate_v1(const DvzStockMarkerDescV1* d)
         s->antialiased != 1 || s->origin != DVZ_STOCK_MARKER_ORIGIN_V1_SOURCE_OFFSET ||
         s->profile < DVZ_STOCK_MARKER_PROFILE_V1_DISC ||
         s->profile > DVZ_STOCK_MARKER_PROFILE_V1_TRIANGLE_MITER || s->quarter_turns > 3 ||
-        (s->profile <= 2 && s->quarter_turns) || !n || n > 65536 || n > d->source_count ||
-        d->revision > INT64_MAX || !isfinite(d->canvas_to_logical_scale) ||
+        (s->profile <= 2 && s->quarter_turns) || !n || n > DVZ_STOCK_MARKER_MAX_ITEMS ||
+        n > d->source_count || d->revision > INT64_MAX || !isfinite(d->canvas_to_logical_scale) ||
         d->canvas_to_logical_scale <= 0 || !isfinite(s->stroke_width_px) ||
         s->stroke_width_px < 0 || edge != (s->stroke_width_px > 0) ||
         (s->profile == DVZ_STOCK_MARKER_PROFILE_V1_OPEN_PLUS ? face || !edge : !face) ||
@@ -148,6 +148,87 @@ static bool _stock_overlap(const void* a, uint64_t an, const void* b, uint64_t b
 
 
 
+/** Check an output against the scene and a versioned descriptor before reading the descriptor.
+ * @param out output candidate, cleared here only when it is valid and the descriptor is NULL
+ * @param scene scene owner, or NULL
+ * @param desc descriptor whose first member is its uint32_t struct_size, or NULL
+ * @param desc_size complete descriptor size of this version
+ * @param alignment descriptor alignment
+ * @return whether the complete descriptor may be read
+ */
+bool _stock_output_header(
+    DvzVisual** out, const DvzScene* scene, const void* desc, uint32_t desc_size, size_t alignment)
+{
+    if (!_stock_range(out, sizeof(*out), _Alignof(DvzVisual*)) ||
+        (scene && _stock_overlap(out, sizeof(*out), scene, sizeof(*scene))) ||
+        (desc && _stock_overlap(out, sizeof(*out), desc, desc_size)))
+        return false;
+    if (desc == NULL)
+    {
+        *out = NULL;
+        return false;
+    }
+    return _stock_range(desc, sizeof(uint32_t), alignment) &&
+           *(const uint32_t*)desc == desc_size && _stock_range(desc, desc_size, alignment);
+}
+
+
+
+/** Clear an output once it is known to be disjoint from every declared input span.
+ * @param out output accepted by _stock_output_header()
+ * @param inputs span addresses
+ * @param lengths declared span sizes in bytes
+ * @param count span count
+ * @return whether every span is bounded and disjoint; the output is written only in that case
+ */
+bool _stock_output_clear(
+    DvzVisual** out, const void* const* inputs, const uint64_t* lengths, uint32_t count)
+{
+    for (uint32_t k = 0; k < count; k++)
+        if ((lengths[k] && !_stock_range(inputs[k], lengths[k], 1)) ||
+            _stock_overlap(out, sizeof(*out), inputs[k], lengths[k]))
+            return false;
+    *out = NULL;
+    return true;
+}
+
+
+
+/** Give one fully allocated batch its scene slot and transfer its storage.
+ * @param scene live scene owner
+ * @param owned batch source, owned by the visual on success
+ * @param attrs retained attributes, whose data is owned by the visual on success
+ * @param count attribute count, at most DVZ_SCENE_MAX_ITEM_ATTRS
+ * @return the visual, or NULL without any ownership transfer
+ */
+DvzVisual* _stock_marker_publish(
+    DvzScene* scene, DvzStockMarkerOwned* owned, const DvzStockMarkerAttr* attrs, uint32_t count)
+{
+    DvzVisual* v = _scene_alloc_visual(scene, DVZ_VISUAL_TYPE_STOCK_MARKER, 0);
+    if (!v)
+        return NULL;
+    _visual_family_state(v)->stock_marker = owned;
+    _visual_family_state(v)->topology = DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    v->alpha_mode = DVZ_ALPHA_BLENDED;
+    v->depth_test_enabled = false;
+    v->paint = true;
+    // All fallible allocation precedes the public scene identity assignment.
+    for (uint32_t k = 0; k < count; k++)
+    {
+        DvzVisualAttr* a = &v->attrs[v->attr_count++];
+        dvz_strlcpy(a->name, attrs[k].name, sizeof(a->name));
+        a->data = attrs[k].data;
+        a->item_size = attrs[k].item_size;
+        a->item_count = a->dirty_item_count = attrs[k].item_count;
+        a->version = 1;
+        a->source = DVZ_VISUAL_ATTR_SOURCE_PER_ITEM;
+    }
+    _scene_notify_visual_changed(v);
+    return v;
+}
+
+
+
 /** Copy one immutable batch before taking a lifetime scene slot.
  * @param scene live scene owner
  * @param d readable stable input
@@ -156,18 +237,7 @@ static bool _stock_overlap(const void* a, uint64_t an, const void* b, uint64_t b
  */
 DvzResult dvz_stock_marker_v1(DvzScene* scene, const DvzStockMarkerDescV1* d, DvzVisual** out)
 {
-    if (!_stock_range(out, sizeof(*out), _Alignof(DvzVisual*)) ||
-        (scene && _stock_overlap(out, sizeof(*out), scene, sizeof(*scene))) ||
-        (d && _stock_overlap(out, sizeof(*out), d, sizeof(*d))))
-        return DVZ_ERROR;
-    if (d == NULL)
-    {
-        *out = NULL;
-        return DVZ_ERROR;
-    }
-    if (!_stock_range(d, sizeof(uint32_t), _Alignof(DvzStockMarkerDescV1)) ||
-        d->struct_size != sizeof(*d) ||
-        !_stock_range(d, sizeof(*d), _Alignof(DvzStockMarkerDescV1)))
+    if (!_stock_output_header(out, scene, d, sizeof(*d), _Alignof(DvzStockMarkerDescV1)))
         return DVZ_ERROR;
     const void* inputs[] = {
         d->positions.data, d->source_indices.data, d->nominal_sizes_px.data, d->face_rgba8.data,
@@ -175,11 +245,8 @@ DvzResult dvz_stock_marker_v1(DvzScene* scene, const DvzStockMarkerDescV1* d, Dv
     uint64_t lengths[] = {
         d->positions.byte_size, d->source_indices.byte_size, d->nominal_sizes_px.byte_size,
         d->face_rgba8.byte_size, d->edge_rgba8.byte_size};
-    for (uint32_t k = 0; k < 5; k++)
-        if ((lengths[k] && !_stock_range(inputs[k], lengths[k], 1)) ||
-            _stock_overlap(out, sizeof(*out), inputs[k], lengths[k]))
-            return DVZ_ERROR;
-    *out = NULL;
+    if (!_stock_output_clear(out, inputs, lengths, 5))
+        return DVZ_ERROR;
     if (!scene || !_scene_visual_mutation_allowed(scene, "construct stock marker") ||
         scene->visual_count >= DVZ_SCENE_MAX_VISUALS)
         return DVZ_ERROR;
@@ -248,26 +315,12 @@ DvzResult dvz_stock_marker_v1(DvzScene* scene, const DvzStockMarkerDescV1* d, Dv
         if (lengths[4])
             dvz_memcpy((uint8_t*)arrays[5] + 4 * i, 4, (const uint8_t*)inputs[4] + 4 * i, 4);
     }
-    DvzVisual* v = _scene_alloc_visual(scene, DVZ_VISUAL_TYPE_STOCK_MARKER, 0);
+    DvzStockMarkerAttr attrs[6] = {0};
+    for (uint32_t k = 0; k < 6; k++)
+        attrs[k] = (DvzStockMarkerAttr){names[k], arrays[k], sizes[k], n};
+    DvzVisual* v = _stock_marker_publish(scene, owned, attrs, 6);
     if (!v)
         goto fail;
-    _visual_family_state(v)->stock_marker = owned;
-    _visual_family_state(v)->topology = DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    v->alpha_mode = DVZ_ALPHA_BLENDED;
-    v->depth_test_enabled = false;
-    v->paint = true;
-    // All fallible allocation precedes the public scene identity assignment.
-    for (uint32_t k = 0; k < 6; k++)
-    {
-        DvzVisualAttr* a = &v->attrs[v->attr_count++];
-        dvz_strlcpy(a->name, names[k], sizeof(a->name));
-        a->data = arrays[k];
-        a->item_size = sizes[k];
-        a->item_count = a->dirty_item_count = n;
-        a->version = 1;
-        a->source = DVZ_VISUAL_ATTR_SOURCE_PER_ITEM;
-    }
-    _scene_notify_visual_changed(v);
     *out = v;
     return DVZ_OK;
 fail:

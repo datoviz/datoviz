@@ -1590,6 +1590,71 @@ typedef struct DvzStockMarkerDescV1
     DvzStockMarkerRGBA8SpanV1 edge_rgba8;
 } DvzStockMarkerDescV1;
 
+/** Outline topology of a V1 stock symbol; descriptor fields use uint32_t storage. */
+typedef enum DvzStockSymbolTopologyCodeV1
+{
+    DVZ_STOCK_SYMBOL_TOPOLOGY_V1_DISC = 0,
+    DVZ_STOCK_SYMBOL_TOPOLOGY_V1_CLOSED = 1,
+    DVZ_STOCK_SYMBOL_TOPOLOGY_V1_OPEN = 2,
+    DVZ_STOCK_SYMBOL_TOPOLOGY_V1_SEGMENTS = 3,
+    // Close only the fill, retaining independent end caps on the stroke.
+    DVZ_STOCK_SYMBOL_TOPOLOGY_V1_OPEN_POLYGON = 4,
+} DvzStockSymbolTopologyCodeV1;
+
+/** Stroke join at the shared vertices of a V1 stock symbol. */
+typedef enum DvzStockSymbolJoinCodeV1
+{
+    DVZ_STOCK_SYMBOL_JOIN_V1_ROUND = 0,
+    DVZ_STOCK_SYMBOL_JOIN_V1_MITER = 1,
+    DVZ_STOCK_SYMBOL_JOIN_V1_BEVEL = 2,
+} DvzStockSymbolJoinCodeV1;
+
+/** Stroke cap at the free ends of a V1 stock symbol. */
+typedef enum DvzStockSymbolCapCodeV1
+{
+    DVZ_STOCK_SYMBOL_CAP_V1_BUTT = 0,
+    DVZ_STOCK_SYMBOL_CAP_V1_PROJECTING = 1,
+    DVZ_STOCK_SYMBOL_CAP_V1_ROUND = 2,
+} DvzStockSymbolCapCodeV1;
+
+/** Half of a V1 stock symbol disc that keeps the item face color, before rotation. */
+typedef enum DvzStockSymbolSplitCodeV1
+{
+    DVZ_STOCK_SYMBOL_SPLIT_V1_NONE = 0,
+    DVZ_STOCK_SYMBOL_SPLIT_V1_LEFT = 1,
+    DVZ_STOCK_SYMBOL_SPLIT_V1_RIGHT = 2,
+    DVZ_STOCK_SYMBOL_SPLIT_V1_TOP = 3,
+    DVZ_STOCK_SYMBOL_SPLIT_V1_BOTTOM = 4,
+} DvzStockSymbolSplitCodeV1;
+
+typedef struct DvzStockSymbolStyleV1
+{
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t topology;
+    uint32_t join;
+    uint32_t cap;
+    uint32_t split;
+    uint32_t vertex_count;
+    uint8_t alternate_rgba8[4];
+    double stroke_width_px;
+    double vertices[32];
+} DvzStockSymbolStyleV1;
+
+typedef struct DvzStockSymbolDescV1
+{
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t flags;
+    uint32_t item_count;
+    DvzStockSymbolStyleV1 style;
+    DvzStockMarkerF64SpanV1 positions;
+    DvzStockMarkerF64SpanV1 nominal_sizes_px;
+    DvzStockMarkerF64SpanV1 angles_rad;
+    DvzStockMarkerRGBA8SpanV1 face_rgba8;
+    DvzStockMarkerRGBA8SpanV1 edge_rgba8;
+} DvzStockSymbolDescV1;
+
 struct DvzMarkerStyle
 {
     uint32_t struct_size;

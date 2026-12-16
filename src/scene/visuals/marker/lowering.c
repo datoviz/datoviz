@@ -129,6 +129,7 @@ bool _scene_marker_visual_bind_desc(
             visual->glyph_atlas_encoding == DVZ_TEXT_ATLAS_ENCODING_MSDF_RGB)
         {
             out->uses_glyph_set1 = true;
+            out->symbol_paint = visual->symbol_paint;
             out->glyph_texture_id = visual->image_texture_id;
             out->glyph_atlas_encoding = visual->glyph_atlas_encoding;
             out->glyph_distance_range_px =

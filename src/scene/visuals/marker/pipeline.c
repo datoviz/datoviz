@@ -72,6 +72,12 @@ bool _scene_marker_visual_pipeline_desc(
         atlas_marker &&
         (visual->glyph_atlas_encoding == DVZ_TEXT_ATLAS_ENCODING_SDF_ALPHA ||
          visual->glyph_atlas_encoding == DVZ_TEXT_ATLAS_ENCODING_MSDF_RGB);
+    if (distance_marker && !wboit_accumulation && shader_format == DVZ_SCENE_SHADER_FORMAT_GLSL)
+    {
+        out->expand_points_to_quads = true;
+        out->topology = DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        lowering.vertex_step_mode = DVZ_DRP2_VERTEX_STEP_MODE_INSTANCE;
+    }
     if (visual->has_item_state && !picking)
         attr_count++;
     if (atlas_marker)

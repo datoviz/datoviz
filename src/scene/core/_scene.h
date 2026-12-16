@@ -2289,6 +2289,7 @@ struct DvzVisualFamilyState
     uint64_t               material_params_staged_attempt;
     DvzSymbolSet*          symbol_set;
     DvzSymbolSourceKind    symbol_source_kind;
+    bool                   marker_framed;
     DvzSceneItemStateStyleParams item_state_style_params;
     bool                         item_state_style_params_dirty;
     DvzSegmentState        segment;

@@ -719,13 +719,17 @@ bool _resolve_glyph_bind_group(
     uint32_t distance_range_milli = (uint32_t)(distance_range_px * 1000.0f + 0.5f);
 
     bool is_new = false;
+    // Glyphs without outlines share an atlas uniform. Stroked visuals may share
+    // a texture while retaining independent paint and a stable key across edits.
+    const DvzFramePlanSymbolPaint* paint = &bind->symbol_paint;
+    const uint32_t slot = paint->width_px > 0 ? paint->visual_index + 1u : 0;
     char params_buf_key[96], bg_key[128];
     dvz_snprintf(
-        params_buf_key, sizeof(params_buf_key), "_buf_glyph_params_%" PRIu64 "_e%u_r%u",
-        bind->glyph_texture_id, encoding, distance_range_milli);
+        params_buf_key, sizeof(params_buf_key), "_buf_glyph_params_%" PRIu64 "_e%u_r%u_v%u",
+        bind->glyph_texture_id, encoding, distance_range_milli, slot);
     dvz_snprintf(
-        bg_key, sizeof(bg_key), "_bg_glyph_%" PRIu64 "_e%u_r%u", bind->glyph_texture_id, encoding,
-        distance_range_milli);
+        bg_key, sizeof(bg_key), "_bg_glyph_%" PRIu64 "_e%u_r%u_v%u", bind->glyph_texture_id,
+        encoding, distance_range_milli, slot);
 
     uint32_t usage = DVZ_DRP2_BUFFER_USAGE_UNIFORM | DVZ_DRP2_BUFFER_USAGE_MAP_WRITE |
                      DVZ_DRP2_BUFFER_USAGE_COPY_DST;
@@ -770,6 +774,12 @@ bool _resolve_glyph_bind_group(
     DvzSceneGlyphUniform uniform = {0};
     uniform.params[0] = distance_range_px;
     uniform.params[1] = (float)encoding;
+    uniform.params[2] = paint->width_px;
+    uniform.params[3] = paint->edge_from_face ? 1.0f : 0.0f;
+    uniform.edge[0] = paint->edge.r / 255.0f;
+    uniform.edge[1] = paint->edge.g / 255.0f;
+    uniform.edge[2] = paint->edge.b / 255.0f;
+    uniform.edge[3] = paint->edge.a / 255.0f;
     if (!dvz_drp2_stream_write_buffer_bytes(
             stream, params_buf_id, 0, sizeof(DvzSceneGlyphUniform), &uniform))
         return false;

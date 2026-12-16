@@ -129,6 +129,7 @@ void _test_path_rectangle_register(TstSuite* suite, const char* tags);
 
 /* src/scene/tests/scientific_planes.c (T03: textured-plane WBOIT and MASK). */
 void _test_stock_marker_register(TstSuite* suite, const char* tags);
+void _test_marker_symbols_register(TstSuite* suite, const char* tags);
 void _test_surface_quads_register(TstSuite* suite, const char* tags);
 void _test_scientific_planes_register(TstSuite* suite, const char* tags);
 

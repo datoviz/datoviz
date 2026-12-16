@@ -3,12 +3,41 @@
 #include "registry/registry.h"
 #include "scene_emit/visual_lowering.h"
 
+#define DVZ_STOCK_MARKER_MAX_ITEMS 65536
+#define DVZ_STOCK_SYMBOL_MAX_ITEMS 1048576
+
 typedef struct DvzStockMarkerOwned
 {
     DvzStockMarkerDescV1 desc;
     double origin[2];
     void* snapshot;
+    // A vector symbol batch; desc then holds only its count, positions and stroke width.
+    bool symbol;
+    double max_size_px;
 } DvzStockMarkerOwned;
+
+// Vertex-rate "shape" rows of a symbol: style bits, alternate color, then 16 outline vertices.
+#define DVZ_STOCK_SYMBOL_VERTICES  16
+#define DVZ_STOCK_SYMBOL_ROW_WORDS (2 + 2 * DVZ_STOCK_SYMBOL_VERTICES)
+#define DVZ_STOCK_SYMBOL_STRIDE    (4 * DVZ_STOCK_SYMBOL_ROW_WORDS)
+
+typedef struct DvzStockMarkerAttr
+{
+    const char* name;
+    void* data;
+    uint32_t item_size;
+    uint32_t item_count;
+} DvzStockMarkerAttr;
+
+bool _stock_range(const void* p, uint64_t bytes, size_t alignment);
+bool _stock_span(const void* p, uint64_t bytes, uint64_t expected, size_t alignment);
+bool _stock_output_header(
+    DvzVisual** out, const DvzScene* scene, const void* desc, uint32_t desc_size,
+    size_t alignment);
+bool _stock_output_clear(
+    DvzVisual** out, const void* const* inputs, const uint64_t* lengths, uint32_t count);
+DvzVisual* _stock_marker_publish(
+    DvzScene* scene, DvzStockMarkerOwned* owned, const DvzStockMarkerAttr* attrs, uint32_t count);
 
 void _stock_marker_reset(DvzVisual* visual);
 bool _stock_marker_sealed(const DvzVisual* visual);

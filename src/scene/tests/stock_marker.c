@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "../../drp2/_stream.h"
+#include "_alloc.h"
 #include "_compat.h"
 #include "_scene.h"
 #include "_visual_internal.h"
@@ -26,6 +27,9 @@ _Static_assert(sizeof(DvzStockMarkerDescV1) == 168, "stock descriptor ABI");
 _Static_assert(offsetof(DvzStockMarkerDescV1, positions) == 88, "stock positions ABI");
 _Static_assert(offsetof(DvzStockMarkerDescV1, edge_rgba8) == 152, "stock edge ABI");
 _Static_assert(sizeof(DvzMarkerStyle) == 20, "legacy marker ABI");
+_Static_assert(sizeof(DvzStockSymbolStyleV1) == 296, "symbol style ABI");
+_Static_assert(sizeof(DvzStockSymbolDescV1) == 392, "symbol descriptor ABI");
+_Static_assert(offsetof(DvzStockSymbolDescV1, positions) == 312, "symbol positions ABI");
 
 
 /*************************************************************************************************/
@@ -868,6 +872,461 @@ static int test_stock_marker_output_contract(TstContext* suite, const TstCase* i
 
 
 
+/** Make a one-item symbol descriptor at the origin for the caller's arrays.
+ * @param zeros two zero coordinates, also read as the angle
+ * @param size nominal diameter
+ * @param face paint
+ * @param edge nullable paint, which enables a stroke of 4 px
+ * @return undivided disc descriptor
+ */
+static DvzStockSymbolDescV1
+_stock_symbol_test_desc(double* zeros, double* size, uint8_t* face, uint8_t* edge)
+{
+    DvzStockSymbolDescV1 d = dvz_stock_symbol_desc_v1();
+    d.item_count = 1;
+    d.positions = (DvzStockMarkerF64SpanV1){zeros, 16};
+    d.nominal_sizes_px = (DvzStockMarkerF64SpanV1){size, 8};
+    d.angles_rad = (DvzStockMarkerF64SpanV1){zeros, 8};
+    d.face_rgba8 = (DvzStockMarkerRGBA8SpanV1){face, 4};
+    d.edge_rgba8 = (DvzStockMarkerRGBA8SpanV1){edge, edge ? 4 : 0};
+    d.style.stroke_width_px = edge ? 4 : 0;
+    return d;
+}
+
+
+
+/** Give a descriptor the outline of an axis-aligned square of unit side.
+ * @param d descriptor to modify
+ * @param topology CLOSED, OPEN or SEGMENTS
+ * @param count number of square corners to keep
+ */
+static void _stock_symbol_test_square(DvzStockSymbolDescV1* d, uint32_t topology, uint32_t count)
+{
+    const double square[8] = {-.5, -.5, .5, -.5, .5, .5, -.5, .5};
+    d->style.topology = topology;
+    d->style.vertex_count = count;
+    for (uint32_t k = 0; k < 2 * count; k++)
+        d->style.vertices[k] = square[k];
+}
+
+
+
+/** Attach one symbol batch to a new 128x128 figure with a [-1, 1] data view.
+ * @param d valid descriptor
+ * @param[out] out_figure borrowed figure
+ * @return new scene, or NULL when construction or attachment fails
+ */
+static DvzScene* _stock_symbol_test_scene(const DvzStockSymbolDescV1* d, DvzFigure** out_figure)
+{
+    DvzScene* scene = dvz_scene();
+    DvzFigure* figure = dvz_figure(scene, 128, 128, 0);
+    DvzPanel* panel = dvz_panel(figure, &(DvzPanelDesc){0, 0, 1, 1});
+    dvz_panel_set_background_color(panel, (DvzColor){255, 255, 255, 255});
+    DvzPanelView2DDesc view = dvz_panel_view2d_desc();
+    view.has_domain_x = view.has_domain_y = true;
+    view.domain_x[0] = view.domain_y[0] = -1;
+    view.domain_x[1] = view.domain_y[1] = 1;
+    DvzVisualAttachDesc a = dvz_visual_attach_desc();
+    a.clip_rect = DVZ_VISUAL_CLIP_PLOT;
+    a.viewport_rect = DVZ_VISUAL_VIEWPORT_PLOT;
+    DvzVisual* v = NULL;
+    *out_figure = figure;
+    if (dvz_figure_set_color_pipeline(figure, DVZ_COLOR_PIPELINE_LEGACY_SRGB_BLEND) == DVZ_OK &&
+        dvz_panel_set_view2d(panel, &view) == DVZ_OK &&
+        dvz_stock_symbol_v1(scene, d, &v) == DVZ_OK &&
+        dvz_panel_add_visual(panel, v, &a) == DVZ_OK)
+        return scene;
+    dvz_scene_destroy(scene);
+    return NULL;
+}
+
+
+
+/** Check symbol headers, outline rules, copying, shared geometry and sealing.
+ * @param suite test context
+ * @param item test descriptor
+ * @return status
+ */
+static int test_stock_symbol_profile(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    double zeros[] = {0, 0}, size[] = {20};
+    uint8_t face[] = {1, 2, 3, 4}, edge[] = {5, 6, 7, 8};
+    DvzStockSymbolDescV1 good = _stock_symbol_test_desc(zeros, size, face, edge);
+    AT(dvz_stock_symbol_validate_v1(&good) == DVZ_OK);
+    _stock_symbol_test_square(&good, DVZ_STOCK_SYMBOL_TOPOLOGY_V1_CLOSED, 4);
+    AT(dvz_stock_symbol_validate_v1(&good) == DVZ_OK);
+    AT(dvz_stock_symbol_validate_v1(NULL) == DVZ_ERROR);
+    DvzStockSymbolDescV1 d = good;
+#define BAD(field, value)                                                                         \
+    do                                                                                            \
+    {                                                                                             \
+        d = good;                                                                                 \
+        d.field = (value);                                                                        \
+        AT(dvz_stock_symbol_validate_v1(&d) == DVZ_ERROR);                                        \
+    } while (0)
+    BAD(struct_size, 0);
+    BAD(abi_version, 2);
+    BAD(flags, 1);
+    BAD(item_count, 0);
+    BAD(style.struct_size, 0);
+    BAD(style.topology, 5);
+    BAD(style.topology, DVZ_STOCK_SYMBOL_TOPOLOGY_V1_DISC);
+    BAD(style.join, 3);
+    BAD(style.cap, 3);
+    BAD(style.split, DVZ_STOCK_SYMBOL_SPLIT_V1_LEFT);
+    BAD(style.vertex_count, 2);
+    BAD(style.vertex_count, 17);
+    BAD(style.vertices[0], 1.5);
+    BAD(style.vertices[0], NAN);
+    BAD(style.vertices[0], .5);
+    BAD(style.stroke_width_px, 0);
+    BAD(style.stroke_width_px, -1);
+    BAD(positions.byte_size, 8);
+    BAD(angles_rad.data, NULL);
+    BAD(face_rgba8.byte_size, 0);
+    BAD(edge_rgba8.byte_size, 3);
+#undef BAD
+    d = good;
+    _stock_symbol_test_square(&d, DVZ_STOCK_SYMBOL_TOPOLOGY_V1_SEGMENTS, 3);
+    AT(dvz_stock_symbol_validate_v1(&d) == DVZ_ERROR);
+
+    DvzScene* scene = dvz_scene();
+    DvzVisual* v = NULL;
+    AT(dvz_stock_symbol_v1(scene, &good, &v) == DVZ_OK && v);
+    size[0] = 9;
+    face[0] = 9;
+    int shape = _attr_index(v, "shape"), color = _attr_index(v, "color");
+    AT(shape >= 0 && color >= 0);
+    AT(((const uint8_t*)v->attrs[color].data)[0] == 1);
+    // One outline serves every item: six identical quad corners.
+    AT(v->attrs[shape].item_count == 6 * DVZ_STOCK_SYMBOL_ROW_WORDS);
+    const uint32_t* words = v->attrs[shape].data;
+    AT(words[0] == (1u | 4u << 16));
+    for (uint32_t k = 1; k < 6; k++)
+        AT(memcmp(words, words + k * DVZ_STOCK_SYMBOL_ROW_WORDS, DVZ_STOCK_SYMBOL_STRIDE) == 0);
+    AT(dvz_visual_validate(v, NULL));
+    tst_expect_error_begin(suite);
+    AT(dvz_visual_set_data(v, "position", zeros, 1) == DVZ_ERROR);
+    tst_expect_error_end(suite);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/** Emit the symbol pipeline and its own shaders for both source formats.
+ * @param suite test context
+ * @param item test descriptor
+ * @return status
+ */
+static int test_stock_symbol_emit(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    for (uint32_t wgsl = 0; wgsl < 2; wgsl++)
+    {
+        double zeros[] = {0, 0}, size[] = {20};
+        uint8_t face[] = {0, 0, 255, 255}, edge[] = {255, 0, 0, 255};
+        DvzStockSymbolDescV1 d = _stock_symbol_test_desc(zeros, size, face, edge);
+        _stock_symbol_test_square(&d, DVZ_STOCK_SYMBOL_TOPOLOGY_V1_CLOSED, 4);
+        DvzFigure* figure = NULL;
+        DvzScene* scene = _stock_symbol_test_scene(&d, &figure);
+        AT(scene);
+        DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+        caps.shader_format_wgsl = wgsl != 0;
+        caps.shader_format_glsl = wgsl == 0;
+        caps.supports_color_blending = true;
+        DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+        cfg.shader_format = wgsl ? DVZ_SCENE_SHADER_FORMAT_WGSL : DVZ_SCENE_SHADER_FORMAT_GLSL;
+        DvzDiagnosticReport report;
+        dvz_diagnostic_report_init(&report);
+        DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        for (uint32_t n = 0; n < dvz_diagnostic_report_count(&report); n++)
+            dvz_fprintf(stderr, "stock symbol: %s\n", dvz_diagnostic_report_get(&report, n));
+        AT(stream && dvz_diagnostic_report_count(&report) == 0);
+        uint32_t stages = 0;
+        for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+        {
+            const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+            if (cmd->type != DVZ_DRP2_COMMAND_CREATE_SHADER_MODULE ||
+                strcmp(cmd->u.create_shader_module.builtin_family, "scene.stock_marker") != 0)
+                continue;
+            const char* code = cmd->u.create_shader_module.code;
+            // The GLSL route may carry precompiled SPIR-V instead of text.
+            AT(!wgsl || (code && strstr(code, "outline")));
+            stages++;
+        }
+        AT(stages == 2);
+        dvz_drp2_stream_destroy(stream);
+        dvz_scene_destroy(scene);
+    }
+    return 0;
+}
+
+
+
+/** Compare painted stroke areas with closed forms for every join and cap.
+ * @param suite test context
+ * @param item test descriptor
+ * @return status
+ */
+static int test_stock_symbol_stroke_area(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    const double pi = 3.14159265358979323846, side = 30, w = 6;
+    // A square loses four corner pieces of the mitered outline; a segment gains two caps.
+    const double square = 4 * side * w, line = side * w;
+    const double ideals[2][3] = {
+        {square - w * w + pi * w * w / 4, square, square - w * w / 2},
+        {line, line + w * w, line + pi * w * w / 4}};
+    for (uint32_t open = 0; open < 2; open++)
+        for (uint32_t style = 0; style < 3; style++)
+            for (uint32_t turn = 0; turn < 3; turn++)
+            {
+                double zeros[] = {0, 0}, size[] = {side}, angle[] = {.4 * turn};
+                uint8_t face[] = {0, 0, 0, 0}, edge[] = {255, 0, 0, 255};
+                DvzStockSymbolDescV1 d = _stock_symbol_test_desc(zeros, size, face, edge);
+                d.angles_rad.data = angle;
+                d.style.stroke_width_px = w;
+                _stock_symbol_test_square(
+                    &d,
+                    open ? DVZ_STOCK_SYMBOL_TOPOLOGY_V1_OPEN : DVZ_STOCK_SYMBOL_TOPOLOGY_V1_CLOSED,
+                    open ? 2 : 4);
+                if (open)
+                    d.style.cap = style;
+                else
+                    d.style.join = style;
+                DvzFigure* figure = NULL;
+                DvzScene* scene = _stock_symbol_test_scene(&d, &figure);
+                AT(scene);
+                TstScientificCapture capture =
+                    _test_scientific_capture(suite, scene, figure, 128, 128, 2);
+                dvz_scene_destroy(scene);
+                if (capture.skipped)
+                    return 0;
+                AT(capture.rgba);
+                double area = 0;
+                for (uint32_t y = 0; y < 128; y++)
+                    for (uint32_t x = 0; x < 128; x++)
+                        area += (255 - _test_scientific_pixel(&capture, x, y)[1]) / 255.0;
+                dvz_fprintf(
+                    stdout, "stock_symbol open=%u style=%u turn=%u area=%.9g ideal=%.9g\n", open,
+                    style, turn, area, ideals[open][style]);
+                AT(fabs(area - ideals[open][style]) <= .01 * ideals[open][style]);
+                _test_scientific_capture_release(&capture);
+            }
+    return 0;
+}
+
+
+
+/** Check that a split disc turns counterclockwise with its named half.
+ * @param suite test context
+ * @param item test descriptor
+ * @return status
+ */
+static int test_stock_symbol_split(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    // Face colored side for each split: left, right, top, bottom.
+    const int sides[4][2] = {{-1, 0}, {1, 0}, {0, 1}, {0, -1}};
+    for (uint32_t split = 0; split < 4; split++)
+        for (uint32_t turned = 0; turned < 2; turned++)
+        {
+            double zeros[] = {0, 0}, size[] = {40};
+            double angle[] = {turned ? 1.57079632679489661923 : 0};
+            uint8_t face[] = {255, 0, 0, 255};
+            DvzStockSymbolDescV1 d = _stock_symbol_test_desc(zeros, size, face, NULL);
+            d.angles_rad.data = angle;
+            d.style.split = split + 1;
+            d.style.alternate_rgba8[2] = d.style.alternate_rgba8[3] = 255;
+            DvzFigure* figure = NULL;
+            DvzScene* scene = _stock_symbol_test_scene(&d, &figure);
+            AT(scene);
+            TstScientificCapture capture =
+                _test_scientific_capture(suite, scene, figure, 128, 128, 2);
+            dvz_scene_destroy(scene);
+            if (capture.skipped)
+                return 0;
+            AT(capture.rgba);
+            const int dx = 10 * (turned ? -sides[split][1] : sides[split][0]);
+            const int dy = 10 * (turned ? sides[split][0] : sides[split][1]);
+            // Image rows go down.
+            const uint8_t* p =
+                _test_scientific_pixel(&capture, (uint32_t)(64 + dx), (uint32_t)(64 - dy));
+            AT(p[0] == 255 && p[1] == 0 && p[2] == 0);
+            p = _test_scientific_pixel(&capture, (uint32_t)(64 - dx), (uint32_t)(64 + dy));
+            AT(p[0] == 0 && p[1] == 0 && p[2] == 255);
+            _test_scientific_capture_release(&capture);
+        }
+    return 0;
+}
+
+
+
+/** Allocate a batch of hidden discs at the origin whose last item is a visible blue disc.
+ * @param count item count
+ * @param[out] out_block storage of every span, freed by the caller
+ * @return descriptor borrowing the block, or an empty descriptor when allocation fails
+ */
+static DvzStockSymbolDescV1 _stock_symbol_test_batch(uint32_t count, double** out_block)
+{
+    const uint64_t n = count;
+    DvzStockSymbolDescV1 d = dvz_stock_symbol_desc_v1();
+    // Two coordinates, a diameter and an angle per item, then the packed colors.
+    double* block = dvz_calloc(n, 4 * sizeof(double) + 4);
+    *out_block = block;
+    if (!block)
+        return d;
+    double* sizes = block + 2 * n;
+    uint8_t* face = (uint8_t*)(block + 4 * n);
+    sizes[n - 1] = 20;
+    face[4 * n - 2] = face[4 * n - 1] = 255;
+    d.item_count = count;
+    d.positions = (DvzStockMarkerF64SpanV1){block, 16 * n};
+    d.nominal_sizes_px = (DvzStockMarkerF64SpanV1){sizes, 8 * n};
+    d.angles_rad = (DvzStockMarkerF64SpanV1){block + 3 * n, 8 * n};
+    d.face_rgba8 = (DvzStockMarkerRGBA8SpanV1){face, 4 * n};
+    return d;
+}
+
+
+
+/** Emit one complete instanced draw above the V1 profile limit and refuse an oversized batch.
+ * @param suite test context
+ * @param item test descriptor
+ * @return status
+ */
+static int test_stock_symbol_large_emit(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const uint32_t counts[] = {65537, DVZ_STOCK_SYMBOL_MAX_ITEMS};
+    for (uint32_t k = 0; k < 2; k++)
+    {
+        double* block = NULL;
+        DvzStockSymbolDescV1 d = _stock_symbol_test_batch(counts[k], &block);
+        AT(block);
+        AT(dvz_stock_symbol_validate_v1(&d) == DVZ_OK);
+        DvzFigure* figure = NULL;
+        DvzScene* scene = _stock_symbol_test_scene(&d, &figure);
+        dvz_free(block);
+        AT(scene);
+        DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+        caps.shader_format_glsl = true;
+        caps.supports_color_blending = true;
+        DvzFramePlanEmitConfig cfg = dvz_frame_plan_emit_config();
+        cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+        DvzDiagnosticReport report;
+        dvz_diagnostic_report_init(&report);
+        DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        for (uint32_t n = 0; n < dvz_diagnostic_report_count(&report); n++)
+            dvz_fprintf(stderr, "large symbol: %s\n", dvz_diagnostic_report_get(&report, n));
+        AT(stream && dvz_diagnostic_report_count(&report) == 0);
+        uint32_t draws = 0;
+        for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+        {
+            const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+            if (cmd->type == DVZ_DRP2_COMMAND_DRAW && cmd->u.draw.vertex_count == 6 &&
+                cmd->u.draw.instance_count == counts[k])
+                draws++;
+        }
+        AT(draws == 1);
+        dvz_drp2_stream_destroy(stream);
+        dvz_scene_destroy(scene);
+    }
+    double* block = NULL;
+    DvzStockSymbolDescV1 d = _stock_symbol_test_batch(DVZ_STOCK_SYMBOL_MAX_ITEMS + 1, &block);
+    AT(block);
+    AT(dvz_stock_symbol_validate_v1(&d) == DVZ_ERROR);
+    dvz_free(block);
+    return 0;
+}
+
+
+
+/** Paint item 65537 of a batch whose other items are hidden.
+ * @param suite test context
+ * @param item test descriptor
+ * @return status
+ */
+static int test_stock_symbol_large_pixels(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    double* block = NULL;
+    DvzStockSymbolDescV1 d = _stock_symbol_test_batch(65537, &block);
+    AT(block);
+    DvzFigure* figure = NULL;
+    DvzScene* scene = _stock_symbol_test_scene(&d, &figure);
+    dvz_free(block);
+    AT(scene);
+    TstScientificCapture capture = _test_scientific_capture(suite, scene, figure, 128, 128, 2);
+    dvz_scene_destroy(scene);
+    if (capture.skipped)
+        return 0;
+    AT(capture.rgba);
+    const uint8_t* p = _test_scientific_pixel(&capture, 64, 64);
+    AT(p[0] == 0 && p[1] == 0 && p[2] == 255);
+    p = _test_scientific_pixel(&capture, 10, 10);
+    AT(p[0] == 255 && p[1] == 255 && p[2] == 255);
+    _test_scientific_capture_release(&capture);
+    return 0;
+}
+
+
+
+/** Check that a rejected symbol output never overwrites the scene, descriptor or payloads.
+ * @param suite test context
+ * @param item test descriptor
+ * @return status
+ */
+static int test_stock_symbol_output_contract(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    double positions[] = {1, 2}, size[] = {20}, angle[] = {3};
+    _Alignas(DvzVisual*) uint8_t face[sizeof(DvzVisual*)] = {1, 2, 3, 4};
+    _Alignas(DvzVisual*) uint8_t edge[sizeof(DvzVisual*)] = {5, 6, 7, 8};
+    DvzStockSymbolDescV1 d = _stock_symbol_test_desc(positions, size, face, edge);
+    d.angles_rad.data = angle;
+    const DvzStockSymbolDescV1 good = d;
+    DvzScene* scene = dvz_scene();
+    DvzVisual* sentinel = (DvzVisual*)(uintptr_t)0x1234;
+    DvzVisual* out = sentinel;
+    const uint32_t count = scene->visual_count;
+    const DvzId next = scene->next_id;
+    void* aliases[] = {scene, &d, &d.style.vertices[4], positions, size, angle, face, edge};
+    for (uint32_t k = 0; k < sizeof(aliases) / sizeof(aliases[0]); k++)
+    {
+        uint8_t before[sizeof(DvzVisual*)] = {0};
+        dvz_memcpy(before, sizeof(before), aliases[k], sizeof(before));
+        AT(dvz_stock_symbol_v1(scene, &d, (DvzVisual**)aliases[k]) == DVZ_ERROR);
+        AT(memcmp(before, aliases[k], sizeof(before)) == 0);
+    }
+    AT(dvz_stock_symbol_v1(scene, &d, NULL) == DVZ_ERROR);
+    AT(dvz_stock_symbol_v1(scene, NULL, &out) == DVZ_ERROR && out == NULL);
+    out = sentinel;
+    AT(dvz_stock_symbol_v1(NULL, &d, &out) == DVZ_ERROR && out == NULL);
+    d.abi_version = 2;
+    out = sentinel;
+    AT(dvz_stock_symbol_v1(scene, &d, &out) == DVZ_ERROR && out == NULL);
+    // Disjointness cannot be established for an incomplete descriptor or a wrapped span.
+    d = good;
+    d.struct_size = sizeof(uint32_t);
+    out = sentinel;
+    AT(dvz_stock_symbol_v1(scene, &d, &out) == DVZ_ERROR && out == sentinel);
+    d = good;
+    d.positions.data = (const double*)(uintptr_t)(UINTPTR_MAX - 7);
+    AT(dvz_stock_symbol_v1(scene, &d, &out) == DVZ_ERROR && out == sentinel);
+    AT(scene->visual_count == count && scene->next_id == next);
+    AT(dvz_stock_symbol_v1(scene, &good, &out) == DVZ_OK && out && out != sentinel);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
 /** Register focused stock-marker validation and native pixel controls.
  * @param suite test suite
  * @param tags inherited tags
@@ -906,6 +1365,27 @@ void _test_stock_marker_register(TstSuite* suite, const char* tags)
         test_stock_marker_output_contract);
     d.tags = tags;
     tst_suite_add_case(suite, d);
+    d = tst_case_desc(
+        "stock_symbol_profile", "test_stock_symbol_profile", test_stock_symbol_profile);
+    d.tags = tags;
+    tst_suite_add_case(suite, d);
+    d = tst_case_desc("stock_symbol_emit", "test_stock_symbol_emit", test_stock_symbol_emit);
+    d.tags = tags;
+    tst_suite_add_case(suite, d);
+    d = tst_case_desc(
+        "stock_symbol_large_emit", "test_stock_symbol_large_emit", test_stock_symbol_large_emit);
+    d.tags = tags;
+    tst_suite_add_case(suite, d);
+    d = tst_case_desc(
+        "stock_symbol_output_contract", "test_stock_symbol_output_contract",
+        test_stock_symbol_output_contract);
+    d.tags = tags;
+    tst_suite_add_case(suite, d);
+    _test_scientific_add_gpu_case(
+        suite, "stock_symbol_large_pixels", test_stock_symbol_large_pixels, tags);
+    _test_scientific_add_gpu_case(
+        suite, "stock_symbol_stroke_area", test_stock_symbol_stroke_area, tags);
+    _test_scientific_add_gpu_case(suite, "stock_symbol_split", test_stock_symbol_split, tags);
     _test_scientific_add_gpu_case(suite, "stock_marker_pixels", test_stock_marker_pixels, tags);
     _test_scientific_add_gpu_case(
         suite, "stock_marker_triangle_area", test_stock_marker_triangle_area, tags);

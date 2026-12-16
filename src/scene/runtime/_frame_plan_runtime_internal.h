@@ -58,6 +58,7 @@ typedef struct DvzSceneOcclusionUniform
 typedef struct DvzSceneGlyphUniform
 {
     float params[4];
+    float edge[4];
 } DvzSceneGlyphUniform;
 
 
