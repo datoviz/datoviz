@@ -63,10 +63,18 @@ int test_vklite_graphics_spec_bounds(TstContext* suite, const TstCase* tstitem)
     AT(graphics->spec_info[0].mapEntryCount == 0);
     AT(graphics->spec_info[0].dataSize == 0);
 
+    // A nonzero first ID and a replacement must occupy a single map entry.
+    dvz_graphics_spec(graphics, VK_SHADER_STAGE_VERTEX_BIT, 2, 0, sizeof(value), &value);
+    dvz_graphics_spec(graphics, VK_SHADER_STAGE_VERTEX_BIT, 2, 4, sizeof(value), &value);
+    AT(graphics->spec_info[0].mapEntryCount == 1);
+    AT(graphics->spec_info[0].pMapEntries[0].constantID == 2);
+    AT(graphics->spec_info[0].pMapEntries[0].offset == 4);
+
     dvz_graphics_spec(
         graphics, VK_SHADER_STAGE_VERTEX_BIT, 0, DVZ_MAX_SPEC_CONST_SIZE - sizeof(value),
         sizeof(value), &value);
-    AT(graphics->spec_info[0].mapEntryCount == 1);
+    AT(graphics->spec_info[0].mapEntryCount == 2);
+    AT(graphics->spec_info[0].pMapEntries[1].constantID == 0);
     AT(graphics->spec_info[0].pMapEntries == graphics->spec_entries[0]);
     AT(graphics->spec_info[0].pData == graphics->spec_data[0]);
     AT(graphics->spec_info[0].dataSize == DVZ_MAX_SPEC_CONST_SIZE);

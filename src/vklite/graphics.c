@@ -242,15 +242,19 @@ void dvz_graphics_spec(
         return;
     }
 
-    graphics->spec_entries[shader_idx][index].constantID = index;
-    graphics->spec_entries[shader_idx][index].offset = offset;
-    graphics->spec_entries[shader_idx][index].size = size;
-
+    // Shader constant IDs may be sparse. Vulkan requires a dense list of distinct IDs.
     VkSpecializationInfo* spec_info = &graphics->spec_info[shader_idx];
-    ANN(spec_info);
-    spec_info->pMapEntries = graphics->spec_entries[shader_idx];
+    VkSpecializationMapEntry* entries = graphics->spec_entries[shader_idx];
+    uint32_t slot = 0;
+    while (slot < spec_info->mapEntryCount && entries[slot].constantID != index)
+        slot++;
+    ASSERT(slot < DVZ_MAX_SPEC_CONST);
+    if (slot == spec_info->mapEntryCount)
+        spec_info->mapEntryCount++;
+    entries[slot] = (VkSpecializationMapEntry){
+        .constantID = index, .offset = (uint32_t)offset, .size = (size_t)size};
+    spec_info->pMapEntries = entries;
     spec_info->pData = graphics->spec_data[shader_idx];
-    spec_info->mapEntryCount = DVZ_MAX(spec_info->mapEntryCount, index + 1);
     spec_info->dataSize = DVZ_MAX(spec_info->dataSize, offset + size);
     ASSERT(spec_info->dataSize <= DVZ_MAX_SPEC_CONST_SIZE);
 
