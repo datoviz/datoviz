@@ -132,32 +132,6 @@ static Drp2ObjectKind _vklite_shader_object_kind(const char* stage)
 
 
 /**
- * Identify fragment shaders that compute coverage inside a proxy rectangle. Limit specialization
- * to known built-in contracts. Custom shaders and unknown revisions keep pixel shading.
- *
- * @param command DRP2 CreateShaderModule command
- * @return sample evaluation policy
- */
-static Drp2SamplePolicy _vklite_sample_policy(const DvzDrp2Command* command)
-{
-    ANN(command);
-    if (command->u.create_shader_module.builtin_version != 1 ||
-        _vklite_shader_object_kind(command->u.create_shader_module.stage) !=
-            DRP2_OBJECT_SHADER_FRAGMENT)
-        return DRP2_SAMPLE_PIXEL;
-
-    const char* family = command->u.create_shader_module.builtin_family;
-    const char* variant = command->u.create_shader_module.builtin_variant;
-    if (strcmp(family, "scene.mesh") == 0 && strcmp(variant, "surface_quad") == 0)
-        return DRP2_SAMPLE_SURFACE;
-    if (strcmp(family, "scene.path") == 0 && strcmp(variant, "default") == 0)
-        return DRP2_SAMPLE_PATH;
-    return DRP2_SAMPLE_PIXEL;
-}
-
-
-
-/**
  * Compile GLSL source code into SPIR-V with shaderc.
  *
  * @param stage shader stage string
@@ -241,7 +215,11 @@ DvzDrp2ValidationResult _vklite_create_shader_module(
             object, DVZ_DRP2_VALIDATION_INVALID_STATE, command_index);
     }
     object->shader = shader;
-    object->sample_policy = _vklite_sample_policy(command);
+    if (kind == DRP2_OBJECT_SHADER_FRAGMENT)
+        object->sampling = _dvz_shader_sampling(
+            command->u.create_shader_module.builtin_family,
+            command->u.create_shader_module.builtin_variant,
+            command->u.create_shader_module.builtin_version);
 
     int out = dvz_shader(state->runtime->device, spv_size, spv, shader);
     dvz_free(spv_owned);
@@ -842,13 +820,14 @@ DvzDrp2ValidationResult _vklite_create_render_pipeline(
             DVZ_GRAPHICS_FLAGS_FIXED);
     }
     uint32_t samples = command->u.create_render_pipeline.sample_count;
-    bool depth_path = fragment->sample_policy == DRP2_SAMPLE_PATH &&
-                      command->u.create_render_pipeline.depth_write_enabled;
-    bool per_sample = samples > 1 && (depth_path || fragment->sample_policy == DRP2_SAMPLE_SURFACE) &&
+    bool filter_depth = fragment->sampling == DVZ_SHADER_SAMPLING_DEPTH_FILTER &&
+                        command->u.create_render_pipeline.depth_write_enabled;
+    bool per_sample = samples > 1 &&
+                      (filter_depth || fragment->sampling == DVZ_SHADER_SAMPLING_PER_SAMPLE) &&
                       dvz_device_features10(state->runtime->device)->sampleRateShading;
-    if (per_sample && depth_path)
+    if (per_sample && filter_depth)
     {
-        // path.frag constant 0 is the side of a square covering one sample's share of a pixel.
+        // Side length of a square covering one sample's share of a pixel.
         float width = 1.0f / sqrtf((float)samples);
         dvz_graphics_spec(graphics, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 0, sizeof(width), &width);
     }

@@ -34,6 +34,7 @@
 #include "datoviz/vklite/sampler.h"
 #include "datoviz/vklite/shader.h"
 #include "datoviz/vklite/slots.h"
+#include "_shader_sampling.h"
 #endif
 
 
@@ -295,13 +296,6 @@ struct Drp2RuntimeState
 };
 
 #if DVZ_DRP2_HAS_VKLITE
-typedef enum
-{
-    DRP2_SAMPLE_PIXEL,
-    DRP2_SAMPLE_SURFACE,
-    DRP2_SAMPLE_PATH,
-} Drp2SamplePolicy;
-
 struct Drp2VkliteObject
 {
     uint64_t id;
@@ -310,7 +304,7 @@ struct Drp2VkliteObject
     DvzImages* images;
     DvzImageViews* views;
     DvzShader* shader;
-    Drp2SamplePolicy sample_policy;
+    DvzShaderSampling sampling;
     DvzGraphics* graphics;
     DvzCompute* compute;
     DvzSlots* slots;
