@@ -80,7 +80,7 @@ void main()
     if (encoding == GLYPH_ENCODING_MSDF_RGB && halfWidth > 0.0)
     {
         // Alpha stores true distance for round stroke joins. Composite the edge
-        // over the fill in linear light and return straight color for blending.
+        // over the fill in linear light and use straight color for blending.
         float stroke = distanceOpacity(texel.a, pixelRange, halfWidth) -
                        distanceOpacity(texel.a, pixelRange, -halfWidth);
         vec4 edge = glyph.params.w > 0.5 ? linearColor : semanticColorToLinear(glyph.edge);

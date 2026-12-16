@@ -73,7 +73,7 @@ typedef struct MarkerQueryPaint
 static bool _marker_query_circular(const DvzVisual* visual)
 {
     ANN(visual);
-    return _visual_family_state(visual)->marker_pick.enabled;
+    return visual->family_state != NULL && _visual_family_state(visual)->marker_pick.enabled;
 }
 
 
@@ -396,6 +396,7 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_marker_ops(void)
         .decode = _marker_query_decode,
         .readout = _scene_query_point_like_readout,
         .identity_supported = _marker_query_circular,
+        .single_item_identity = _marker_query_circular,
         .paint_items = _marker_query_paint_items,
     };
     return &ops;
@@ -417,6 +418,7 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_stock_marker_ops(void)
         .build = _scene_query_build_discs,
         .decode = _stock_query_decode,
         .readout = _scene_query_point_like_readout,
+        .single_item_identity = _marker_query_circular,
         .paint_items = _marker_query_paint_items,
     };
     return &ops;

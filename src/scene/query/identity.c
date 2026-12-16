@@ -495,17 +495,20 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_select(
     uint32_t capability = _dvz_scene_query_target_capability(pending->request.target);
     const bool with_depth = profile == DVZ_QUERY_PROFILE_U64_RG32 &&
                             pending->request.target == DVZ_SCENE_TARGET_FACE;
-    // A configured disc can reuse the identity pass's GPU buffers even when it
-    // is the only selectable attachment. Other single-family routes stay unchanged.
-    const DvzVisual* only = panel->visual_count == 1 ? panel->visuals[0].visual : NULL;
-    const bool single_disc = only != NULL && only->family_state != NULL &&
-                             _visual_family_state(only)->marker_pick.enabled &&
-                             pending->request.target == DVZ_SCENE_TARGET_ITEM &&
-                             pending->request.hit_policy == DVZ_QUERY_HIT_FRONTMOST;
+    bool single_item = false;
+    if (panel->visual_count == 1 && pending->request.target == DVZ_SCENE_TARGET_ITEM &&
+        pending->request.hit_policy == DVZ_QUERY_HIT_FRONTMOST)
+    {
+        const DvzVisual* only = panel->visuals[0].visual;
+        const DvzSceneQueryFamilyOps* ops =
+            only != NULL ? _dvz_scene_query_registry_find_visual_type(only->type) : NULL;
+        single_item = ops != NULL && ops->single_item_identity != NULL &&
+                      ops->single_item_identity(only);
+    }
     if ((profile != DVZ_QUERY_PROFILE_U32_R32 && !with_depth) ||
         (capability == 0 && !pending->navigation_depth) ||
         !_identity_target_supported(pending->request.target) ||
-        (panel->visual_count < 2 && !single_disc))
+        (panel->visual_count < 2 && !single_item))
     {
         return DVZ_SCENE_QUERY_IDENTITY_DECLINED;
     }
@@ -532,7 +535,7 @@ DvzSceneQueryIdentityStep _dvz_scene_query_identity_select(
             out_result->visual_id = _scene_visual_public_id(figure->scene, collect_visual);
         return DVZ_SCENE_QUERY_IDENTITY_ANSWERED;
     }
-    if (!collected || selectable_count == 0 || (count < 2 && !single_disc))
+    if (!collected || selectable_count == 0 || (count < 2 && !single_item))
     {
         dvz_free(slots);
         return DVZ_SCENE_QUERY_IDENTITY_DECLINED;

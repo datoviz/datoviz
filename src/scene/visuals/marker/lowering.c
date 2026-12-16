@@ -44,6 +44,8 @@ bool _scene_marker_visual_lowering(const DvzVisual* visual, DvzVisualLowering* o
     out->desc_kind = DVZ_SCENE_VISUAL_DESC_MARKER;
     out->point_like_kind = DVZ_SCENE_POINT_LIKE_MARKER;
     out->has_point_like_kind = true;
+    out->needs_symbol_outline = _visual_family_state(visual)->marker_framed &&
+                                visual->material.point_style.aspect == DVZ_SHAPE_ASPECT_OUTLINE;
     out->needs_material_params =
         _visual_family_state(visual)->symbol_source_kind == DVZ_SYMBOL_SOURCE_NONE ||
         _visual_family_state(visual)->symbol_source_kind == DVZ_SYMBOL_SOURCE_BUILTIN;

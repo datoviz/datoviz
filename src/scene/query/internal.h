@@ -254,6 +254,8 @@ struct DvzSceneQueryFamilyOps
     DvzSceneQueryDecode decode;
     DvzSceneQueryReadout readout;
     DvzSceneQueryIdentitySupported identity_supported;
+    // Allow a supported frontmost item query to reuse identity buffers with one visual.
+    DvzSceneQueryIdentitySupported single_item_identity;
     // Optional: whether rendered fragments are scaled by material alpha (default true).
     DvzSceneQueryIdentitySupported material_alpha_applies;
     // Optional: an attachment whose drawn representation cannot answer item queries blocks.

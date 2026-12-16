@@ -89,8 +89,7 @@ bool _scene_visual_frame_plan_metadata(
     metadata->point_style_enabled = lowering.point_style_enabled;
     metadata->glyph_atlas_encoding = (uint32_t)_visual_family_state(visual)->glyph_atlas_encoding;
     metadata->glyph_distance_range_px = _visual_family_state(visual)->glyph_distance_range_px;
-    if (visual->type == DVZ_VISUAL_TYPE_MARKER && _visual_family_state(visual)->marker_framed &&
-        visual->material.point_style.aspect == DVZ_SHAPE_ASPECT_OUTLINE)
+    if (lowering.needs_symbol_outline)
     {
         const DvzPointStyleDesc* style = &visual->material.point_style;
         metadata->symbol_paint = (DvzFramePlanSymbolPaint){

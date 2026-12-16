@@ -69,6 +69,7 @@ typedef struct DvzVisualLowering
     bool has_point_like_kind;
     bool needs_material_params;
     bool point_style_enabled;
+    bool needs_symbol_outline;
     uint32_t material_param_field_count;
     DvzScenePayloadFieldDesc material_param_fields[DVZ_SCENE_PAYLOAD_MAX_FIELDS];
     bool needs_vector_params_sync;
