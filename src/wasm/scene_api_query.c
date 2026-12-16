@@ -443,7 +443,9 @@ static bool _query_emit_result_scoped(
             return false;
         }
 
-        if (ops->identity_supported != NULL && !ops->identity_supported(visual))
+        // Families without a rejection hook keep this per-visual route, as in the identity pass.
+        if (ops->identity_supported != NULL && ops->reject_unsupported != NULL &&
+            !ops->identity_supported(visual))
         {
             out_result->visual_id = visual_id;
             out_result->visual_family = family;
@@ -775,7 +777,7 @@ int dvz_wasm_api_query_resolve(uint32_t scene_handle, const uint8_t* bytes, uint
     {
         uint32_t token = 0;
         dvz_memcpy(&token, sizeof(token), bytes, sizeof(token));
-        if (_dvz_scene_query_paint_finish(&scene->query_paint, token, &result))
+        if (_dvz_scene_query_paint_finish(&scene->query_paint, token, &result, NULL))
         {
             if (!_finish_active_query(scene, &stamp, &result))
                 return _fail(scene, "WASM query result queue push failed");

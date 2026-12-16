@@ -74,6 +74,8 @@ typedef bool (*DvzSceneQueryDecode)(
 typedef bool (*DvzSceneQueryReadout)(
     const DvzSceneQueryReadoutContext* ctx, DvzQueryResult* result);
 typedef bool (*DvzSceneQueryIdentitySupported)(const DvzVisual* visual);
+/* Whether the family can draw the rows of one attachment in the ordered paint pass. */
+typedef bool (*DvzSceneQueryPaintItems)(const DvzPanel* panel, const DvzPanelAttach* attach);
 /* Whether an attachment draws a representation without item identity; `out_status` is the
  * status a hit on it reports. */
 typedef bool (*DvzSceneQueryRepresentationStatus)(
@@ -176,6 +178,7 @@ struct DvzSceneQueryScratch
     vec2* query_texcoords;
     vec2* query_fragment_clip;
     DvzColor* query_colors;
+    float* query_size;
     uint32_t* query_ids;
     DvzSceneQueryIdPayload* query_identity;
     float* query_alpha;
@@ -255,6 +258,8 @@ struct DvzSceneQueryFamilyOps
     DvzSceneQueryIdentitySupported material_alpha_applies;
     // Optional: an attachment whose drawn representation cannot answer item queries blocks.
     DvzSceneQueryRepresentationStatus representation_status;
+    // Optional: the family contributes row tokens to the ordered paint pass.
+    DvzSceneQueryPaintItems paint_items;
 };
 
 
@@ -327,6 +332,14 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_family_ops_for_visual(
 const DvzSceneQueryFamilyOps* _dvz_scene_query_family_ops_for_attach(
     const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* attach,
     const DvzQueryRequest* request);
+
+bool _dvz_scene_query_attach_draws(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* routed);
+
+bool _dvz_scene_query_polar_outside(
+    const DvzFigure* figure, const DvzPanel* panel, double x, double y);
+
+bool _dvz_scene_query_attach_polar_clipped(const DvzPanel* panel, const DvzPanelAttach* attach);
 
 const DvzSceneQueryFamilyOps* _dvz_scene_query_family_ops_for_navigation_depth(
     const DvzPanel* panel, const DvzVisual* visual, const DvzQueryRequest* request);
@@ -527,7 +540,8 @@ DvzSceneQueryIdentityStep _dvz_scene_query_paint_build(
     DvzQueryResult* out_result);
 
 bool _dvz_scene_query_paint_finish(
-    DvzSceneQueryPaintPass* pass, uint32_t token, DvzQueryResult* out_result);
+    DvzSceneQueryPaintPass* pass, uint32_t token, DvzQueryResult* out_result,
+    const DvzPanelAttach** out_attach);
 
 void _dvz_scene_query_paint_pass_destroy(DvzSceneQueryPaintPass* pass);
 
@@ -536,7 +550,7 @@ bool _dvz_scene_query_paint_process(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
     const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
     const vec2 request_ndc, DvzQueryProfile profile, DvzPathEnvelopeLayoutScope* layouts,
-    DvzQueryResult* out_result);
+    DvzQueryResult* out_result, const DvzPanelAttach** out_attach);
 
 bool _dvz_scene_query_identity_process(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
@@ -547,6 +561,8 @@ bool _dvz_scene_query_identity_process(
 bool _dvz_scene_query_material_contributes(const DvzVisual* visual);
 
 float _scene_query_item_state_alpha(const DvzVisual* visual, uint64_t item_index);
+
+float _scene_query_item_state_scale(const DvzVisual* visual, uint64_t item_index);
 
 bool _scene_query_has_item_state(const DvzVisual* visual);
 
@@ -567,6 +583,8 @@ bool _point_query_decode(const DvzSceneQueryDecodeContext* ctx, DvzQueryResult* 
 const DvzSceneQueryFamilyOps* _dvz_scene_query_pixel_ops(void);
 
 const DvzSceneQueryFamilyOps* _dvz_scene_query_marker_ops(void);
+
+const DvzSceneQueryFamilyOps* _dvz_scene_query_stock_marker_ops(void);
 
 const DvzSceneQueryFamilyOps* _dvz_scene_query_sphere_ops(void);
 

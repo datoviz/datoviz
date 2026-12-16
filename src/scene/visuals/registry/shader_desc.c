@@ -197,6 +197,8 @@ bool _scene_visual_shader_desc_apply_query_pick(
                                   ? DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_VALID_U32_CLIP
                                   : DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_VALID_U32)
                            : DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_U32;
+    else if (visual->kind == DVZ_SCENE_VISUAL_DESC_MARKER && visual->query_explicit_ids)
+        query_shader = DVZ_SCENE_BUILTIN_SHADER_MARKER_QUERY_U32;
     else if (
         visual->kind == DVZ_SCENE_VISUAL_DESC_PIXEL ||
         visual->kind == DVZ_SCENE_VISUAL_DESC_MARKER)
@@ -260,8 +262,9 @@ bool _scene_visual_shader_desc_apply_query_pick(
                 ? "primitive_query_valid_u32_vert"
             : query_shader == DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_U32
                 ? "primitive_query_u32_vert"
-            : query_shader == DVZ_SCENE_BUILTIN_SHADER_PIXEL_QUERY_U32 ? "pixel_query_u32_vert"
-                                                                       : "point_query_u32_vert";
+            : query_shader == DVZ_SCENE_BUILTIN_SHADER_MARKER_QUERY_U32 ? "marker_query_u32_vert"
+            : query_shader == DVZ_SCENE_BUILTIN_SHADER_PIXEL_QUERY_U32  ? "pixel_query_u32_vert"
+                                                                        : "point_query_u32_vert";
     }
 
     shader->fragment_glsl = _builtin_shader_glsl(query_shader, true);
@@ -284,6 +287,8 @@ bool _scene_visual_shader_desc_apply_query_pick(
         shader->fragment_spirv_key = "primitive_query_valid_u32_frag";
     else if (query_shader == DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE_QUERY_U32)
         shader->fragment_spirv_key = "primitive_query_u32_frag";
+    else if (query_shader == DVZ_SCENE_BUILTIN_SHADER_MARKER_QUERY_U32)
+        shader->fragment_spirv_key = "marker_query_u32_frag";
     else if (query_shader == DVZ_SCENE_BUILTIN_SHADER_PIXEL_QUERY_U32)
         shader->fragment_spirv_key = "pixel_query_u32_frag";
     else if (query_shader == DVZ_SCENE_BUILTIN_SHADER_LABELS_SINT_QUERY_U32)

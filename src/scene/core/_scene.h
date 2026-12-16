@@ -2270,6 +2270,15 @@ struct DvzVisualBinding
 };
 
 
+/* Opt-in circular item query region of point and marker batches. */
+typedef struct DvzMarkerPickState
+{
+    bool enabled;         /* false keeps the original query footprint */
+    float min_radius_px;  /* logical pixels */
+    float diameter_scale; /* stored diameter to query diameter */
+} DvzMarkerPickState;
+
+
 struct DvzVisualFamilyState
 {
     DvzPrimitiveTopology topology;
@@ -2313,6 +2322,7 @@ struct DvzVisualFamilyState
     uint64_t               volume_realized_version;
     uint64_t fragment_clip_validation[6];
     void* stock_marker;
+    DvzMarkerPickState marker_pick;
 };
 
 

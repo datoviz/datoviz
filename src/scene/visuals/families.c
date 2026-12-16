@@ -1800,13 +1800,19 @@ bool _scene_panel_refresh_border(DvzPanel* panel)
 /**
  * Set the query capabilities exposed by a visual.
  *
+ * A family with sealed interaction accepts only item queries, and only after
+ * dvz_marker_set_pick_radius() defined the region they cover.
+ *
  * @param visual the visual
  * @param capabilities the capability mask
+ * @return DVZ_OK, or DVZ_ERROR when the family rejects the capabilities
  */
 DvzResult dvz_visual_set_query_capabilities(DvzVisual* visual, uint32_t capabilities)
 {
     ANN(visual);
-    if (visual->ops && visual->ops->interaction_sealed)
+    if (visual->ops && visual->ops->interaction_sealed &&
+        (!_visual_family_state(visual)->marker_pick.enabled ||
+         (capabilities & ~(uint32_t)DVZ_QUERY_CAPABILITY_ITEM) != 0))
         return DVZ_ERROR;
     if (visual->query_capabilities != capabilities && visual->scene != NULL)
         visual->scene->query_content_generation++;

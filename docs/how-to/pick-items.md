@@ -59,6 +59,14 @@ while (dvz_scene_poll_query(scene, &result))
 ```
 
 
+## Pick a hollow or small marker
+
+To let users click the center of a ring, call `dvz_marker_set_pick_radius(visual, 4.0f, 1.0f)` before enabling `DVZ_QUERY_CAPABILITY_ITEM`. This gives every visible point or marker a circular hit region with a minimum radius of four logical pixels. A marker with a nominal diameter of 20 pixels has a hit radius of 10 pixels at the default scale. A two-pixel point has a hit radius of four pixels. A hidden or zero-size item stays unpickable.
+
+The last argument converts the stored diameter to the nominal diameter. Use 1 for an ordinary symbol. If a texture includes padding that doubles its diameter, use 0.5. Set the minimum to zero to use the scaled radius alone. Rotation, gaps, sharp corners and holes do not change the circle. An overlap selects the frontmost eligible item.
+
+This option works with points, markers, stock marker batches and stock symbol batches. The result identifies the row in the submitted batch. Keep a row map if you filtered your source data. Stock batches need the radius call before you enable item queries. They support frontmost item queries on the 32-bit identity target. A mixed paint order that the query cannot reproduce returns an unsupported status.
+
 ## Pointer coordinates
 
 Queries use `DVZ_PANEL_COORD_PANEL_PX` coordinates: logical pixels local to the outer panel

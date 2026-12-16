@@ -268,9 +268,13 @@ void _scene_query_attachment_frame(
     if (!_scene_query_frame_rect(figure, panel, plot_clip, &clip) ||
         !_scene_query_rect_ndc(figure, panel, clip, request_ndc, NULL))
     {
-        // Scissored at the request: every vertex lands far right of the frame and is clipped.
+        // Clip in depth as well. A large screen-space quad can extend back into the
+        // frame from any finite x offset, but expansion preserves clip-space z and w.
         for (uint32_t col = 0; col < 4; col++)
+        {
             mvp->proj[col][0] = 64.0f * mvp->proj[col][3];
+            mvp->proj[col][2] = 2.0f * mvp->proj[col][3];
+        }
         return;
     }
 

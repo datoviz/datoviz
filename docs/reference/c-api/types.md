@@ -382,6 +382,7 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzMVPFlags`](runtime-controllers.md#type-dvzmvpflags) | enum | Low-Level Controllers API | `include/datoviz/controller/panzoom.h` |
 | [`DvzMarkerShape`](visuals.md#type-dvzmarkershape) | enum | Visuals And Composites API | `include/datoviz/scene/enums.h` |
 | [`DvzMarkerStyle`](visuals.md#type-dvzmarkerstyle) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
+| [`DvzMarkerStyleFlags`](visuals.md#type-dvzmarkerstyleflags) | enum | Visuals And Composites API | `include/datoviz/scene/enums.h` |
 | [`DvzMaterialDesc`](visuals.md#type-dvzmaterialdesc) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
 | [`DvzMaterialModel`](visuals.md#type-dvzmaterialmodel) | enum | Visuals And Composites API | `include/datoviz/scene/enums.h` |
 | [`DvzMsaaDesc`](techniques.md#type-dvzmsaadesc) | record | Rendering Techniques API | `include/datoviz/scene/types.h` |
@@ -546,6 +547,12 @@ Alphabetical index of public C types. Canonical definitions live beside the func
 | [`DvzStockMarkerRGBA8SpanV1`](visuals.md#type-dvzstockmarkerrgba8spanv1) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
 | [`DvzStockMarkerStyleV1`](visuals.md#type-dvzstockmarkerstylev1) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
 | [`DvzStockMarkerU32SpanV1`](visuals.md#type-dvzstockmarkeru32spanv1) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
+| [`DvzStockSymbolCapCodeV1`](visuals.md#type-dvzstocksymbolcapcodev1) | enum | Visuals And Composites API | `include/datoviz/scene/types.h` |
+| [`DvzStockSymbolDescV1`](visuals.md#type-dvzstocksymboldescv1) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
+| [`DvzStockSymbolJoinCodeV1`](visuals.md#type-dvzstocksymboljoincodev1) | enum | Visuals And Composites API | `include/datoviz/scene/types.h` |
+| [`DvzStockSymbolSplitCodeV1`](visuals.md#type-dvzstocksymbolsplitcodev1) | enum | Visuals And Composites API | `include/datoviz/scene/types.h` |
+| [`DvzStockSymbolStyleV1`](visuals.md#type-dvzstocksymbolstylev1) | record | Visuals And Composites API | `include/datoviz/scene/types.h` |
+| [`DvzStockSymbolTopologyCodeV1`](visuals.md#type-dvzstocksymboltopologycodev1) | enum | Visuals And Composites API | `include/datoviz/scene/types.h` |
 | [`DvzStream`](app.md#type-dvzstream) | typedef | App, Window, And I/O API | `include/datoviz/stream/frame_stream.h` |
 | [`DvzStreamConfig`](app.md#type-dvzstreamconfig) | record | App, Window, And I/O API | `include/datoviz/stream/frame_stream.h` |
 | [`DvzStreamFrame`](app.md#type-dvzstreamframe) | record | App, Window, And I/O API | `include/datoviz/stream/frame_stream.h` |

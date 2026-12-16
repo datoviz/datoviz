@@ -942,6 +942,44 @@ static DvzScene* _stock_symbol_test_scene(const DvzStockSymbolDescV1* d, DvzFigu
 
 
 
+/** Same-count updates retain storage and publish only complete validated inputs.
+ * @param suite test suite
+ * @param item test case
+ * @return test status
+ */
+static int test_stock_symbol_update(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    double xy[] = {1, 2}, size[] = {20};
+    uint8_t face[] = {1, 2, 3, 255};
+    DvzStockSymbolDescV1 d = _stock_symbol_test_desc(xy, size, face, NULL);
+    DvzScene* scene = dvz_scene();
+    DvzVisual* v = NULL;
+    AT(dvz_stock_symbol_v1(scene, &d, &v) == DVZ_OK);
+    void* positions = v->attrs[0].data;
+    const uint64_t version = v->attrs[0].version;
+    xy[0] = 3;
+    face[0] = 40;
+    size[0] = -1;
+    AT(dvz_stock_symbol_update_v1(v, &d) == DVZ_ERROR);
+    AT(v->attrs[0].version == version && _stock_marker_origin(v)[0] == 1);
+    AT(((uint8_t*)v->attrs[1].data)[0] == 1);
+    size[0] = 5;
+    AT(dvz_stock_symbol_update_v1(v, &d) == DVZ_OK);
+    AT(v->attrs[0].version == version + 1 && v->attrs[0].data == positions);
+    d.item_count = 2;
+    AT(dvz_stock_symbol_update_v1(v, &d) == DVZ_ERROR);
+    AT(v->attrs[0].version == version + 1);
+    d.item_count = 1;
+    AT(_stock_marker_origin(v)[0] == 3 && ((uint8_t*)v->attrs[1].data)[0] == 40);
+    AT(((float*)v->attrs[2].data)[0] == 5 && ((float*)v->attrs[6].data)[0] == 3);
+    AT(dvz_stock_symbol_update_v1(dvz_marker(scene, 0), &d) == DVZ_ERROR);
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
 /** Check symbol headers, outline rules, copying, shared geometry and sealing.
  * @param suite test context
  * @param item test descriptor
@@ -1367,6 +1405,9 @@ void _test_stock_marker_register(TstSuite* suite, const char* tags)
     tst_suite_add_case(suite, d);
     d = tst_case_desc(
         "stock_symbol_profile", "test_stock_symbol_profile", test_stock_symbol_profile);
+    d.tags = tags;
+    tst_suite_add_case(suite, d);
+    d = tst_case_desc("stock_symbol_update", "test_stock_symbol_update", test_stock_symbol_update);
     d.tags = tags;
     tst_suite_add_case(suite, d);
     d = tst_case_desc("stock_symbol_emit", "test_stock_symbol_emit", test_stock_symbol_emit);

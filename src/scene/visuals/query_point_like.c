@@ -91,6 +91,23 @@ static float _query_item_style_alpha(const float style[4])
 
 
 /**
+ * Return the size factor of one item-state style row, mirroring `applyOneItemStateScale()`.
+ *
+ * @param style packed style row `{flags, alpha, tint_mix, scale}`
+ * @return nonnegative size multiplier
+ */
+static float _query_item_style_scale(const float style[4])
+{
+    ANN(style);
+    uint32_t flags = style[0] > 0.0f ? (uint32_t)(style[0] + 0.5f) : 0u;
+    if ((flags & DVZ_ITEM_STATE_VISUAL_SCALE) == 0)
+        return 1.0f;
+    return style[3] > 0.0f ? style[3] : 0.0f;
+}
+
+
+
+/**
  * Return the source vertex index of one draw-order vertex, honouring a bound index buffer.
  *
  * @param visual retained visual
@@ -176,19 +193,21 @@ static uint64_t _query_primitive_draw_index(
  * @param out_plan output query plan
  * @return true when the plan was assembled
  */
-bool _scene_query_point_like_build_ex(
-    const DvzSceneQueryBuildContext* ctx, const char* label, const char* plan_id,
-    DvzVisualType metadata_visual_type, DvzSceneVisualDescKind desc_kind,
-    DvzScenePointLikeKind point_like_kind, DvzSceneQueryPlan* out_plan)
+bool _scene_query_point_like_build(
+    const DvzSceneQueryBuildContext* ctx, const DvzScenePointLikeQueryDesc* desc,
+    DvzSceneQueryPlan* out_plan)
 {
     ANN(ctx);
     ANN(ctx->figure);
     ANN(ctx->panel);
     ANN(ctx->visual);
     ANN(ctx->pending);
-    ANN(label);
-    ANN(plan_id);
+    ANN(desc);
+    ANN(desc->label);
+    ANN(desc->plan_id);
     ANN(out_plan);
+    const char* label = desc->label;
+    const DvzVisualType metadata_visual_type = desc->metadata_visual_type;
     DvzFigure* figure = ctx->figure;
     DvzPanel* panel = ctx->panel;
     DvzVisual* visual = ctx->visual;
@@ -224,30 +243,73 @@ bool _scene_query_point_like_build_ex(
 
     if (pos_attr->item_count >= UINT32_MAX)
         return false;
-    if (!_scene_query_color_alpha(
-            visual, pos_attr->item_count, false, &out_plan->scratch.query_alpha))
-        return false;
-    out_plan->scratch.query_identity =
-        dvz_calloc(pos_attr->item_count, sizeof(DvzSceneQueryIdPayload));
-    if (out_plan->scratch.query_identity == NULL)
+    // Retain only unprojected disc rows. Item state may change during hover
+    // without advancing the figure revision, so those rows always take the full path.
+    bool reuse = false;
+    if (desc->prepare != NULL && ctx->identity != NULL &&
+        ctx->identity->retained_geometry != NULL && !_scene_query_has_item_state(visual) &&
+        !_scene_query_attach_scaled(panel, visual, ctx->attach))
     {
-        _scene_query_scratch_destroy(&out_plan->scratch);
-        return false;
+        uint64_t* keys = out_plan->static_cache_keys;
+        keys[0] = pos_attr->version;
+        keys[1] = color_attr->version;
+        keys[2] = size_attr->version;
+        keys[3] = figure->query_input_revision;
+        keys[4] = figure->scene->query_content_generation;
+        keys[5] = pos_attr->item_count;
+        keys[6] = figure->id;
+        dvz_memcpy(&keys[7], sizeof(keys[7]), &figure->user_scale, sizeof(float));
+        reuse = _dvz_scene_query_reuse_geometry(ctx, out_plan);
     }
-    for (uint32_t i = 0; i < pos_attr->item_count; i++)
+    const float* size_rows = (const float*)size_attr->data;
+    if (!reuse)
     {
-        out_plan->scratch.query_identity[i].id = i + 1u;
-        /* Items hidden by item state render nothing, so they carry neither identity nor depth. */
-        out_plan->scratch.query_identity[i].alpha =
-            _scene_query_item_state_alpha(visual, i) > 0.0f ? out_plan->scratch.query_alpha[i]
-                                                            : 0.0f;
-    }
-    if (!_dvz_scene_query_encode_payload_ids(
-            ctx, out_plan->scratch.query_identity, pos_attr->item_count))
-    {
-        log_error("%s query identity token range overflow", label);
-        _scene_query_scratch_destroy(&out_plan->scratch);
-        return false;
+        if (desc->prepare == NULL &&
+            !_scene_query_color_alpha(
+                visual, pos_attr->item_count, false, &out_plan->scratch.query_alpha))
+            return false;
+        out_plan->scratch.query_identity =
+            dvz_calloc(pos_attr->item_count, sizeof(DvzSceneQueryIdPayload));
+        if (out_plan->scratch.query_identity == NULL)
+        {
+            _scene_query_scratch_destroy(&out_plan->scratch);
+            return false;
+        }
+        const bool has_state = _scene_query_has_item_state(visual);
+        for (uint32_t i = 0; i < pos_attr->item_count; i++)
+        {
+            out_plan->scratch.query_identity[i].id = i + 1u;
+            // Disc queries resolve visibility from both paints, including hollow outlines.
+            if (desc->prepare != NULL)
+                continue;
+            /* Items hidden by item state render nothing, so they carry neither identity nor depth.
+             */
+            out_plan->scratch.query_identity[i].alpha =
+                !has_state || _scene_query_item_state_alpha(visual, i) > 0.0f
+                    ? out_plan->scratch.query_alpha[i]
+                    : 0.0f;
+        }
+        if (desc->prepare != NULL)
+        {
+            float* sizes = dvz_calloc(pos_attr->item_count, sizeof(float));
+            out_plan->scratch.query_size = sizes;
+            if (sizes == NULL)
+            {
+                _scene_query_scratch_destroy(&out_plan->scratch);
+                return false;
+            }
+            desc->prepare(
+                ctx, size_rows, (uint32_t)pos_attr->item_count, sizes,
+                out_plan->scratch.query_identity);
+            size_rows = sizes;
+        }
+        if (!_dvz_scene_query_encode_payload_ids(
+                ctx, out_plan->scratch.query_identity, pos_attr->item_count))
+        {
+            log_error("%s query identity token range overflow", label);
+            _scene_query_scratch_destroy(&out_plan->scratch);
+            return false;
+        }
     }
 
     uint32_t target_width = 0;
@@ -268,28 +330,35 @@ bool _scene_query_point_like_build_ex(
         ctx->panel, visual, ctx->attach, &out_plan->scratch, pos_attr->data, pos_attr->item_count,
         pos_attr->item_size);
     bool owned = _dvz_scene_query_plan_owned(ctx);
-    DvzFramePlan* plan = _dvz_scene_query_plan_open(ctx, plan_id);
+    DvzFramePlan* plan = _dvz_scene_query_plan_open(ctx, desc->plan_id);
     bool ok = plan != NULL && position_rows != NULL;
-    ok = ok &&
-         _query_point_like_upload_bytes(
-             plan, position_id, position_bytes, "position", position_rows,
-             DVZ_FRAME_PLAN_RESOURCE_ROLE_POSITION, metadata_visual_type, pos_attr->item_count, 0) &&
-         _query_point_like_upload_bytes(
-             plan, color_id, color_bytes, "query_id", out_plan->scratch.query_identity,
-             DVZ_FRAME_PLAN_RESOURCE_ROLE_COLOR, metadata_visual_type, color_attr->item_count, 1) &&
-         _query_point_like_upload_bytes(
-             plan, size_id, size_bytes, "size", size_attr->data,
-             DVZ_FRAME_PLAN_RESOURCE_ROLE_SIZE, metadata_visual_type, size_attr->item_count, 2);
+    if (!reuse)
+    {
+        ok = ok &&
+             _query_point_like_upload_bytes(
+                 plan, position_id, position_bytes, "position", position_rows,
+                 DVZ_FRAME_PLAN_RESOURCE_ROLE_POSITION, metadata_visual_type, pos_attr->item_count,
+                 0) &&
+             _query_point_like_upload_bytes(
+                 plan, color_id, color_bytes, "query_id", out_plan->scratch.query_identity,
+                 DVZ_FRAME_PLAN_RESOURCE_ROLE_COLOR, metadata_visual_type, color_attr->item_count,
+                 1) &&
+             _query_point_like_upload_bytes(
+                 plan, size_id, size_bytes, "size", size_rows, DVZ_FRAME_PLAN_RESOURCE_ROLE_SIZE,
+                 metadata_visual_type, size_attr->item_count, 2);
+    }
 
     DvzFramePlanVisualMeta metadata = {0};
     metadata.has_metadata = true;
     metadata.visual_type = (uint32_t)metadata_visual_type;
     metadata.renderable_kind = (uint32_t)DVZ_RENDERABLE_POINT_LIKE;
-    metadata.desc_kind = (uint32_t)desc_kind;
-    metadata.point_like_kind = (uint32_t)point_like_kind;
+    metadata.desc_kind = (uint32_t)desc->desc_kind;
+    metadata.point_like_kind = (uint32_t)desc->point_like_kind;
     metadata.alpha_mode = DVZ_ALPHA_OPAQUE;
     metadata.query_explicit_ids = true;
-    metadata.depth_test_enabled = visual->depth_test_enabled;
+    metadata.depth_test_enabled =
+        visual->depth_test_enabled &&
+        !(desc->prepare != NULL && ctx->attach != NULL && ctx->attach->source_paint);
     metadata.depth_compare_op = visual->depth_compare_op;
     metadata.vertex_count =
         pos_attr->item_count <= UINT32_MAX ? (uint32_t)pos_attr->item_count : 0;
@@ -318,26 +387,14 @@ bool _scene_query_point_like_build_ex(
     out_plan->format = DVZ_FORMAT_R32_UINT;
     out_plan->byte_size = sizeof(uint32_t);
     out_plan->derived_vertex_count = pos_attr->item_count;
-    out_plan->static_upload_bytes = position_bytes + color_bytes + size_bytes;
-    out_plan->retained_resource_bytes = out_plan->static_upload_bytes;
+    out_plan->retained_resource_bytes = position_bytes + color_bytes + size_bytes;
+    out_plan->static_upload_bytes = reuse ? 0 : out_plan->retained_resource_bytes;
     out_plan->schema.fields = DVZ_SCENE_QUERY_SCHEMA_FIELD_ITEM_ID;
     out_plan->schema.value_kind = DVZ_QUERY_VALUE_NONE;
     out_plan->schema.profile = ctx->profile;
     out_plan->schema.format = DVZ_FORMAT_R32_UINT;
     out_plan->schema.byte_size = sizeof(uint32_t);
     return true;
-}
-
-
-
-bool _scene_query_point_like_build(
-    const DvzSceneQueryBuildContext* ctx, const DvzScenePointLikeQueryDesc* desc,
-    DvzSceneQueryPlan* out_plan)
-{
-    ANN(desc);
-    return _scene_query_point_like_build_ex(
-        ctx, desc->label, desc->plan_id, desc->metadata_visual_type, desc->desc_kind,
-        desc->point_like_kind, out_plan);
 }
 
 
@@ -411,6 +468,34 @@ float _scene_query_item_state_alpha(const DvzVisual* visual, uint64_t item_index
     if (hovered)
         alpha *= _query_item_style_alpha(params->hovered);
     return alpha;
+}
+
+
+
+/**
+ * Return the item-state size multiplier of one item, mirroring `applyItemStateScale()`.
+ *
+ * @param visual retained visual
+ * @param item_index item index
+ * @return nonnegative multiplier, 1 when the visual has no item state
+ */
+float _scene_query_item_state_scale(const DvzVisual* visual, uint64_t item_index)
+{
+    ANN(visual);
+    const DvzVisualAttr* state_attr = NULL;
+    if (!_dvz_scene_query_dense_attr(visual, "item_state", sizeof(uint32_t), &state_attr) ||
+        item_index >= state_attr->item_count)
+    {
+        return 1.0f;
+    }
+    const uint32_t state = ((const uint32_t*)state_attr->data)[item_index];
+    const DvzSceneItemStateStyleParams* params =
+        &_visual_family_state(visual)->item_state_style_params;
+    float scale = _query_item_style_scale(
+        (state & DVZ_ITEM_STATE_SELECTED) != 0 ? params->selected : params->unselected);
+    if ((state & DVZ_ITEM_STATE_HOVERED) != 0)
+        scale *= _query_item_style_scale(params->hovered);
+    return scale;
 }
 
 

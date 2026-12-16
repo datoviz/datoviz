@@ -16,10 +16,15 @@
  * semantic region owns one frame-scoped token; decode resolves it through a lookup table
  * frozen at build time to the region index and its 64-bit user ID.
  *
- * Polygon fill (mesh) and stroke (path) roles are supported. Any other drawable paint (for
- * instance an admitted image), a fixed-controller paint attachment, or a request the pass
- * cannot answer (non-item targets, navigation depth, other profiles or hit policies) returns
- * an explicit status for the whole panel and never exposes content below the paint.
+ * Polygon fill (mesh) and stroke (path) roles are supported. A family with a `paint_items` hook
+ * contributes its rows instead: the family builds and decodes its own tokens, and a hit returns
+ * the row. Any other drawable paint (for instance an admitted image), a fixed-controller paint
+ * attachment, or a request the pass cannot answer (non-item targets, navigation depth, other
+ * profiles or hit policies) returns an explicit status for the whole panel and never exposes
+ * content below the paint.
+ *
+ * On a SOURCE panel, world attachments share the painter order of paint. Those of a `paint_items`
+ * family join the pass, so a marker drawn over a stock batch also answers over it.
  */
 
 #include <inttypes.h>
@@ -54,6 +59,7 @@ typedef struct
     const DvzSceneQueryFamilyOps* ops;
     const DvzComposite* composite;
     bool stroke;
+    bool items;   /* the family owns row tokens and their decode; no composite regions */
     bool blocker; /* covers without the requested capability */
     DvzFramePlanViewportRect viewport_rect;
     DvzFramePlanClipRect clip_rect;
@@ -292,6 +298,8 @@ static bool _paint_fill_index(DvzPaintQuerySlot* slot, DvzFramePlan* plan)
 /**
  * Freeze the ordered draw spans of the paint render node.
  *
+ * A visual without spans draws whole, as in the visible frame.
+ *
  * @param node paint render node
  * @param slots contributing slots, in node slot order
  * @param count slot count
@@ -301,7 +309,7 @@ static bool _paint_node_spans(DvzFramePlanNode* node, DvzPaintQuerySlot* slots, 
 {
     uint64_t total = 0;
     for (uint32_t i = 0; i < count; i++)
-        total += slots[i].visual->draw_span_count;
+        total += slots[i].visual->draw_span_count > 0 ? slots[i].visual->draw_span_count : 1;
     if (total == 0 || total > UINT32_MAX)
         return false;
     DvzOrderedPaintWork* work = dvz_calloc(total, sizeof(DvzOrderedPaintWork));
@@ -316,6 +324,8 @@ static bool _paint_node_spans(DvzFramePlanNode* node, DvzPaintQuerySlot* slots, 
     for (uint32_t i = 0; i < count; i++)
     {
         const DvzVisual* visual = slots[i].visual;
+        if (visual->draw_span_count == 0)
+            work[n++] = _scene_ordered_paint_work(slots[i].attach, NULL, slots[i].node_slot, 0);
         for (uint32_t j = 0; j < visual->draw_span_count; j++)
         {
             if (visual->draw_spans[j].index_count == 0)
@@ -345,12 +355,13 @@ static bool _paint_node_spans(DvzFramePlanNode* node, DvzPaintQuerySlot* slots, 
  * @param slots paint slots
  * @param count slot count
  * @param token read-back token
+ * @param out_attach optional winning item attachment for data position recovery
  * @param out_result output result
  * @return false on a paint miss, so world content may answer
  */
 static bool _paint_decode(
     DvzFigure* figure, const DvzPaintQuerySlot* slots, uint32_t count, uint32_t token,
-    DvzQueryResult* out_result)
+    DvzQueryResult* out_result, const DvzPanelAttach** out_attach)
 {
     if (token == 0)
         return false;
@@ -371,6 +382,24 @@ static bool _paint_decode(
             return true;
         }
         uint32_t region = token - slot->identity.token_base;
+        if (slot->items)
+        {
+            if (out_attach != NULL)
+                *out_attach = slot->attach;
+            // The family decodes its own one-based row identity.
+            const uint32_t row = region + 1u;
+            DvzSceneQueryDecodeContext decode = {
+                .build = &slot->build,
+                .plan = &slot->plan,
+                .bytes = (const uint8_t*)&row,
+                .byte_size = sizeof(row),
+            };
+            DvzSceneQueryReadoutContext readout = {.build = &slot->build, .plan = &slot->plan};
+            if (!slot->ops->decode(&decode, out_result) ||
+                (slot->ops->readout != NULL && !slot->ops->readout(&readout, out_result)))
+                out_result->status = DVZ_QUERY_STATUS_DECODE_FAILED;
+            return true;
+        }
         out_result->status = DVZ_QUERY_STATUS_HIT;
         out_result->hit = true;
         out_result->payload_version = 1;
@@ -385,6 +414,87 @@ static bool _paint_decode(
     log_error("paint query token %u is outside the frozen token map", token);
     out_result->status = DVZ_QUERY_STATUS_DECODE_FAILED;
     return true;
+}
+
+
+
+/**
+ * Return whether a visual currently paints something.
+ *
+ * Hidden, empty, span-disabled and zero-effective-alpha content has no coverage.
+ *
+ * @param visual attached visual, or NULL
+ * @return whether the visible frame draws it
+ */
+static bool _paint_visible(const DvzVisual* visual)
+{
+    return visual != NULL && _scene_panel_render_visual_is_visible_drawable(visual) &&
+           _dvz_scene_query_paint_contributes(visual);
+}
+
+
+
+/**
+ * Select the world attachments that share the painter order of paint on a SOURCE panel.
+ *
+ * Admit the contiguous topmost group of compatible marker batches. If a batch between
+ * explicit paint and an unrelated query contribution could be hidden by that split,
+ * report unsupported ordering instead of returning an incorrect item.
+ *
+ * @param pending pending request
+ * @param profile selected profile
+ * @param admitted output flag per panel attachment, zero-initialized
+ * @return unresolved marker visual, or NULL when ordering is unambiguous
+ */
+static const DvzVisual*
+_paint_admit_source(const DvzPendingQueryRequest* pending, DvzQueryProfile profile, bool* admitted)
+{
+    const DvzPanel* panel = pending->panel;
+    const DvzSceneTargetKind target = pending->request.target;
+    if (pending->navigation_depth || profile != DVZ_QUERY_PROFILE_U32_R32 ||
+        pending->request.hit_policy != DVZ_QUERY_HIT_FRONTMOST ||
+        (target != DVZ_SCENE_TARGET_NONE && target != DVZ_SCENE_TARGET_ITEM &&
+         target != DVZ_SCENE_TARGET_OBJECT))
+        return NULL;
+    uint32_t order[DVZ_SCENE_MAX_VISUALS] = {0};
+    _scene_panel_visual_order(panel, order);
+    uint32_t first = 0;
+    for (; first < panel->visual_count; first++)
+    {
+        const DvzVisual* visual = panel->visuals[order[first]].visual;
+        if (_paint_visible(visual) && visual->paint)
+            break;
+    }
+    if (first == panel->visual_count)
+        return NULL;
+    const DvzPanelAttach* paint = &panel->visuals[order[first]];
+    const DvzFramePlanViewportRect viewport =
+        _scene_visual_viewport_rect(panel, paint->visual, paint);
+    const uint32_t capability = _dvz_scene_query_target_capability(target);
+    bool separate = false;
+    for (uint32_t oi = panel->visual_count; oi > first + 1; oi--)
+    {
+        const DvzPanelAttach* attach = &panel->visuals[order[oi - 1]];
+        const DvzVisual* visual = attach->visual;
+        if (visual == NULL || visual->paint || !_paint_visible(visual))
+            continue;
+        if (attach->controller_mode == DVZ_CONTROLLER_FIXED ||
+            (visual->query_capabilities & capability) == 0)
+            continue;
+        const DvzSceneQueryFamilyOps* ops =
+            _dvz_scene_query_registry_find_visual_type(visual->type);
+        if (!attach->source_paint || ops == NULL || ops->paint_items == NULL ||
+            (visual->query_capabilities & DVZ_QUERY_CAPABILITY_ITEM) == 0 ||
+            !ops->paint_items(panel, attach))
+        {
+            separate = true;
+            continue;
+        }
+        if (separate || _scene_visual_viewport_rect(panel, visual, attach) != viewport)
+            return visual;
+        admitted[order[oi - 1]] = true;
+    }
+    return NULL;
 }
 
 
@@ -406,15 +516,20 @@ static bool _paint_collect(
 {
     const DvzPanel* panel = pending->panel;
     const DvzSceneTargetKind target = pending->request.target;
+    const bool polar_outside =
+        _dvz_scene_query_polar_outside(figure, panel, pending->x, pending->y);
+    bool admitted[DVZ_SCENE_MAX_VISUALS] = {0};
+    const DvzVisual* unresolved = _paint_admit_source(pending, profile, admitted);
+    if (unresolved != NULL)
+        return _paint_unsupported(
+            figure, unresolved, DVZ_QUERY_STATUS_UNSUPPORTED_REPRESENTATION,
+            "cannot compose marker and paint in this source order", out_result);
     uint32_t count = 0;
     for (uint32_t i = 0; i < panel->visual_count; i++)
     {
         const DvzPanelAttach* attach = &panel->visuals[i];
         DvzVisual* visual = attach->visual;
-        // Hidden, empty, span-disabled and zero-effective-alpha paint has no coverage.
-        if (visual == NULL || !visual->paint ||
-            !_scene_panel_render_visual_is_visible_drawable(visual) ||
-            !_dvz_scene_query_paint_contributes(visual))
+        if (visual == NULL || (!visual->paint && !admitted[i]) || !_paint_visible(visual))
             continue;
 
         if (pending->navigation_depth)
@@ -446,7 +561,18 @@ static bool _paint_collect(
             _dvz_scene_query_registry_find_visual_type(visual->type);
         uint32_t region_count =
             composite != NULL ? _scene_polygon_paint_region_count(composite) : 0;
-        if (composite == NULL || ops == NULL || ops->build == NULL || region_count == 0 ||
+        const bool items = composite == NULL && ops != NULL && ops->build != NULL &&
+                           ops->decode != NULL && ops->paint_items != NULL &&
+                           ops->paint_items(panel, attach);
+        if (items)
+        {
+            // Rows left out by the scale stage or the polar clip cover nothing here.
+            if (!_dvz_scene_query_attach_draws(panel, visual, attach) ||
+                (polar_outside && _dvz_scene_query_attach_polar_clipped(panel, attach)))
+                continue;
+        }
+        else if (
+            composite == NULL || ops == NULL || ops->build == NULL || region_count == 0 ||
             visual->draw_span_count != region_count)
         {
             // An admitted image or another paint family has no ordered query contribution.
@@ -460,6 +586,7 @@ static bool _paint_collect(
             .ops = ops,
             .composite = composite,
             .stroke = stroke,
+            .items = items,
             .blocker = (visual->query_capabilities & DVZ_QUERY_CAPABILITY_ITEM) == 0,
             .region_count = region_count,
             .viewport_rect = _scene_visual_viewport_rect(panel, visual, attach),
@@ -655,6 +782,7 @@ DvzSceneQueryIdentityStep _dvz_scene_query_paint_build(
         slot->identity = (DvzSceneQueryIdentity){
             .plan = plan,
             .token_base = (uint32_t)next_base,
+            .blocker = slot->items && slot->blocker,
             .metadata = &slot->metadata,
         };
         dvz_snprintf(slot->identity.prefix, sizeof(slot->identity.prefix), "p%u_paint", i);
@@ -688,8 +816,9 @@ DvzSceneQueryIdentityStep _dvz_scene_query_paint_build(
                 slot->build.pixel_frame);
         }
         bool built = slot->ops->build(&slot->build, &slot->plan) && slot->identity.contributed &&
-                     !slot->identity.overflow && _paint_rewrite_tokens(slot) &&
-                     (slot->stroke || _paint_fill_index(slot, plan));
+                     !slot->identity.overflow &&
+                     (slot->items || (_paint_rewrite_tokens(slot) &&
+                                      (slot->stroke || _paint_fill_index(slot, plan))));
         slot->build.layouts = NULL;
         if (!built)
         {
@@ -763,15 +892,18 @@ DvzSceneQueryIdentityStep _dvz_scene_query_paint_build(
  *
  * @param pass built pass
  * @param token read-back token
+ * @param out_attach optional winning item attachment for data position recovery
  * @param out_result output result
  * @return false on a paint miss, so world content must answer
  */
 bool _dvz_scene_query_paint_finish(
-    DvzSceneQueryPaintPass* pass, uint32_t token, DvzQueryResult* out_result)
+    DvzSceneQueryPaintPass* pass, uint32_t token, DvzQueryResult* out_result,
+    const DvzPanelAttach** out_attach)
 {
     ANN(pass);
     ANN(out_result);
-    bool answered = _paint_decode(pass->figure, pass->slots, pass->count, token, out_result);
+    bool answered =
+        _paint_decode(pass->figure, pass->slots, pass->count, token, out_result, out_attach);
     _dvz_scene_query_paint_pass_destroy(pass);
     return answered;
 }
@@ -806,6 +938,7 @@ void _dvz_scene_query_paint_pass_destroy(DvzSceneQueryPaintPass* pass)
  * @param request_ndc request position in panel NDC
  * @param profile selected query profile
  * @param layouts request-scoped panel layouts
+ * @param out_attach optional winning item attachment for data position recovery
  * @param out_result output result
  * @return false when no paint covers the request, so world content must answer
  */
@@ -813,7 +946,7 @@ bool _dvz_scene_query_paint_process(
     DvzFigure* figure, DvzDrp2Runtime* runtime, DvzSceneRequestExecutor* executor,
     const DvzCapabilitySnapshot* caps, const DvzPendingQueryRequest* pending,
     const vec2 request_ndc, DvzQueryProfile profile, DvzPathEnvelopeLayoutScope* layouts,
-    DvzQueryResult* out_result)
+    DvzQueryResult* out_result, const DvzPanelAttach** out_attach)
 {
     ANN(figure);
     ANN(executor);
@@ -866,7 +999,7 @@ bool _dvz_scene_query_paint_process(
         return true;
     }
     uint64_t phase_start = executor->timing_enabled ? dvz_time_monotonic_ns() : 0;
-    bool answered = _dvz_scene_query_paint_finish(&pass, token, out_result);
+    bool answered = _dvz_scene_query_paint_finish(&pass, token, out_result, out_attach);
     if (executor->timing_enabled)
         executor->last_timing.decode_ns += dvz_time_monotonic_ns() - phase_start;
     return answered;

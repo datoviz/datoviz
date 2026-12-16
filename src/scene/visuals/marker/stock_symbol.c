@@ -152,6 +152,8 @@ DvzResult dvz_stock_symbol_validate_v1(const DvzStockSymbolDescV1* d)
     {
         const double size = d->nominal_sizes_px.data[i];
         if (!isfinite(d->positions.data[2 * i]) || !isfinite(d->positions.data[2 * i + 1]) ||
+            fabs(d->positions.data[2 * i] - d->positions.data[0]) > FLT_MAX ||
+            fabs(d->positions.data[2 * i + 1] - d->positions.data[1]) > FLT_MAX ||
             !isfinite(d->angles_rad.data[i]) || !isfinite(size) || size < 0 ||
             2 * size + 2 * w + 2 > sqrt((double)FLT_MAX) / 16)
             return DVZ_ERROR;
@@ -161,7 +163,87 @@ DvzResult dvz_stock_symbol_validate_v1(const DvzStockSymbolDescV1* d)
 
 
 
-/** Copy one immutable symbol batch before taking a lifetime scene slot.
+/** Pack validated inputs into preallocated storage. No operation here can fail.
+ * @param owned destination batch
+ * @param attrs ordered symbol buffers
+ * @param d validated descriptor
+ */
+static void
+_symbol_pack(DvzStockMarkerOwned* owned, DvzStockMarkerAttr* attrs, const DvzStockSymbolDescV1* d)
+{
+    const uint32_t n = d->item_count;
+    owned->max_size_px = 0;
+    dvz_memcpy(owned->snapshot, d->positions.byte_size, d->positions.data, d->positions.byte_size);
+    owned->symbol = true;
+    owned->desc.item_count = n;
+    owned->desc.positions.data = owned->snapshot;
+    owned->desc.positions.byte_size = d->positions.byte_size;
+    owned->desc.style.stroke_width_px = d->style.stroke_width_px;
+
+    float* positions = attrs[0].data;
+    float* sizes = attrs[2].data;
+    float* widths = attrs[3].data;
+    float* angles = attrs[6].data;
+    for (uint32_t k = 0; k < 2; k++)
+    {
+        owned->origin[k] = d->positions.data[k];
+        for (uint32_t i = 0; i < n; i++)
+        {
+            const double p = d->positions.data[2 * i + k] - owned->origin[k];
+            positions[3 * i + k] = (float)p;
+        }
+    }
+    for (uint32_t i = 0; i < n; i++)
+    {
+        sizes[i] = (float)d->nominal_sizes_px.data[i];
+        widths[i] = (float)d->style.stroke_width_px;
+        angles[i] = (float)remainder(d->angles_rad.data[i], 6.283185307179586);
+        owned->max_size_px = fmax(owned->max_size_px, d->nominal_sizes_px.data[i]);
+    }
+    const uint64_t color_bytes = 4 * (uint64_t)n;
+    dvz_memcpy(attrs[1].data, color_bytes, d->face_rgba8.data, color_bytes);
+    if (d->edge_rgba8.data)
+        dvz_memcpy(attrs[5].data, color_bytes, d->edge_rgba8.data, color_bytes);
+    else
+        dvz_memset(attrs[5].data, color_bytes, 0, color_bytes);
+    _symbol_rows(&d->style, attrs[4].data);
+}
+
+
+
+/** Replace one whole batch without exposing partial writes to validation or emission.
+ * @param visual retained stock symbol
+ * @param d stable inputs
+ * @return DVZ_OK on success, DVZ_ERROR on invalid input
+ */
+DvzResult dvz_stock_symbol_update_v1(DvzVisual* visual, const DvzStockSymbolDescV1* d)
+{
+    if (!visual || visual->type != DVZ_VISUAL_TYPE_STOCK_MARKER ||
+        visual->attr_count != STOCK_SYMBOL_ATTRS || !visual->family_state ||
+        !_scene_visual_mutation_allowed(visual->scene, "update stock symbol"))
+        return DVZ_ERROR;
+    DvzStockMarkerOwned* owned = _visual_family_state(visual)->stock_marker;
+    if (!owned || !owned->symbol || dvz_stock_symbol_validate_v1(d) != DVZ_OK ||
+        d->item_count != owned->desc.item_count)
+        return DVZ_ERROR;
+    DvzStockMarkerAttr attrs[STOCK_SYMBOL_ATTRS] = {0};
+    for (uint32_t k = 0; k < STOCK_SYMBOL_ATTRS; k++)
+        attrs[k].data = visual->attrs[k].data;
+    _symbol_pack(owned, attrs, d);
+    for (uint32_t k = 0; k < STOCK_SYMBOL_ATTRS; k++)
+    {
+        DvzVisualAttr* attr = &visual->attrs[k];
+        attr->dirty_first_item = 0;
+        attr->dirty_item_count = attr->item_count;
+        attr->version++;
+    }
+    _scene_notify_visual_changed(visual);
+    return DVZ_OK;
+}
+
+
+
+/** Copy one symbol batch before taking a lifetime scene slot.
  * @param scene live scene owner
  * @param d readable stable input
  * @param out writable output disjoint from all input and scene storage
@@ -207,42 +289,7 @@ DvzResult dvz_stock_symbol_v1(DvzScene* scene, const DvzStockSymbolDescV1* d, Dv
         if (!attrs[k].data)
             goto fail;
     }
-    dvz_memcpy(
-        owned->snapshot, d->positions.byte_size, d->positions.data, d->positions.byte_size);
-    owned->symbol = true;
-    owned->desc.item_count = n;
-    owned->desc.positions.data = owned->snapshot;
-    owned->desc.positions.byte_size = d->positions.byte_size;
-    owned->desc.style.stroke_width_px = d->style.stroke_width_px;
-
-    float* positions = attrs[0].data;
-    float* sizes = attrs[2].data;
-    float* widths = attrs[3].data;
-    float* angles = attrs[6].data;
-    for (uint32_t k = 0; k < 2; k++)
-    {
-        owned->origin[k] = d->positions.data[k];
-        for (uint32_t i = 0; i < n; i++)
-        {
-            const double p = d->positions.data[2 * i + k] - owned->origin[k];
-            if (!isfinite(p) || fabs(p) > FLT_MAX)
-                goto fail;
-            positions[3 * i + k] = (float)p;
-        }
-    }
-    for (uint32_t i = 0; i < n; i++)
-    {
-        sizes[i] = (float)d->nominal_sizes_px.data[i];
-        widths[i] = (float)d->style.stroke_width_px;
-        angles[i] = (float)remainder(d->angles_rad.data[i], 6.283185307179586);
-        owned->max_size_px = fmax(owned->max_size_px, d->nominal_sizes_px.data[i]);
-    }
-    const uint64_t color_bytes = 4 * (uint64_t)n;
-    dvz_memcpy(attrs[1].data, color_bytes, d->face_rgba8.data, color_bytes);
-    if (d->edge_rgba8.data)
-        dvz_memcpy(attrs[5].data, color_bytes, d->edge_rgba8.data, color_bytes);
-    _symbol_rows(&d->style, attrs[4].data);
-
+    _symbol_pack(owned, attrs, d);
     *out = _stock_marker_publish(scene, owned, attrs, STOCK_SYMBOL_ATTRS);
     if (*out)
         return DVZ_OK;

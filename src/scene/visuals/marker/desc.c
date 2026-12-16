@@ -37,9 +37,10 @@ bool _scene_marker_visual_desc_from_metadata(
     DvzFramePlanEmitter* emitter, const DvzFramePlanVisualMeta* meta, DvzSceneVisualDesc* out,
     const char** error)
 {
+    // Circular item queries upload positions, identities and diameters only.
     if (!_scene_point_like_visual_desc_from_metadata(
-            emitter, meta, DVZ_SCENE_VISUAL_DESC_MARKER, DVZ_SCENE_POINT_LIKE_MARKER, true, out,
-            error))
+            emitter, meta, DVZ_SCENE_VISUAL_DESC_MARKER, DVZ_SCENE_POINT_LIKE_MARKER,
+            !meta->query_explicit_ids, out, error))
         return false;
 
     uint64_t tex_rect_id = _scene_visual_desc_resource(emitter, meta->tex_rect_id);

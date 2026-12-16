@@ -143,6 +143,8 @@ const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bool frag
         return fragment ? "point_query_u32_frag" : "point_query_u32_vert";
     case DVZ_SCENE_BUILTIN_SHADER_PIXEL_QUERY_U32:
         return fragment ? "pixel_query_u32_frag" : "pixel_query_u32_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_MARKER_QUERY_U32:
+        return fragment ? "marker_query_u32_frag" : "marker_query_u32_vert";
     case DVZ_SCENE_BUILTIN_SHADER_MARKER:
         return fragment ? "marker_frag" : "marker_vert";
     case DVZ_SCENE_BUILTIN_SHADER_STOCK_MARKER:

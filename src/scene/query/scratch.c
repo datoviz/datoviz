@@ -141,6 +141,8 @@ void _scene_query_scratch_destroy(DvzSceneQueryScratch* plan)
     plan->query_colors = NULL;
     dvz_free(plan->query_identity);
     plan->query_identity = NULL;
+    dvz_free(plan->query_size);
+    plan->query_size = NULL;
     dvz_free(plan->query_alpha);
     plan->query_alpha = NULL;
     dvz_free(plan->query_ids);

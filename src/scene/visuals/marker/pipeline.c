@@ -72,7 +72,10 @@ bool _scene_marker_visual_pipeline_desc(
         atlas_marker &&
         (visual->glyph_atlas_encoding == DVZ_TEXT_ATLAS_ENCODING_SDF_ALPHA ||
          visual->glyph_atlas_encoding == DVZ_TEXT_ATLAS_ENCODING_MSDF_RGB);
-    if (distance_marker && !wboit_accumulation && shader_format == DVZ_SCENE_SHADER_FORMAT_GLSL)
+    // Discs are not limited by the device point size or dropped with a clipped centre.
+    const bool disc_query = picking && visual->query_explicit_ids;
+    if (shader_format == DVZ_SCENE_SHADER_FORMAT_GLSL &&
+        (disc_query || (distance_marker && !wboit_accumulation)))
     {
         out->expand_points_to_quads = true;
         out->topology = DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -85,6 +88,8 @@ bool _scene_marker_visual_pipeline_desc(
     out->vertex_buffer_count = visual->has_item_state ? 6 : 5;
     if (atlas_marker)
         out->vertex_buffer_count++;
+    if (disc_query)
+        out->vertex_buffer_count = 3;
     out->binding_count = out->vertex_buffer_count;
     out->attr_count = attr_count;
 

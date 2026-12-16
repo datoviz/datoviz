@@ -4158,6 +4158,22 @@ DVZ_EXPORT DvzMarkerStyle dvz_marker_style(void);
 DVZ_EXPORT DvzResult dvz_marker_set_style(DvzVisual* visual, const DvzMarkerStyle* style);
 
 
+/**
+ * Configure the circular item query region of a point, marker or stock symbol batch.
+ *
+ * The radius is at least min_radius_px for each positive visible diameter. Texture padding can
+ * be excluded with diameter_scale. Rotation and holes do not alter this approximate hit region.
+ * Enable item queries with dvz_visual_set_query_capabilities() after configuring the radius.
+ *
+ * @param visual point, marker or stock marker visual
+ * @param min_radius_px nonnegative minimum radius in logical pixels
+ * @param diameter_scale positive scale from stored diameter to pick diameter, normally 1
+ * @return DVZ_OK on success or DVZ_ERROR on invalid input
+ */
+DVZ_EXPORT DvzResult dvz_marker_set_pick_radius(
+    DvzVisual* visual, float min_radius_px, float diameter_scale);
+
+
 
 /*************************************************************************************************/
 /*  Visual family constructors                                                                   */
@@ -5670,7 +5686,7 @@ DVZ_EXPORT DvzStockSymbolDescV1 dvz_stock_symbol_desc_v1(void);
  */
 DVZ_EXPORT DvzResult dvz_stock_symbol_validate_v1(const DvzStockSymbolDescV1* desc);
 /**
- * Copy one batch of vector symbols into an immutable, unattached scene visual.
+ * Copy one batch of vector symbols into an unattached scene visual.
  *
  * Items share a disc or an outline of at most 16 vertices. Vertices are x, y pairs
  * in nominal diameters from the item position, y up, each coordinate within [-1, 1]. A CLOSED
@@ -5695,5 +5711,18 @@ DVZ_EXPORT DvzResult dvz_stock_symbol_validate_v1(const DvzStockSymbolDescV1* de
  */
 DVZ_EXPORT DvzResult dvz_stock_symbol_v1(
     DvzScene* scene, const DvzStockSymbolDescV1* desc, DvzVisual** out_visual);
+
+
+/**
+ * Replace a vector symbol batch in place while preserving its attachment and identity.
+ *
+ * The item count must match the existing batch. A rejected update leaves the visual unchanged.
+ *
+ * @param visual live visual created by dvz_stock_symbol_v1()
+ * @param desc stable readable inputs disjoint from the visual's storage
+ * @return DVZ_OK on success or DVZ_ERROR on invalid input
+ */
+DVZ_EXPORT DvzResult dvz_stock_symbol_update_v1(
+    DvzVisual* visual, const DvzStockSymbolDescV1* desc);
 
 EXTERN_C_OFF

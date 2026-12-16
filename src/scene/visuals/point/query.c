@@ -106,6 +106,8 @@ bool _point_query_build(
     DvzQueryStatus status = DVZ_QUERY_STATUS_UNSUPPORTED_VISUAL_FAMILY;
     if (_point_query_reject_coverage(ctx->visual, &ctx->pending->request, &status))
         return false;
+    if (_visual_family_state(ctx->visual)->marker_pick.enabled)
+        return _scene_query_build_discs(ctx, out_plan);
     return _scene_query_point_like_build(ctx, &POINT_QUERY_DESC, out_plan);
 }
 
@@ -132,6 +134,23 @@ bool _point_query_decode(
 /*************************************************************************************************/
 
 /**
+ * Check whether a point batch can participate in ordered circular picking.
+ *
+ * @param panel attached panel
+ * @param attach point attachment
+ * @return true for configured solid points
+ */
+static bool _point_query_paint_items(const DvzPanel* panel, const DvzPanelAttach* attach)
+{
+    ANN(panel);
+    ANN(attach);
+    return attach->visual != NULL && _visual_family_state(attach->visual)->marker_pick.enabled &&
+           _point_query_identity_supported(attach->visual);
+}
+
+
+
+/**
  * Return point visual query operations.
  *
  * @return query operation table
@@ -147,6 +166,7 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_point_ops(void)
         .reject_unsupported = _point_query_reject_coverage,
         .readout = _scene_query_point_like_readout,
         .identity_supported = _point_query_identity_supported,
+        .paint_items = _point_query_paint_items,
     };
     return &ops;
 }

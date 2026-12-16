@@ -133,6 +133,9 @@ void _test_marker_symbols_register(TstSuite* suite, const char* tags);
 void _test_surface_quads_register(TstSuite* suite, const char* tags);
 void _test_scientific_planes_register(TstSuite* suite, const char* tags);
 
+/* src/scene/tests/marker_query.c (circular marker and stock batch item queries). */
+void _test_marker_query_register(TstSuite* suite, const char* tags);
+
 /* src/scene/tests/scientific_queries.c (T05: cross-visual query arbitration). */
 void _test_scientific_queries_register(TstSuite* suite, const char* tags);
 

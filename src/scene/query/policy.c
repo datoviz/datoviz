@@ -19,8 +19,9 @@
 
 #include "_assertions.h"
 #include "_scene.h"
-#include "internal.h"
 #include "core/axis_scale_internal.h"
+#include "core/coord_transform_internal.h"
+#include "internal.h"
 #include "scene_emit/scale_stage.h"
 
 
@@ -176,6 +177,79 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_family_ops_for_visual(
 
 
 /**
+ * Return whether an attachment draws query-relevant geometry on its panel.
+ *
+ * An attachment that does not draw on this panel's nonlinear axes cannot be queried there:
+ * neither an unsupported one nor one whose derived geometry exceeded the vertex or byte budget
+ * (PA4: the render draws nothing, so a query must not hit it). Infinite lines are never query
+ * targets (DESIGN A4).
+ *
+ * @param panel the panel
+ * @param visual the visual
+ * @param routed the queried attachment, or NULL for the visual's first
+ * @return whether a query may draw the attachment
+ */
+bool _dvz_scene_query_attach_draws(
+    const DvzPanel* panel, const DvzVisual* visual, const DvzPanelAttach* routed)
+{
+    ANN(panel);
+    ANN(visual);
+    const DvzPanelAttach* attach = _scene_query_resolve_attach(panel, visual, routed);
+    if (attach == NULL)
+        return true;
+    if (attach->infinite_line)
+        return false;
+    DvzCoordTessReport report = {0};
+    const uint32_t state = _scene_scale_stage_attach_state(panel, attach, visual, &report);
+    return state != DVZ_COORD_ATTACH_UNSUPPORTED && state != DVZ_COORD_ATTACH_BUDGET_EXCEEDED;
+}
+
+
+
+/**
+ * Return whether a request lies outside the drawn sector of a polar panel.
+ *
+ * Polar clip (ARCH-POLAR-1): the clipped DATA draws cover nothing there, exactly like the
+ * fragment test of their polar variant.
+ *
+ * @param figure the figure
+ * @param panel the panel
+ * @param x panel-local logical x coordinate
+ * @param y panel-local logical y coordinate
+ * @return whether polar-clipped attachments cannot cover the request
+ */
+bool _dvz_scene_query_polar_outside(
+    const DvzFigure* figure, const DvzPanel* panel, double x, double y)
+{
+    ANN(figure);
+    ANN(panel);
+    DvzPolarFrame frame = {0};
+    if (!_panel_polar_frame(panel, &frame))
+        return false;
+    const double px[2] = {
+        (double)panel->desc.x * (double)figure->width + x,
+        (double)panel->desc.y * (double)figure->height + y};
+    return !_polar_frame_contains_px(&frame, px);
+}
+
+
+
+/**
+ * Return whether an attachment draws with the polar clip.
+ *
+ * @param panel the panel
+ * @param attach the attachment
+ * @return whether its DATA draws discard outside the polar drawn sector
+ */
+bool _dvz_scene_query_attach_polar_clipped(const DvzPanel* panel, const DvzPanelAttach* attach)
+{
+    DvzPolarClip clip = {0};
+    return _panel_polar_clip(panel, attach, &clip);
+}
+
+
+
+/**
  * Return the family query operation table eligible for one attachment of a visual.
  *
  * @param panel the panel
@@ -191,20 +265,8 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_family_ops_for_attach(
     ANN(panel);
     ANN(visual);
     ANN(request);
-    // An attachment that does not draw on this panel's nonlinear axes cannot be queried there:
-    // neither an unsupported one nor one whose derived geometry exceeded the vertex or byte
-    // budget (PA4: the render draws nothing, so a query must not hit it).
-    const DvzPanelAttach* attach = _scene_query_resolve_attach(panel, visual, routed);
-    // Infinite lines are never query targets (DESIGN A4).
-    if (attach != NULL && attach->infinite_line)
+    if (!_dvz_scene_query_attach_draws(panel, visual, routed))
         return NULL;
-    if (attach != NULL)
-    {
-        DvzCoordTessReport report = {0};
-        const uint32_t state = _scene_scale_stage_attach_state(panel, attach, visual, &report);
-        if (state == DVZ_COORD_ATTACH_UNSUPPORTED || state == DVZ_COORD_ATTACH_BUDGET_EXCEEDED)
-            return NULL;
-    }
     for (uint32_t i = 0; i < _dvz_scene_query_registry_count(); i++)
     {
         const DvzSceneQueryFamilyOps* ops = _dvz_scene_query_registry_get(i);

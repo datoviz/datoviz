@@ -212,12 +212,14 @@ const char* _stock_marker_error(const DvzVisual* v)
 {
     const DvzVisualFamilyState* f = _visual_family_state(v);
     const DvzStockMarkerOwned* o = f->stock_marker;
+    // Item queries need the explicit circular region; no other capability has a stock meaning.
+    const uint32_t queries = f->marker_pick.enabled ? DVZ_QUERY_CAPABILITY_ITEM : 0;
     if (!o || v->attr_count != (o->symbol ? 7u : 6u) || v->depth_test_enabled ||
         v->alpha_mode != DVZ_ALPHA_BLENDED || v->blend_mode != DVZ_BLEND_SOURCE_OVER ||
         v->has_local_transform || v->scene_occluder || v->scene_occluded ||
         v->material.depth_cue_enabled || f->item_state_bank || f->buffer || f->field || f->scale ||
-        f->symbol_set || v->has_item_range || v->query_capabilities || v->link_keys ||
-        v->face_link_keys)
+        f->symbol_set || v->has_item_range || (v->query_capabilities & ~queries) != 0 ||
+        v->link_keys || v->face_link_keys)
         return "stock markers require an immutable ordered Cartesian paint batch";
     return NULL;
 }

@@ -36,13 +36,11 @@ typedef const DvzSceneQueryFamilyOps* (*DvzSceneQueryFamilyOpsFn)(void);
 /*************************************************************************************************/
 
 static const DvzSceneQueryFamilyOpsFn QUERY_FAMILY_OPS[] = {
-    _dvz_scene_query_point_ops,     _dvz_scene_query_pixel_ops,
-    _dvz_scene_query_marker_ops,    _dvz_scene_query_sphere_ops,
-    _dvz_scene_query_vector_ops,    _dvz_scene_query_segment_ops,
-    _dvz_scene_query_path_ops,      _dvz_scene_query_primitive_ops,
-    _dvz_scene_query_mesh_ops,      _dvz_scene_query_image_ops,
-    _dvz_scene_query_labels_ops,    _dvz_scene_query_volume_ops,
-    _dvz_scene_query_text_ops,      _dvz_scene_query_glyph_ops,
+    _dvz_scene_query_point_ops,  _dvz_scene_query_pixel_ops,     _dvz_scene_query_marker_ops,
+    _dvz_scene_query_sphere_ops, _dvz_scene_query_vector_ops,    _dvz_scene_query_segment_ops,
+    _dvz_scene_query_path_ops,   _dvz_scene_query_primitive_ops, _dvz_scene_query_mesh_ops,
+    _dvz_scene_query_image_ops,  _dvz_scene_query_labels_ops,    _dvz_scene_query_volume_ops,
+    _dvz_scene_query_text_ops,   _dvz_scene_query_glyph_ops,     _dvz_scene_query_stock_marker_ops,
 };
 
 
