@@ -2743,7 +2743,9 @@ int test_scene_descriptor_abi_rejects_invalid_structs(TstContext* suite, const T
     AT_EXPECTED_ERROR_STRICT(suite, dvz_marker_set_style(marker, &marker_style) < 0);
 
     marker_style = dvz_marker_style();
-    marker_style.flags = 1;
+    marker_style.flags = DVZ_MARKER_STYLE_FLAGS_EDGE_FROM_FACE;
+    AT(dvz_marker_set_style(marker, &marker_style) == DVZ_OK);
+    marker_style.flags = 0x80000000u;
     AT_EXPECTED_ERROR_STRICT(suite, dvz_marker_set_style(marker, &marker_style) < 0);
 
     DvzVectorStyle vector_style = dvz_vector_style();
