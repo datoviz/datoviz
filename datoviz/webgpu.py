@@ -86,7 +86,8 @@ def emit_frame(figure, capabilities, *, pixel_ratio=1.0):
     cfg.color_target_id = 0
     cfg.color_target_format = dvz.DVZ_FORMAT_R16G16B16A16_SFLOAT
     cfg.target_width, cfg.target_height = fw, fh
-    cfg.device_scale_x, cfg.device_scale_y = fw / w, fh / h
+    # Rounding the framebuffer to whole pixels must not distort the logical scale.
+    cfg.device_scale_x = cfg.device_scale_y = pixel_ratio
     artifact = dvz.dvz_figure_emit_frame(figure, ct.byref(caps), None, ct.byref(cfg))
     if not artifact:
         raise RuntimeError('Datoviz could not emit the WebGPU frame')

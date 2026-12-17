@@ -1,5 +1,7 @@
 """DRP2 frame handoff without a GPU, app or native window."""
 
+import ctypes as ct
+
 import numpy as np
 import pytest
 
@@ -20,11 +22,12 @@ LIMITS = {
 }
 
 
-def test_detached_packet_sets():
+@pytest.mark.parametrize('w,h,dpr', [(256, 128, 1.5), (641, 483, 1.25)])
+def test_detached_packet_sets(w, h, dpr):
     """Copied packets outlive the next frame and the owning scene."""
     scene = raw.dvz_scene()
     try:
-        figure = raw.dvz_figure(scene, 256, 128, 0)
+        figure = raw.dvz_figure(scene, w, h, 0)
         panel = raw.dvz_panel_full(figure)
         point = raw.dvz_point(scene, 0)
         positions = np.zeros((1, 3), dtype=np.float32)
@@ -37,12 +40,19 @@ def test_detached_packet_sets():
             emit_frame(figure, LIMITS, pixel_ratio=100)
         with pytest.raises(ValueError, match='WGSL'):
             emit_frame(figure, dict(LIMITS, supported_shader_formats=[]))
-        result = emit_frame(figure, LIMITS, pixel_ratio=1.5)
-        assert (result['width'], result['height']) == (384, 192)
+        result = emit_frame(figure, LIMITS, pixel_ratio=dpr)
+        assert (result['width'], result['height']) == (round(w * dpr), round(h * dpr))
+        snapshot = raw.dvz_panel_resolve_frame(panel)
+        try:
+            info = raw.DvzPanelFrameInfo()
+            assert raw.dvz_panel_frame_info(snapshot, ct.byref(info))
+            assert info.device_scale_x == info.device_scale_y == dpr
+        finally:
+            raw.dvz_panel_frame_unref(snapshot)
         first = result['packets']
         positions[0, 0] = 0.5
         assert raw.dvz_visual_set_data(point, b'position', positions.ctypes.data, 1) == 0
-        second = emit_frame(figure, LIMITS, pixel_ratio=1.5)['packets']
+        second = emit_frame(figure, LIMITS, pixel_ratio=dpr)['packets']
     finally:
         raw.dvz_scene_destroy(scene)
     assert first['frame_index'] < second['frame_index']
