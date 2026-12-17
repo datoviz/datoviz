@@ -54,7 +54,7 @@
  * @param key the generated shader resource key
  * @return the shader source, or NULL when unavailable
  */
-static const char* _resource_glsl(const char* key)
+const char* _scene_resource_glsl(const char* key)
 {
 #if DVZ_HAS_GLSL_SHADERS
     DvzSize size = 0;
@@ -374,7 +374,7 @@ static const char* _shader_include_source(const char* include_name)
     char* dot = strrchr(key, '.');
     if (dot != NULL)
         *dot = '\0';
-    return _resource_glsl(key);
+    return _scene_resource_glsl(key);
 }
 
 
@@ -812,12 +812,12 @@ void _render_vertex_shader_source(
     if (cfg != NULL && cfg->fullscreen_triangle)
     {
         *wgsl = _resource_wgsl("fullscreen_vert");
-        *glsl = _resource_glsl("fullscreen_vert");
+        *glsl = _scene_resource_glsl("fullscreen_vert");
     }
     else
     {
         *wgsl = _resource_wgsl("fixture_vert");
-        *glsl = _resource_glsl("fixture_vert");
+        *glsl = _scene_resource_glsl("fixture_vert");
     }
 }
 
@@ -1025,7 +1025,7 @@ const char* _builtin_shader_glsl(DvzSceneBuiltinShader shader, bool fragment)
     const char* key = _builtin_shader_resource_key(shader, fragment);
     if (key == NULL)
         return NULL;
-    return _resource_glsl(key);
+    return _scene_resource_glsl(key);
 }
 
 
@@ -1255,7 +1255,7 @@ const char* _path_envelope_compute_key(DvzPathEnvelopePass pass)
 const char* _path_envelope_compute_glsl(DvzPathEnvelopePass pass)
 {
     const char* key = _path_envelope_compute_key(pass);
-    return key != NULL ? _resource_glsl(key) : NULL;
+    return key != NULL ? _scene_resource_glsl(key) : NULL;
 }
 
 
@@ -1308,7 +1308,7 @@ const char* _path_dash_compute_key(DvzPathDashPass pass)
 const char* _path_dash_compute_glsl(DvzPathDashPass pass)
 {
     const char* key = _path_dash_compute_key(pass);
-    return key != NULL ? _resource_glsl(key) : NULL;
+    return key != NULL ? _scene_resource_glsl(key) : NULL;
 }
 
 

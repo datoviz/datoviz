@@ -192,6 +192,13 @@ char* _shader_wgsl_ambient_visibility_variant(const char* wgsl, bool* out_applie
 
 const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bool fragment);
 
+/**
+ * Look up an embedded GLSL fallback.
+ * @param key shader resource key
+ * @return source text or NULL when unavailable
+ */
+const char* _scene_resource_glsl(const char* key);
+
 const char* _builtin_shader_glsl(DvzSceneBuiltinShader shader, bool fragment);
 
 const char* _builtin_shader_wgsl(DvzSceneBuiltinShader shader, bool fragment);

@@ -49,61 +49,6 @@
 /*  Functions                                                                                    */
 /*************************************************************************************************/
 
-static const char PRESENTATION_VERTEX_GLSL[] =
-    "#version 450\n"
-    "void main()\n"
-    "{\n"
-    "    vec2 p[3] = vec2[](vec2(-1, -1), vec2(3, -1), vec2(-1, 3));\n"
-    "    vec2 position = p[gl_VertexIndex];\n"
-    "    gl_Position = vec4(position, 0, 1);\n"
-    "}\n";
-
-static const char PRESENTATION_FRAGMENT_GLSL[] =
-    "#version 450\n"
-    "layout(set = 0, binding = 0) uniform texture2D sourceTex;\n"
-    "layout(set = 0, binding = 1) uniform sampler samp;\n"
-    "layout(set = 0, binding = 2) uniform PresentationMapping { vec4 sourceRect; vec4 targetRect; "
-    "};\n"
-    "layout(location = 0) out vec4 outColor;\n"
-    "void main()\n"
-    "{\n"
-    "    ivec2 extent = textureSize(sampler2D(sourceTex, samp), 0);\n"
-    "    vec2 localPixel = sourceRect.xy + (gl_FragCoord.xy - targetRect.xy) * "
-    "(sourceRect.zw / targetRect.zw);\n"
-    "    ivec2 lo = clamp(ivec2(floor(sourceRect.xy)), ivec2(0), extent - ivec2(1));\n"
-    "    ivec2 hi = clamp(ivec2(ceil(sourceRect.xy + sourceRect.zw)) - ivec2(1), lo, "
-    "extent - ivec2(1));\n"
-    "    ivec2 p = clamp(ivec2(floor(localPixel)), lo, hi);\n"
-    "    outColor = texelFetch(sampler2D(sourceTex, samp), p, 0);\n"
-    "}\n";
-
-static const char PRESENTATION_ENCODE_FRAGMENT_GLSL[] =
-    "#version 450\n"
-    "layout(set = 0, binding = 0) uniform texture2D sourceTex;\n"
-    "layout(set = 0, binding = 1) uniform sampler samp;\n"
-    "layout(set = 0, binding = 2) uniform PresentationMapping { vec4 sourceRect; vec4 targetRect; "
-    "};\n"
-    "layout(location = 0) out vec4 outColor;\n"
-    "vec3 linearToSrgb(vec3 value)\n"
-    "{\n"
-    "    vec3 clipped = clamp(value, 0.0, 1.0);\n"
-    "    vec3 lo = 12.92 * clipped;\n"
-    "    vec3 hi = 1.055 * pow(clipped, vec3(1.0 / 2.4)) - 0.055;\n"
-    "    return mix(hi, lo, lessThanEqual(clipped, vec3(0.0031308)));\n"
-    "}\n"
-    "void main()\n"
-    "{\n"
-    "    ivec2 extent = textureSize(sampler2D(sourceTex, samp), 0);\n"
-    "    vec2 localPixel = sourceRect.xy + (gl_FragCoord.xy - targetRect.xy) * "
-    "(sourceRect.zw / targetRect.zw);\n"
-    "    ivec2 lo = clamp(ivec2(floor(sourceRect.xy)), ivec2(0), extent - ivec2(1));\n"
-    "    ivec2 hi = clamp(ivec2(ceil(sourceRect.xy + sourceRect.zw)) - ivec2(1), lo, "
-    "extent - ivec2(1));\n"
-    "    ivec2 p = clamp(ivec2(floor(localPixel)), lo, hi);\n"
-    "    vec4 color = texelFetch(sampler2D(sourceTex, samp), p, 0);\n"
-    "    outColor = vec4(linearToSrgb(color.rgb), clamp(color.a, 0.0, 1.0));\n"
-    "}\n";
-
 static const char PRESENTATION_VERTEX_WGSL[] =
     "struct VertexOutput {\n"
     "    @builtin(position) position: vec4f,\n"
@@ -556,17 +501,21 @@ bool _emitter_prepare_presentation_targets(
     if (vs_id == 0)
         return false;
     if (ok && is_new)
-        ok = _emit_shader(
-            stream, vs_id, "VERTEX", PRESENTATION_VERTEX_WGSL, PRESENTATION_VERTEX_GLSL, cfg);
+        ok = _emit_shader_spirv_wgsl(
+            stream, vs_id, "VERTEX", "presentation_vert", PRESENTATION_VERTEX_WGSL,
+            _scene_resource_glsl("presentation_vert"), cfg);
 
     uint64_t fs_id = _obj_id(emitter, fs_key, &is_new);
     if (fs_id == 0)
         return false;
     if (ok && is_new)
-        ok = _emit_shader(
-            stream, fs_id, "FRAGMENT",
+    {
+        const char* key = encode ? "presentation_encode_frag" : "presentation_frag";
+        ok = _emit_shader_spirv_wgsl(
+            stream, fs_id, "FRAGMENT", key,
             encode ? PRESENTATION_ENCODE_FRAGMENT_WGSL : PRESENTATION_FRAGMENT_WGSL,
-            encode ? PRESENTATION_ENCODE_FRAGMENT_GLSL : PRESENTATION_FRAGMENT_GLSL, cfg);
+            _scene_resource_glsl(key), cfg);
+    }
 
     uint64_t pipeline_id = _obj_id(emitter, pipe_key, &is_new);
     if (pipeline_id == 0)
@@ -1638,19 +1587,21 @@ bool _emitter_prepare_wboit_targets(
     if (vs_id == 0)
         return false;
     if (ok && is_new)
-        ok = ok && _emit_shader(
-                       stream, vs_id, "VERTEX",
-                       _builtin_shader_wgsl(DVZ_SCENE_BUILTIN_SHADER_WBOIT_RESOLVE, false),
-                       _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_WBOIT_RESOLVE, false), cfg);
+        ok = _emit_shader_spirv_wgsl(
+            stream, vs_id, "VERTEX",
+            _builtin_shader_resource_key(DVZ_SCENE_BUILTIN_SHADER_WBOIT_RESOLVE, false),
+            _builtin_shader_wgsl(DVZ_SCENE_BUILTIN_SHADER_WBOIT_RESOLVE, false),
+            _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_WBOIT_RESOLVE, false), cfg);
 
     uint64_t fs_id = _obj_id(emitter, fs_key, &is_new);
     if (fs_id == 0)
         return false;
     if (ok && is_new)
-        ok = ok && _emit_shader(
-                       stream, fs_id, "FRAGMENT",
-                       _builtin_shader_wgsl(DVZ_SCENE_BUILTIN_SHADER_WBOIT_RESOLVE, true),
-                       _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_WBOIT_RESOLVE, true), cfg);
+        ok = _emit_shader_spirv_wgsl(
+            stream, fs_id, "FRAGMENT",
+            _builtin_shader_resource_key(DVZ_SCENE_BUILTIN_SHADER_WBOIT_RESOLVE, true),
+            _builtin_shader_wgsl(DVZ_SCENE_BUILTIN_SHADER_WBOIT_RESOLVE, true),
+            _builtin_shader_glsl(DVZ_SCENE_BUILTIN_SHADER_WBOIT_RESOLVE, true), cfg);
 
     out->resolve_pipeline_id = _obj_id(emitter, pipe_key, &is_new);
     if (out->resolve_pipeline_id == 0)

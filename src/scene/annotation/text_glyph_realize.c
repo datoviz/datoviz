@@ -1708,11 +1708,14 @@ bool _text_visual_prepare(
     if (atlas == NULL)
         return false;
 
+    // Relabeling ticks changes glyph geometry but can reuse the same atlas pixels.
+    DvzVisual* bound_glyph = _visual_family_state(visual)->text.glyph_visual;
+    const bool atlas_bound = bound_glyph != NULL &&
+                             _visual_family_state(bound_glyph)->field == atlas &&
+                             _visual_family_state(visual)->text.atlas_generation == atlas_generation;
     bool realized_cache_valid =
-        _visual_family_state(visual)->text.glyph_visual != NULL &&
-        _visual_family_state(_visual_family_state(visual)->text.glyph_visual)->field != NULL &&
+        atlas_bound &&
         _visual_family_state(visual)->text.realized_version == version &&
-        _visual_family_state(visual)->text.atlas_generation == atlas_generation &&
         _visual_family_state(visual)->text.realized_controller_mode == attach->controller_mode &&
         fabsf(_visual_family_state(visual)->text.screen_scale - screen_scale) <= 1e-6f;
     if (realized_cache_valid)
@@ -1721,10 +1724,8 @@ bool _text_visual_prepare(
             panel, _visual_family_state(visual)->text.glyph_visual, &glyph_attach, attach);
     }
     bool position_only_dirty =
-        _visual_family_state(visual)->text.glyph_visual != NULL &&
-        _visual_family_state(_visual_family_state(visual)->text.glyph_visual)->field != NULL &&
+        atlas_bound &&
         _visual_family_state(visual)->text.realized_layout_version == layout_version &&
-        _visual_family_state(visual)->text.atlas_generation == atlas_generation &&
         fabsf(_visual_family_state(visual)->text.screen_scale - screen_scale) <= 1e-6f;
     if (position_only_dirty)
     {
@@ -2009,9 +2010,10 @@ bool _text_visual_prepare(
             {.attr_name = "color", .data = colors, .item_count = upload_vertex_count},
             {.attr_name = "angle", .data = glyph_angles, .item_count = upload_vertex_count},
         };
-        ok = dvz_visual_set_data_many(_visual_family_state(visual)->text.glyph_visual, updates, 5) == 0 &&
-             dvz_visual_set_field(_visual_family_state(visual)->text.glyph_visual, "field", atlas) ==
-                 DVZ_OK;
+        DvzVisual* glyph = _visual_family_state(visual)->text.glyph_visual;
+        ok = dvz_visual_set_data_many(glyph, updates, 5) == 0;
+        if (ok && (!atlas_bound || bound_glyph != glyph))
+            ok = dvz_visual_set_field(glyph, "field", atlas) == DVZ_OK;
     }
     if (ok)
     {
