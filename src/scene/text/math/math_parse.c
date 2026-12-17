@@ -199,7 +199,7 @@ static void _append(P* p, uint16_t parent, uint16_t* last, uint16_t child)
         *last = _n(p, *last)->next;
 }
 
-static bool _enter(P* p, uint32_t src)
+static bool _enter_group(P* p, uint32_t src)
 {
     if (++p->depth > DVZ_MATH_MAX_DEPTH)
     {
@@ -209,7 +209,7 @@ static bool _enter(P* p, uint32_t src)
     return true;
 }
 
-static void _leave(P* p) { p->depth--; }
+static void _leave_group(P* p) { p->depth--; }
 
 static void _skip_ws(P* p)
 {
@@ -350,7 +350,7 @@ static void _refuse_command(P* p, uint32_t at, const char* name, uint32_t len)
 static uint16_t _parse_group_body(P* p, int32_t font, uint32_t min_tokens, const char* context)
 {
     uint32_t open = p->pos;
-    if (!_enter(p, open))
+    if (!_enter_group(p, open))
         return DVZ_MATH_NIL;
     p->pos++; // '{'
     uint16_t g = _node(p, DVZ_MATH_NODE_GROUP, open);
@@ -388,7 +388,7 @@ static uint16_t _parse_group_body(P* p, int32_t font, uint32_t min_tokens, const
         return DVZ_MATH_NIL;
     }
     _n(p, g)->len = p->pos - open;
-    _leave(p);
+    _leave_group(p);
     return g;
 }
 
@@ -414,7 +414,7 @@ static uint16_t _parse_simple_list(P* p, DvzMathNodeKind kind, uint32_t at, cons
         _fail(p, DVZ_MATH_SYNTAX_MISSING_ARGUMENT, p->pos, context, msg);
         return DVZ_MATH_NIL;
     }
-    if (!_enter(p, p->pos))
+    if (!_enter_group(p, p->pos))
         return DVZ_MATH_NIL;
     p->pos++;
     uint16_t node = _node(p, kind, at);
@@ -447,7 +447,7 @@ static uint16_t _parse_simple_list(P* p, DvzMathNodeKind kind, uint32_t at, cons
         _append(p, node, &last, t);
     }
     _n(p, node)->len = p->pos - at;
-    _leave(p);
+    _leave_group(p);
     return node;
 }
 
@@ -638,7 +638,7 @@ static uint16_t _parse_command_placeable(P* p, bool required, const char* contex
     }
     if (_math_accent_lookup(name, len, &accent_cp))
     {
-        if (!_enter(p, at))
+        if (!_enter_group(p, at))
             return DVZ_MATH_NIL;
         p->pos = after;
         char ctx[32] = {0};
@@ -653,7 +653,7 @@ static uint16_t _parse_command_placeable(P* p, bool required, const char* contex
         _n(p, n)->codepoint = accent_cp;
         _n(p, n)->cls = _name_is(name, len, "mathring") ? 1u : 0u;
         _n(p, n)->len = p->pos - at;
-        _leave(p);
+        _leave_group(p);
         return n;
     }
 
@@ -716,7 +716,7 @@ static uint16_t _parse_command_placeable(P* p, bool required, const char* contex
         _name_is(name, len, "binom"))
     {
         const char* ctx = name[0] == 'f' ? "frac" : name[0] == 'd' ? "dfrac" : "binom";
-        if (!_enter(p, at))
+        if (!_enter_group(p, at))
             return DVZ_MATH_NIL;
         p->pos = after;
         uint16_t num = _require_group(p, 1, ctx);
@@ -736,12 +736,12 @@ static uint16_t _parse_command_placeable(P* p, bool required, const char* contex
         else
             _n(p, n)->value = -1.0; // default thickness
         _n(p, n)->len = p->pos - at;
-        _leave(p);
+        _leave_group(p);
         return n;
     }
     if (_name_is(name, len, "genfrac"))
     {
-        if (!_enter(p, at))
+        if (!_enter_group(p, at))
             return DVZ_MATH_NIL;
         p->pos = after;
         uint32_t delims[2] = {0, 0};
@@ -808,13 +808,13 @@ static uint16_t _parse_command_placeable(P* p, bool required, const char* contex
         _n(p, n)->value = rule; // output pixels
         _n(p, n)->count = 1;    // explicit rule
         _n(p, n)->len = p->pos - at;
-        _leave(p);
+        _leave_group(p);
         return n;
     }
     if (_name_is(name, len, "overset") || _name_is(name, len, "underset"))
     {
         const char* ctx = name[0] == 'o' ? "overset" : "underset";
-        if (!_enter(p, at))
+        if (!_enter_group(p, at))
             return DVZ_MATH_NIL;
         p->pos = after;
         uint16_t ann = _require_group(p, 0, ctx);
@@ -825,12 +825,12 @@ static uint16_t _parse_command_placeable(P* p, bool required, const char* contex
             return DVZ_MATH_NIL;
         _n(p, n)->a = ann;
         _n(p, n)->b = body;
-        _leave(p);
+        _leave_group(p);
         return n;
     }
     if (_name_is(name, len, "sqrt"))
     {
-        if (!_enter(p, at))
+        if (!_enter_group(p, at))
             return DVZ_MATH_NIL;
         p->pos = after;
         uint16_t root = DVZ_MATH_NIL;
@@ -874,13 +874,13 @@ static uint16_t _parse_command_placeable(P* p, bool required, const char* contex
             return DVZ_MATH_NIL;
         _n(p, n)->a = root;
         _n(p, n)->b = body;
-        _leave(p);
+        _leave_group(p);
         return n;
     }
     if (_name_is(name, len, "overline") || _name_is(name, len, "underline"))
     {
         const char* ctx = name[0] == 'o' ? "overline" : "underline";
-        if (!_enter(p, at))
+        if (!_enter_group(p, at))
             return DVZ_MATH_NIL;
         p->pos = after;
         uint16_t body = _require_group(p, 1, ctx);
@@ -889,7 +889,7 @@ static uint16_t _parse_command_placeable(P* p, bool required, const char* contex
         if (_failed(p))
             return DVZ_MATH_NIL;
         _n(p, n)->a = body;
-        _leave(p);
+        _leave_group(p);
         return n;
     }
     if (_name_is(name, len, "text"))
@@ -1040,10 +1040,10 @@ static uint16_t _parse_subsuper(P* p)
             break;
         uint32_t op_at = p->pos;
         p->pos++;
-        if (!_enter(p, op_at))
+        if (!_enter_group(p, op_at))
             return DVZ_MATH_NIL;
         uint16_t arg = _parse_placeable(p, true, op == '_' ? "_" : "^");
-        _leave(p);
+        _leave_group(p);
         if (_failed(p))
             return DVZ_MATH_NIL;
         scripts = true;
@@ -1163,7 +1163,7 @@ static uint16_t _parse_auto_delim(P* p)
     uint32_t at = p->pos;
     // p->pos at "\left"
     p->pos += 5;
-    if (!_enter(p, at))
+    if (!_enter_group(p, at))
         return DVZ_MATH_NIL;
     uint32_t left = 0;
     if (!_parse_delim(p, "left", &left, false))
@@ -1237,7 +1237,7 @@ static uint16_t _parse_auto_delim(P* p)
         _append(p, node, &last, t);
     }
     _n(p, node)->len = p->pos - at;
-    _leave(p);
+    _leave_group(p);
     return node;
 }
 
