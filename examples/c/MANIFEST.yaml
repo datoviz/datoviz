@@ -1841,6 +1841,9 @@ examples:
       - label: Acquisition model header
         language: c
         path: examples/c/showcases/streaming_daq_model.h
+      - label: Python replay bridge
+        language: c
+        path: examples/c/showcases/streaming_daq_replay.c
     validation: smoke+interaction+screenshot+video+performance
     capture:
       mode: custom
