@@ -100,6 +100,8 @@ int main(int argc, char** argv)
     TST_VKLITE_CASE(test_vklite_buffer_views);
     TST_VKLITE_CASE(test_vklite_images_1);
     TST_VKLITE_CASE(test_vklite_descriptors_1);
+    TST_VKLITE_CASE(test_vklite_descriptors_pool_rollover);
+    TST_VKLITE_CASE(test_vklite_descriptors_allocation_failure);
     TST_VKLITE_CASE(test_vklite_graphics_1);
     TST_VKLITE_CASE(test_technique_triangle);
     TST_VKLITE_CASE(test_technique_render_texture);

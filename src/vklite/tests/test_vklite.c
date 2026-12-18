@@ -123,6 +123,7 @@ int test_vklite(TstSuite* suite)
     TST_VKLITE_CASE(test_vklite_images_1);
     TST_VKLITE_CASE(test_vklite_images_create_requires_destroy);
     TST_VKLITE_CASE(test_vklite_descriptors_1);
+    TST_VKLITE_CASE(test_vklite_descriptors_pool_rollover);
     {
         TstCaseDesc desc = tst_case_desc(
             "test_vklite_descriptors_allocation_failure",

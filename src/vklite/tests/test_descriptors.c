@@ -18,6 +18,7 @@
 #include <volk.h>
 
 #include "../_descriptors.h"
+#include "../../vk/_device.h"
 
 #include "test_vk.h"
 #include "_assertions.h"
@@ -202,6 +203,17 @@ static VKAPI_ATTR VkResult VKAPI_CALL _reject_descriptor_allocation(
 
 
 
+static VKAPI_ATTR VkResult VKAPI_CALL _reject_descriptor_pool(
+    VkDevice device, const VkDescriptorPoolCreateInfo* info,
+    const VkAllocationCallbacks* allocator, VkDescriptorPool* pool)
+{
+    (void)device;
+    (void)info;
+    (void)allocator;
+    *pool = VK_NULL_HANDLE;
+    return VK_ERROR_OUT_OF_HOST_MEMORY;
+}
+
 /**
  * Leave failed descriptor allocations empty, safe to free, and retryable.
  *
@@ -236,6 +248,19 @@ int test_vklite_descriptors_allocation_failure(TstContext* suite, const TstCase*
     AT(dvz_descriptors_handle(empty, 0) != VK_NULL_HANDLE);
     dvz_descriptors_free(empty);
 
+    // A failed new-page creation commits neither pool ownership nor descriptor handles.
+    uint32_t demand[DVZ_DESCRIPTOR_TYPE_COUNT] = {0};
+    demand[VK_DESCRIPTOR_TYPE_STORAGE_BUFFER] = DVZ_MAX_DESCRIPTOR_SETS + 1;
+    VkDescriptorPool failed_pool = VK_NULL_HANDLE;
+    VkDescriptorSet failed_set = VK_NULL_HANDLE;
+    PFN_vkCreateDescriptorPool previous_create = vkCreateDescriptorPool;
+    vkCreateDescriptorPool = _reject_descriptor_pool;
+    VkResult failure = _dvz_device_descriptors_allocate(
+        dvz_gpu_ctx_device(ctx), 1, NULL, demand, &failed_pool, &failed_set);
+    vkCreateDescriptorPool = previous_create;
+    AT(failure == VK_ERROR_OUT_OF_HOST_MEMORY);
+    AT(failed_pool == VK_NULL_HANDLE && failed_set == VK_NULL_HANDLE);
+
     for (uint32_t attempt = 0; attempt < 2; attempt++)
     {
         DvzDescriptors* descriptors = dvz_descriptors_create_wrapper();
@@ -267,4 +292,57 @@ int test_vklite_descriptors_allocation_failure(TstContext* suite, const TstCase*
     uint32_t error_count = dvz_gpu_ctx_error_count(ctx);
     dvz_gpu_ctx_destroy(ctx);
     return error_count > 0;
+}
+
+/** Pressure each per-type budget, then reuse individually freed sets across every pool page. */
+int test_vklite_descriptors_pool_rollover(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    DvzGpuCtxConfig cfg = dvz_testing_gpu_ctx_config(suite);
+    DvzGpuCtx* ctx = dvz_gpu_ctx(&cfg);
+    ANN(ctx);
+    DvzSlots* slots = dvz_slots_create_wrapper();
+    dvz_slots(dvz_gpu_ctx_device(ctx), slots);
+    for (uint32_t i = 0; i < 6; i++)
+        dvz_slots_binding(slots, 0, i, 1, VK_SHADER_STAGE_ALL,
+                         i < 4 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
+    AT(dvz_slots_create(slots) == 0);
+    DvzDescriptors* sets[1100] = {0};
+    VkDescriptorPool pools[1100] = {0};
+    uint32_t page_count = 0;
+    for (uint32_t i = 0; i < 1100; i++)
+    {
+        sets[i] = dvz_descriptors_create_wrapper();
+        dvz_descriptors(slots, sets[i]);
+        AT(dvz_descriptors_set_count(sets[i]) == 1);
+        VkDescriptorPool pool = sets[i]->vk_pool;
+        bool known = false;
+        for (uint32_t j = 0; j < page_count; j++)
+            known = known || pool == pools[j];
+        if (!known)
+            pools[page_count++] = pool;
+    }
+    AT(page_count == 5);
+    for (uint32_t i = 0; i < 1100; i += 2)
+    {
+        dvz_descriptors_free(sets[i]);
+        sets[i] = NULL;
+    }
+    for (uint32_t i = 0; i < 1100; i += 2)
+    {
+        sets[i] = dvz_descriptors_create_wrapper();
+        dvz_descriptors(slots, sets[i]);
+        AT(dvz_descriptors_set_count(sets[i]) == 1);
+        bool known = false;
+        for (uint32_t j = 0; j < page_count; j++)
+            known = known || sets[i]->vk_pool == pools[j];
+        AT(known);
+    }
+    // Freeing uses recorded pool/demand ownership, even after the slots wrapper is gone.
+    dvz_slots_destroy(slots);
+    dvz_slots_free(slots);
+    for (uint32_t i = 0; i < 1100; i++)
+        dvz_descriptors_free(sets[i]);
+    dvz_gpu_ctx_destroy(ctx);
+    return 0;
 }

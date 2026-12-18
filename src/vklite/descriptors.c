@@ -21,6 +21,7 @@
 #include "_alloc.h"
 #include "_assertions.h"
 #include "_descriptors.h"
+#include "_slots.h"
 #include "_log.h"
 #include "datoviz/vk/device.h"
 #include "datoviz/vklite/commands.h"
@@ -77,29 +78,36 @@ void dvz_descriptors(DvzSlots* slots, DvzDescriptors* descriptors)
     DvzDevice* device = dvz_slots_device(slots);
     ANN(device);
 
-    VkDevice vkd = dvz_device_handle(device);
-    VkDescriptorPool dpool = dvz_device_descriptor_pool(device);
-    ANNVK(vkd);
-    ANNVK(dpool);
-
-    VkDescriptorSetAllocateInfo info = {0};
-    info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    info.descriptorPool = dpool;
-    info.descriptorSetCount = dvz_slots_set_count(slots);
-    ASSERT(info.descriptorSetCount <= DVZ_MAX_SETS);
-    if (info.descriptorSetCount == 0)
+    VkDescriptorPool dpool = VK_NULL_HANDLE;
+    const uint32_t set_count = dvz_slots_set_count(slots);
+    ASSERT(set_count <= DVZ_MAX_SETS);
+    if (set_count == 0)
         return;
 
     VkDescriptorSetLayout set_layouts[DVZ_MAX_SETS] = {0};
-    for (uint32_t set = 0; set < info.descriptorSetCount; set++)
+    for (uint32_t set = 0; set < set_count; set++)
     {
         set_layouts[set] = dvz_slots_set_layout(slots, set);
     }
-    info.pSetLayouts = set_layouts;
 
     log_trace("allocate descriptor sets");
     VkDescriptorSet allocated[DVZ_MAX_SETS] = {0};
-    VkResult result = vkAllocateDescriptorSets(vkd, &info, allocated);
+    uint32_t demand[DVZ_DESCRIPTOR_TYPE_COUNT] = {0};
+    for (uint32_t set = 0; set < set_count; set++)
+        for (uint32_t binding = 0; binding < DVZ_MAX_BINDINGS; binding++)
+            if (slots->binding_configured[set][binding])
+            {
+                VkDescriptorSetLayoutBinding* row = &slots->bindings[set][binding];
+                if ((uint32_t)row->descriptorType >= DVZ_DESCRIPTOR_TYPE_COUNT ||
+                    UINT32_MAX - demand[row->descriptorType] < row->descriptorCount)
+                {
+                    log_error("unsupported descriptor pool demand");
+                    return;
+                }
+                demand[row->descriptorType] += row->descriptorCount;
+            }
+    VkResult result = _dvz_device_descriptors_allocate(
+        device, set_count, set_layouts, demand, &dpool, allocated);
     if (result != VK_SUCCESS)
     {
         log_error("failed to allocate descriptor sets: %d", (int)result);
@@ -112,7 +120,8 @@ void dvz_descriptors(DvzSlots* slots, DvzDescriptors* descriptors)
     descriptors->device = device;
     descriptors->slots = slots;
     descriptors->vk_pool = dpool;
-    descriptors->set_count = info.descriptorSetCount;
+    dvz_memcpy(descriptors->demand, sizeof(descriptors->demand), demand, sizeof(demand));
+    descriptors->set_count = set_count;
 }
 
 
@@ -252,9 +261,9 @@ void dvz_descriptors_free(DvzDescriptors* descriptors)
         VkDevice vkd = dvz_device_handle(descriptors->device);
         if (vkd != VK_NULL_HANDLE)
         {
-            VkResult res = vkFreeDescriptorSets(
-                vkd, descriptors->vk_pool, descriptors->set_count,
-                descriptors->vk_descriptors);
+            VkResult res = _dvz_device_descriptors_free(
+                descriptors->device, descriptors->vk_pool, descriptors->set_count,
+                descriptors->demand, descriptors->vk_descriptors);
             if (res != VK_SUCCESS)
                 log_error("failed to free descriptor sets: %d", (int)res);
         }
