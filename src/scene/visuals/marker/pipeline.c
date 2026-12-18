@@ -114,7 +114,7 @@ bool _scene_marker_visual_pipeline_desc(
         out->step_modes[i] = lowering.vertex_step_mode;
 
     out->needs_common_layout = caps.uses_common_set;
-    out->needs_material_layout = caps.needs_material_layout && !picking && !atlas_marker;
+    out->needs_material_layout = caps.needs_material_layout && !atlas_marker;
     out->needs_item_state_style_layout = visual->has_item_state && !picking;
     out->needs_image_layout = atlas_marker && !distance_marker;
     out->needs_glyph_layout = distance_marker;

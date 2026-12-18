@@ -8,6 +8,17 @@ This inventory reconciles active handoffs and durable specs as of 2026-12-06. Th
 
 Scientific 3D work is consolidated locally on `rc4/reconciliation-followups`, including current main fixes, browser identity observations and bounded query-scope lifecycle handling. Rows R09–R14 remain open for integration, real-data, platform and exact-artifact acceptance; see [the scientific handoff](SCIENTIFIC_3D_PROFILE_HANDOFF.md#local-rc4-consolidation-2026-12-07).
 
+## RC4 rendering acceptance (17 December 2026)
+
+The Linux rehearsal passed the two targeted checks below after 985fbf1da. Keep them as release gates on the final packaged artifacts. This supplements the historical inventory.
+
+The local RC4 wheel emitted no GLSL in either replay. The one-million-point plot retained its camera and pixel checksums across three zoom and four pan steps. A staging trace saw two identical initial atlas transfers and none thereafter. Sharing the initial texture across visuals remains an optimization opportunity. The tests cover presentation copy and encode, weighted transparency, and tick relabeling. Additional atlas lifetime and recovery scenarios remain to be qualified.
+
+- **Runtime compilation of built-in Vulkan shaders.** The desktop scatter path emitted presentation vertex and copy fragment shaders as GLSL. The Scientific 3D Mix example also emitted both weighted blended transparency resolve stages and an accumulation fragment shader as GLSL. Check the complete first-frame stream, including presentation copy and encode paths. Require precompiled SPIR-V for stock Vulkan rendering and zero source compiler calls in a fresh process. Exercise packaged artifacts. Keep explicit user shaders and WebGPU WGSL separate.
+- **Repeated uploads of unchanged glyph textures.** With two labeled axes, three wheel steps and four drag moves each staged two identical 214 × 214 RGBA textures (366,368 bytes per move). Text preparation rebound the same sampled field and marked it dirty. After initial residency require zero unchanged atlas and point-buffer uploads on navigation. Verify real atlas growth, changed pixels, failed submission retries and resource recreation still upload when required. Check emitted commands and actual staging, with correct labels and view limits.
+
+Reproduce with a 900 × 600 desktop scatter, one million points, one color and size, labeled axes, and wheel and drag input. Capture the full DRP2 stream and count source compiler calls and per-resource transfers. Include a hidden-axes control. Validate both direct Datoviz and the VisPy2/GSP integration.
+
 ## Start Here
 
 1. Select one bounded implementation lane below, with an owner and focused acceptance checks. Keep measurement/process follow-ups separate from required runtime features.

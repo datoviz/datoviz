@@ -144,3 +144,22 @@ DvzResult dvz_point_set_style(DvzVisual* visual, const DvzPointStyleDesc* desc)
     _visual_material_mark_dirty(visual);
     return 0;
 }
+
+/** Set a dimensionless diameter multiplier for a point visual (identity is 1).
+ * Keeps authored positions, colors and diameters unchanged. Zero gives zero effective diameter (legacy coverage rules still apply).
+ * This targeted prototype deliberately rejects marker/pixel families.
+ */
+DvzResult dvz_point_set_size_scale(DvzVisual* visual, float scale)
+{
+    ANN(visual);
+    if (visual->type != DVZ_VISUAL_TYPE_POINT || !isfinite(scale) || scale < 0.0f)
+        return -1;
+    if (!_scene_visual_mutation_allowed(visual->scene, "update point size scale"))
+        return -1;
+    DvzSceneMaterialParams* params = &_visual_family_state(visual)->material_params;
+    if (params->point_size_scale[0] == scale)
+        return 0;
+    params->point_size_scale[0] = scale;
+    _visual_material_mark_dirty(visual);
+    return 0;
+}

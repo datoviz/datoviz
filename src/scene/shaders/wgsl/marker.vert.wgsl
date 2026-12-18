@@ -1,4 +1,7 @@
 #include "common.wgsl"
+struct MarkerDrawParams { legacy: array<vec4f,14>, scale: vec4f, }
+@group(1) @binding(0) var<uniform> marker_draw: MarkerDrawParams;
+
 
 struct VertexIn {
     @location(0) position: vec3f,
@@ -31,17 +34,19 @@ fn quad_corner(vertex_id: u32) -> vec2f {
 
 @vertex
 fn main(@builtin(vertex_index) vertex_id: u32, input: VertexIn) -> VertexOut {
+    let scaled_size = input.size * marker_draw.scale.x;
     let corner = quad_corner(vertex_id);
     let sprite_scale = max(abs(cos(input.angle)) + abs(sin(input.angle)), 1.0);
     let center = transform(input.position);
-    let radius = vec2f(input.size * sprite_scale / viewport.rect.z, input.size * sprite_scale / viewport.rect.w);
+    let radius = vec2f(scaled_size * sprite_scale / viewport.rect.z, scaled_size * sprite_scale / viewport.rect.w);
 
     var output: VertexOut;
     output.position = vec4f(center.xy + corner * radius * center.w, center.zw);
     output.color = input.color;
     output.sprite = corner * sprite_scale;
-    output.size = max(input.size, 1.0);
+    output.size = max(scaled_size, 1.0);
     output.angle = input.angle;
     output.shape = input.shape;
+    if (marker_draw.scale.x == 0.0) { output.position = vec4f(2.0, 2.0, 2.0, 1.0); }
     return output;
 }

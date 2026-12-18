@@ -225,52 +225,162 @@ static void destroy_cpools(DvzDevice* device)
 
 
 
-static void create_dpool(DvzDevice* device)
+typedef struct DvzDescriptorPoolPage
 {
-    ANN(device);
+    VkDescriptorPool pool;
+    uint32_t capacity[DVZ_DESCRIPTOR_TYPE_COUNT];
+    uint32_t used[DVZ_DESCRIPTOR_TYPE_COUNT];
+    uint32_t sets_used;
+    struct DvzDescriptorPoolPage* next;
+} DvzDescriptorPoolPage;
 
-    VkDescriptorPoolSize poolSizes[] = {
-        {VK_DESCRIPTOR_TYPE_SAMPLER, DVZ_MAX_DESCRIPTOR_SETS},
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, DVZ_MAX_DESCRIPTOR_SETS},
-        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, DVZ_MAX_DESCRIPTOR_SETS},
-        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, DVZ_MAX_DESCRIPTOR_SETS},
-        {VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, DVZ_MAX_DESCRIPTOR_SETS},
-        {VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, DVZ_MAX_DESCRIPTOR_SETS},
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, DVZ_MAX_DESCRIPTOR_SETS},
-        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, DVZ_MAX_DESCRIPTOR_SETS},
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, DVZ_MAX_DESCRIPTOR_SETS},
-        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, DVZ_MAX_DESCRIPTOR_SETS},
-        {VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, DVZ_MAX_DESCRIPTOR_SETS}};
-
-    VkDescriptorPoolCreateInfo info = {0};
-    info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    info.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-    info.poolSizeCount = 11;
-    info.pPoolSizes = poolSizes;
-    info.maxSets = DVZ_MAX_DESCRIPTOR_SETS * info.poolSizeCount;
-
-    // Create descriptor pool.
-    log_trace("create descriptor pool");
-    ANNVK(device->vk_device);
-    VK_CHECK_RESULT(vkCreateDescriptorPool(device->vk_device, &info, NULL, &device->dpool));
+static VkResult _descriptor_pool_page(
+    DvzDevice* device, const uint32_t demand[DVZ_DESCRIPTOR_TYPE_COUNT], DvzDescriptorPoolPage** out)
+{
+    DvzDescriptorPoolPage* page = dvz_calloc(1, sizeof(DvzDescriptorPoolPage));
+    if (page == NULL)
+        return VK_ERROR_OUT_OF_HOST_MEMORY;
+    VkDescriptorPoolSize sizes[DVZ_DESCRIPTOR_TYPE_COUNT] = {0};
+    for (uint32_t i = 0; i < DVZ_DESCRIPTOR_TYPE_COUNT; i++)
+    {
+        page->capacity[i] = demand != NULL && demand[i] > DVZ_MAX_DESCRIPTOR_SETS
+                                ? demand[i] : DVZ_MAX_DESCRIPTOR_SETS;
+        sizes[i] = (VkDescriptorPoolSize){(VkDescriptorType)i, page->capacity[i]};
+    }
+    VkDescriptorPoolCreateInfo info = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+        .flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
+        .maxSets = DVZ_MAX_DESCRIPTOR_SETS * DVZ_DESCRIPTOR_TYPE_COUNT,
+        .poolSizeCount = DVZ_DESCRIPTOR_TYPE_COUNT,
+        .pPoolSizes = sizes,
+    };
+    VkResult result = vkCreateDescriptorPool(device->vk_device, &info, NULL, &page->pool);
+    if (result != VK_SUCCESS)
+    {
+        dvz_free(page);
+        return result;
+    }
+    page->next = device->descriptor_pages;
+    device->descriptor_pages = page;
+    *out = page;
+    return VK_SUCCESS;
 }
 
-
+static void create_dpool(DvzDevice* device)
+{
+    DvzDescriptorPoolPage* page = NULL;
+    VkResult result = _descriptor_pool_page(device, NULL, &page);
+    if (result != VK_SUCCESS)
+    {
+        log_error("failed to create descriptor pool: %d", (int)result);
+        return;
+    }
+    device->dpool = page->pool;
+}
 
 static void destroy_dpool(DvzDevice* device)
 {
-    ANN(device);
-    if (device->vk_device == VK_NULL_HANDLE)
+    DvzDescriptorPoolPage* page = device->descriptor_pages;
+    while (page != NULL)
     {
-        device->dpool = VK_NULL_HANDLE;
-        return;
+        DvzDescriptorPoolPage* next = page->next;
+        if (device->vk_device != VK_NULL_HANDLE)
+            vkDestroyDescriptorPool(device->vk_device, page->pool, NULL);
+        dvz_free(page);
+        page = next;
     }
-    if (device->dpool != VK_NULL_HANDLE)
+    device->descriptor_pages = NULL;
+    device->dpool = VK_NULL_HANDLE;
+}
+
+static void _descriptor_pool_discard(DvzDevice* device, DvzDescriptorPoolPage* page)
+{
+    // Only a newly-created page with no successful allocation can be rolled back here.
+    ASSERT(page->sets_used == 0);
+    DvzDescriptorPoolPage** link = &device->descriptor_pages;
+    while (*link != NULL && *link != page)
+        link = &(*link)->next;
+    ASSERT(*link == page);
+    *link = page->next;
+    vkDestroyDescriptorPool(device->vk_device, page->pool, NULL);
+    dvz_free(page);
+}
+
+VkResult _dvz_device_descriptors_allocate(
+    DvzDevice* device, uint32_t count, const VkDescriptorSetLayout* layouts,
+    const uint32_t demand[DVZ_DESCRIPTOR_TYPE_COUNT], VkDescriptorPool* pool, VkDescriptorSet* sets)
+{
+    DvzDescriptorPoolPage* created = NULL;
+    DvzDescriptorPoolPage* page = device->descriptor_pages;
+    for (; page != NULL; page = page->next)
     {
-        log_trace("destroy descriptor pool");
-        vkDestroyDescriptorPool(device->vk_device, device->dpool, NULL);
-        device->dpool = VK_NULL_HANDLE;
+        bool fits = count <= DVZ_MAX_DESCRIPTOR_SETS * DVZ_DESCRIPTOR_TYPE_COUNT - page->sets_used;
+        for (uint32_t i = 0; i < DVZ_DESCRIPTOR_TYPE_COUNT; i++)
+            fits = fits && demand[i] <= page->capacity[i] - page->used[i];
+        if (fits)
+            break;
     }
+    if (page == NULL)
+    {
+        VkResult result = _descriptor_pool_page(device, demand, &page);
+        if (result != VK_SUCCESS)
+            return result;
+        created = page;
+    }
+    VkDescriptorSetAllocateInfo info = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+        .descriptorPool = page->pool,
+        .descriptorSetCount = count,
+        .pSetLayouts = layouts,
+    };
+    VkResult result = vkAllocateDescriptorSets(device->vk_device, &info, sets);
+    // External raw pool users or fragmentation can defeat the managed budget. Retry once.
+    if (result == VK_ERROR_OUT_OF_POOL_MEMORY || result == VK_ERROR_FRAGMENTED_POOL)
+    {
+        if (created != NULL)
+            _descriptor_pool_discard(device, created);
+        created = NULL;
+        result = _descriptor_pool_page(device, demand, &page);
+        if (result != VK_SUCCESS)
+            return result;
+        created = page;
+        info.descriptorPool = page->pool;
+        result = vkAllocateDescriptorSets(device->vk_device, &info, sets);
+    }
+    if (result != VK_SUCCESS)
+    {
+        if (created != NULL)
+            _descriptor_pool_discard(device, created);
+        return result;
+    }
+    page->sets_used += count;
+    for (uint32_t i = 0; i < DVZ_DESCRIPTOR_TYPE_COUNT; i++)
+        page->used[i] += demand[i];
+    *pool = page->pool;
+    return VK_SUCCESS;
+}
+
+VkResult _dvz_device_descriptors_free(
+    DvzDevice* device, VkDescriptorPool pool, uint32_t count, const uint32_t demand[DVZ_DESCRIPTOR_TYPE_COUNT],
+    const VkDescriptorSet* sets)
+{
+    VkResult result = vkFreeDescriptorSets(device->vk_device, pool, count, sets);
+    if (result != VK_SUCCESS)
+        return result;
+    for (DvzDescriptorPoolPage* page = device->descriptor_pages; page != NULL; page = page->next)
+    {
+        if (page->pool != pool)
+            continue;
+        ASSERT(page->sets_used >= count);
+        page->sets_used -= count;
+        for (uint32_t i = 0; i < DVZ_DESCRIPTOR_TYPE_COUNT; i++)
+        {
+            ASSERT(page->used[i] >= demand[i]);
+            page->used[i] -= demand[i];
+        }
+        break;
+    }
+    return result;
 }
 
 
@@ -701,6 +811,8 @@ int dvz_device_build(DvzDevice* device)
 
     // Create the descriptor pool.
     create_dpool(device);
+    if (device->dpool == VK_NULL_HANDLE)
+        return -1;
 
     dvz_obj_created(&device->obj);
     log_trace("DvzDevice created");

@@ -1,4 +1,10 @@
 #include "common.wgsl"
+struct PointDrawParams {
+    legacy: array<vec4f, 14>,
+    size_scale: vec4f,
+}
+@group(1) @binding(0) var<uniform> point_draw: PointDrawParams;
+
 
 const DVZ_ITEM_STATE_HOVERED: u32 = 1u;
 const DVZ_ITEM_STATE_SELECTED: u32 = 2u;
@@ -140,7 +146,7 @@ fn main(@builtin(vertex_index) vertex_id: u32, input: VertexIn) -> VertexOut {
     let world = mvp.model * vec4f(input.position, 1.0);
     let view = mvp.view * world;
     let center = scene_clip_to_device_clip(mvp.proj * view);
-    let size = apply_item_state_scale(input.size, input.item_state);
+    let size = apply_item_state_scale(input.size * point_draw.size_scale.x, input.item_state);
     let sprite_size = max(size + 4.0, 1.0);
     let radius = vec2f(sprite_size / viewport.rect.z, sprite_size / viewport.rect.w);
 
@@ -150,5 +156,6 @@ fn main(@builtin(vertex_index) vertex_id: u32, input: VertexIn) -> VertexOut {
     output.corner = corner;
     output.cue = vec3f(center.z / max(abs(center.w), 1e-6), length(view.xyz), length(world.xyz));
     output.size = size;
+    if (point_draw.size_scale.x == 0.0) { output.position = vec4f(2.0, 2.0, 2.0, 1.0); }
     return output;
 }

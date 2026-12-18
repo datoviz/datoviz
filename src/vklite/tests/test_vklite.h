@@ -124,6 +124,7 @@ int test_vklite_images_allocation_failure(TstContext* suite, const TstCase* tsti
 int test_vklite_images_create_requires_destroy(TstContext* suite, const TstCase* tstitem);
 
 int test_vklite_descriptors_1(TstContext* suite, const TstCase* tstitem);
+int test_vklite_descriptors_pool_rollover(TstContext* suite, const TstCase* item);
 
 int test_vklite_descriptors_allocation_failure(TstContext* suite, const TstCase* tstitem);
 int test_vklite_rendering_reset(TstContext* suite, const TstCase* tstitem);

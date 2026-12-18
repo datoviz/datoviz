@@ -20,6 +20,9 @@
 #include "datoviz/vk/device.h"
 #include "_gpu.h"
 
+// The supported core descriptor types are contiguous from SAMPLER to INPUT_ATTACHMENT.
+#define DVZ_DESCRIPTOR_TYPE_COUNT (VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT + 1)
+
 
 
 /*************************************************************************************************/
@@ -49,6 +52,7 @@ struct DvzDevice
     VkDevice vk_device;
     VkCommandPool cpools[DVZ_MAX_QUEUE_FAMILIES];
     VkDescriptorPool dpool;
+    struct DvzDescriptorPoolPage* descriptor_pages;
 };
 
 
@@ -67,3 +71,10 @@ VkPhysicalDeviceFeatures* dvz_device_request_features10(DvzDevice* device);
 VkPhysicalDeviceVulkan11Features* dvz_device_request_features11(DvzDevice* device);
 VkPhysicalDeviceVulkan12Features* dvz_device_request_features12(DvzDevice* device);
 VkPhysicalDeviceVulkan13Features* dvz_device_request_features13(DvzDevice* device);
+
+VkResult _dvz_device_descriptors_allocate(
+    DvzDevice* device, uint32_t count, const VkDescriptorSetLayout* layouts,
+    const uint32_t demand[DVZ_DESCRIPTOR_TYPE_COUNT], VkDescriptorPool* pool, VkDescriptorSet* sets);
+VkResult _dvz_device_descriptors_free(
+    DvzDevice* device, VkDescriptorPool pool, uint32_t count, const uint32_t demand[DVZ_DESCRIPTOR_TYPE_COUNT],
+    const VkDescriptorSet* sets);

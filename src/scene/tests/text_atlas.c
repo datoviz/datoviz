@@ -746,6 +746,89 @@ int test_scene_text_public_font_atlas_api(TstContext* suite, const TstCase* item
 
 
 /**
+ * Verify relabeling updates glyph buffers without retransmitting resident atlas pixels.
+ *
+ * @param suite the active test suite
+ * @param item the active test item
+ * @return 0 on success
+ */
+static int test_scene_text_relabel_retains_atlas(TstContext* suite, const TstCase* item)
+{
+    ANN(suite);
+    (void)item;
+    const uint32_t width = 192;
+    const uint32_t height = 72;
+    DvzScene* scene = dvz_scene();
+    ANN(scene);
+    DvzFigure* figure = dvz_figure(scene, width, height, 0);
+    ANN(figure);
+    DvzPanel* panel = dvz_panel(
+        figure, &(DvzPanelDesc){.x = 0.0f, .y = 0.0f, .width = 1.0f, .height = 1.0f});
+    ANN(panel);
+
+    DvzVisual* text = _scene_text_visual(scene, 0);
+    ANN(text);
+    AT(_scene_text_visual_set_renderer(text, DVZ_TEXT_RENDERER_MSDF_ATLAS) == 0);
+    const char* strings[1] = {"012"};
+    vec3 positions[1] = {{8.0f, 16.0f, 0.0f}};
+    vec2 text_anchors[1] = {{0.0f, 0.0f}};
+    float sizes[1] = {24.0f};
+    float angles[1] = {0.0f};
+    DvzColor colors[1] = {{0, 255, 0, 255}};
+    DvzVisualDataUpdate updates[5] = {
+        {.attr_name = "position", .data = positions, .item_count = 1},
+        {.attr_name = "anchor", .data = text_anchors, .item_count = 1},
+        {.attr_name = "size", .data = sizes, .item_count = 1},
+        {.attr_name = "color", .data = colors, .item_count = 1},
+        {.attr_name = "angle", .data = angles, .item_count = 1},
+    };
+    AT(dvz_visual_set_strings(text, "text", strings, 1) == 0);
+    AT(dvz_visual_set_data_many(text, updates, 5) == 0);
+    AT(dvz_panel_add_visual(
+           panel, text,
+           &(DvzVisualAttachDesc){DVZ_STRUCT_INIT_FIELDS(DvzVisualAttachDesc),
+               .z_layer = 1,
+               .controller_mode = DVZ_CONTROLLER_FIXED,
+               .coord_space = DVZ_VISUAL_COORD_PANEL_PIXEL}) == 0);
+
+    DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+    caps.supports_color_blending = true;
+    DvzDiagnosticReport report;
+    dvz_diagnostic_report_init(&report);
+    DvzFramePlanEmitConfig emit_cfg = dvz_frame_plan_emit_config();
+    emit_cfg.shader_format = DVZ_SCENE_SHADER_FORMAT_GLSL;
+    emit_cfg.target_width = width;
+    emit_cfg.target_height = height;
+
+    for (uint32_t frame = 0; frame < 2; frame++)
+    {
+        if (frame == 1)
+        {
+            strings[0] = "210";
+            AT(dvz_visual_set_strings(text, "text", strings, 1) == 0);
+        }
+        DvzDrp2CommandStream* stream = _test_scene_emit_stream_ex(figure, &caps, &report, &emit_cfg);
+        ANN(stream);
+        uint32_t uploads = 0;
+        uint32_t writes = 0;
+        for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+        {
+            const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+            ANN(cmd);
+            uploads += cmd->type == DVZ_DRP2_COMMAND_WRITE_TEXTURE;
+            writes += cmd->type == DVZ_DRP2_COMMAND_WRITE_BUFFER;
+        }
+        AT(writes > 0);
+        AT(frame == 0 ? uploads > 0 : uploads == 0);
+        _test_scene_stream_destroy(stream);
+    }
+    dvz_scene_destroy(scene);
+    return 0;
+}
+
+
+
+/**
  * Verify font-backed UTF-8 text renders through scene DRP2 runtime readback.
  *
  * @param suite the active test suite
@@ -894,6 +977,7 @@ int test_scene_text_atlas(TstSuite* suite)
     TST_CASE(test_scene_text_atlas_capacity_failure_rolls_back);
     TST_CASE(test_scene_text_scientific_fallback_all_backends);
     TST_CASE(test_scene_text_public_font_atlas_api);
+    TST_CASE(test_scene_text_relabel_retains_atlas);
     TST_SCENE_TEXT_ATLAS_GPU_CASE(test_scene_text_atlas_utf8_runtime_readback);
 
     return 0;

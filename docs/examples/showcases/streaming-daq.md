@@ -78,6 +78,12 @@ Control: --live opens a left-docked GUI; space pauses; R resets acquisition; F r
     --8<-- "examples/c/showcases/streaming_daq_model.h"
     ```
 
+=== "Python replay bridge"
+
+    ```c
+    --8<-- "examples/c/showcases/streaming_daq_replay.c"
+    ```
+
 ??? info "Example details"
 
     - ID: `showcases_streaming_daq`
@@ -90,6 +96,7 @@ Control: --live opens a left-docked GUI; space pauses; R resets acquisition; F r
     - Python adaptation: Available
     - Acquisition model source: [`examples/c/showcases/streaming_daq_model.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/showcases/streaming_daq_model.c)
     - Acquisition model header source: [`examples/c/showcases/streaming_daq_model.h`](https://github.com/datoviz/datoviz/blob/main/examples/c/showcases/streaming_daq_model.h)
+    - Python replay bridge source: [`examples/c/showcases/streaming_daq_replay.c`](https://github.com/datoviz/datoviz/blob/main/examples/c/showcases/streaming_daq_replay.c)
     - Browser support: Live in browser
     - WebGPU live route: <a href="../../webgpu/live.html?id=showcases_streaming_daq"><code>examples/webgpu/live.html?id=showcases_streaming_daq</code></a>
     - Browser note: the browser scenario uses the shared deterministic acquisition model while the native live route additionally enables its producer thread and ImGui controls

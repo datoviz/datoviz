@@ -49,6 +49,8 @@ typedef enum
     DVZ_SCENE_BUILTIN_SHADER_SPLAT_WBOIT,
     DVZ_SCENE_BUILTIN_SHADER_POINT_PICK,
     DVZ_SCENE_BUILTIN_SHADER_PIXEL_PICK,
+    DVZ_SCENE_BUILTIN_SHADER_MARKER_PICK,
+    DVZ_SCENE_BUILTIN_SHADER_MARKER_LEGACY_QUERY_U32,
     DVZ_SCENE_BUILTIN_SHADER_POINT_QUERY_U32,
     DVZ_SCENE_BUILTIN_SHADER_PIXEL_QUERY_U32,
     DVZ_SCENE_BUILTIN_SHADER_MARKER,
@@ -191,6 +193,13 @@ char* _shader_wgsl_source_variant(const char* wgsl, const char* prefix);
 char* _shader_wgsl_ambient_visibility_variant(const char* wgsl, bool* out_applied);
 
 const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bool fragment);
+
+/**
+ * Look up an embedded GLSL fallback.
+ * @param key shader resource key
+ * @return source text or NULL when unavailable
+ */
+const char* _scene_resource_glsl(const char* key);
 
 const char* _builtin_shader_glsl(DvzSceneBuiltinShader shader, bool fragment);
 

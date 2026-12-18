@@ -1780,6 +1780,8 @@ struct DvzSceneMaterialParams
     // Path dash: count, period, offset, cap; then 16 entries. Period/offset/entries are
     // physical pixels after upload lowering. See stroke/dash.c.
     float path_dash[5][4];
+    // Per-visual diameter multiplier; dimensionless, independent of style/MVP.
+    float point_size_scale[4];
 };
 
 

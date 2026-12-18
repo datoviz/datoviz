@@ -3477,6 +3477,38 @@ int test_scene_msaa_runtime_lowering(TstContext* suite, const TstCase* item)
     dvz_drp2_stream_json_destroy(json);
     _test_scene_stream_destroy(stream);
 
+#if DVZ_HAS_PRECOMPILED_SHADERS
+    // Exercise both the float copy path and the UNORM presentation encode path.
+    for (uint32_t encode = 0; encode < 2; encode++)
+    {
+        cfg.color_target_format =
+            encode ? DVZ_FORMAT_B8G8R8A8_UNORM : DVZ_FORMAT_R16G16B16A16_SFLOAT;
+        AT(_scene_runtime_emitter_reset(scene));
+        dvz_diagnostic_report_init(&report);
+        stream = _test_scene_emit_stream_ex(figure, &caps, &report, &cfg);
+        ANN(stream);
+        bool vertex = false;
+        bool fragment = false;
+        for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+        {
+            const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+            ANN(cmd);
+            if (cmd->type != DVZ_DRP2_COMMAND_CREATE_SHADER_MODULE)
+                continue;
+            const char* label = dvz_drp2_stream_label(stream, cmd->u.create_shader_module.id);
+            if (label == NULL || strstr(label, "_presentation") == NULL)
+                continue;
+            AT(strcmp(cmd->u.create_shader_module.format, "spirv") == 0);
+            AT(cmd->u.create_shader_module.spirv_size > 0);
+            vertex |= strstr(label, "_vs_presentation") != NULL;
+            const char* expected = encode ? "_fs_presentation_encode" : "_fs_presentation_copy";
+            fragment |= strstr(label, expected) != NULL;
+        }
+        AT(vertex && fragment);
+        _test_scene_stream_destroy(stream);
+    }
+#endif
+
     dvz_frame_plan_destroy(plan);
     dvz_scene_destroy(scene);
     return 0;
@@ -9097,6 +9129,13 @@ int test_scene_visual_alpha_mode_emits_wboit_drp2(TstContext* suite, const TstCa
     {
         const DvzDrp2Command* command = dvz_drp2_stream_get(stream, i);
         ANN(command);
+#if DVZ_HAS_PRECOMPILED_SHADERS
+        if (command->type == DVZ_DRP2_COMMAND_CREATE_SHADER_MODULE)
+        {
+            AT(strcmp(command->u.create_shader_module.format, "spirv") == 0);
+            AT(command->u.create_shader_module.spirv_size > 0);
+        }
+#endif
         if (command->type == DVZ_DRP2_COMMAND_CREATE_TEXTURE)
         {
             has_accum_texture = has_accum_texture ||

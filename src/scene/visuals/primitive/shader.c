@@ -100,6 +100,7 @@ bool _scene_primitive_visual_shader_desc(
         _scene_shader_desc_set_builtin(out, fragment);
         out->vertex_glsl = _builtin_shader_glsl(vertex, false);
         out->vertex_wgsl = _builtin_shader_wgsl(vertex, false);
+        out->fragment_spirv_key = _builtin_shader_resource_key(fragment, true);
         out->vertex_spirv_key =
             lit ? "primitive_lit_indexed_item_state_vert" : "primitive_indexed_item_state_vert";
         dvz_snprintf(
@@ -165,6 +166,8 @@ bool _scene_primitive_visual_shader_desc(
             out->pipeline_key, sizeof(out->pipeline_key), "_pipe_wboit_accum_t%u_n%u%s%s%s",
             visual->topology, lit ? 1u : 0u, inst_tag, state_tag, format_tag);
         _scene_shader_desc_set_builtin(out, shader);
+        out->vertex_spirv_key = _builtin_shader_resource_key(shader, false);
+        out->fragment_spirv_key = _builtin_shader_resource_key(shader, true);
         if (instanced || wboit_item_state)
         {
             DvzSceneBuiltinShader vertex_shader = DVZ_SCENE_BUILTIN_SHADER_PRIMITIVE;

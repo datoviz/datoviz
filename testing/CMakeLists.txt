@@ -153,6 +153,10 @@ file(GLOB_RECURSE DVZ_MODULE_TEST_SOURCES CONFIGURE_DEPENDS
 # test_cuda.cu is wired manually in the CUDA block below; keep it out of generic test source groups.
 list(FILTER DVZ_MODULE_TEST_SOURCES EXCLUDE REGEX "/src/vk/tests/test_cuda\\.cu$")
 
+if(NOT TARGET datoviz_gui)
+    list(FILTER DVZ_MODULE_TEST_SOURCES EXCLUDE REGEX "/src/gui/tests/")
+endif()
+
 # Integration runner sources.
 set(TEST_SOURCES
     ${DVZ_MODULE_TEST_SOURCES}
@@ -979,6 +983,8 @@ if(_dvz_has_core AND _dvz_has_vk AND _dvz_has_canvas)
 
     if(TARGET datoviz_gui)
         target_link_libraries(dvz_live_canvas PRIVATE datoviz_gui)
+    else()
+        target_link_libraries(dvz_live_canvas PRIVATE datoviz_volk)
     endif()
     if(TARGET datoviz_cimgui)
         target_link_libraries(dvz_live_canvas PRIVATE datoviz_cimgui)

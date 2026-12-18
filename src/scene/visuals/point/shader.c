@@ -48,6 +48,7 @@ bool _scene_point_like_visual_shader_desc(
     bool point = visual->point_like_kind == DVZ_SCENE_POINT_LIKE_POINT;
     bool pixel = visual->point_like_kind == DVZ_SCENE_POINT_LIKE_PIXEL;
     bool marker = visual->point_like_kind == DVZ_SCENE_POINT_LIKE_MARKER;
+    bool scaled_marker_pick = marker && visual->material_buffer_id != 0;
     bool point_like = point || pixel || marker;
     if (!point_like || (wboit_accumulation && (!point || picking)))
         return false;
@@ -78,7 +79,8 @@ bool _scene_point_like_visual_shader_desc(
 
     DvzSceneBuiltinShader shader = DVZ_SCENE_BUILTIN_SHADER_POINT;
     if (marker)
-        shader = picking     ? DVZ_SCENE_BUILTIN_SHADER_PIXEL_PICK
+        shader = picking     ? (scaled_marker_pick ? DVZ_SCENE_BUILTIN_SHADER_MARKER_PICK
+                                           : DVZ_SCENE_BUILTIN_SHADER_PIXEL_PICK)
                  : item_state ? DVZ_SCENE_BUILTIN_SHADER_MARKER_ITEM_STATE
                              : DVZ_SCENE_BUILTIN_SHADER_MARKER;
     else if (pixel)
@@ -161,7 +163,7 @@ bool _scene_point_like_visual_shader_desc(
     }
     else
     {
-        out->vertex_spirv_key = pixel || marker ? "pixel_pick_vert" : "point_pick_vert";
+        out->vertex_spirv_key = scaled_marker_pick ? "marker_pick_vert" : pixel || marker ? "pixel_pick_vert" : "point_pick_vert";
         out->fragment_spirv_key = pixel || marker ? "pixel_pick_frag" : "point_pick_frag";
     }
     if (item_state_wboit)

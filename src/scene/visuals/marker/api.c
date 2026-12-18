@@ -953,3 +953,22 @@ bool _scene_marker_visual_after_attr_set(
         visual, (const uint32_t*)visual->attrs[shape_idx].data,
         (uint32_t)visual->attrs[shape_idx].item_count);
 }
+
+/** Scale built-in marker diameter without changing authored rows or stroke width. */
+DvzResult dvz_marker_set_size_scale(DvzVisual* visual, float scale)
+{
+    ANN(visual);
+    if (visual->type != DVZ_VISUAL_TYPE_MARKER || !isfinite(scale) || scale < 0.0f)
+        return -1;
+    DvzVisualFamilyState* state = _visual_family_state(visual);
+    if (state->symbol_source_kind != DVZ_SYMBOL_SOURCE_NONE &&
+        state->symbol_source_kind != DVZ_SYMBOL_SOURCE_BUILTIN)
+        return -1;
+    if (!_scene_visual_mutation_allowed(visual->scene, "update marker size scale"))
+        return -1;
+    if (state->material_params.point_size_scale[0] == scale)
+        return 0;
+    state->material_params.point_size_scale[0] = scale;
+    _visual_material_mark_dirty(visual);
+    return 0;
+}

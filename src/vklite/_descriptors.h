@@ -19,6 +19,7 @@
 #include <vulkan/vulkan_core.h>
 
 #include "datoviz/vklite/descriptors.h"
+#include "../vk/_device.h"
 
 
 
@@ -32,5 +33,6 @@ struct DvzDescriptors
     DvzDevice* device;
     VkDescriptorPool vk_pool;
     uint32_t set_count;
+    uint32_t demand[DVZ_DESCRIPTOR_TYPE_COUNT];
     VkDescriptorSet vk_descriptors[DVZ_MAX_SETS];
 };

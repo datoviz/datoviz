@@ -1506,7 +1506,7 @@ int test_scene_multiple_panels_multiple_point_visuals_emit(TstContext* suite, co
     DvzDrp2CommandStream* stream1 = _test_scene_emit_stream(figure, &caps, &report);
     AT(dvz_diagnostic_report_count(&report) == 0);
     AT(stream1 != NULL);
-    AT(_stream_visual_write_buffer_count(stream1) == 6);
+    AT(_stream_visual_write_buffer_count(stream1) == 10); // Six attributes, two draw uniforms, and two panel light uniforms.
     AT(_stream_set_vertex_buffer_count(stream1) == 6);
     AT(_stream_draw_count(stream1) == 2);
     uint32_t begin_render_pass_count = 0;
@@ -2106,7 +2106,7 @@ int test_scene_visual_scene_occlusion_emits_drp2(TstContext* suite, const TstCas
                 dvz_drp2_stream_label(stream, command->u.set_bind_group.bind_group_id);
             binds_scene_occlusion_group =
                 binds_scene_occlusion_group ||
-                (command->u.set_bind_group.slot == 1 && label != NULL &&
+                (command->u.set_bind_group.slot == 2 && label != NULL &&
                  strstr(label, "_bg_scene_occ_depth_") != NULL);
         }
     }

@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
@@ -127,6 +129,38 @@ def _ctypes_alignment_is_effective(requested):
         _fields_ = [('_value', ctypes.c_char)]
 
     return ctypes.alignment(_AlignmentProbe) == requested
+
+
+def _ctypes_aligned_fields(fields, size_alignment=1):
+    """Insert the bytes that the natural ctypes layout misses on the running target.
+
+    Each field is (name, type) or (name, type, alignment); opaque C bytes have no name. Offsets
+    depend on the pointer size, so alignment padding is computed here, at import.
+    """
+    out = []
+    padding_count = 0
+
+    def append_padding(size):
+        nonlocal padding_count
+        out.append((f'_ctypes_padding_{padding_count}', ctypes.c_uint8 * size))
+        padding_count += 1
+
+    def align(alignment):
+        members = {'_fields_': [*out, ('_end', ctypes.c_uint8)]}
+        prefix = type('_LayoutPrefix', (ctypes.Structure,), members)
+        padding = -prefix._end.offset % alignment
+        if padding:
+            append_padding(padding)
+
+    for name, ctype, *alignment in fields:
+        if alignment:
+            align(alignment[0])
+        if name is None:
+            append_padding(ctypes.sizeof(ctype))
+        else:
+            out.append((name, ctype))
+    align(size_alignment)
+    return out
 
 
 def _ptr_value(obj):
@@ -320,6 +354,11 @@ SUPPORTED_VECTOR_FIELD_ALIASES = {
     'dvec2',
     'dvec3',
     'dvec4',
+}
+
+# cglm typedefs declared with 16-byte alignment, which ctypes float arrays do not carry.
+OVER_ALIGNED_TYPES = {
+    name: 16 for name in ('vec4', 'fvec4', 'versor', 'mat2', 'mat2x4', 'mat3x4', 'mat4')
 }
 
 
@@ -926,6 +965,85 @@ def _layoutable_records(
     return out
 
 
+def _align_up(offset: int, alignment: int) -> int:
+    return -(-offset // alignment) * alignment
+
+
+def _ctypes_alignment(ctype: str, record_alignments: dict[str, int]) -> int:
+    """Return the alignment ctypes gives a generated type expression on the extraction host."""
+    while ctype.startswith('('):
+        ctype = ctype[1:].rsplit(' * ', 1)[0]
+    if ctype in record_alignments:
+        return record_alignments[ctype]
+    if ctype.startswith('ctypes.c_'):
+        return ctypes.alignment(getattr(ctypes, ctype[len('ctypes.') :]))
+    # Remaining expressions are ctypes.POINTER(...) and CFUNCTYPE callback names.
+    return ctypes.alignment(ctypes.c_void_p)
+
+
+def _declared_alignment(
+    type_info: dict[str, Any], records_by_name: dict[str, dict[str, Any]]
+) -> int:
+    """Return the C alignment known from the type itself, or 1 when only offsets can tell."""
+    for spelling in (type_info.get('qualtype', ''), type_info.get('canonical', '')):
+        base = _clean_type(spelling)
+        match = ARRAY_RE.match(base)
+        if match:
+            base = match.group('base').strip()
+        if base in OVER_ALIGNED_TYPES:
+            return OVER_ALIGNED_TYPES[base]
+    dependency = _record_dependency(type_info, set(records_by_name))
+    return int(records_by_name[dependency].get('align', 1)) if dependency else 1
+
+
+def _layout_fields(
+    record: dict[str, Any],
+    fields: list[tuple[str, str]],
+    record_alignments: dict[str, int],
+    records_by_name: dict[str, dict[str, Any]],
+) -> tuple[list[str], int | None]:
+    """Return the generated field tuples and the size alignment that ctypes does not provide.
+
+    Extracted offsets describe one target, so natural padding is left to ctypes and over-alignment
+    is emitted as an alignment. Only bytes that no alignment explains are emitted with a fixed
+    size. Also record the alignment ctypes gives the record, for the records that embed it.
+    """
+    name = record['name']
+    naturals = [_ctypes_alignment(ctype, record_alignments) for _, ctype in fields]
+    natural_align = max([record_alignments.get(name, 1), *naturals])
+    record_alignments[name] = natural_align
+    c_fields = record.get('fields', [])
+    if record.get('kind') == 'union' or not all(
+        isinstance(field.get(key), int) for field in c_fields for key in ('offset', 'size')
+    ):
+        return [f"('{field_name}', {ctype})" for field_name, ctype in fields], None
+
+    out: list[str] = []
+    end = 0
+    c_align = max(natural_align, int(record.get('align', 1)))
+    for (field_name, ctype), natural, field in zip(fields, naturals, c_fields):
+        offset = field['offset']
+        if offset < _align_up(end, natural):
+            raise ValueError(f'{name}.{field_name}: ctypes cannot represent C offset {offset}')
+        alignment = max(natural, _declared_alignment(field.get('type', {}), records_by_name))
+        while _align_up(end, alignment) < offset and alignment < c_align:
+            alignment *= 2
+        if _align_up(end, alignment) != offset:
+            alignment = natural
+            out.append(f'(None, (ctypes.c_uint8 * {offset - end}))')
+        suffix = f', {alignment}' if alignment > natural else ''
+        out.append(f"('{field_name}', {ctype}{suffix})")
+        end = offset + field['size']
+
+    size = record.get('size')
+    if isinstance(size, int):
+        if size < _align_up(end, c_align):
+            raise ValueError(f'{name}: ctypes cannot represent C size {size}')
+        if size > _align_up(end, c_align):
+            out.append(f'(None, (ctypes.c_uint8 * {size - end}))')
+    return out, c_align if c_align > natural_align else None
+
+
 def _class_name_for_pointer(qualtype: str, records: set[str]) -> str | None:
     t = _clean_type(qualtype)
     if not t.endswith('*'):
@@ -1157,6 +1275,11 @@ def generate(
     layout_records = []
     conditional_layout_records = []
     deferred_layout_records = []
+    records_by_name = {
+        record['name']: record for record in api.get('records', []) if record.get('name')
+    }
+    # Alignment ctypes gives each record; ordered_records visits dependencies first.
+    record_alignments = dict(required_alignments)
 
     def conditional_field_dependencies(name: str, visiting: set[str] | None = None) -> set[str]:
         visiting = visiting or set()
@@ -1201,46 +1324,17 @@ def generate(
             )
             if ctype is None:
                 break
-            fields.append((field_name, ctype, field.get('offset'), field.get('size')))
+            fields.append((field_name, ctype))
         else:
-            if name in forced_layout_records and record.get('kind') != 'union':
-                padded_fields = []
-                current_end = 0
-                padding_index = 0
-                for field_name, ctype, offset, field_size in fields:
-                    if not isinstance(offset, int) or not isinstance(field_size, int):
-                        padded_fields = fields
-                        break
-                    if offset < current_end:
-                        padded_fields = fields
-                        break
-                    if offset > current_end:
-                        padded_fields.append(
-                            (
-                                f'_ctypes_padding_{padding_index}',
-                                f'(ctypes.c_uint8 * {offset - current_end})',
-                                current_end,
-                                offset - current_end,
-                            )
-                        )
-                        padding_index += 1
-                    padded_fields.append((field_name, ctype, offset, field_size))
-                    current_end = offset + field_size
-                record_size = record.get('size')
-                if (
-                    padded_fields is not fields
-                    and isinstance(record_size, int)
-                    and record_size > current_end
-                ):
-                    padded_fields.append(
-                        (
-                            f'_ctypes_padding_{padding_index}',
-                            f'(ctypes.c_uint8 * {record_size - current_end})',
-                            current_end,
-                            record_size - current_end,
-                        )
-                    )
-                fields = padded_fields
+            entries, size_alignment = _layout_fields(
+                record, fields, record_alignments, records_by_name
+            )
+            opening, closing = '[', ']'
+            if size_alignment is not None:
+                opening = '_ctypes_aligned_fields(['
+                closing = f'], size_alignment={size_alignment})'
+            elif entries != [f"('{field_name}', {ctype})" for field_name, ctype in fields]:
+                opening, closing = '_ctypes_aligned_fields([', '])'
             alignment = required_alignments.get(name)
             nested_conditional = sorted(conditional_field_dependencies(name) - {name})
             condition_parts = []
@@ -1255,16 +1349,16 @@ def generate(
                 lines.append(f"if {' and '.join(condition_parts)}:\n")
             if alignment is not None:
                 lines.append(f'    {name}._align_ = {alignment}\n')
-                lines.append(f'    {name}._fields_ = [\n')
+                lines.append(f'    {name}._fields_ = {opening}\n')
             elif conditional:
-                lines.append(f'    {name}._fields_ = [\n')
+                lines.append(f'    {name}._fields_ = {opening}\n')
             else:
-                lines.append(f'{name}._fields_ = [\n')
-            for field_name, ctype, _offset, _field_size in fields:
+                lines.append(f'{name}._fields_ = {opening}\n')
+            for entry in entries:
                 indent = '        ' if conditional else '    '
-                lines.append(f"{indent}('{field_name}', {ctype}),\n")
+                lines.append(f'{indent}{entry},\n')
             if conditional:
-                lines.append('    ]\n')
+                lines.append(f'    {closing}\n')
                 checks = [f'ctypes.sizeof({name}) > 0']
                 if alignment is not None:
                     checks.append(f'ctypes.alignment({name}) == {alignment}')
@@ -1296,7 +1390,7 @@ def generate(
                 lines.append('\n\n')
                 conditional_layout_records.append(name)
             else:
-                lines.append(']\n\n\n')
+                lines.append(f'{closing}\n\n\n')
                 layout_records.append(name)
 
     for name, fields in SYNTHETIC_RECORD_FIELDS.items():
@@ -1335,9 +1429,6 @@ def generate(
     emitted = []
     function_layout_dependencies = {}
     policy_unsupported_functions = {}
-    records_by_name = {
-        record['name']: record for record in api.get('records', []) if record.get('name')
-    }
     for function in api.get('functions', []):
         name = function['name']
         dependencies, unsupported_diagnostic = _function_record_dependencies(

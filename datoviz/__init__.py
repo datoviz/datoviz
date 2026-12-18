@@ -43,8 +43,12 @@ def __getattr__(name):
         return Host
     if name.startswith(('dvz_', 'Dvz', 'DVZ_')):
         facade = _facade()
-        if hasattr(facade, name):
+        try:
             return getattr(facade, name)
+        except AttributeError as exc:
+            raise AttributeError(
+                f'module {__name__!r} has no attribute {name!r}: {exc}'
+            ) from exc
     raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
 
 

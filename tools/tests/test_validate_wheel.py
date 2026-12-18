@@ -69,3 +69,28 @@ class InstalledWheelIsolationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_windows_static_compiler_omits_sdk_dll(tmp_path):
+    from tools.datoviz_build_backend import native_payload as payload
+
+    build = tmp_path / "build"
+    sdk = tmp_path / "sdk"
+    build.mkdir()
+    sdk.mkdir()
+    (build / "datoviz.dll").touch()
+    (sdk / "freetype.dll").touch()
+    (sdk / "ShaderC_Shared.dll").touch()
+    (sdk / "libshaderc_shared-1.dll").touch()
+    for static in (True, False):
+        (build / "CMakeCache.txt").write_text(f"DVZ_SHADERC_STATIC:INTERNAL={int(static)}\n")
+        config = payload.ReleaseWheelConfig(root=tmp_path, native_build_dir=build)
+        dest = tmp_path / str(static)
+        with mock.patch.object(payload.platform, "system", return_value="Windows"), mock.patch.dict(
+            os.environ, {config.runtime_dirs_env: str(sdk)}
+        ):
+            payload._stage_native(config, dest)
+        expected = {"datoviz.dll", "freetype.dll"}
+        if not static:
+            expected.update({"ShaderC_Shared.dll", "libshaderc_shared-1.dll"})
+        assert {file.name for file in dest.iterdir()} == expected

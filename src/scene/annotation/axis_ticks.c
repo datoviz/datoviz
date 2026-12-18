@@ -1370,7 +1370,12 @@ static uint32_t _axis_multiple_tick_values(
         return 0;
     const uint32_t total = (uint32_t)*out_total;
     for (uint32_t i = 0; i < total; i++)
-        out[i] = ((vmin - step) + (double)i * step) + offset;
+    {
+        // NumPy rounds arange * step before adding the start. Prevent fused multiply-add
+        // on targets such as Apple Silicon so the drawn ticks match the reference exactly.
+        const volatile double delta = (double)i * step;
+        out[i] = ((vmin - step) + delta) + offset;
+    }
     return total;
 }
 

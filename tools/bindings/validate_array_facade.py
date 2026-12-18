@@ -34,6 +34,23 @@ def _generated_defs(path: Path) -> set[str]:
     return {node.name for node in module.body if isinstance(node, ast.FunctionDef)}
 
 
+def _eager_raw_functions(source: str) -> list[str]:
+    """Return raw functions dereferenced at import time, which break on a partial library."""
+    names: set[str] = set()
+    for statement in ast.parse(source).body:
+        if isinstance(statement, ast.FunctionDef):
+            continue
+        for node in ast.walk(statement):
+            if (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id == '_raw'
+                and node.attr.startswith('dvz_')
+            ):
+                names.add(node.attr)
+    return sorted(names)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--api', type=Path, default=DEFAULT_API)
@@ -47,12 +64,15 @@ def main() -> int:
 
     missing = sorted(policy_names - generated_names)
     unexpected = sorted((generated_names & api_names) - policy_names)
-    if missing or unexpected:
+    eager = _eager_raw_functions(args.facade.read_text(encoding='utf8'))
+    if missing or unexpected or eager:
         lines = ['array facade coverage mismatch']
         if missing:
             lines.append('  missing policy wrappers: ' + ', '.join(missing))
         if unexpected:
             lines.append('  generated wrappers without policy: ' + ', '.join(unexpected))
+        if eager:
+            lines.append('  raw functions required at import time: ' + ', '.join(eager))
         raise SystemExit('\n'.join(lines))
 
     passthrough_count = len(api_names - policy_names)

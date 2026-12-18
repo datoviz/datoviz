@@ -1,0 +1,3 @@
+# Ordinary Python sdists need their in-tree PEP 517 backend, not native release inputs.
+recursive-include tools/datoviz_build_backend *.py
+global-exclude __pycache__ *.py[cod] *.so *.dylib *.dll

@@ -31,6 +31,7 @@ if [ "$(id -u)" -eq 0 ]; then
         mesa-libGL-devel \
         ninja-build \
         spirv-tools \
+        tinyxml2-devel \
         vulkan-loader-devel \
         zlib-devel
 fi
@@ -88,6 +89,10 @@ cmake_args="${DVZ_CMAKE_ARGS:-}"
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
         ${cmake_args}
+    if ! grep -qx 'DVZ_HAS_MSDF_SVG:INTERNAL=1' CMakeCache.txt; then
+        echo "Release wheels require SVG marker support. Check tinyxml2-devel." >&2
+        exit 1
+    fi
     ninja
 )
 

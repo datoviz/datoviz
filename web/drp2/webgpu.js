@@ -2895,6 +2895,15 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOut {
 
 // Transparent sessions read straight-linear color with alpha from the common output pass.
 override transparent_output: bool = false;
+override soft_highlights: bool = false;
+
+// Compress only the shoulder. A single scale preserves hue in additive clouds.
+fn compress_highlights(rgb: vec3f) -> vec3f {
+  let peak = max(rgb.r, max(rgb.g, rgb.b));
+  if (peak <= 0.55) { return rgb; }
+  let excess = peak - 0.55;
+  return rgb * ((0.55 + 0.45 * excess / (0.45 + excess)) / peak);
+}
 // Page presentation to a premultiplied canvas; capture keeps straight encoded RGB.
 override premultiplied_output: bool = false;
 
@@ -2922,6 +2931,9 @@ fn sample_associated(uv: vec2f) -> vec4f {
 fn fs_main(in: VertexOut) -> @location(0) vec4f {
   if (!transparent_output) {
     let linear = textureSample(source_texture, source_sampler, in.uv);
+    if (soft_highlights) {
+      return vec4f(linear_to_srgb(compress_highlights(linear.rgb)), linear.a);
+    }
     return vec4f(linear_to_srgb(linear.rgb), linear.a);
   }
   let associated = sample_associated(in.uv);
@@ -2986,6 +2998,7 @@ function browserPresentResources(device, state, canvasFormat, capture = false) {
       entryPoint: "fs_main",
       constants: {
         transparent_output: state.transparentOutput === true,
+        soft_highlights: state.softHighlights === true,
         premultiplied_output: state.transparentOutput === true && !capture,
       },
       targets: [{ format: canvasFormat }],
@@ -3168,11 +3181,12 @@ function destroyExecutionState(state) {
 
 
 
-function createExecutionState(canvas = null, browserPresentFormat = null, transparentOutput = false) {
+function createExecutionState(canvas = null, browserPresentFormat = null, transparentOutput = false, softHighlights = false) {
   return {
     canvas,
     browserPresentFormat,
     transparentOutput,
+    softHighlights,
     objects: new Map(),
     buffers: new Map(),
     textures: new Map(),
@@ -3479,7 +3493,7 @@ export class Drp2WebGpuRuntime {
       throw new Error(`transparent page output does not support canvas format ${canvasFormat}`);
     }
     this.canvas = options.canvas ?? null;
-    this.state = createExecutionState(this.canvas, options.browserPresentFormat ?? canvasFormat, this.transparentOutput);
+    this.state = createExecutionState(this.canvas, options.browserPresentFormat ?? canvasFormat, this.transparentOutput, options.softHighlights === true);
     this.stream = null;
     this.setupCommands = [];
     this.frameCommands = [];
@@ -3492,7 +3506,7 @@ export class Drp2WebGpuRuntime {
     destroyExecutionState(this.state);
     this.state = createExecutionState(
       this.canvas, this.options.browserPresentFormat ?? this.canvasFormat,
-      this.transparentOutput);
+      this.transparentOutput, this.options.softHighlights === true);
     this.stream = null;
     this.setupCommands = [];
     this.frameCommands = [];
@@ -3523,7 +3537,7 @@ export class Drp2WebGpuRuntime {
       this.canvas = this.options.canvas ?? this.canvas;
       this.state = createExecutionState(
         this.canvas, this.options.browserPresentFormat ?? this.canvasFormat,
-        this.transparentOutput);
+        this.transparentOutput, this.options.softHighlights === true);
 
       const split = splitStreamCommands(stream);
       this.setupCommands = split.setupCommands;
@@ -3608,7 +3622,7 @@ export class Drp2WebGpuRuntime {
       this.canvas = this.options.canvas ?? this.canvas;
       this.state = createExecutionState(
         this.canvas, this.options.browserPresentFormat ?? this.canvasFormat,
-        this.transparentOutput);
+        this.transparentOutput, this.options.softHighlights === true);
       this.packetResourceVersion = null;
       this.packetFrameIndex = null;
     }
@@ -3939,7 +3953,7 @@ async function executeDrp2StreamInternal(
   );
   const state = options.state ?? createExecutionState(
     options.canvas ?? null, options.browserPresentFormat ?? canvasFormat,
-    options.transparentOutput === true);
+    options.transparentOutput === true, options.softHighlights === true);
   // Overlap check first: a rejected overlapping execution must not change shared state.
   enterRetirementTransaction(state, txn);
   if (state.canvas === null && options.canvas !== undefined) {

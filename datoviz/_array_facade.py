@@ -524,20 +524,10 @@ def dvz_axis_set_minor_ticks(axis, values):
     return _raw.dvz_axis_set_minor_ticks(axis, _ticks_ptr)
 
 
-dvz_axis_set_minor_ticks.__doc__ = getattr(_raw.dvz_axis_set_minor_ticks, "__doc__", None)
-dvz_axis_set_minor_ticks.argtypes = getattr(_raw.dvz_axis_set_minor_ticks, "argtypes", None)
-dvz_axis_set_minor_ticks.restype = getattr(_raw.dvz_axis_set_minor_ticks, "restype", None)
-
-
 def dvz_axis_set_ticks(axis, values, labels=None):
     _ticks_ptr, _ticks_keepalive = _axis_ticks_arg(values, labels)
     _keepalive = (_ticks_keepalive,)
     return _raw.dvz_axis_set_ticks(axis, _ticks_ptr)
-
-
-dvz_axis_set_ticks.__doc__ = getattr(_raw.dvz_axis_set_ticks, "__doc__", None)
-dvz_axis_set_ticks.argtypes = getattr(_raw.dvz_axis_set_ticks, "argtypes", None)
-dvz_axis_set_ticks.restype = getattr(_raw.dvz_axis_set_ticks, "restype", None)
 
 
 def dvz_band_set_bounds(band, x, lower, upper, count=None):
@@ -572,11 +562,6 @@ def dvz_band_set_bounds(band, x, lower, upper, count=None):
     return _raw.dvz_band_set_bounds(band, _x_ptr, _lower_ptr, _upper_ptr, count)
 
 
-dvz_band_set_bounds.__doc__ = getattr(_raw.dvz_band_set_bounds, "__doc__", None)
-dvz_band_set_bounds.argtypes = getattr(_raw.dvz_band_set_bounds, "argtypes", None)
-dvz_band_set_bounds.restype = getattr(_raw.dvz_band_set_bounds, "restype", None)
-
-
 def dvz_band_set_center(band, x, y, count=None):
     _x_ptr, _x_array = _array_arg(x, 'x', _raw.dvz_band_set_center, 1, 'float64', None)
     if _x_array is not None:
@@ -598,11 +583,6 @@ def dvz_band_set_center(band, x, y, count=None):
         count = _shape0_count(_y_array, 'y')
     _keepalive = (_x_array, _y_array,)
     return _raw.dvz_band_set_center(band, _x_ptr, _y_ptr, count)
-
-
-dvz_band_set_center.__doc__ = getattr(_raw.dvz_band_set_center, "__doc__", None)
-dvz_band_set_center.argtypes = getattr(_raw.dvz_band_set_center, "argtypes", None)
-dvz_band_set_center.restype = getattr(_raw.dvz_band_set_center, "restype", None)
 
 
 def dvz_bars_set_intervals(bars, starts, ends, values, count=None):
@@ -637,20 +617,10 @@ def dvz_bars_set_intervals(bars, starts, ends, values, count=None):
     return _raw.dvz_bars_set_intervals(bars, _starts_ptr, _ends_ptr, _values_ptr, count)
 
 
-dvz_bars_set_intervals.__doc__ = getattr(_raw.dvz_bars_set_intervals, "__doc__", None)
-dvz_bars_set_intervals.argtypes = getattr(_raw.dvz_bars_set_intervals, "argtypes", None)
-dvz_bars_set_intervals.restype = getattr(_raw.dvz_bars_set_intervals, "restype", None)
-
-
 def dvz_colorbar_set_ticks(colorbar, values, labels=None):
     _ticks_ptr, _ticks_keepalive = _colorbar_ticks_arg(values, labels)
     _keepalive = (_ticks_keepalive,)
     return _raw.dvz_colorbar_set_ticks(colorbar, _ticks_ptr)
-
-
-dvz_colorbar_set_ticks.__doc__ = getattr(_raw.dvz_colorbar_set_ticks, "__doc__", None)
-dvz_colorbar_set_ticks.argtypes = getattr(_raw.dvz_colorbar_set_ticks, "argtypes", None)
-dvz_colorbar_set_ticks.restype = getattr(_raw.dvz_colorbar_set_ticks, "restype", None)
 
 
 def dvz_colormap_custom(scene, label, colors, count=None):
@@ -665,11 +635,6 @@ def dvz_colormap_custom(scene, label, colors, count=None):
     elif count is None:
         raise TypeError('count must be provided when passing a raw colors pointer')
     return _raw.dvz_colormap_custom(scene, label_bytes, ptr, int(count or 0))
-
-
-dvz_colormap_custom.__doc__ = getattr(_raw.dvz_colormap_custom, "__doc__", None)
-dvz_colormap_custom.argtypes = getattr(_raw.dvz_colormap_custom, "argtypes", None)
-dvz_colormap_custom.restype = getattr(_raw.dvz_colormap_custom, "restype", None)
 
 
 def dvz_gui_table(widget_id, columns, flags=0, column_count=None):
@@ -708,20 +673,8 @@ def dvz_gui_table(widget_id, columns, flags=0, column_count=None):
     return _raw.dvz_gui_table(widget_id, len(records), records, flags)
 
 
-_raw_dvz_gui_table = getattr(_raw, "dvz_gui_table", None)
-dvz_gui_table.__doc__ = getattr(_raw_dvz_gui_table, "__doc__", None)
-dvz_gui_table.argtypes = getattr(_raw_dvz_gui_table, "argtypes", None)
-dvz_gui_table.restype = getattr(_raw_dvz_gui_table, "restype", None)
-
-
 def dvz_gui_table_draw(gui, table, events=None, capacity=None):
     return _gui_draw(_raw.dvz_gui_table_draw, gui, table, events, capacity)
-
-
-_raw_dvz_gui_table_draw = getattr(_raw, "dvz_gui_table_draw", None)
-dvz_gui_table_draw.__doc__ = getattr(_raw_dvz_gui_table_draw, "__doc__", None)
-dvz_gui_table_draw.argtypes = getattr(_raw_dvz_gui_table_draw, "argtypes", None)
-dvz_gui_table_draw.restype = getattr(_raw_dvz_gui_table_draw, "restype", None)
 
 
 def dvz_gui_table_get_filter(widget):
@@ -733,24 +686,12 @@ def dvz_gui_table_get_filter(widget):
     return buffer.value.decode('utf-8')
 
 
-_raw_dvz_gui_table_get_filter = getattr(_raw, "dvz_gui_table_get_filter", None)
-dvz_gui_table_get_filter.__doc__ = getattr(_raw_dvz_gui_table_get_filter, "__doc__", None)
-dvz_gui_table_get_filter.argtypes = getattr(_raw_dvz_gui_table_get_filter, "argtypes", None)
-dvz_gui_table_get_filter.restype = getattr(_raw_dvz_gui_table_get_filter, "restype", None)
-
-
 def dvz_gui_table_get_selection(widget):
     count = _raw.dvz_gui_table_get_selection(widget, 0, None)
     values = (ctypes.c_uint64 * int(count))() if count else None
     if count:
         _raw.dvz_gui_table_get_selection(widget, int(count), values)
     return [] if not count else [int(values[i]) for i in range(int(count))]
-
-
-_raw_dvz_gui_table_get_selection = getattr(_raw, "dvz_gui_table_get_selection", None)
-dvz_gui_table_get_selection.__doc__ = getattr(_raw_dvz_gui_table_get_selection, "__doc__", None)
-dvz_gui_table_get_selection.argtypes = getattr(_raw_dvz_gui_table_get_selection, "argtypes", None)
-dvz_gui_table_get_selection.restype = getattr(_raw_dvz_gui_table_get_selection, "restype", None)
 
 
 def dvz_gui_table_get_sort(table):
@@ -760,23 +701,11 @@ def dvz_gui_table_get_sort(table):
     return result, int(column_id.value), int(direction.value)
 
 
-_raw_dvz_gui_table_get_sort = getattr(_raw, "dvz_gui_table_get_sort", None)
-dvz_gui_table_get_sort.__doc__ = getattr(_raw_dvz_gui_table_get_sort, "__doc__", None)
-dvz_gui_table_get_sort.argtypes = getattr(_raw_dvz_gui_table_get_sort, "argtypes", None)
-dvz_gui_table_get_sort.restype = getattr(_raw_dvz_gui_table_get_sort, "restype", None)
-
-
 def dvz_gui_table_set_column_bool(table, column_id, values, row_count=None):
     if row_count is None and not _raw_pointer(values):
         row_count = len(values)
     ptr, keepalive = _gui_array(values, 'values', ctypes.POINTER(ctypes.c_bool), np.bool_, row_count)
     return _raw.dvz_gui_table_set_column_bool(table, column_id, int(row_count or 0), ptr)
-
-
-_raw_dvz_gui_table_set_column_bool = getattr(_raw, "dvz_gui_table_set_column_bool", None)
-dvz_gui_table_set_column_bool.__doc__ = getattr(_raw_dvz_gui_table_set_column_bool, "__doc__", None)
-dvz_gui_table_set_column_bool.argtypes = getattr(_raw_dvz_gui_table_set_column_bool, "argtypes", None)
-dvz_gui_table_set_column_bool.restype = getattr(_raw_dvz_gui_table_set_column_bool, "restype", None)
 
 
 def dvz_gui_table_set_column_color(table, column_id, values, row_count=None):
@@ -786,23 +715,11 @@ def dvz_gui_table_set_column_color(table, column_id, values, row_count=None):
     return _raw.dvz_gui_table_set_column_color(table, column_id, int(row_count or 0), ptr)
 
 
-_raw_dvz_gui_table_set_column_color = getattr(_raw, "dvz_gui_table_set_column_color", None)
-dvz_gui_table_set_column_color.__doc__ = getattr(_raw_dvz_gui_table_set_column_color, "__doc__", None)
-dvz_gui_table_set_column_color.argtypes = getattr(_raw_dvz_gui_table_set_column_color, "argtypes", None)
-dvz_gui_table_set_column_color.restype = getattr(_raw_dvz_gui_table_set_column_color, "restype", None)
-
-
 def dvz_gui_table_set_column_double(table, column_id, values, row_count=None):
     if row_count is None and not _raw_pointer(values):
         row_count = len(values)
     ptr, keepalive = _gui_array(values, 'values', ctypes.POINTER(ctypes.c_double), np.float64, row_count)
     return _raw.dvz_gui_table_set_column_double(table, column_id, int(row_count or 0), ptr)
-
-
-_raw_dvz_gui_table_set_column_double = getattr(_raw, "dvz_gui_table_set_column_double", None)
-dvz_gui_table_set_column_double.__doc__ = getattr(_raw_dvz_gui_table_set_column_double, "__doc__", None)
-dvz_gui_table_set_column_double.argtypes = getattr(_raw_dvz_gui_table_set_column_double, "argtypes", None)
-dvz_gui_table_set_column_double.restype = getattr(_raw_dvz_gui_table_set_column_double, "restype", None)
 
 
 def dvz_gui_table_set_column_int64(table, column_id, values, row_count=None):
@@ -812,23 +729,11 @@ def dvz_gui_table_set_column_int64(table, column_id, values, row_count=None):
     return _raw.dvz_gui_table_set_column_int64(table, column_id, int(row_count or 0), ptr)
 
 
-_raw_dvz_gui_table_set_column_int64 = getattr(_raw, "dvz_gui_table_set_column_int64", None)
-dvz_gui_table_set_column_int64.__doc__ = getattr(_raw_dvz_gui_table_set_column_int64, "__doc__", None)
-dvz_gui_table_set_column_int64.argtypes = getattr(_raw_dvz_gui_table_set_column_int64, "argtypes", None)
-dvz_gui_table_set_column_int64.restype = getattr(_raw_dvz_gui_table_set_column_int64, "restype", None)
-
-
 def dvz_gui_table_set_column_text(table, column_id, values, row_count=None):
     if row_count is None and not _raw_pointer(values):
         row_count = len(values)
     ptr, keepalive = _gui_strings(values, 'values', row_count)
     return _raw.dvz_gui_table_set_column_text(table, column_id, int(row_count or 0), ptr)
-
-
-_raw_dvz_gui_table_set_column_text = getattr(_raw, "dvz_gui_table_set_column_text", None)
-dvz_gui_table_set_column_text.__doc__ = getattr(_raw_dvz_gui_table_set_column_text, "__doc__", None)
-dvz_gui_table_set_column_text.argtypes = getattr(_raw_dvz_gui_table_set_column_text, "argtypes", None)
-dvz_gui_table_set_column_text.restype = getattr(_raw_dvz_gui_table_set_column_text, "restype", None)
 
 
 def dvz_gui_table_set_matches(table, values, row_count=None):
@@ -838,23 +743,11 @@ def dvz_gui_table_set_matches(table, values, row_count=None):
     return _raw.dvz_gui_table_set_matches(table, int(row_count or 0), ptr)
 
 
-_raw_dvz_gui_table_set_matches = getattr(_raw, "dvz_gui_table_set_matches", None)
-dvz_gui_table_set_matches.__doc__ = getattr(_raw_dvz_gui_table_set_matches, "__doc__", None)
-dvz_gui_table_set_matches.argtypes = getattr(_raw_dvz_gui_table_set_matches, "argtypes", None)
-dvz_gui_table_set_matches.restype = getattr(_raw_dvz_gui_table_set_matches, "restype", None)
-
-
 def dvz_gui_table_set_rows(table, keys, flags=0, row_count=None):
     if row_count is None and not _raw_pointer(keys):
         row_count = len(keys)
     ptr, keepalive = _gui_array(keys, 'keys', ctypes.POINTER(ctypes.c_uint64), np.uint64, row_count)
     return _raw.dvz_gui_table_set_rows(table, int(row_count or 0), ptr, flags)
-
-
-_raw_dvz_gui_table_set_rows = getattr(_raw, "dvz_gui_table_set_rows", None)
-dvz_gui_table_set_rows.__doc__ = getattr(_raw_dvz_gui_table_set_rows, "__doc__", None)
-dvz_gui_table_set_rows.argtypes = getattr(_raw_dvz_gui_table_set_rows, "argtypes", None)
-dvz_gui_table_set_rows.restype = getattr(_raw_dvz_gui_table_set_rows, "restype", None)
 
 
 def dvz_gui_table_set_selection(table, keys, key_count=None):
@@ -864,23 +757,11 @@ def dvz_gui_table_set_selection(table, keys, key_count=None):
     return _raw.dvz_gui_table_set_selection(table, int(key_count or 0), ptr)
 
 
-_raw_dvz_gui_table_set_selection = getattr(_raw, "dvz_gui_table_set_selection", None)
-dvz_gui_table_set_selection.__doc__ = getattr(_raw_dvz_gui_table_set_selection, "__doc__", None)
-dvz_gui_table_set_selection.argtypes = getattr(_raw_dvz_gui_table_set_selection, "argtypes", None)
-dvz_gui_table_set_selection.restype = getattr(_raw_dvz_gui_table_set_selection, "restype", None)
-
-
 def dvz_gui_table_set_styles(table, styles, style_count=None):
     if style_count is None and not _raw_pointer(styles):
         style_count = len(styles)
     ptr, keepalive = _gui_records(styles, _raw.DvzGuiDataStyle, 'styles', style_count)
     return _raw.dvz_gui_table_set_styles(table, int(style_count or 0), ptr)
-
-
-_raw_dvz_gui_table_set_styles = getattr(_raw, "dvz_gui_table_set_styles", None)
-dvz_gui_table_set_styles.__doc__ = getattr(_raw_dvz_gui_table_set_styles, "__doc__", None)
-dvz_gui_table_set_styles.argtypes = getattr(_raw_dvz_gui_table_set_styles, "argtypes", None)
-dvz_gui_table_set_styles.restype = getattr(_raw_dvz_gui_table_set_styles, "restype", None)
 
 
 def dvz_gui_table_set_visible(table, values, row_count=None):
@@ -890,20 +771,8 @@ def dvz_gui_table_set_visible(table, values, row_count=None):
     return _raw.dvz_gui_table_set_visible(table, int(row_count or 0), ptr)
 
 
-_raw_dvz_gui_table_set_visible = getattr(_raw, "dvz_gui_table_set_visible", None)
-dvz_gui_table_set_visible.__doc__ = getattr(_raw_dvz_gui_table_set_visible, "__doc__", None)
-dvz_gui_table_set_visible.argtypes = getattr(_raw_dvz_gui_table_set_visible, "argtypes", None)
-dvz_gui_table_set_visible.restype = getattr(_raw_dvz_gui_table_set_visible, "restype", None)
-
-
 def dvz_gui_tree_draw(gui, tree, events=None, capacity=None):
     return _gui_draw(_raw.dvz_gui_tree_draw, gui, tree, events, capacity)
-
-
-_raw_dvz_gui_tree_draw = getattr(_raw, "dvz_gui_tree_draw", None)
-dvz_gui_tree_draw.__doc__ = getattr(_raw_dvz_gui_tree_draw, "__doc__", None)
-dvz_gui_tree_draw.argtypes = getattr(_raw_dvz_gui_tree_draw, "argtypes", None)
-dvz_gui_tree_draw.restype = getattr(_raw_dvz_gui_tree_draw, "restype", None)
 
 
 def dvz_gui_tree_get_expanded(widget):
@@ -912,12 +781,6 @@ def dvz_gui_tree_get_expanded(widget):
     if count:
         _raw.dvz_gui_tree_get_expanded(widget, int(count), values)
     return [] if not count else [int(values[i]) for i in range(int(count))]
-
-
-_raw_dvz_gui_tree_get_expanded = getattr(_raw, "dvz_gui_tree_get_expanded", None)
-dvz_gui_tree_get_expanded.__doc__ = getattr(_raw_dvz_gui_tree_get_expanded, "__doc__", None)
-dvz_gui_tree_get_expanded.argtypes = getattr(_raw_dvz_gui_tree_get_expanded, "argtypes", None)
-dvz_gui_tree_get_expanded.restype = getattr(_raw_dvz_gui_tree_get_expanded, "restype", None)
 
 
 def dvz_gui_tree_get_filter(widget):
@@ -929,24 +792,12 @@ def dvz_gui_tree_get_filter(widget):
     return buffer.value.decode('utf-8')
 
 
-_raw_dvz_gui_tree_get_filter = getattr(_raw, "dvz_gui_tree_get_filter", None)
-dvz_gui_tree_get_filter.__doc__ = getattr(_raw_dvz_gui_tree_get_filter, "__doc__", None)
-dvz_gui_tree_get_filter.argtypes = getattr(_raw_dvz_gui_tree_get_filter, "argtypes", None)
-dvz_gui_tree_get_filter.restype = getattr(_raw_dvz_gui_tree_get_filter, "restype", None)
-
-
 def dvz_gui_tree_get_selection(widget):
     count = _raw.dvz_gui_tree_get_selection(widget, 0, None)
     values = (ctypes.c_uint64 * int(count))() if count else None
     if count:
         _raw.dvz_gui_tree_get_selection(widget, int(count), values)
     return [] if not count else [int(values[i]) for i in range(int(count))]
-
-
-_raw_dvz_gui_tree_get_selection = getattr(_raw, "dvz_gui_tree_get_selection", None)
-dvz_gui_tree_get_selection.__doc__ = getattr(_raw_dvz_gui_tree_get_selection, "__doc__", None)
-dvz_gui_tree_get_selection.argtypes = getattr(_raw_dvz_gui_tree_get_selection, "argtypes", None)
-dvz_gui_tree_get_selection.restype = getattr(_raw_dvz_gui_tree_get_selection, "restype", None)
 
 
 def dvz_gui_tree_set_annotations(tree, annotations, annotation_count=None):
@@ -956,12 +807,6 @@ def dvz_gui_tree_set_annotations(tree, annotations, annotation_count=None):
     return _raw.dvz_gui_tree_set_annotations(tree, int(annotation_count), ptr)
 
 
-_raw_dvz_gui_tree_set_annotations = getattr(_raw, "dvz_gui_tree_set_annotations", None)
-dvz_gui_tree_set_annotations.__doc__ = getattr(_raw_dvz_gui_tree_set_annotations, "__doc__", None)
-dvz_gui_tree_set_annotations.argtypes = getattr(_raw_dvz_gui_tree_set_annotations, "argtypes", None)
-dvz_gui_tree_set_annotations.restype = getattr(_raw_dvz_gui_tree_set_annotations, "restype", None)
-
-
 def dvz_gui_tree_set_expanded(tree, keys, key_count=None):
     if key_count is None and not _raw_pointer(keys):
         key_count = len(keys)
@@ -969,23 +814,11 @@ def dvz_gui_tree_set_expanded(tree, keys, key_count=None):
     return _raw.dvz_gui_tree_set_expanded(tree, int(key_count or 0), ptr)
 
 
-_raw_dvz_gui_tree_set_expanded = getattr(_raw, "dvz_gui_tree_set_expanded", None)
-dvz_gui_tree_set_expanded.__doc__ = getattr(_raw_dvz_gui_tree_set_expanded, "__doc__", None)
-dvz_gui_tree_set_expanded.argtypes = getattr(_raw_dvz_gui_tree_set_expanded, "argtypes", None)
-dvz_gui_tree_set_expanded.restype = getattr(_raw_dvz_gui_tree_set_expanded, "restype", None)
-
-
 def dvz_gui_tree_set_matches(tree, matches, row_count=None):
     if row_count is None and matches is not None and not _raw_pointer(matches):
         row_count = len(matches)
     ptr, keepalive = _gui_records(matches, _raw.DvzGuiDataStyle, 'matches', row_count) if 'matches' == 'styles' else _gui_array(matches, 'matches', ctypes.POINTER(ctypes.c_bool), np.bool_, row_count, optional=True)
     return _raw.dvz_gui_tree_set_matches(tree, int(row_count or 0), ptr)
-
-
-_raw_dvz_gui_tree_set_matches = getattr(_raw, "dvz_gui_tree_set_matches", None)
-dvz_gui_tree_set_matches.__doc__ = getattr(_raw_dvz_gui_tree_set_matches, "__doc__", None)
-dvz_gui_tree_set_matches.argtypes = getattr(_raw_dvz_gui_tree_set_matches, "argtypes", None)
-dvz_gui_tree_set_matches.restype = getattr(_raw_dvz_gui_tree_set_matches, "restype", None)
 
 
 def dvz_gui_tree_set_projection(tree, keys, depths, branches, selectable, row_count=None):
@@ -998,12 +831,6 @@ def dvz_gui_tree_set_projection(tree, keys, depths, branches, selectable, row_co
     return _raw.dvz_gui_tree_set_projection(tree, int(row_count), keys_ptr, depths_ptr, branches_ptr, selectable_ptr)
 
 
-_raw_dvz_gui_tree_set_projection = getattr(_raw, "dvz_gui_tree_set_projection", None)
-dvz_gui_tree_set_projection.__doc__ = getattr(_raw_dvz_gui_tree_set_projection, "__doc__", None)
-dvz_gui_tree_set_projection.argtypes = getattr(_raw_dvz_gui_tree_set_projection, "argtypes", None)
-dvz_gui_tree_set_projection.restype = getattr(_raw_dvz_gui_tree_set_projection, "restype", None)
-
-
 def dvz_gui_tree_set_rows(tree, keys, parents, labels, secondary_labels=None, flags=0, row_count=None):
     keys_ptr, keys_keepalive = _gui_array(keys, 'keys', ctypes.POINTER(ctypes.c_uint64), np.uint64, row_count)
     if row_count is None:
@@ -1014,23 +841,11 @@ def dvz_gui_tree_set_rows(tree, keys, parents, labels, secondary_labels=None, fl
     return _raw.dvz_gui_tree_set_rows(tree, int(row_count), keys_ptr, parents_ptr, labels_ptr, secondary_ptr, flags)
 
 
-_raw_dvz_gui_tree_set_rows = getattr(_raw, "dvz_gui_tree_set_rows", None)
-dvz_gui_tree_set_rows.__doc__ = getattr(_raw_dvz_gui_tree_set_rows, "__doc__", None)
-dvz_gui_tree_set_rows.argtypes = getattr(_raw_dvz_gui_tree_set_rows, "argtypes", None)
-dvz_gui_tree_set_rows.restype = getattr(_raw_dvz_gui_tree_set_rows, "restype", None)
-
-
 def dvz_gui_tree_set_selection(tree, keys, key_count=None):
     if key_count is None and not _raw_pointer(keys):
         key_count = len(keys)
     ptr, keepalive = _gui_array(keys, 'keys', ctypes.POINTER(ctypes.c_uint64), np.uint64, key_count)
     return _raw.dvz_gui_tree_set_selection(tree, int(key_count or 0), ptr)
-
-
-_raw_dvz_gui_tree_set_selection = getattr(_raw, "dvz_gui_tree_set_selection", None)
-dvz_gui_tree_set_selection.__doc__ = getattr(_raw_dvz_gui_tree_set_selection, "__doc__", None)
-dvz_gui_tree_set_selection.argtypes = getattr(_raw_dvz_gui_tree_set_selection, "argtypes", None)
-dvz_gui_tree_set_selection.restype = getattr(_raw_dvz_gui_tree_set_selection, "restype", None)
 
 
 def dvz_gui_tree_set_styles(tree, styles, row_count=None):
@@ -1040,12 +855,6 @@ def dvz_gui_tree_set_styles(tree, styles, row_count=None):
     return _raw.dvz_gui_tree_set_styles(tree, int(row_count or 0), ptr)
 
 
-_raw_dvz_gui_tree_set_styles = getattr(_raw, "dvz_gui_tree_set_styles", None)
-dvz_gui_tree_set_styles.__doc__ = getattr(_raw_dvz_gui_tree_set_styles, "__doc__", None)
-dvz_gui_tree_set_styles.argtypes = getattr(_raw_dvz_gui_tree_set_styles, "argtypes", None)
-dvz_gui_tree_set_styles.restype = getattr(_raw_dvz_gui_tree_set_styles, "restype", None)
-
-
 def dvz_gui_tree_set_swatches(tree, colors, row_count=None):
     if row_count is None and colors is not None and not _raw_pointer(colors):
         row_count = len(colors)
@@ -1053,23 +862,11 @@ def dvz_gui_tree_set_swatches(tree, colors, row_count=None):
     return _raw.dvz_gui_tree_set_swatches(tree, int(row_count or 0), ptr)
 
 
-_raw_dvz_gui_tree_set_swatches = getattr(_raw, "dvz_gui_tree_set_swatches", None)
-dvz_gui_tree_set_swatches.__doc__ = getattr(_raw_dvz_gui_tree_set_swatches, "__doc__", None)
-dvz_gui_tree_set_swatches.argtypes = getattr(_raw_dvz_gui_tree_set_swatches, "argtypes", None)
-dvz_gui_tree_set_swatches.restype = getattr(_raw_dvz_gui_tree_set_swatches, "restype", None)
-
-
 def dvz_gui_tree_set_visible(tree, visible, row_count=None):
     if row_count is None and visible is not None and not _raw_pointer(visible):
         row_count = len(visible)
     ptr, keepalive = _gui_records(visible, _raw.DvzGuiDataStyle, 'visible', row_count) if 'visible' == 'styles' else _gui_array(visible, 'visible', ctypes.POINTER(ctypes.c_bool), np.bool_, row_count, optional=True)
     return _raw.dvz_gui_tree_set_visible(tree, int(row_count or 0), ptr)
-
-
-_raw_dvz_gui_tree_set_visible = getattr(_raw, "dvz_gui_tree_set_visible", None)
-dvz_gui_tree_set_visible.__doc__ = getattr(_raw_dvz_gui_tree_set_visible, "__doc__", None)
-dvz_gui_tree_set_visible.argtypes = getattr(_raw_dvz_gui_tree_set_visible, "argtypes", None)
-dvz_gui_tree_set_visible.restype = getattr(_raw_dvz_gui_tree_set_visible, "restype", None)
 
 
 def dvz_item_state_buffer_update(buffer, slots, words, update_count=None):
@@ -1095,11 +892,6 @@ def dvz_item_state_buffer_update(buffer, slots, words, update_count=None):
     return _raw.dvz_item_state_buffer_update(buffer, _slots_ptr, _words_ptr, update_count)
 
 
-dvz_item_state_buffer_update.__doc__ = getattr(_raw.dvz_item_state_buffer_update, "__doc__", None)
-dvz_item_state_buffer_update.argtypes = getattr(_raw.dvz_item_state_buffer_update, "argtypes", None)
-dvz_item_state_buffer_update.restype = getattr(_raw.dvz_item_state_buffer_update, "restype", None)
-
-
 def dvz_mesh_set_fragment_clip(mesh, clip, vertex_count=None):
     _clip_ptr, _clip_array = _array_arg(clip, 'clip', _raw.dvz_mesh_set_fragment_clip, 1, 'float32', [2], nullable=True)
     if _clip_array is not None:
@@ -1112,11 +904,6 @@ def dvz_mesh_set_fragment_clip(mesh, clip, vertex_count=None):
         vertex_count = _shape0_count(_clip_array, 'clip')
     _keepalive = (_clip_array,)
     return _raw.dvz_mesh_set_fragment_clip(mesh, _clip_ptr, vertex_count)
-
-
-dvz_mesh_set_fragment_clip.__doc__ = getattr(_raw.dvz_mesh_set_fragment_clip, "__doc__", None)
-dvz_mesh_set_fragment_clip.argtypes = getattr(_raw.dvz_mesh_set_fragment_clip, "argtypes", None)
-dvz_mesh_set_fragment_clip.restype = getattr(_raw.dvz_mesh_set_fragment_clip, "restype", None)
 
 
 def dvz_panel_set_lights(panel, lights, count=None):
@@ -1132,11 +919,6 @@ def dvz_panel_set_lights(panel, lights, count=None):
         target = _raw.dvz_panel_set_lights.argtypes[1]._type_
         ptr = (target * count)(*items) if count else None
     return _raw.dvz_panel_set_lights(panel, ptr, int(count or 0))
-
-
-dvz_panel_set_lights.__doc__ = getattr(_raw.dvz_panel_set_lights, "__doc__", None)
-dvz_panel_set_lights.argtypes = getattr(_raw.dvz_panel_set_lights, "argtypes", None)
-dvz_panel_set_lights.restype = getattr(_raw.dvz_panel_set_lights, "restype", None)
 
 
 def dvz_path_rectangle(scene, corners, color, width_px, corner_count=None):
@@ -1155,11 +937,6 @@ def dvz_path_rectangle(scene, corners, color, width_px, corner_count=None):
     return _raw.dvz_path_rectangle(scene, _corners_ptr, color, width_px, corner_count)
 
 
-dvz_path_rectangle.__doc__ = getattr(_raw.dvz_path_rectangle, "__doc__", None)
-dvz_path_rectangle.argtypes = getattr(_raw.dvz_path_rectangle, "argtypes", None)
-dvz_path_rectangle.restype = getattr(_raw.dvz_path_rectangle, "restype", None)
-
-
 def dvz_path_set_subpaths(visual, subpath_count, lengths=None):
     if lengths is None and not _raw_pointer(subpath_count):
         lengths = subpath_count
@@ -1169,11 +946,6 @@ def dvz_path_set_subpaths(visual, subpath_count, lengths=None):
     if keepalive is not None and len(lengths) != int(subpath_count):
         raise ValueError(f'lengths count {len(lengths)} does not match subpath_count {subpath_count}')
     return _raw.dvz_path_set_subpaths(visual, int(subpath_count), ptr)
-
-
-dvz_path_set_subpaths.__doc__ = getattr(_raw.dvz_path_set_subpaths, "__doc__", None)
-dvz_path_set_subpaths.argtypes = getattr(_raw.dvz_path_set_subpaths, "argtypes", None)
-dvz_path_set_subpaths.restype = getattr(_raw.dvz_path_set_subpaths, "restype", None)
 
 
 def dvz_scene_buffer_set_data(buffer, data, byte_size=None):
@@ -1188,11 +960,6 @@ def dvz_scene_buffer_set_data(buffer, data, byte_size=None):
         byte_size = _nbytes_size(_data_array, 'data')
     _keepalive = (_data_array,)
     return _raw.dvz_scene_buffer_set_data(buffer, _data_ptr, byte_size)
-
-
-dvz_scene_buffer_set_data.__doc__ = getattr(_raw.dvz_scene_buffer_set_data, "__doc__", None)
-dvz_scene_buffer_set_data.argtypes = getattr(_raw.dvz_scene_buffer_set_data, "argtypes", None)
-dvz_scene_buffer_set_data.restype = getattr(_raw.dvz_scene_buffer_set_data, "restype", None)
 
 
 def dvz_surface_quads(scene, positions, fills, edges, widths, join, miter_limit, count=None):
@@ -1236,11 +1003,6 @@ def dvz_surface_quads(scene, positions, fills, edges, widths, join, miter_limit,
     return _raw.dvz_surface_quads(scene, _positions_ptr, _fills_ptr, _edges_ptr, _widths_ptr, join, miter_limit, count)
 
 
-dvz_surface_quads.__doc__ = getattr(_raw.dvz_surface_quads, "__doc__", None)
-dvz_surface_quads.argtypes = getattr(_raw.dvz_surface_quads, "argtypes", None)
-dvz_surface_quads.restype = getattr(_raw.dvz_surface_quads, "restype", None)
-
-
 def dvz_text_set_anchors(text, anchors, item_count=None):
     _anchors_ptr, _anchors_array = _array_arg(anchors, 'anchors', _raw.dvz_text_set_anchors, 1, 'float32', None)
     if _anchors_array is not None:
@@ -1253,11 +1015,6 @@ def dvz_text_set_anchors(text, anchors, item_count=None):
         item_count = _shape0_count(_anchors_array, 'anchors')
     _keepalive = (_anchors_array,)
     return _raw.dvz_text_set_anchors(text, _anchors_ptr, item_count)
-
-
-dvz_text_set_anchors.__doc__ = getattr(_raw.dvz_text_set_anchors, "__doc__", None)
-dvz_text_set_anchors.argtypes = getattr(_raw.dvz_text_set_anchors, "argtypes", None)
-dvz_text_set_anchors.restype = getattr(_raw.dvz_text_set_anchors, "restype", None)
 
 
 def dvz_text_set_angles(text, angles, item_count=None):
@@ -1274,11 +1031,6 @@ def dvz_text_set_angles(text, angles, item_count=None):
     return _raw.dvz_text_set_angles(text, _angles_ptr, item_count)
 
 
-dvz_text_set_angles.__doc__ = getattr(_raw.dvz_text_set_angles, "__doc__", None)
-dvz_text_set_angles.argtypes = getattr(_raw.dvz_text_set_angles, "argtypes", None)
-dvz_text_set_angles.restype = getattr(_raw.dvz_text_set_angles, "restype", None)
-
-
 def dvz_text_set_colors(text, colors, item_count=None):
     _colors_ptr, _colors_array = _array_arg(colors, 'colors', _raw.dvz_text_set_colors, 1, 'uint8', None)
     if _colors_array is not None:
@@ -1291,11 +1043,6 @@ def dvz_text_set_colors(text, colors, item_count=None):
         item_count = _shape0_count(_colors_array, 'colors')
     _keepalive = (_colors_array,)
     return _raw.dvz_text_set_colors(text, _colors_ptr, item_count)
-
-
-dvz_text_set_colors.__doc__ = getattr(_raw.dvz_text_set_colors, "__doc__", None)
-dvz_text_set_colors.argtypes = getattr(_raw.dvz_text_set_colors, "argtypes", None)
-dvz_text_set_colors.restype = getattr(_raw.dvz_text_set_colors, "restype", None)
 
 
 def dvz_text_set_items(text, items, item_count=None):
@@ -1312,11 +1059,6 @@ def dvz_text_set_items(text, items, item_count=None):
     return _raw.dvz_text_set_items(text, _items_ptr, item_count)
 
 
-dvz_text_set_items.__doc__ = getattr(_raw.dvz_text_set_items, "__doc__", None)
-dvz_text_set_items.argtypes = getattr(_raw.dvz_text_set_items, "argtypes", None)
-dvz_text_set_items.restype = getattr(_raw.dvz_text_set_items, "restype", None)
-
-
 def dvz_text_set_offsets(text, offsets, item_count=None):
     _offsets_ptr, _offsets_array = _array_arg(offsets, 'offsets', _raw.dvz_text_set_offsets, 1, 'float32', None)
     if _offsets_array is not None:
@@ -1329,11 +1071,6 @@ def dvz_text_set_offsets(text, offsets, item_count=None):
         item_count = _shape0_count(_offsets_array, 'offsets')
     _keepalive = (_offsets_array,)
     return _raw.dvz_text_set_offsets(text, _offsets_ptr, item_count)
-
-
-dvz_text_set_offsets.__doc__ = getattr(_raw.dvz_text_set_offsets, "__doc__", None)
-dvz_text_set_offsets.argtypes = getattr(_raw.dvz_text_set_offsets, "argtypes", None)
-dvz_text_set_offsets.restype = getattr(_raw.dvz_text_set_offsets, "restype", None)
 
 
 def dvz_text_set_positions(text, positions, item_count=None):
@@ -1350,11 +1087,6 @@ def dvz_text_set_positions(text, positions, item_count=None):
     return _raw.dvz_text_set_positions(text, _positions_ptr, item_count)
 
 
-dvz_text_set_positions.__doc__ = getattr(_raw.dvz_text_set_positions, "__doc__", None)
-dvz_text_set_positions.argtypes = getattr(_raw.dvz_text_set_positions, "argtypes", None)
-dvz_text_set_positions.restype = getattr(_raw.dvz_text_set_positions, "restype", None)
-
-
 def dvz_text_set_sizes(text, sizes_px, item_count=None):
     _sizes_px_ptr, _sizes_px_array = _array_arg(sizes_px, 'sizes_px', _raw.dvz_text_set_sizes, 1, 'float32', None)
     if _sizes_px_array is not None:
@@ -1369,11 +1101,6 @@ def dvz_text_set_sizes(text, sizes_px, item_count=None):
     return _raw.dvz_text_set_sizes(text, _sizes_px_ptr, item_count)
 
 
-dvz_text_set_sizes.__doc__ = getattr(_raw.dvz_text_set_sizes, "__doc__", None)
-dvz_text_set_sizes.argtypes = getattr(_raw.dvz_text_set_sizes, "argtypes", None)
-dvz_text_set_sizes.restype = getattr(_raw.dvz_text_set_sizes, "restype", None)
-
-
 def dvz_text_set_strings(text, strings, item_count=None):
     ptr, keepalive = _gui_strings(strings, 'strings', item_count)
     if item_count is None and not _raw_pointer(strings):
@@ -1381,20 +1108,10 @@ def dvz_text_set_strings(text, strings, item_count=None):
     return _raw.dvz_text_set_strings(text, ptr, int(item_count or 0))
 
 
-dvz_text_set_strings.__doc__ = getattr(_raw.dvz_text_set_strings, "__doc__", None)
-dvz_text_set_strings.argtypes = getattr(_raw.dvz_text_set_strings, "argtypes", None)
-dvz_text_set_strings.restype = getattr(_raw.dvz_text_set_strings, "restype", None)
-
-
 def dvz_view_window(app, figure, width, height, title):
     _title_bytes = _encode_string(title, 'title')
     _keepalive = (_title_bytes,)
     return _raw.dvz_view_window(app, figure, width, height, _title_bytes)
-
-
-dvz_view_window.__doc__ = getattr(_raw.dvz_view_window, "__doc__", None)
-dvz_view_window.argtypes = getattr(_raw.dvz_view_window, "argtypes", None)
-dvz_view_window.restype = getattr(_raw.dvz_view_window, "restype", None)
 
 
 def dvz_visual_set_data(visual, attr_name, data, item_count=None):
@@ -1412,11 +1129,6 @@ def dvz_visual_set_data(visual, attr_name, data, item_count=None):
     return _raw.dvz_visual_set_data(visual, _attr_name_bytes, _data_ptr, item_count)
 
 
-dvz_visual_set_data.__doc__ = getattr(_raw.dvz_visual_set_data, "__doc__", None)
-dvz_visual_set_data.argtypes = getattr(_raw.dvz_visual_set_data, "argtypes", None)
-dvz_visual_set_data.restype = getattr(_raw.dvz_visual_set_data, "restype", None)
-
-
 def dvz_visual_set_data_many(visual, updates, update_count=None):
     if update_count is not None:
         return _raw.dvz_visual_set_data_many(visual, updates, update_count)
@@ -1425,11 +1137,6 @@ def dvz_visual_set_data_many(visual, updates, update_count=None):
     _updates_records, _updates_keepalive = _visual_data_updates_arg(updates)
     _keepalive = (_updates_records, _updates_keepalive,)
     return _raw.dvz_visual_set_data_many(visual, _updates_records, len(_updates_records))
-
-
-dvz_visual_set_data_many.__doc__ = getattr(_raw.dvz_visual_set_data_many, "__doc__", None)
-dvz_visual_set_data_many.argtypes = getattr(_raw.dvz_visual_set_data_many, "argtypes", None)
-dvz_visual_set_data_many.restype = getattr(_raw.dvz_visual_set_data_many, "restype", None)
 
 
 def dvz_visual_set_data_range(visual, attr_name, first_item, data, item_count=None):
@@ -1447,11 +1154,6 @@ def dvz_visual_set_data_range(visual, attr_name, first_item, data, item_count=No
     return _raw.dvz_visual_set_data_range(visual, _attr_name_bytes, first_item, _data_ptr, item_count)
 
 
-dvz_visual_set_data_range.__doc__ = getattr(_raw.dvz_visual_set_data_range, "__doc__", None)
-dvz_visual_set_data_range.argtypes = getattr(_raw.dvz_visual_set_data_range, "argtypes", None)
-dvz_visual_set_data_range.restype = getattr(_raw.dvz_visual_set_data_range, "restype", None)
-
-
 def dvz_visual_set_index_data(visual, indices, index_count=None):
     _indices_ptr, _indices_array = _array_arg(indices, 'indices', _raw.dvz_visual_set_index_data, 1, 'uint32', None)
     if _indices_array is not None:
@@ -1464,11 +1166,6 @@ def dvz_visual_set_index_data(visual, indices, index_count=None):
         index_count = _shape0_count(_indices_array, 'indices')
     _keepalive = (_indices_array,)
     return _raw.dvz_visual_set_index_data(visual, _indices_ptr, index_count)
-
-
-dvz_visual_set_index_data.__doc__ = getattr(_raw.dvz_visual_set_index_data, "__doc__", None)
-dvz_visual_set_index_data.argtypes = getattr(_raw.dvz_visual_set_index_data, "argtypes", None)
-dvz_visual_set_index_data.restype = getattr(_raw.dvz_visual_set_index_data, "restype", None)
 
 
 def dvz_visual_set_item_state_buffer(visual, buffer, indices, vertex_count=None):
@@ -1485,11 +1182,6 @@ def dvz_visual_set_item_state_buffer(visual, buffer, indices, vertex_count=None)
     return _raw.dvz_visual_set_item_state_buffer(visual, buffer, _indices_ptr, vertex_count)
 
 
-dvz_visual_set_item_state_buffer.__doc__ = getattr(_raw.dvz_visual_set_item_state_buffer, "__doc__", None)
-dvz_visual_set_item_state_buffer.argtypes = getattr(_raw.dvz_visual_set_item_state_buffer, "argtypes", None)
-dvz_visual_set_item_state_buffer.restype = getattr(_raw.dvz_visual_set_item_state_buffer, "restype", None)
-
-
 def dvz_visual_set_link_keys(visual, channel, link_keys, item_count=None):
     link_keys = _typed_sequence(link_keys, np.uint64)
     ptr, keepalive = _array_arg(link_keys, 'link_keys', _raw.dvz_visual_set_link_keys, 2, np.uint64)
@@ -1501,11 +1193,6 @@ def dvz_visual_set_link_keys(visual, channel, link_keys, item_count=None):
     elif item_count is None:
         raise TypeError('item_count must be provided when passing a raw link_keys pointer')
     return _raw.dvz_visual_set_link_keys(visual, channel, ptr, int(item_count or 0))
-
-
-dvz_visual_set_link_keys.__doc__ = getattr(_raw.dvz_visual_set_link_keys, "__doc__", None)
-dvz_visual_set_link_keys.argtypes = getattr(_raw.dvz_visual_set_link_keys, "argtypes", None)
-dvz_visual_set_link_keys.restype = getattr(_raw.dvz_visual_set_link_keys, "restype", None)
 
 
 def dvz_visual_set_target_link_keys(visual, target, channel, link_keys, target_count=None):
@@ -1524,18 +1211,38 @@ def dvz_visual_set_target_link_keys(visual, target, channel, link_keys, target_c
         visual, target, channel, ptr, int(target_count or 0))
 
 
-dvz_visual_set_target_link_keys.__doc__ = getattr(
-    _raw.dvz_visual_set_target_link_keys, "__doc__", None)
-dvz_visual_set_target_link_keys.argtypes = getattr(
-    _raw.dvz_visual_set_target_link_keys, "argtypes", None)
-dvz_visual_set_target_link_keys.restype = getattr(
-    _raw.dvz_visual_set_target_link_keys, "restype", None)
-
-
 _ARRAY_FACADE_FUNCTIONS = ['dvz_axis_set_minor_ticks', 'dvz_axis_set_ticks', 'dvz_band_set_bounds', 'dvz_band_set_center', 'dvz_bars_set_intervals', 'dvz_colorbar_set_ticks', 'dvz_colormap_custom', 'dvz_gui_table', 'dvz_gui_table_draw', 'dvz_gui_table_get_filter', 'dvz_gui_table_get_selection', 'dvz_gui_table_get_sort', 'dvz_gui_table_set_column_bool', 'dvz_gui_table_set_column_color', 'dvz_gui_table_set_column_double', 'dvz_gui_table_set_column_int64', 'dvz_gui_table_set_column_text', 'dvz_gui_table_set_matches', 'dvz_gui_table_set_rows', 'dvz_gui_table_set_selection', 'dvz_gui_table_set_styles', 'dvz_gui_table_set_visible', 'dvz_gui_tree_draw', 'dvz_gui_tree_get_expanded', 'dvz_gui_tree_get_filter', 'dvz_gui_tree_get_selection', 'dvz_gui_tree_set_annotations', 'dvz_gui_tree_set_expanded', 'dvz_gui_tree_set_matches', 'dvz_gui_tree_set_projection', 'dvz_gui_tree_set_rows', 'dvz_gui_tree_set_selection', 'dvz_gui_tree_set_styles', 'dvz_gui_tree_set_swatches', 'dvz_gui_tree_set_visible', 'dvz_item_state_buffer_update', 'dvz_mesh_set_fragment_clip', 'dvz_panel_set_lights', 'dvz_path_rectangle', 'dvz_path_set_subpaths', 'dvz_scene_buffer_set_data', 'dvz_surface_quads', 'dvz_text_set_anchors', 'dvz_text_set_angles', 'dvz_text_set_colors', 'dvz_text_set_items', 'dvz_text_set_offsets', 'dvz_text_set_positions', 'dvz_text_set_sizes', 'dvz_text_set_strings', 'dvz_view_window', 'dvz_visual_set_data', 'dvz_visual_set_data_many', 'dvz_visual_set_data_range', 'dvz_visual_set_index_data', 'dvz_visual_set_item_state_buffer', 'dvz_visual_set_link_keys', 'dvz_visual_set_target_link_keys']
+_HELPER_REQUIREMENTS = {'dvz_view_capture_rgba': ['dvz_canvas_capture_rgba_into', 'dvz_view_canvas', 'dvz_view_framebuffer_size'], 'dvz_sampled_field_from_array': ['dvz_field_data_view', 'dvz_sampled_field', 'dvz_sampled_field_desc', 'dvz_sampled_field_set_data'], 'dvz_sampled_field_update_from_array': ['dvz_field_data_view', 'dvz_sampled_field_update_region']}
 
-for _name in getattr(_raw, "__all__", dir(_raw)):
-    if _name not in globals():
+# A partial library, such as a scene-only build, lacks some raw functions. Adapters that need a
+# missing function are removed here so that hasattr() and dir() reflect the loaded library.
+for _name in _ARRAY_FACADE_FUNCTIONS:
+    _raw_func = getattr(_raw, _name, None)
+    if _raw_func is None:
+        del globals()[_name]
+        continue
+    for _attr in ('__doc__', 'argtypes', 'restype'):
+        setattr(globals()[_name], _attr, getattr(_raw_func, _attr, None))
+
+for _name, _required in _HELPER_REQUIREMENTS.items():
+    if not all(hasattr(_raw, _function) for _function in _required):
+        del globals()[_name]
+
+for _name in getattr(_raw, '__all__', dir(_raw)):
+    if _name.startswith(('dvz_', 'Dvz', 'DVZ_')) and _name not in globals():
         globals()[_name] = getattr(_raw, _name)
+
+
+def __getattr__(name):
+    missing = [item for item in _HELPER_REQUIREMENTS.get(name, ()) if not hasattr(_raw, item)]
+    if missing:
+        raise AttributeError(
+            f'{name} is unavailable: the loaded Datoviz library lacks {", ".join(missing)}'
+        )
+    if name.startswith(('dvz_', 'Dvz', 'DVZ_')):
+        # Absent from this module means absent from raw, which reports the reason.
+        return getattr(_raw, name)
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+
 
 __all__ = [name for name in globals() if name.startswith(('dvz_', 'Dvz', 'DVZ_'))]

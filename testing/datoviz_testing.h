@@ -25,6 +25,14 @@
 
 
 
+// Vulkan's Win32 headers can define these legacy macros after camera.h has been read.
+// Keep them out of the test fixtures' coordinate and size expressions.
+#if defined(_WIN32)
+#undef near
+#undef far
+#undef small
+#endif
+
 EXTERN_C_ON
 
 /*************************************************************************************************/

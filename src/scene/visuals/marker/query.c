@@ -38,15 +38,6 @@
 
 
 /*************************************************************************************************/
-/*  Constants                                                                                    */
-/*************************************************************************************************/
-
-/* Far beyond any viewport, and small enough for the shader to square without overflow. */
-#define MARKER_QUERY_MAX_RADIUS_PX 1e8
-
-
-
-/*************************************************************************************************/
 /*  Types                                                                                        */
 /*************************************************************************************************/
 
@@ -174,7 +165,7 @@ static MarkerQueryPaint _stock_query_paint(const DvzVisual* visual, uint32_t cou
  * @param ctx build context
  * @param sizes retained diameters
  * @param count row count
- * @param out_sizes disc diameters in query target pixels
+ * @param out_sizes visible row diameters before draw and query scaling
  * @param out_rows row identities whose alpha is resolved
  */
 static void _marker_query_discs(
@@ -186,8 +177,6 @@ static void _marker_query_discs(
     ANN(out_sizes);
     ANN(out_rows);
     const DvzVisual* visual = ctx->visual;
-    const DvzMarkerPickState* region = &_visual_family_state(visual)->marker_pick;
-    const double user_scale = _scene_scale_or_one(ctx->figure->user_scale);
     const bool has_state = _scene_query_has_item_state(visual);
     const MarkerQueryPaint paint = visual->type == DVZ_VISUAL_TYPE_STOCK_MARKER
                                        ? _stock_query_paint(visual, count)
@@ -203,9 +192,8 @@ static void _marker_query_discs(
         if (!isfinite(drawn) || drawn <= 0 || !visible ||
             (has_state && !(_scene_query_item_state_alpha(visual, i) > 0)))
             continue;
-        const double radius =
-            fmax(0.5 * drawn * region->diameter_scale * user_scale, region->min_radius_px);
-        out_sizes[i] = (float)(2 * fmin(radius, MARKER_QUERY_MAX_RADIUS_PX));
+        // A camera or pick-region change affects the draw, not these retained rows.
+        out_sizes[i] = (float)drawn;
         out_rows[i].alpha = 1;
     }
 }

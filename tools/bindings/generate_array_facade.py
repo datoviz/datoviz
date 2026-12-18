@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 from pathlib import Path
 
@@ -535,6 +536,43 @@ def dvz_sampled_field_update_from_array(
 '''
 
 
+FOOTER = '''
+
+# A partial library, such as a scene-only build, lacks some raw functions. Adapters that need a
+# missing function are removed here so that hasattr() and dir() reflect the loaded library.
+for _name in _ARRAY_FACADE_FUNCTIONS:
+    _raw_func = getattr(_raw, _name, None)
+    if _raw_func is None:
+        del globals()[_name]
+        continue
+    for _attr in ('__doc__', 'argtypes', 'restype'):
+        setattr(globals()[_name], _attr, getattr(_raw_func, _attr, None))
+
+for _name, _required in _HELPER_REQUIREMENTS.items():
+    if not all(hasattr(_raw, _function) for _function in _required):
+        del globals()[_name]
+
+for _name in getattr(_raw, '__all__', dir(_raw)):
+    if _name.startswith(('dvz_', 'Dvz', 'DVZ_')) and _name not in globals():
+        globals()[_name] = getattr(_raw, _name)
+
+
+def __getattr__(name):
+    missing = [item for item in _HELPER_REQUIREMENTS.get(name, ()) if not hasattr(_raw, item)]
+    if missing:
+        raise AttributeError(
+            f'{name} is unavailable: the loaded Datoviz library lacks {", ".join(missing)}'
+        )
+    if name.startswith(('dvz_', 'Dvz', 'DVZ_')):
+        # Absent from this module means absent from raw, which reports the reason.
+        return getattr(_raw, name)
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+
+
+__all__ = [name for name in globals() if name.startswith(('dvz_', 'Dvz', 'DVZ_'))]
+'''
+
+
 def _load_policy(path: Path) -> dict:
     try:
         import yaml  # type: ignore
@@ -731,11 +769,6 @@ def dvz_path_set_subpaths(visual, subpath_count, lengths=None):
     return _raw.dvz_path_set_subpaths(visual, int(subpath_count), ptr)
 
 
-dvz_path_set_subpaths.__doc__ = getattr(_raw.dvz_path_set_subpaths, "__doc__", None)
-dvz_path_set_subpaths.argtypes = getattr(_raw.dvz_path_set_subpaths, "argtypes", None)
-dvz_path_set_subpaths.restype = getattr(_raw.dvz_path_set_subpaths, "restype", None)
-
-
 '''
         if gui_special == 'text_strings':
             return '''\
@@ -744,11 +777,6 @@ def dvz_text_set_strings(text, strings, item_count=None):
     if item_count is None and not _raw_pointer(strings):
         item_count = len(strings)
     return _raw.dvz_text_set_strings(text, ptr, int(item_count or 0))
-
-
-dvz_text_set_strings.__doc__ = getattr(_raw.dvz_text_set_strings, "__doc__", None)
-dvz_text_set_strings.argtypes = getattr(_raw.dvz_text_set_strings, "argtypes", None)
-dvz_text_set_strings.restype = getattr(_raw.dvz_text_set_strings, "restype", None)
 
 
 '''
@@ -765,11 +793,6 @@ def dvz_visual_set_link_keys(visual, channel, link_keys, item_count=None):
     elif item_count is None:
         raise TypeError('item_count must be provided when passing a raw link_keys pointer')
     return _raw.dvz_visual_set_link_keys(visual, channel, ptr, int(item_count or 0))
-
-
-dvz_visual_set_link_keys.__doc__ = getattr(_raw.dvz_visual_set_link_keys, "__doc__", None)
-dvz_visual_set_link_keys.argtypes = getattr(_raw.dvz_visual_set_link_keys, "argtypes", None)
-dvz_visual_set_link_keys.restype = getattr(_raw.dvz_visual_set_link_keys, "restype", None)
 
 
 '''
@@ -791,14 +814,6 @@ def dvz_visual_set_target_link_keys(visual, target, channel, link_keys, target_c
         visual, target, channel, ptr, int(target_count or 0))
 
 
-dvz_visual_set_target_link_keys.__doc__ = getattr(
-    _raw.dvz_visual_set_target_link_keys, "__doc__", None)
-dvz_visual_set_target_link_keys.argtypes = getattr(
-    _raw.dvz_visual_set_target_link_keys, "argtypes", None)
-dvz_visual_set_target_link_keys.restype = getattr(
-    _raw.dvz_visual_set_target_link_keys, "restype", None)
-
-
 '''
         if gui_special == 'colormap_custom':
             return '''\
@@ -814,11 +829,6 @@ def dvz_colormap_custom(scene, label, colors, count=None):
     elif count is None:
         raise TypeError('count must be provided when passing a raw colors pointer')
     return _raw.dvz_colormap_custom(scene, label_bytes, ptr, int(count or 0))
-
-
-dvz_colormap_custom.__doc__ = getattr(_raw.dvz_colormap_custom, "__doc__", None)
-dvz_colormap_custom.argtypes = getattr(_raw.dvz_colormap_custom, "argtypes", None)
-dvz_colormap_custom.restype = getattr(_raw.dvz_colormap_custom, "restype", None)
 
 
 '''
@@ -839,11 +849,6 @@ def dvz_panel_set_lights(panel, lights, count=None):
     return _raw.dvz_panel_set_lights(panel, ptr, int(count or 0))
 
 
-dvz_panel_set_lights.__doc__ = getattr(_raw.dvz_panel_set_lights, "__doc__", None)
-dvz_panel_set_lights.argtypes = getattr(_raw.dvz_panel_set_lights, "argtypes", None)
-dvz_panel_set_lights.restype = getattr(_raw.dvz_panel_set_lights, "restype", None)
-
-
 '''
         return _emit_gui_wrapper(gui_special)
     if name == 'dvz_visual_set_data_many':
@@ -858,11 +863,6 @@ def dvz_visual_set_data_many(visual, updates, update_count=None):
     return _raw.dvz_visual_set_data_many(visual, _updates_records, len(_updates_records))
 
 
-dvz_visual_set_data_many.__doc__ = getattr(_raw.dvz_visual_set_data_many, "__doc__", None)
-dvz_visual_set_data_many.argtypes = getattr(_raw.dvz_visual_set_data_many, "argtypes", None)
-dvz_visual_set_data_many.restype = getattr(_raw.dvz_visual_set_data_many, "restype", None)
-
-
 '''
     if name == 'dvz_axis_set_ticks':
         return '''\
@@ -870,11 +870,6 @@ def dvz_axis_set_ticks(axis, values, labels=None):
     _ticks_ptr, _ticks_keepalive = _axis_ticks_arg(values, labels)
     _keepalive = (_ticks_keepalive,)
     return _raw.dvz_axis_set_ticks(axis, _ticks_ptr)
-
-
-dvz_axis_set_ticks.__doc__ = getattr(_raw.dvz_axis_set_ticks, "__doc__", None)
-dvz_axis_set_ticks.argtypes = getattr(_raw.dvz_axis_set_ticks, "argtypes", None)
-dvz_axis_set_ticks.restype = getattr(_raw.dvz_axis_set_ticks, "restype", None)
 
 
 '''
@@ -888,11 +883,6 @@ def dvz_axis_set_minor_ticks(axis, values):
     return _raw.dvz_axis_set_minor_ticks(axis, _ticks_ptr)
 
 
-dvz_axis_set_minor_ticks.__doc__ = getattr(_raw.dvz_axis_set_minor_ticks, "__doc__", None)
-dvz_axis_set_minor_ticks.argtypes = getattr(_raw.dvz_axis_set_minor_ticks, "argtypes", None)
-dvz_axis_set_minor_ticks.restype = getattr(_raw.dvz_axis_set_minor_ticks, "restype", None)
-
-
 '''
     if name == 'dvz_colorbar_set_ticks':
         return '''\
@@ -900,11 +890,6 @@ def dvz_colorbar_set_ticks(colorbar, values, labels=None):
     _ticks_ptr, _ticks_keepalive = _colorbar_ticks_arg(values, labels)
     _keepalive = (_ticks_keepalive,)
     return _raw.dvz_colorbar_set_ticks(colorbar, _ticks_ptr)
-
-
-dvz_colorbar_set_ticks.__doc__ = getattr(_raw.dvz_colorbar_set_ticks, "__doc__", None)
-dvz_colorbar_set_ticks.argtypes = getattr(_raw.dvz_colorbar_set_ticks, "argtypes", None)
-dvz_colorbar_set_ticks.restype = getattr(_raw.dvz_colorbar_set_ticks, "restype", None)
 
 
 '''
@@ -982,14 +967,10 @@ dvz_colorbar_set_ticks.restype = getattr(_raw.dvz_colorbar_set_ticks, "restype",
         lines.append(f'    _keepalive = ({", ".join(keepalive_names)},)\n')
     call = ', '.join(call_args[param] for param in params)
     lines.append(f'    return _raw.{name}({call})\n\n\n')
-    lines.append(f'{name}.__doc__ = getattr(_raw.{name}, "__doc__", None)\n')
-    lines.append(f'{name}.argtypes = getattr(_raw.{name}, "argtypes", None)\n')
-    lines.append(f'{name}.restype = getattr(_raw.{name}, "restype", None)\n\n\n')
     return ''.join(lines)
 
 
 def _emit_gui_wrapper(special: str) -> str:
-    common = "\n\n"
     if special == 'gui_tree_set_rows':
         body = '''def dvz_gui_tree_set_rows(tree, keys, parents, labels, secondary_labels=None, flags=0, row_count=None):
     keys_ptr, keys_keepalive = _gui_array(keys, 'keys', ctypes.POINTER(ctypes.c_uint64), np.uint64, row_count)
@@ -1156,8 +1137,25 @@ def _emit_gui_wrapper(special: str) -> str:
 '''
     else:
         raise SystemExit(f'unknown GUI facade special {special}')
-    name = body.split('def ', 1)[1].split('(', 1)[0]
-    return body + common + f'_raw_{name} = getattr(_raw, "{name}", None)\n{name}.__doc__ = getattr(_raw_{name}, "__doc__", None)\n{name}.argtypes = getattr(_raw_{name}, "argtypes", None)\n{name}.restype = getattr(_raw_{name}, "restype", None)\n\n\n'
+    return body + '\n\n'
+
+
+def _helper_requirements() -> dict[str, list[str]]:
+    """Return the raw functions called by each public helper defined in the header."""
+    return {
+        node.name: sorted(
+            {
+                child.attr
+                for child in ast.walk(node)
+                if isinstance(child, ast.Attribute)
+                and isinstance(child.value, ast.Name)
+                and child.value.id == '_raw'
+                and child.attr.startswith('dvz_')
+            }
+        )
+        for node in ast.parse(HEADER).body
+        if isinstance(node, ast.FunctionDef) and node.name.startswith('dvz_')
+    }
 
 
 def generate(api: dict, policy: dict) -> str:
@@ -1168,12 +1166,9 @@ def generate(api: dict, policy: dict) -> str:
         lines.append(_emit_wrapper(functions[function_name], policy[function_name]))
     lines.append('_ARRAY_FACADE_FUNCTIONS = ')
     lines.append(repr(sorted(policy)))
-    lines.append('\n\n')
-    lines.append('for _name in getattr(_raw, "__all__", dir(_raw)):\n')
-    lines.append('    if _name not in globals():\n')
-    lines.append('        globals()[_name] = getattr(_raw, _name)\n')
-    lines.append('\n')
-    lines.append("__all__ = [name for name in globals() if name.startswith(('dvz_', 'Dvz', 'DVZ_'))]\n")
+    lines.append('\n_HELPER_REQUIREMENTS = ')
+    lines.append(repr(_helper_requirements()))
+    lines.append(FOOTER)
     return ''.join(lines)
 
 
