@@ -979,6 +979,8 @@ if(_dvz_has_core AND _dvz_has_vk AND _dvz_has_canvas)
 
     if(TARGET datoviz_gui)
         target_link_libraries(dvz_live_canvas PRIVATE datoviz_gui)
+    else()
+        target_link_libraries(dvz_live_canvas PRIVATE datoviz_volk)
     endif()
     if(TARGET datoviz_cimgui)
         target_link_libraries(dvz_live_canvas PRIVATE datoviz_cimgui)
