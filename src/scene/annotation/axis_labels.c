@@ -222,7 +222,7 @@ void _axis_format_log_label(double value, double base, char* out, uint32_t out_s
         strcat(text, "-");
     strcat(text, base_text);
     if (exponent < 0)
-        strcat(text, "\u207b");
+        strcat(text, "\xe2\x81\xbb"); // U+207B in UTF-8, independent of the MSVC code page.
     for (const char* d = digits; *d >= '0' && *d <= '9'; d++)
         strcat(text, superscripts[*d - '0']);
     dvz_strlcpy(out, text, out_size);
