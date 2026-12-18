@@ -20,7 +20,7 @@ Use explicit release candidates. Do not treat RCs as anonymous nightly snapshots
 
 RC1 exposed a macOS packaged native-window defect, so RC2 was limited to that repair and its regression proof. RC3 is published, including the complete Vulkan course and exact-wheel interaction acceptance on Linux, macOS and Windows. Official Qt/PyQt provider artifacts did not ship in RC3 and remain RC4 work. Development-package success is separate from exact installed-provider proof and publication readiness.
 
-`main` now uses `0.4.0rc4.dev0`. The commands below target the future `0.4.0rc4` candidate, after its identity is selected; they do not imply that candidate is built or published. Use [the RC4/final inventory](https://github.com/datoviz/datoviz/blob/main/agents/now/RC4_PLAN.md) to review required, optional and conditional work before planning validation.
+The commands below target the unpublished `0.4.0rc4` candidate on `main`. Review the [RC4 scope](https://github.com/datoviz/datoviz/blob/main/spec/release/RC_PROCESS.md#rc4-tutorial-and-installed-developer-experience-candidate) before planning validation.
 
 
 ## Release Inputs

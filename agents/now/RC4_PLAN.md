@@ -1,6 +1,8 @@
 # RC4 Development And Final v0.4 Inventory
 
-Status: RC3 is published. `main` is open for RC4 at `0.4.0rc4.dev0`, an unreleased development version. Published installation instructions stay on RC3. Do not tag or publish development builds, move the RC3 tag, or reuse RC3 passing evidence for changed source/artifacts without an explicit valid reuse contract.
+The [18 December RC4 scope](../../spec/release/RC_PROCESS.md#rc4-tutorial-and-installed-developer-experience-candidate) supersedes earlier milestone assignments below. Deferred checks remain open for final v0.4.0.
+
+Status: RC3 is published. `main` is open for RC4 at `0.4.0rc4`, an unpublished candidate. Published installation instructions stay on RC3. Do not tag or publish development builds, move the RC3 tag, or reuse RC3 passing evidence for changed source/artifacts without an explicit valid reuse contract.
 
 This inventory reconciles active handoffs and durable specs as of 2026-12-06. The original inventory contains 63 open items: 31 required, 20 optional and 12 conditional. The Matplotlib-compatibility/performance execution queue below adds planning items MC01–MC13; these are not silently counted as new release gates. A required acceptance row may cover existing implementation that still needs new-candidate proof; it does not necessarily mean a feature is missing. Optional work does not become a release gate merely because it appears here. A conditional row applies only when its stated scope or consumer need is admitted.
 

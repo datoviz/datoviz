@@ -4,7 +4,7 @@ Use this page as the maintainer index for v0.4 release-candidate checks. Durable
 `spec/release/`; this page links the runnable contributor procedures.
 
 
-RC3 is published. The candidate commands below use the planned `0.4.0rc4`; `main` currently identifies itself as `0.4.0rc4.dev0`. RC4 artifacts and evidence do not exist merely because its development cycle is open.
+RC3 is published. The commands below target `0.4.0rc4`. Check the candidate commit and wheel hashes against the evidence before signing off.
 
 ## Core Checks
 

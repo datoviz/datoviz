@@ -1,6 +1,8 @@
 # Datoviz v0.4 Dispatch
 
-The active branch is `main`. RC3 is published; `main` uses unreleased `0.4.0rc4.dev0`; RC4 is the current milestone. Final v0.4.0 follows, with RC5 only if substantial remaining work requires another candidate. Start with [the RC4 plan](RC4_PLAN.md) for open work and [STATUS.md](STATUS.md) for exact publication and validation evidence.
+The [18 December RC4 scope](../../spec/release/RC_PROCESS.md#rc4-tutorial-and-installed-developer-experience-candidate) supersedes earlier milestone assignments below. Deferred checks remain open for final v0.4.0.
+
+The active branch is `main`. RC3 is published; `main` uses unreleased `0.4.0rc4`; RC4 is the current milestone. Final v0.4.0 follows, with RC5 only if substantial remaining work requires another candidate. Start with [the RC4 plan](RC4_PLAN.md) for open work and [STATUS.md](STATUS.md) for exact publication and validation evidence.
 
 All required RC3 attended Linux, macOS and Windows gates passed, the six PyPI wheels are published, Android issue #166 is closed after exact-release success, and the website is deployed. Old candidate failures, freeze reminders and platform-unavailability statements are historical. Preserve their source identities without reopening completed gates.
 
@@ -15,7 +17,7 @@ Use [../../AGENTS.md](../../AGENTS.md) for ordinary implementation routing, [REL
 | Documentation and media | [Documentation gates](DOCUMENTATION.md), [current 69-image reference review](GALLERY_REFERENCE_REVIEW.md), [accepted visual pilot and optional rollout](HANDOFF_VISUAL_DOCUMENTATION_PASS.md) |
 | Vulkan course | [Execution queue](VKLITE_GRAPHICS_TUTORIAL.md), [durable contract](../../spec/docs/VKLITE_GRAPHICS_TUTORIAL.md) |
 | Packaging | [C/C++ distribution](C_DISTRIBUTION.md), [exact-artifact checklist](DISTRIBUTION_RELEASE_CHECKLIST.md) |
-| Qt/PyQt | [Provider sequence and local proof](QT_MACOS_VULKAN_HANDOFF.md); source hosting captures now pass on all three physical platforms; official provider-package acceptance remains RC4, with historical package/dependency limitations retained in the lane record |
+| Qt/PyQt | [Provider sequence and local proof](QT_MACOS_VULKAN_HANDOFF.md); source hosting captures now pass on all three physical platforms; official provider-package acceptance follows RC4, with historical package/dependency limitations retained in the lane record |
 | Physical platforms | [GPU selection](HANDOFF_GPU_SELECTION.md), [Windows baseline and remaining matrix](HANDOFF_WINDOWS_VALIDATION.md) |
 | Frame pacing | [Interaction latency contract and benchmarks](../../spec/testing/INTERACTION_LATENCY.md) |
 | Render products | [Graph techniques](../../spec/scene/implementation/GRAPH_TECHNIQUES.md), [occlusion](../../spec/scene/implementation/OCCLUSION_EFFECTS.md), [transparency/MSAA](../../spec/scene/implementation/TRANSPARENCY_MSAA.md); [landing evidence](RC3_RENDER_PRODUCTS_LANDING.md) and [affected QA](RC3_RENDER_PRODUCTS_AFFECTED_QA.md) |

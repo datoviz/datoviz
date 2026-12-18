@@ -1,6 +1,8 @@
 # Datoviz v0.4 Status
 
-Status: `v0.4.0rc3` is published; RC4 is open on `main` at unreleased `0.4.0rc4.dev0` as of 2026-12-06. RC4 is followed by final v0.4.0, with RC5 only if substantial scientific-profile gaps or reader feedback require another implementation cycle. Use [the RC4 plan](RC4_PLAN.md) for the consolidated work inventory and [release sequencing](RELEASE.md) for acceptance boundaries.
+The [18 December RC4 scope](../../spec/release/RC_PROCESS.md#rc4-tutorial-and-installed-developer-experience-candidate) supersedes earlier milestone assignments below. Deferred checks remain open for final v0.4.0.
+
+Status: `v0.4.0rc3` is published; RC4 is open on `main` at unreleased `0.4.0rc4` as of 2026-12-18. RC4 is followed by final v0.4.0, with RC5 only if substantial scientific-profile gaps or reader feedback require another implementation cycle. Use [the RC4 plan](RC4_PLAN.md) for the consolidated work inventory and [release sequencing](RELEASE.md) for acceptance boundaries.
 
 ## Published RC3, 2026-12-06
 

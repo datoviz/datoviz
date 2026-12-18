@@ -23,7 +23,7 @@ Before running release commands, read:
 
 ## Local Candidate Flow
 
-RC3 is published. The examples below target the next candidate, `0.4.0rc4`; current source builds use `0.4.0rc4.dev0`. Do not publish the development version or reuse RC3 artifacts as RC4 proof.
+RC3 is published. The examples below target the unpublished `0.4.0rc4` candidate. Keep RC3 evidence separate and verify each RC4 artifact against its source commit.
 
 For the requested candidate version:
 

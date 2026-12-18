@@ -59,6 +59,8 @@ Exit criteria:
 
 ## RC4: Tutorial And Installed Developer Experience Candidate
 
+The maintainer narrowed RC4 on 18 December 2026 to support the first coordinated GSP and VisPy2 alphas. This scope supersedes earlier RC4 assignments in the inventory and subsystem handoffs. It does not waive release artifact checks, the eight attended scenarios, or explicit approval before publication.
+
 Exit criteria:
 
 1. the tutorial is complete through an interactive textured and lit generated mesh and preserves the result-first, one-concept-at-a-time teaching contract;
@@ -68,13 +70,15 @@ Exit criteria:
 5. bounded GLFW resize, depth-recreation, arcball-input, repeated-frame, shutdown, and Vulkan-validation smokes pass on supported hosted platforms, with physical exclusions recorded rather than inferred;
 6. tutorial source snippets, complete examples, screenshots, exercises, API links, compatibility labels, and navigation pass the strict documentation gates;
 7. RC4 release notes ask for final installation, tutorial-completion, GPU/driver, interaction, asset-discovery, and conceptual feedback;
-8. official managed Vulkan-enabled Qt, compatible PyQt, and `datoviz-qtbridge` provider artifacts are published and the exact split packages pass hosted Linux, macOS, and Windows validation without changing the base-package contract;
+8. the pip packages work without a Qt provider and clearly report a missing optional provider. Managed Qt, PyQt and bridge packages remain provisional.
 9. only recorded release, tutorial, or scientific-profile blockers remain before final v0.4.0 or an RC5 decision.
-10. non-volume scientific 3D composition required by the native profile is integrated and passes its acceptance checks, while the existing bounded volume behavior remains intact; advanced volume work may be deferred.
-11. the focused [paint-query and WebGPU device-lifecycle slice](../scene/slices/RC4_PAINT_QUERY_DEVICE_LIFECYCLE.md) delivers composed GPU semantic paint queries and generation-safe device replacement/recovery for claimed paths, with shared coverage/order, stale-result rejection, bounded failure, and backend-specific acceptance evidence. Broader WebGPU parity and optional bars/bands migration remain separately scoped.
-12. full WebGPU GTAO parity passes the browser semantic matrix in the [lighting slice](../scene/slices/RC3_LIGHTING_FOUNDATION_SLICE.md), without implying broader advanced-technique parity.
+10. representative scientific scenes cover linked panels, 3D depth and transparency, selection, resizing and an IBL data smoke. Data fidelity and shared rendering defects block release.
+11. advertised paint queries and browser interactions have regression coverage, including explicit unsupported diagnostics, stale-result rejection and recovery for the supported subset.
+12. retained navigation preserves unchanged geometry and glyph atlases and uses precompiled stock shaders. Check invalidation after edits separately from steady-state frames. Verify installed Python and C consumers and the coordinated package stack.
 13. the [release communication approval contract](RELEASE_AUTOMATION.md#release-communication-approval-rc4) is implemented in the existing release tools and verified before tag, draft, or publication approval requests.
 
+
+Before final v0.4.0, complete the independent course reading, epilogue and extended live checks, managed Qt distribution, full IBL navigator and scientific profile matrix, extended paint and device replacement checks and [WebGPU GTAO parity](../scene/slices/RC3_LIGHTING_FOUNDATION_SLICE.md). Keep optional encoder fallback, advanced rendering, CUDA interoperability, gallery expansion and exploratory performance work separate unless required by a release claim.
 
 ## RC5: Conditional Scientific-Profile Gap Closure
 
