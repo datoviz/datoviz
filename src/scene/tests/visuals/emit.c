@@ -1686,7 +1686,10 @@ int test_scene_visual_common_binding_layout_order(TstContext* suite, const TstCa
 
             if (slots == 3 && topology == DVZ_PRIMITIVE_TOPOLOGY_POINT_LIST)
             {
-                AT(layout_count == 1);
+                // Point size scaling occupies the per-draw set after the common transform.
+                AT(layout_count == 2);
+                AT(cmd->u.create_render_pipeline.bind_group_layout_ids[1] != 0);
+                AT(cmd->u.create_render_pipeline.bind_group_layout_ids[1] != common_layout_id);
                 found_point_pipeline = true;
             }
             else if (slots == 2 && topology == DVZ_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST)

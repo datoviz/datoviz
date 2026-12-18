@@ -2384,7 +2384,8 @@ int test_scene_multi_panel_reuses_fixed_pipeline_and_bind_group_state(
     AT(dvz_diagnostic_report_count(&report) == 0);
     ANN(stream);
 
-    uint32_t pass_count = 0, draw_count = 0, pipeline_count = 0, bind_group_count = 0;
+    uint32_t pass_count = 0, draw_count = 0, pipeline_count = 0;
+    uint32_t bind_group_count[2] = {0};
     uint32_t viewport_count = 0, scissor_count = 0;
     for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
     {
@@ -2396,7 +2397,11 @@ int test_scene_multi_panel_reuses_fixed_pipeline_and_bind_group_state(
         if (cmd->type == DVZ_DRP2_COMMAND_SET_PIPELINE)
             pipeline_count++;
         if (cmd->type == DVZ_DRP2_COMMAND_SET_BIND_GROUP)
-            bind_group_count++;
+        {
+            // Each panel binds the common transform and its point draw parameters.
+            AT(cmd->u.set_bind_group.slot < 2);
+            bind_group_count[cmd->u.set_bind_group.slot]++;
+        }
         if (cmd->type == DVZ_DRP2_COMMAND_SET_VIEWPORT)
             viewport_count++;
         if (cmd->type == DVZ_DRP2_COMMAND_SET_SCISSOR)
@@ -2405,7 +2410,8 @@ int test_scene_multi_panel_reuses_fixed_pipeline_and_bind_group_state(
     AT(pass_count == 2);
     AT(draw_count == 2);
     AT(pipeline_count == 2);
-    AT(bind_group_count == 2);
+    AT(bind_group_count[0] == 2);
+    AT(bind_group_count[1] == 2);
     AT(viewport_count == 2);
     AT(scissor_count == 2);
 
