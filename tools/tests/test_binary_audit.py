@@ -172,3 +172,17 @@ def test_macos_diagnostic_tag_keeps_its_own_minimum_without_changing_release_mat
     assert audit_graph(graph, 'macosx_26_0_arm64', policy) == []
     assert any('deployment target' in e for e in audit_graph(graph, 'macosx_15_0_arm64', POLICY))
     assert 'macosx_26_0_arm64' not in POLICY['architectures']
+
+
+@pytest.mark.parametrize('tag,kind,arch,core,xml', [
+    ('win_amd64', 'pe', 34404, 'datoviz.dll', 'tinyxml2.dll'),
+    ('manylinux_2_34_x86_64', 'elf', 'EM_X86_64', 'libdatoviz.so', 'libtinyxml2-ea209083.so.9.0.0'),
+])
+def test_svg_marker_runtime_is_resolved_only_when_bundled(tag, kind, arch, core, xml):
+    paths = [] if kind == 'pe' else ['$ORIGIN']
+    graph = {'datoviz/' + core: binary(kind, arch, needed=[xml], rpath=paths)}
+    if kind == 'elf':
+        graph['datoviz/libshaderc_shared.so.1'] = binary()
+    assert any('unresolved dependency' in e for e in audit_graph(graph, tag, POLICY))
+    graph['datoviz/' + xml] = binary(kind, arch, rpath=paths)
+    assert not audit_graph(graph, tag, POLICY)

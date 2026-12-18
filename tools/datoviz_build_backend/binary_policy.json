@@ -114,9 +114,9 @@
     "vcruntime140": "Microsoft C/C++ Release runtime"
   },
   "bundled_patterns": {
-    "elf": "lib(datoviz|shaderc_shared|spirv-tools(?:-opt)?|freetype|png16|brotlicommon|brotlidec|bz2|harfbuzz|graphite2)(?:-[0-9a-f]{8})?\\.so(?:\\.[0-9.]+)?",
+    "elf": "lib(datoviz|shaderc_shared|spirv-tools(?:-opt)?|freetype|png16|brotlicommon|brotlidec|bz2|harfbuzz|graphite2|tinyxml2)(?:-[0-9a-f]{8})?\\.so(?:\\.[0-9.]+)?",
     "macho": "lib(datoviz|shaderc_shared|moltenvk|vulkan|freetype|png16|brotlicommon|brotlidec|tinyxml2)(?:\\.[0-9]+)*\\.dylib",
-    "pe": "((?:msvcp140|vcruntime140(?:_1)?)(?:-[0-9a-f]{32})?|datoviz(?:_canvas|_core|_vk)?|spirv-tools-shared|freetype|libpng16|zlib1|brotlicommon|brotlidec|brotlienc|bz2|pthreadvc3|pthreadvce3|pthreadvse3)\\.dll"
+    "pe": "((?:msvcp140|vcruntime140(?:_1)?)(?:-[0-9a-f]{32})?|datoviz(?:_canvas|_core|_vk)?|spirv-tools-shared|freetype|libpng16|zlib1|brotlicommon|brotlidec|brotlienc|bz2|tinyxml2|pthreadvc3|pthreadvce3|pthreadvse3)\\.dll"
   },
   "lazy_dependencies": {
     "elf": {

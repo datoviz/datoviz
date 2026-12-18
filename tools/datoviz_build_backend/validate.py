@@ -219,6 +219,7 @@ def run_installed_checks(
         if release_build:
             _release_build_smoke(python, work)
             _release_silence_smoke(python, work)
+            _svg_marker_smoke(python, work)
         _python_smokes(python, work, require_precompiled_shaders=precompiled_shaders)
         if shaderc:
             _shaderc_smoke(python, work)
@@ -556,6 +557,32 @@ bindings.dvz.log_log(2, b"release-smoke", 1, b"{marker}")
             "DVZ_LOG_LEVEL=info did not enable Release logging:\n"
             f"stdout={verbose.stdout!r}\nstderr={verbose.stderr!r}"
         )
+
+
+def _svg_marker_smoke(python: Path, work: Path) -> None:
+    """Exercise the SVG distance-field path used by custom markers in installed wheels."""
+    code = r"""
+import ctypes
+import datoviz.raw as dvz
+
+scene = dvz.dvz_scene()
+if not scene:
+    raise SystemExit("could not create a scene for SVG marker validation")
+try:
+    symbols = dvz.dvz_symbol_set(scene, 0)
+    if not symbols:
+        raise SystemExit("could not allocate marker symbols")
+    frame = (ctypes.c_double * 4)(0, 0, 10, 10)
+    symbol = dvz.dvz_symbol_svg_path_frame(
+        symbols, None, b"M1,1 L9,1 L5,9 Z", frame, 16, 16, None
+    )
+    if symbol == 0xFFFFFFFF:
+        raise SystemExit("release wheel cannot import SVG marker paths; check TinyXML2")
+finally:
+    dvz.dvz_scene_destroy(scene)
+print("installed SVG marker import: OK")
+"""
+    _run([str(python), "-c", code], cwd=work)
 
 
 def _builtin_shader_resource_smoke(
