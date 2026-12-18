@@ -143,6 +143,21 @@ jobs:
         shell: bash
         working-directory: .
         run: python tools/release_wheels/stage_source.py --manifest release-input/source.json --destination release-source --commit "${{ github.sha }}"
+      # New Homebrew releases no longer ship Intel bottles. Use the last tested
+      # Intel toolchain and its published hashes on this disposable runner only.
+      - name: Pin Intel Homebrew formulae
+        if: matrix.arch == 'x86_64'
+        run: |
+          core="$(brew --repository)/Library/Taps/homebrew/homebrew-core"
+          revision=25eebbf835c90a0a0635402969d80ed42c277756
+          if [[ ! -d "$core/.git" ]]; then
+            git init "$core"
+            git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git
+          fi
+          git -C "$core" fetch --depth=1 https://github.com/Homebrew/homebrew-core.git "$revision"
+          git -C "$core" checkout --detach "$revision"
+          echo "HOMEBREW_NO_AUTO_UPDATE=1" >> "$GITHUB_ENV"
+          echo "HOMEBREW_NO_INSTALL_FROM_API=1" >> "$GITHUB_ENV"
       - name: Dependencies
         run: |
           brew install just ccache ninja jq shaderc spirv-tools vulkan-headers vulkan-loader molten-vk freetype tinyxml2
@@ -508,7 +523,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Dependencies
         run: |
-          brew install ninja
+          command -v ninja || python -m pip install ninja
           python -m pip install -U pip wheel tomli
       - name: Installed wheel smoke
         run: python tools/release_wheels/check_wheel.py --wheel wheelhouse/*.whl --release-build --precompiled-shaders --cmake-consumer --qt-probe optional
