@@ -699,6 +699,21 @@ int test_scene_legend_prepare_visuals(TstContext* suite, const TstCase* item)
     AT(dvz_visual_data(legend->mark_visual, "position", &first_position) == 0);
     AT(first_position.data == first_ptr);
 
+    // Docked viewers can shrink an inactive plot to one pixel.
+    DvzDiagnosticReport report = {0};
+    dvz_diagnostic_report_init(&report);
+    AT(dvz_panel_set_desc(panel, &(DvzPanelDesc){0, 0, 1.0 / 500, 1.0 / 320}) == DVZ_OK);
+    _scene_prepare_legend_visuals(figure, &report);
+    AT(dvz_diagnostic_report_count(&report) == 0);
+    AT(!legend->mark_visual->visible);
+    AT(!legend->text_visual->visible);
+
+    AT(dvz_panel_set_desc(panel, &(DvzPanelDesc){0, 0, 1, 1}) == DVZ_OK);
+    _scene_prepare_legend_visuals(figure, &report);
+    AT(dvz_diagnostic_report_count(&report) == 0);
+    AT(legend->mark_visual->visible);
+    AT(legend->text_visual->visible);
+
     uint64_t version = legend->version;
     AT(dvz_legend_set_highlight(legend, -7) == DVZ_OK);
     AT(legend->highlight_count == 1);

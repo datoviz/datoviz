@@ -772,7 +772,15 @@ static void _legend_update_visuals(DvzLegend* legend, DvzDiagnosticReport* repor
     if (rect[0] < 0.0f || rect[1] < 0.0f || rect[2] > width || rect[3] > height ||
         rect[2] <= rect[0] || rect[3] <= rect[1])
     {
-        _legend_fail(legend, report, "panel is too small for deterministic legend layout");
+        if (legend->placement_mode == DVZ_LEGEND_PLACEMENT_ATTACHED)
+        {
+            // A collapsed or resized panel may have no room for its legend band.
+            // A later size change will trigger layout again.
+            legend->dirty = false;
+            _legend_hide(legend);
+        }
+        else
+            _legend_fail(legend, report, "panel is too small for deterministic legend layout");
         return;
     }
 
