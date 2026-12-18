@@ -55,8 +55,8 @@ The backend should be usable through PEP 517 with `backend-path`, for example:
 ```toml
 [build-system]
 requires = ["packaging", "setuptools", "tomli; python_version < '3.11'", "wheel"]
-build-backend = "datoviz_build_backend.backend"
-backend-path = ["tools"]
+build-backend = "tools.datoviz_build_backend.backend"
+backend-path = ["."]
 ```
 
 Normal Python source installs, editable installs, and source distributions must remain ordinary

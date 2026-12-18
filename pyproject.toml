@@ -11,8 +11,9 @@ requires = [
     "delvewheel; sys_platform == 'win32'",
     "tomli; python_version < '3.11'",
 ]
-build-backend = "datoviz_build_backend.backend"
-backend-path = ["tools"]
+# Keep tools/math outside the top-level PEP 517 import path.
+build-backend = "tools.datoviz_build_backend.backend"
+backend-path = ["."]
 
 [project]
 name = "datoviz"

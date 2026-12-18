@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib.machinery import PathFinder
 import os
 import shutil
 import subprocess
@@ -11,7 +12,22 @@ import zipfile
 from pathlib import Path
 
 
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
+
+
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_backend_path_does_not_shadow_stdlib():
+    # PEP 517 frontends can resolve a namespace directory before the stdlib.
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text())["build-system"]
+    paths = [str(ROOT / entry) for entry in config["backend-path"]]
+    for name in ("math", "doctest"):
+        assert PathFinder.find_spec(name, paths) is None
+    assert PathFinder.find_spec(config["build-backend"].split(".")[0], paths) is not None
 
 
 def test_extracted_sdist_builds_ordinary_wheel(tmp_path):
@@ -30,9 +46,9 @@ def test_extracted_sdist_builds_ordinary_wheel(tmp_path):
     (source / "datoviz/stale.so").write_bytes(b"not a native release")
     env = os.environ.copy()
     env.pop("PYTHONHOME", None)
-    env["PYTHONPATH"] = str(source / "tools")
+    env["PYTHONPATH"] = str(source)
     subprocess.run(
-        [sys.executable, "-c", "from datoviz_build_backend.backend import build_sdist; build_sdist('dist')"],
+        [sys.executable, "-c", "from tools.datoviz_build_backend.backend import build_sdist; build_sdist('dist')"],
         cwd=source, env=env, check=True, capture_output=True, text=True,
     )
     archive = next((source / "dist").glob("*.tar.gz"))
@@ -46,10 +62,10 @@ def test_extracted_sdist_builds_ordinary_wheel(tmp_path):
         tar.extractall(extracted, filter="data")
     project = extracted / prefix
     # Invoke the declared PEP 517 backend from the extracted archive only.
-    env["PYTHONPATH"] = str(project / "tools")
+    env["PYTHONPATH"] = str(project)
     subprocess.run(
         [sys.executable, "-c",
-         "from datoviz_build_backend.backend import get_requires_for_build_wheel, build_wheel; "
+         "from tools.datoviz_build_backend.backend import get_requires_for_build_wheel, build_wheel; "
          "get_requires_for_build_wheel(); build_wheel('wheels')"],
         cwd=project, env=env, check=True, capture_output=True, text=True,
     )
