@@ -97,3 +97,34 @@ Native dependency inspection uses the platform repair tooling expected in CI:
 1. Linux: `auditwheel`;
 2. macOS: `delocate-listdeps` from `delocate`;
 3. Windows: `python -m delvewheel show` from `delvewheel`.
+
+## Local builds on newer Macs
+
+A build on macOS 26 can pick up Homebrew libraries that require macOS 26 even when you set `MACOSX_DEPLOYMENT_TARGET=15.0`. Keep the deployment check enabled. If a dependency sets a higher minimum, use a compatible build of that dependency or build on the target OS. Changing the wheel filename cannot fix the binary.
+
+For an arm64 rehearsal on macOS 26, we built FreeType 2.15.0 and TinyXML2 11.0.0 from source in a private prefix. This recipe assumes that both source directories are in the current scratch directory. It leaves Homebrew untouched.
+
+```sh
+export MACOSX_DEPLOYMENT_TARGET=15.0
+prefix="$PWD/deps15"
+for name in freetype-2.15.0 tinyxml2-11.0.0; do
+    cmake -S "$name" -B "$name-out" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+        -DBUILD_SHARED_LIBS=OFF -DFT_DISABLE_HVF=ON -DFT_DISABLE_BROTLI=ON \
+        -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BZIP2=ON \
+        -DFT_DISABLE_ZLIB=ON -Dtinyxml2_BUILD_TESTING=OFF
+    cmake --build "$name-out" --target install
+done
+```
+
+Add the following arguments to a fresh Datoviz CMake configuration in the same shell. Build the wheel with the usual release tools.
+
+```sh
+-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+-DFREETYPE_LIBRARY_RELEASE="$prefix/lib/libfreetype.a" \
+-DFREETYPE_INCLUDE_DIR_freetype2="$prefix/include/freetype2" \
+-DFREETYPE_INCLUDE_DIR_ft2build="$prefix/include/freetype2" \
+-Dtinyxml2_DIR="$prefix/lib/cmake/tinyxml2" -DCMAKE_PREFIX_PATH="$prefix"
+```
+
+This configuration disables optional FreeType features, including HVF and compressed font support. Check the required fonts and third-party notices before distributing a static build. A passing deployment check still needs a runtime test on the oldest supported system.

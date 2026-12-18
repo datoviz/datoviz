@@ -35,6 +35,9 @@ class InstalledCourseBuildTests(unittest.TestCase):
             package.mkdir()
             (package / "datovizConfig.cmake").write_text(
                 "add_library(datoviz::datoviz INTERFACE IMPORTED)\n"
+                "function(datoviz_copy_runtime_dlls target)\n"
+                '  file(TOUCH "${CMAKE_BINARY_DIR}/${target}.runtime")\n'
+                "endfunction()\n"
             )
 
             old_sources = run_vulkan_course.SOURCES
@@ -49,6 +52,8 @@ class InstalledCourseBuildTests(unittest.TestCase):
             finally:
                 run_vulkan_course.SOURCES = old_sources
 
+            for step in run_vulkan_course.STEPS:
+                self.assertTrue((consumer / "build" / f"{step.name}.runtime").exists())
             executable = build / "step01"
             if os.name == "nt":
                 executable = executable.with_suffix(".exe")

@@ -214,6 +214,7 @@ def _stage_native(config: ReleaseWheelConfig, package_dir: Path) -> list[Payload
                 "vcpkg_installed/*-windows/bin/*.dll",
             ],
             package_dir,
+            static_shaderc=_cmake_cache_bool(config.native_build_dir, "DVZ_SHADERC_STATIC"),
         )
         if not any(path.name.lower() in {"datoviz.dll", "libdatoviz.dll"} for path in copied):
             raise FileNotFoundError("no datoviz DLL was copied from the Windows build outputs")
@@ -372,7 +373,9 @@ def _copy_matches(root: Path, patterns: list[str], dst: Path) -> list[Path]:
     return _copy_matches_from_roots([root], patterns, dst)
 
 
-def _copy_matches_from_roots(roots: list[Path], patterns: list[str], dst: Path) -> list[Path]:
+def _copy_matches_from_roots(
+    roots: list[Path], patterns: list[str], dst: Path, *, static_shaderc: bool = False
+) -> list[Path]:
     copied: list[Path] = []
     seen_names: set[str] = set()
     for root in roots:
@@ -380,6 +383,9 @@ def _copy_matches_from_roots(roots: list[Path], patterns: list[str], dst: Path) 
             for src in sorted(root.glob(pattern)):
                 if src.is_file():
                     key = src.name.lower()
+                    # SDK search roots can contain a redundant compiler even for static builds.
+                    if static_shaderc and re.fullmatch(r"(?:lib)?shaderc(?:_shared)?(?:[-.]\d+)*\.dll", key):
+                        continue
                     if key in seen_names:
                         continue
                     target = dst / src.name

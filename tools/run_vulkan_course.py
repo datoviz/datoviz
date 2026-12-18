@@ -106,6 +106,9 @@ def _installed_build(temporary: Path, discovery: list[str]) -> Path:
         + "".join(
             f"add_executable({step.name} {json.dumps(step.name + '.c', ensure_ascii=False)})\n"
             f"target_link_libraries({step.name} PRIVATE datoviz::datoviz)\n"
+            "if(COMMAND datoviz_copy_runtime_dlls)\n"
+            f"  datoviz_copy_runtime_dlls({step.name})\n"
+            "endif()\n"
             f"if(NOT WIN32)\n  target_link_libraries({step.name} PRIVATE m)\nendif()\n"
             for step in STEPS
         ),
