@@ -686,6 +686,52 @@ static int _mq_expect(MqFixture* fx, double x, double y, const DvzVisual* visual
 /*************************************************************************************************/
 
 /**
+ * A second circular point pick reuses rows until the authored diameter changes.
+ *
+ * @param suite test context
+ * @param item test descriptor
+ * @return 0 on success
+ */
+static int test_point_query_reuse(TstContext* suite, const TstCase* item)
+{
+    (void)item;
+    MqFixture fx = {0};
+    AT(_mq_scene(DVZ_PANEL_PAINT_ORDER_PHASED, &fx) == 0);
+    DvzVisual* v = dvz_point(fx.scene, 0);
+    AT(v != NULL);
+    vec3 position = {0};
+    DvzColor color = {255, 0, 0, 255};
+    float size = 10;
+    AT(dvz_visual_set_data(v, "position", &position, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(v, "color", &color, 1) == DVZ_OK);
+    AT(dvz_visual_set_data(v, "size", &size, 1) == DVZ_OK);
+    AT(_mq_attach(&fx, v) == 0);
+    AT(dvz_marker_set_pick_radius(v, 8, 1) == DVZ_OK);
+    AT(dvz_visual_set_query_capabilities(v, DVZ_QUERY_CAPABILITY_ITEM) == DVZ_OK);
+    bool opened = false;
+    AT(_mq_open(suite, &fx, &opened) == 0);
+    if (!opened)
+    {
+        _mq_close(&fx);
+        return 0;
+    }
+    _dvz_scene_query_timing_enable(fx.scene, true);
+    AT(_mq_expect(&fx, 70, 64, v, 0) == 0);
+    AT(_mq_expect(&fx, 80, 64, v, -1) == 0);
+    DvzSceneQueryTiming timing = {0};
+    AT(_dvz_scene_query_timing_get(fx.scene, &timing));
+    AT(timing.static_upload_bytes == 0);
+    AT(timing.retained_resource_bytes > 0);
+
+    size = 40;
+    AT(dvz_visual_set_data(v, "size", &size, 1) == DVZ_OK);
+    AT(_mq_expect(&fx, 80, 64, v, 0) == 0);
+    _mq_close(&fx);
+    return 0;
+}
+
+
+/**
  * Query hollow, tiny, hidden and clipped rows of every kind at two display densities.
  *
  * @param suite test context
@@ -873,6 +919,7 @@ void _test_marker_query_register(TstSuite* suite, const char* tags)
     desc.tags = tags;
     tst_suite_add_case(suite, desc);
 #if defined(DVZ_HAS_APP) && DVZ_HAS_APP
+    _test_scientific_add_gpu_case(suite, "point_query_reuse", test_point_query_reuse, tags);
     _test_scientific_add_gpu_case(suite, "marker_query_regions", test_marker_query_regions, tags);
     _test_scientific_add_gpu_case(
         suite, "marker_query_painter_order", test_marker_query_painter_order, tags);

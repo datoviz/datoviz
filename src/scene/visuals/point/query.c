@@ -150,6 +150,13 @@ static bool _point_query_paint_items(const DvzPanel* panel, const DvzPanelAttach
 
 
 
+/** Retain configured circular point rows through the shared identity query path. */
+static bool _point_query_single_item_identity(const DvzVisual* visual)
+{
+    return _visual_family_state(visual)->marker_pick.enabled &&
+           _point_query_identity_supported(visual);
+}
+
 /**
  * Return point visual query operations.
  *
@@ -166,6 +173,7 @@ const DvzSceneQueryFamilyOps* _dvz_scene_query_point_ops(void)
         .reject_unsupported = _point_query_reject_coverage,
         .readout = _scene_query_point_like_readout,
         .identity_supported = _point_query_identity_supported,
+        .single_item_identity = _point_query_single_item_identity,
         .paint_items = _point_query_paint_items,
     };
     return &ops;
