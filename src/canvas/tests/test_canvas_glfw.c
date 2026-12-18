@@ -1838,6 +1838,12 @@ int test_canvas_video_sink_start_submit_integration(TstContext* suite, const Tst
     ANN(suite);
     (void)item;
 
+#if !(defined(DVZ_HAS_NVENC) && DVZ_HAS_NVENC)
+    // This sink consumes exported GPU handles. Kvazaar requires CPU readback instead.
+    tst_skip(suite, "NVENC backend disabled at build time");
+    return 0;
+#endif
+
     const char* skip_reason = NULL;
     FILE* bitstream = NULL;
     bool submitted = false;
@@ -1961,6 +1967,12 @@ int test_canvas_video_sink_disable_rebuild(TstContext* suite, const TstCase* ite
 {
     ANN(suite);
     (void)item;
+
+#if !(defined(DVZ_HAS_NVENC) && DVZ_HAS_NVENC)
+    // This sink consumes exported GPU handles. Kvazaar requires CPU readback instead.
+    tst_skip(suite, "NVENC backend disabled at build time");
+    return 0;
+#endif
 
     const char* skip_reason = NULL;
     bool resumed = false;

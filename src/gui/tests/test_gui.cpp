@@ -2102,6 +2102,8 @@ static int test_gui_nonblocking_viewport_pool(TstContext* suite, const TstCase* 
     dvz_view_set_gui_callback(host, _gui_nonblocking_viewports_callback, &test);
 
     DvzGuiViewportDebugState state_a = {}, state_b = {};
+    DvzCanvas* source_canvas_a = dvz_view_canvas(source_a);
+    AT(source_canvas_a != NULL);
     bool settled = false;
     for (uint32_t frame = 0; frame < 20; frame++)
     {
@@ -2113,6 +2115,10 @@ static int test_gui_nonblocking_viewport_pool(TstContext* suite, const TstCase* 
                   state_a.pending_height == 0 && state_b.has_frame && state_b.image_valid &&
                   state_b.display_drawable && state_b.display_ready && state_b.pending_width == 0 &&
                   state_b.pending_height == 0;
+        // Waiting for the source completes its latest submission. The host promotes it
+        // on the next refresh, before processing the injected failure. Drain that promotion
+        // before taking the baseline so a valid resize frame cannot look like a failed one.
+        settled = settled && state_a.displayed_serial == source_canvas_a->timeline_value;
         if (settled)
             break;
     }
@@ -2123,8 +2129,6 @@ static int test_gui_nonblocking_viewport_pool(TstContext* suite, const TstCase* 
     AT(state_b.promotion_count > 0);
 
     /* A recoverable source runtime failure retains the current image and can be retried. */
-    DvzCanvas* source_canvas_a = dvz_view_canvas(source_a);
-    AT(source_canvas_a != NULL);
     const uint64_t runtime_failure_serial = state_a.displayed_serial;
     const uint64_t runtime_failure_promotions = state_a.promotion_count;
     const uint64_t runtime_failure_source_frames = state_a.source_frame_count;
