@@ -21,6 +21,7 @@
 #include <vulkan/vulkan_core.h>
 
 #include "_alloc.h"
+#include "_visual_internal.h"
 #include "_assertions.h"
 #include "_compat.h"
 #include "_log.h"
@@ -259,7 +260,7 @@ bool _scene_query_point_like_build(
         keys[5] = pos_attr->item_count;
         keys[6] = figure->id;
         dvz_memcpy(&keys[7], sizeof(keys[7]), &figure->user_scale, sizeof(float));
-        reuse = _dvz_scene_query_reuse_geometry(ctx, out_plan);
+        reuse = _dvz_scene_query_reuse_point_geometry(ctx, out_plan);
     }
     const float* size_rows = (const float*)size_attr->data;
     if (!reuse)
@@ -348,8 +349,41 @@ bool _scene_query_point_like_build(
                  metadata_visual_type, size_attr->item_count, 2);
     }
 
+    char material_id[DVZ_SCENE_LABEL_SIZE] = {0};
+    if (ok && (metadata_visual_type == DVZ_VISUAL_TYPE_POINT ||
+               metadata_visual_type == DVZ_VISUAL_TYPE_MARKER))
+    {
+        _dvz_scene_query_resource_id(ctx, "material", material_id, sizeof(material_id));
+        DvzSceneMaterialParams* copy = dvz_malloc(sizeof(DvzSceneMaterialParams));
+        ok = copy != NULL;
+        if (ok)
+        {
+            _material_params_upload_payload(visual, copy);
+            if (desc->prepare != NULL)
+            {
+                // Keep the visual multiplier in x. Disc queries use logical pixels.
+                const DvzMarkerPickState* region = &_visual_family_state(visual)->marker_pick;
+                copy->point_size_scale[1] = region->diameter_scale;
+                copy->point_size_scale[2] = _scene_scale_or_one(figure->user_scale);
+                copy->point_size_scale[3] = region->min_radius_px;
+            }
+            ok = _query_point_like_upload_bytes(
+                plan, material_id, sizeof(DvzSceneMaterialParams), "material_params", copy,
+                DVZ_FRAME_PLAN_RESOURCE_ROLE_MATERIAL_PARAMS, metadata_visual_type, 1, UINT32_MAX);
+            if (ok)
+            {
+                DvzFramePlanNode* node = &plan->nodes[plan->count - 1];
+                node->u.upload.owned_data = copy;
+                node->u.upload.buffer_usage = DVZ_DRP2_BUFFER_USAGE_UNIFORM |
+                    DVZ_DRP2_BUFFER_USAGE_COPY_DST | DVZ_DRP2_BUFFER_USAGE_MAP_WRITE;
+            }
+            else dvz_free(copy);
+        }
+    }
+
     DvzFramePlanVisualMeta metadata = {0};
     metadata.has_metadata = true;
+    dvz_strlcpy(metadata.material_id, material_id, sizeof(metadata.material_id));
     metadata.visual_type = (uint32_t)metadata_visual_type;
     metadata.renderable_kind = (uint32_t)DVZ_RENDERABLE_POINT_LIKE;
     metadata.desc_kind = (uint32_t)desc->desc_kind;

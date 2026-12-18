@@ -3941,6 +3941,10 @@ DVZ_EXPORT DvzPointStyleDesc dvz_point_style_desc(void);
  */
 DVZ_EXPORT DvzResult dvz_point_set_style(DvzVisual* visual, const DvzPointStyleDesc* desc);
 
+DVZ_EXPORT DvzResult dvz_point_set_size_scale(DvzVisual* visual, float scale);
+
+DVZ_EXPORT DvzResult dvz_marker_set_size_scale(DvzVisual* visual, float scale);
+
 
 /**
  * Create a scene-owned reusable symbol set.

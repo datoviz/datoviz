@@ -1,6 +1,8 @@
 #version 450
 
 #include "common.glsl"
+layout(set=1,binding=0,std140) uniform MarkerDrawParams { vec4 legacy[14]; vec4 scale; } markerDraw;
+
 
 layout(location = 0) in vec3 inPos;
 layout(location = 1) in vec4 inColor;
@@ -16,11 +18,13 @@ layout(location = 4) out float fragSpriteScale;
 
 void main()
 {
+    float scaledSize = inSize * markerDraw.scale.x;
     float spriteScale = max(abs(cos(inAngle)) + abs(sin(inAngle)), 1.0);
     gl_Position = transform(inPos);
-    gl_PointSize = max(inSize * spriteScale, 0.0);
+    if (markerDraw.scale.x == 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = max(scaledSize * spriteScale, 0.0);
     fragColor = inColor;
-    fragSize = max(inSize, 1.0);
+    fragSize = max(scaledSize, 1.0);
     fragAngle = inAngle;
     fragShape = inShape;
     fragSpriteScale = spriteScale;

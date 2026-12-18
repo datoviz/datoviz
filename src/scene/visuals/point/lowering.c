@@ -44,9 +44,8 @@ bool _scene_point_visual_lowering(const DvzVisual* visual, DvzVisualLowering* ou
     out->point_like_kind = DVZ_SCENE_POINT_LIKE_POINT;
     out->has_point_like_kind = true;
     out->point_style_enabled = visual->material.point_style_enabled;
-    out->needs_material_params =
-        visual->material.depth_cue_enabled || visual->material.point_style_enabled ||
-        _scene_visual_has_dense_attr(visual, "item_state");
+    // Always retain a material binding, so changing only the scale cannot create a pipeline.
+    out->needs_material_params = true;
     if (visual->material.point_style_enabled)
     {
         out->material_param_fields[out->material_param_field_count++] =

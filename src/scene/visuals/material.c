@@ -45,10 +45,14 @@
  *
  * @param params the material parameter payload
  */
+_Static_assert(offsetof(DvzSceneMaterialParams, point_size_scale) == 224, "point draw uniform ABI");
+_Static_assert(sizeof(DvzSceneMaterialParams) == 240, "point draw uniform size");
+
 void _material_params_default(DvzSceneMaterialParams* params)
 {
     ANN(params);
     dvz_memset(params, sizeof(DvzSceneMaterialParams), 0, sizeof(DvzSceneMaterialParams));
+    params->point_size_scale[0] = 1.0f;
     params->params[0] = 0.24f;
     params->params[1] = 0.82f;
     params->params[2] = 0.24f;

@@ -2170,7 +2170,20 @@ int test_scene_point_filled_no_stroke_uses_fill_shader(TstContext* suite, const 
         if (command->type == DVZ_DRP2_COMMAND_SET_BIND_GROUP)
             found_material_bg = found_material_bg || command->u.set_bind_group.slot == 1;
     }
-    AT(!found_material_bg);
+    AT(found_material_bg);
+    bool found_identity = false;
+    for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+    {
+        const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+        if (cmd->type == DVZ_DRP2_COMMAND_WRITE_BUFFER &&
+            cmd->u.write_buffer.size == sizeof(DvzSceneMaterialParams))
+        {
+            const DvzSceneMaterialParams* params = cmd->u.write_buffer.data_raw;
+            AT(params != NULL && params->point_size_scale[0] == 1.0f);
+            found_identity = true;
+        }
+    }
+    AT(found_identity);
 
     _test_scene_stream_destroy(stream);
     dvz_scene_destroy(scene);

@@ -456,6 +456,8 @@ bool _dvz_scene_query_plan_close_frame(
     const DvzFramePlanVisualMeta* metadata, uint32_t target_width, uint32_t target_height,
     uint32_t format, bool panel_frame);
 
+bool _dvz_scene_query_reuse_point_geometry(
+    const DvzSceneQueryBuildContext* ctx, DvzSceneQueryPlan* plan);
 bool _dvz_scene_query_reuse_geometry(
     const DvzSceneQueryBuildContext* ctx, DvzSceneQueryPlan* plan);
 

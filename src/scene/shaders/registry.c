@@ -137,6 +137,10 @@ const char* _builtin_shader_resource_key(DvzSceneBuiltinShader shader, bool frag
         return fragment ? "splat_wboit_frag" : "splat_vert";
     case DVZ_SCENE_BUILTIN_SHADER_POINT_PICK:
         return fragment ? "point_pick_frag" : "point_pick_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_MARKER_PICK:
+        return fragment ? "pixel_pick_frag" : "marker_pick_vert";
+    case DVZ_SCENE_BUILTIN_SHADER_MARKER_LEGACY_QUERY_U32:
+        return fragment ? "pixel_query_u32_frag" : "marker_legacy_query_u32_vert";
     case DVZ_SCENE_BUILTIN_SHADER_PIXEL_PICK:
         return fragment ? "pixel_pick_frag" : "pixel_pick_vert";
     case DVZ_SCENE_BUILTIN_SHADER_POINT_QUERY_U32:

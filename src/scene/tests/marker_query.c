@@ -16,6 +16,7 @@
 #include "../../drp2/_stream.h"
 #include "../query/internal.h"
 #include "_assertions.h"
+#include "_alloc.h"
 #include "_compat.h"
 #include "_log.h"
 #include "_scene.h"
@@ -413,8 +414,8 @@ static int test_marker_query_discs(TstContext* suite, const TstCase* item)
             DvzSceneQueryBuildContext ctx = {0};
             DvzSceneQueryPlan plan = {0};
             AT(_mq_plan(&fx, v, &pending, &ctx, &plan) == 0);
-            const double user = scaled ? 1.5 : 1;
-            const double expected[MQ_ROWS] = {20 * user, 16, 0, 40 * user};
+            // Draw-wide controls live in the query material, not the retained rows.
+            const double expected[MQ_ROWS] = {40, 4, 0, 80};
             AT(plan.scratch.query_size != NULL);
             for (uint32_t i = 0; i < MQ_ROWS; i++)
             {
@@ -723,9 +724,38 @@ static int test_point_query_reuse(TstContext* suite, const TstCase* item)
     AT(timing.static_upload_bytes == 0);
     AT(timing.retained_resource_bytes > 0);
 
+    // Grow the hit region, hide it, then restore it without changing retained rows.
+    AT(dvz_point_set_size_scale(v, 4) == DVZ_OK);
+    AT(_mq_expect(&fx, 80, 64, v, 0) == 0);
+    AT(_dvz_scene_query_timing_get(fx.scene, &timing));
+    AT(timing.static_upload_bytes == 0);
+    AT(dvz_point_set_size_scale(v, 0) == DVZ_OK);
+    AT(_mq_expect(&fx, 64, 64, v, -1) == 0);
+    AT(dvz_point_set_size_scale(v, 1) == DVZ_OK);
+    AT(_mq_expect(&fx, 70, 64, v, 0) == 0);
+
+    // Reproject the same origin at x=96. The old center must no longer hit.
+    DvzPanelView2DDesc view = dvz_panel_view2d_desc();
+    view.aspect = DVZ_PANEL_VIEW2D_ASPECT_FREE;
+    view.has_domain_x = view.has_domain_y = true;
+    view.domain_x[0] = -.75;
+    view.domain_x[1] = .25;
+    view.domain_y[0] = -.5;
+    view.domain_y[1] = .5;
+    AT(dvz_panel_set_view2d(fx.panel, &view) == DVZ_OK);
+    AT(_mq_expect(&fx, 64, 64, v, -1) == 0);
+    AT(_dvz_scene_query_timing_get(fx.scene, &timing));
+    AT(timing.static_upload_bytes == 0);
+    AT(_mq_expect(&fx, 96, 64, v, 0) == 0);
+
     size = 40;
     AT(dvz_visual_set_data(v, "size", &size, 1) == DVZ_OK);
     AT(_mq_expect(&fx, 80, 64, v, 0) == 0);
+    AT(_dvz_scene_query_timing_get(fx.scene, &timing));
+    AT(timing.static_upload_bytes > 0);
+    color.a = 0;
+    AT(dvz_visual_set_data(v, "color", &color, 1) == DVZ_OK);
+    AT(_mq_expect(&fx, 96, 64, v, -1) == 0);
     _mq_close(&fx);
     return 0;
 }
@@ -784,6 +814,21 @@ static int test_marker_query_regions(TstContext* suite, const TstCase* item)
             AT(_dvz_scene_query_timing_get(fx.scene, &timing));
             AT(timing.static_upload_bytes == 0);
             AT(timing.retained_resource_bytes > 0);
+        }
+        if (k == MQ_BUILTIN)
+        {
+            // Diameter updates invalidate query geometry, preserving the minimum pixel radius.
+            AT(dvz_marker_set_size_scale(v, .5f) == DVZ_OK);
+            AT(_mq_expect(&fx, 50, 64, v, -1) == 0);
+            AT(_mq_expect(&fx, 22, 112, v, 1) == 0);
+            AT(dvz_marker_set_size_scale(v, 2.0f) == DVZ_OK);
+            AT(_mq_expect(&fx, 28, 64, v, 0) == 0);
+            AT(dvz_marker_set_size_scale(v, 1.0f) == DVZ_OK);
+            AT(_mq_expect(&fx, 28, 64, v, -1) == 0);
+            AT(dvz_marker_set_size_scale(v, 0.0f) == DVZ_OK);
+            AT(_mq_expect(&fx, 64, 64, v, -1) == 0);
+            AT(_mq_expect(&fx, 16, 112, v, -1) == 0);
+            AT(dvz_marker_set_size_scale(v, 1.0f) == DVZ_OK);
         }
         // A padded texture excludes its margin; the change applies to the next query.
         AT(dvz_marker_set_pick_radius(v, 0, .5f) == DVZ_OK);
@@ -901,9 +946,151 @@ static int test_marker_query_guards(TstContext* suite, const TstCase* item)
  * @param suite suite receiving the cases
  * @param tags case tags
  */
+
+/** Retained scale updates upload bounded control bytes and preserve all item buffers. */
+static int test_point_draw_scale_retained(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    const uint32_t counts[] = {1000, 1000000};
+    for (uint32_t k = 0; k < 2; k++)
+    {
+        MqFixture fx = {0};
+        AT(_mq_scene(DVZ_PANEL_PAINT_ORDER_PHASED, &fx) == 0);
+        DvzVisual* v = dvz_point(fx.scene, 0);
+        uint32_t n = counts[k];
+        vec3* positions = dvz_calloc(n, sizeof(vec3));
+        DvzColor* colors = dvz_calloc(n, sizeof(DvzColor));
+        float* sizes = dvz_calloc(n, sizeof(float));
+        AT(positions && colors && sizes);
+        for (uint32_t i = 0; i < n; i++) { colors[i] = (DvzColor){255,0,0,255}; sizes[i] = 10; }
+        AT(dvz_visual_set_data(v, "position", positions, n) == DVZ_OK);
+        AT(dvz_visual_set_data(v, "color", colors, n) == DVZ_OK);
+        AT(dvz_visual_set_data(v, "size", sizes, n) == DVZ_OK);
+        AT(_mq_attach(&fx, v) == 0);
+        DvzCapabilitySnapshot caps = dvz_capability_snapshot();
+        DvzDiagnosticReport report;
+        dvz_diagnostic_report_init(&report);
+        DvzDrp2CommandStream* stream = _test_scene_emit_stream(fx.figure, &caps, &report);
+        AT(stream && dvz_diagnostic_report_count(&report) == 0);
+        _test_scene_stream_destroy(stream);
+        const void* rows[3] = {v->attrs[0].data,v->attrs[1].data,v->attrs[2].data};
+        uint64_t versions[3] = {v->attrs[0].version,v->attrs[1].version,v->attrs[2].version};
+        const float scales[] = {2,4,0,1};
+        for (uint32_t j = 0; j < 4; j++)
+        {
+            AT(dvz_point_set_size_scale(v, scales[j]) == DVZ_OK);
+            stream = _test_scene_emit_stream(fx.figure, &caps, &report);
+            AT(stream && dvz_diagnostic_report_count(&report) == 0);
+            uint32_t controls = 0;
+            for (uint32_t i = 0; i < dvz_drp2_stream_count(stream); i++)
+            {
+                const DvzDrp2Command* cmd = dvz_drp2_stream_get(stream, i);
+                AT(cmd->type != DVZ_DRP2_COMMAND_CREATE_RENDER_PIPELINE);
+                AT(cmd->type != DVZ_DRP2_COMMAND_CREATE_BUFFER);
+                if (cmd->type == DVZ_DRP2_COMMAND_WRITE_BUFFER &&
+                    cmd->u.write_buffer.size != sizeof(DvzMVP) &&
+                    cmd->u.write_buffer.size != sizeof(DvzSceneViewportUniform))
+                {
+                    AT(cmd->u.write_buffer.size == sizeof(DvzSceneMaterialParams));
+                    controls++;
+                }
+            }
+            AT(controls == 1);
+            for (uint32_t i=0;i<3;i++)
+            { AT(v->attrs[i].data == rows[i]); AT(v->attrs[i].version == versions[i]); }
+            _test_scene_stream_destroy(stream);
+        }
+        dvz_free(positions); dvz_free(colors); dvz_free(sizes);
+        dvz_scene_destroy(fx.scene);
+    }
+    return 0;
+}
+
+/**
+ * Keep uniform-only point controls out of static rows while preserving geometry identity.
+ *
+ * @param suite test context
+ * @param item selected test case
+ * @return test status
+ */
+static int test_point_query_geometry_keys(TstContext* suite, const TstCase* item)
+{
+    (void)suite;
+    (void)item;
+    MqFixture fx = {0};
+    AT(_mq_scene(DVZ_PANEL_PAINT_ORDER_PHASED, &fx) == 0);
+    DvzVisual* visual = dvz_point(fx.scene, 0);
+    AT(visual != NULL);
+    AT(_mq_attach(&fx, visual) == 0);
+    AT(dvz_marker_set_pick_radius(visual, 0, 1) == DVZ_OK);
+    DvzQueryGeometrySlot entry = {.visual_id = visual->id, .target = DVZ_SCENE_TARGET_ITEM,
+        .token_base = 7, .token_count = 11};
+    for (uint32_t k = 0; k < DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT; k++)
+        entry.versions[k] = (k == 3 || k == 7) ? 0 : k + 1;
+    DvzPendingQueryRequest pending = {0};
+    pending.request.target = DVZ_SCENE_TARGET_ITEM;
+    DvzSceneQueryIdentity identity = {.retained_geometry = &entry, .token_base = 7};
+    DvzSceneQueryBuildContext ctx = {.figure = fx.figure, .panel = fx.panel, .visual = visual,
+        .pending = &pending, .identity = &identity};
+    DvzSceneQueryPlan plan = {0};
+    for (uint32_t k = 0; k < DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT; k++)
+        plan.static_cache_keys[k] = entry.versions[k];
+    plan.static_cache_keys[3] = 100;
+    plan.static_cache_keys[7] = 200;
+    AT(_dvz_scene_query_reuse_point_geometry(&ctx, &plan));
+    AT(identity.token_count == 11);
+    for (uint32_t k = 0; k < DVZ_SCENE_QUERY_STATIC_CACHE_KEY_COUNT; k++)
+    {
+        if (k == 3 || k == 7)
+            continue;
+        plan.static_cache_keys[k]++;
+        AT(!_dvz_scene_query_reuse_point_geometry(&ctx, &plan));
+        plan.static_cache_keys[k]--;
+    }
+    identity.token_base++;
+    AT(!_dvz_scene_query_reuse_point_geometry(&ctx, &plan));
+    identity.token_base--;
+    identity.blocker = true;
+    AT(!_dvz_scene_query_reuse_point_geometry(&ctx, &plan));
+    identity.blocker = false;
+    entry.visual_id++;
+    AT(!_dvz_scene_query_reuse_point_geometry(&ctx, &plan));
+    entry.visual_id--;
+    entry.target = DVZ_SCENE_TARGET_FACE;
+    AT(!_dvz_scene_query_reuse_point_geometry(&ctx, &plan));
+    entry.target = DVZ_SCENE_TARGET_ITEM;
+    visual->material.point_style_enabled = true;
+    plan.static_cache_keys[3] = 100;
+    AT(!_dvz_scene_query_reuse_point_geometry(&ctx, &plan));
+    AT(plan.static_cache_keys[3] == 100);
+    visual->material.point_style_enabled = false;
+    const uint64_t generation = fx.scene->query_content_generation;
+    const uint64_t revision = fx.figure->query_input_revision;
+    AT(dvz_point_set_size_scale(visual, 2) == DVZ_OK);
+    AT(fx.figure->query_input_revision != revision);
+    AT(fx.scene->query_content_generation == generation);
+    DvzPanelView2DDesc view = dvz_panel_view2d_desc();
+    view.has_domain_x = view.has_domain_y = true;
+    view.domain_x[0] = view.domain_y[0] = -2;
+    view.domain_x[1] = view.domain_y[1] = 2;
+    AT(dvz_panel_set_view2d(fx.panel, &view) == DVZ_OK);
+    AT(fx.scene->query_content_generation == generation);
+    _mq_close(&fx);
+    return 0;
+}
+
+
+
 void _test_marker_query_register(TstSuite* suite, const char* tags)
 {
     ANN(suite);
+    TstCaseDesc keys = tst_case_desc("point_query_geometry_keys", "test_point_query_geometry_keys", test_point_query_geometry_keys);
+    keys.tags = tags;
+    tst_suite_add_case(suite, keys);
+    TstCaseDesc retained = tst_case_desc("point_draw_scale_retained", "test_point_draw_scale_retained", test_point_draw_scale_retained);
+    retained.tags = tags;
+    tst_suite_add_case(suite, retained);
     TstCaseDesc desc = tst_case_desc(
         "marker_query_contract", "test_marker_query_contract", test_marker_query_contract);
     desc.tags = tags;

@@ -1,4 +1,10 @@
 #include "common.wgsl"
+struct PointDrawParams {
+    legacy: array<vec4f, 14>,
+    size_scale: vec4f,
+}
+@group(1) @binding(0) var<uniform> point_draw: PointDrawParams;
+
 
 struct VertexIn {
     @location(0) position: vec3f,
@@ -29,13 +35,14 @@ fn quad_corner(vertex_id: u32) -> vec2f {
 fn main(@builtin(vertex_index) vertex_id: u32, input: VertexIn) -> VertexOut {
     let corner = quad_corner(vertex_id);
     let center = transform(input.position);
-    let sprite_size = max(input.size + 4.0, 1.0);
+    let sprite_size = max(input.size * point_draw.size_scale.x + 4.0, 1.0);
     let radius = vec2f(sprite_size / viewport.rect.z, sprite_size / viewport.rect.w);
 
     var output: VertexOut;
     output.position = vec4f(center.xy + corner * radius * center.w, center.zw);
     output.color = input.color;
     output.corner = corner;
-    output.size = input.size;
+    output.size = input.size * point_draw.size_scale.x;
+    if (point_draw.size_scale.x == 0.0) { output.position = vec4f(2.0, 2.0, 2.0, 1.0); }
     return output;
 }
