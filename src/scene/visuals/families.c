@@ -583,9 +583,19 @@ void _scene_visual_init_point_style(DvzVisual* visual)
     ANN(visual);
     _point_style_sync_params(
         &_visual_family_state(visual)->material_params, &visual->material.point_style);
-    // Points always bind their draw parameters, including the identity diameter multiplier.
-    if (visual->type == DVZ_VISUAL_TYPE_POINT)
-        _visual_family_state(visual)->material_params_dirty = true;
+}
+
+
+
+/**
+ * Initialize points with a bound diameter multiplier, including the identity value.
+ *
+ * @param visual the point visual
+ */
+void _scene_point_visual_init_state(DvzVisual* visual)
+{
+    _scene_visual_init_point_style(visual);
+    _visual_family_state(visual)->material_params_dirty = true;
 }
 
 

@@ -290,6 +290,7 @@ bool _scene_visual_default_draw_desc(
     DvzSceneVisualDrawDesc* out);
 
 void _scene_visual_init_point_style(DvzVisual* visual);
+void _scene_point_visual_init_state(DvzVisual* visual);
 void _scene_segment_visual_init_state(DvzVisual* visual);
 void _scene_path_visual_init_state(DvzVisual* visual);
 void _scene_vector_visual_init_state(DvzVisual* visual);

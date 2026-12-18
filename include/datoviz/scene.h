@@ -3941,8 +3941,22 @@ DVZ_EXPORT DvzPointStyleDesc dvz_point_style_desc(void);
  */
 DVZ_EXPORT DvzResult dvz_point_set_style(DvzVisual* visual, const DvzPointStyleDesc* desc);
 
+/**
+ * Scale point diameters without rewriting the size array.
+ *
+ * @param visual the point visual
+ * @param scale finite nonnegative diameter multiplier, 1 restores the original sizes
+ * @return 0 on success, -1 on error
+ */
 DVZ_EXPORT DvzResult dvz_point_set_size_scale(DvzVisual* visual, float scale);
 
+/**
+ * Scale built-in marker diameters without changing stroke widths or authored sizes.
+ *
+ * @param visual the marker visual
+ * @param scale finite nonnegative diameter multiplier, 1 restores the original sizes
+ * @return 0 on success, -1 on error
+ */
 DVZ_EXPORT DvzResult dvz_marker_set_size_scale(DvzVisual* visual, float scale);
 
 

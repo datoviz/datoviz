@@ -26269,6 +26269,13 @@ try:
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_marker_set_size_scale')
 else:
+    dvz_marker_set_size_scale.__doc__ = """/**
+ * Scale built-in marker diameters without changing stroke widths or authored sizes.
+ *
+ * @param visual the marker visual
+ * @param scale finite nonnegative diameter multiplier, 1 restores the original sizes
+ * @return 0 on success, -1 on error
+ */"""
     dvz_marker_set_size_scale.argtypes = [ctypes.POINTER(DvzVisual), ctypes.c_float]
     dvz_marker_set_size_scale.restype = ctypes.c_int32
 
@@ -29690,6 +29697,13 @@ try:
 except AttributeError:
     _MISSING_FUNCTIONS.append('dvz_point_set_size_scale')
 else:
+    dvz_point_set_size_scale.__doc__ = """/**
+ * Scale point diameters without rewriting the size array.
+ *
+ * @param visual the point visual
+ * @param scale finite nonnegative diameter multiplier, 1 restores the original sizes
+ * @return 0 on success, -1 on error
+ */"""
     dvz_point_set_size_scale.argtypes = [ctypes.POINTER(DvzVisual), ctypes.c_float]
     dvz_point_set_size_scale.restype = ctypes.c_int32
 
