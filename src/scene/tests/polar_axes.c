@@ -1696,6 +1696,13 @@ static void _pa_nav_free(PaNav* n)
 }
 
 
+// macOS uses a lower gain for trackpad wheel events. Exercise a comparable zoom.
+#if defined(__APPLE__)
+#define PA_WHEEL_DELTA 14.0f
+#else
+#define PA_WHEEL_DELTA 2.0f
+#endif
+
 static void _pa_ptr(
     PaNav* n, DvzPointerEventType type, DvzPointerButton button, const double pos[2],
     const double press[2], double wheel)
@@ -2265,7 +2272,7 @@ static int test_polar_nav_rlabel_zoom_pan(TstContext* suite, const TstCase* item
     AT(_panel_polar_frame(n.panel, &f));
     const double pole0[2] = {f.pole_px[0], f.pole_px[1]};
     _pa_screen_px(&f, 200.0, 0.7, pos);
-    _pa_ptr(&n, DVZ_POINTER_EVENT_WHEEL, DVZ_POINTER_BUTTON_NONE, pos, NULL, 2.0);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_WHEEL, DVZ_POINTER_BUTTON_NONE, pos, NULL, PA_WHEEL_DELTA);
     AT(_pa_settle(n.figure, n.axes) == 0);
     AT(_panel_polar_frame(n.panel, &f));
     log_info(
@@ -2311,7 +2318,7 @@ static int test_polar_nav_rlabel_zoom_pan(TstContext* suite, const TstCase* item
     AT(n.panel->coord_transform.params[0] == 0.0);
     // With zoom disabled too, the wheel does nothing.
     AT(dvz_polar_axes_set_navigation(n.axes, 0) == DVZ_OK);
-    _pa_ptr(&n, DVZ_POINTER_EVENT_WHEEL, DVZ_POINTER_BUTTON_NONE, pos, NULL, 2.0);
+    _pa_ptr(&n, DVZ_POINTER_EVENT_WHEEL, DVZ_POINTER_BUTTON_NONE, pos, NULL, PA_WHEEL_DELTA);
     AT(dvz_panzoom_state(n.pz, &pzs));
     AT(pzs.zoom[0] == 1.0f && pzs.zoom[1] == 1.0f);
     _pa_nav_free(&n);
@@ -2687,6 +2694,11 @@ static int test_polar_guides_aligned_title_clearance(TstContext* suite, const Ts
 #define PG_W 320u
 #define PG_H 320u
 
+// Lavapipe caps hardware points at 256 physical pixels. Keep the entire clip region
+// inside a single disc, including under anisotropic zoom, without relying on clamping.
+#define PG_POINT_SIDE 112u
+#define PG_POINT_SIZE 240.0f
+
 typedef struct
 {
     DvzScene* scene;
@@ -2708,11 +2720,11 @@ static int _pg_app(TstContext* suite, PgGpu* g)
         tst_skip(suite, "GPU app creation failed");
         return 0;
     }
-    g->view = dvz_view_offscreen(g->app, g->figure, PG_W, PG_H);
+    g->view = dvz_view_offscreen(g->app, g->figure, g->figure->width, g->figure->height);
     if (g->view == NULL)
         return -1;
-    g->fw = PG_W;
-    g->fh = PG_H;
+    g->fw = g->figure->width;
+    g->fh = g->figure->height;
     g->dpr = 1.0f;
     return 1;
 }
@@ -2857,7 +2869,7 @@ static int _pg_family(PgGpu* g, PgFamily fam, double r_max, bool* fill)
     {
         // One huge item at the middle of the region.
         vec3 pos[1] = {{(float)(PA_PI / 4), (float)(0.6 * r_max), 0}};
-        const float size[1] = {2000.0f};
+        const float size[1] = {PG_POINT_SIZE};
         if (fam == PG_POINT)
         {
             v = dvz_point(scene, 0);
@@ -3034,7 +3046,7 @@ static int _pg_family(PgGpu* g, PgFamily fam, double r_max, bool* fill)
         *fill = false;
         v = dvz_point(scene, 0);
         vec3 pos[1] = {{(float)(PA_PI / 4), (float)(0.6 * r_max), 0}};
-        const float size[1] = {2000.0f};
+        const float size[1] = {PG_POINT_SIZE};
         AT(dvz_visual_set_data(v, "size", size, 1) == DVZ_OK);
         AT(dvz_visual_set_data(v, "position", pos, 1) == DVZ_OK);
         AT(dvz_visual_set_data(v, "color", &green, 1) == DVZ_OK);
@@ -3054,10 +3066,10 @@ static int _pg_family(PgGpu* g, PgFamily fam, double r_max, bool* fill)
 
 
 /* Build one clip scene: a quarter-plus sector with a hole, or a full circle. */
-static int _pg_scene(PgGpu* g, bool sector, double offset, double dir)
+static int _pg_scene(PgGpu* g, bool sector, double offset, double dir, uint32_t side)
 {
     g->scene = dvz_scene();
-    g->figure = dvz_figure(g->scene, PG_W, PG_H, 0);
+    g->figure = dvz_figure(g->scene, side, side, 0);
     g->panel = dvz_panel_full(g->figure);
     AT(dvz_panel_set_background_color(g->panel, dvz_color_rgba(0, 0, 0, 255)) == DVZ_OK);
     if (sector)
@@ -3082,7 +3094,10 @@ static int test_polar_gpu_clip_families(TstContext* suite, const TstCase* item)
         for (uint32_t fam = 0; fam < PG_FAMILY_COUNT; fam++)
         {
             PgGpu g = {0};
-            AT(_pg_scene(&g, shape == 1, shape == 1 ? 0.9 : 0.0, shape == 1 ? -1.0 : 1.0) == 0);
+            const uint32_t side =
+                fam == PG_POINT || fam == PG_MARKER || fam == PG_POINT_CUE ? PG_POINT_SIDE : PG_W;
+            AT(_pg_scene(&g, shape == 1, shape == 1 ? 0.9 : 0.0, shape == 1 ? -1.0 : 1.0, side) ==
+               0);
             bool fill = true;
             AT(_pg_family(&g, (PgFamily)fam, 2.0, &fill) == 0);
             const int ready = _pg_app(suite, &g);
@@ -3134,10 +3149,10 @@ static int test_polar_gpu_query_lifecycle(TstContext* suite, const TstCase* item
 {
     (void)item;
     PgGpu g = {0};
-    AT(_pg_scene(&g, true, 0.9, -1.0) == 0);
+    AT(_pg_scene(&g, true, 0.9, -1.0, PG_POINT_SIDE) == 0);
     DvzVisual* points = dvz_point(g.scene, 0);
     vec3 pos[1] = {{(float)(PA_PI / 4), 1.2f, 0}};
-    const float size[1] = {2000.0f};
+    const float size[1] = {PG_POINT_SIZE};
     const DvzColor green = dvz_color_rgba(0, 255, 0, 255);
     AT(dvz_visual_set_data(points, "position", pos, 1) == DVZ_OK);
     AT(dvz_visual_set_data(points, "size", size, 1) == DVZ_OK);
@@ -3146,6 +3161,8 @@ static int test_polar_gpu_query_lifecycle(TstContext* suite, const TstCase* item
     AT(dvz_panel_add_visual(g.panel, points, NULL) == DVZ_OK);
     DvzPolarAxes* axes = dvz_panel_polar_axes(g.panel);
     AT(axes != NULL);
+    // Keep label margins from consuming the small DPR 2 viewport. The clip stays active.
+    AT(dvz_polar_axes_set_visible(axes, false) == DVZ_OK);
     const int ready = _pg_app(suite, &g);
     AT(ready >= 0);
     if (ready == 0)
@@ -3226,11 +3243,11 @@ static int test_polar_gpu_query_lifecycle(TstContext* suite, const TstCase* item
     }
 
     // DPR 2: the same logical region is clipped.
-    AT(dvz_view_resize_scaled(g.view, PG_W / 2, PG_H / 2, 2.0f) == DVZ_OK);
+    AT(dvz_view_resize_scaled(g.view, PG_POINT_SIDE / 2, PG_POINT_SIDE / 2, 2.0f) == DVZ_OK);
     AT(_pg_frame(&g, "polar_query_sector_dpr2") == 0);
     AT(_panel_polar_frame(g.panel, &f));
     AT(_pg_check(&g, &f, "dpr2", true, NULL) == 0);
-    AT(dvz_view_resize_scaled(g.view, PG_W, PG_H, 1.0f) == DVZ_OK);
+    AT(dvz_view_resize_scaled(g.view, PG_POINT_SIDE, PG_POINT_SIDE, 1.0f) == DVZ_OK);
 
     // No stale clip: without the projection, the point covers the whole plot box.
     AT(dvz_panel_set_coord_transform(g.panel, NULL) == DVZ_OK);
@@ -3320,7 +3337,7 @@ static int _pg_hanning_case(TstContext* suite, bool full, int* skipped)
             t[3] = 255;
         }
     PgGpu g = {0};
-    AT(_pg_scene(&g, false, 0.4, 1.0) == 0);
+    AT(_pg_scene(&g, false, 0.4, 1.0, PG_W) == 0);
     const double x0 = full ? 0.0 : 0.3, x1 = full ? 2 * PA_PI : 2.0, y0 = 0.6, y1 = 2.0;
     AT(_pg_image(&g, x0, x1, y0, y1, tex, TW, TH, DVZ_IMAGE_SAMPLING_HANNING) != NULL);
     const int ready = _pg_app(suite, &g);
@@ -4282,7 +4299,8 @@ static int test_polar_gpu_gesture_dpr2(TstContext* suite, const TstCase* item)
     const double rv0 = f.r_view;
     AT(dvz_panel_data_to_position(n.panel, DVZ_PANEL_COORD_FIGURE_PX, mdata, m1));
     _pa_screen_px(&f, 200.0, 0.7, pos);
-    (void)dvz_view_emit_wheel(g.view, (float)pos[0], (float)pos[1], 400.0f, 400.0f, 0.0f, 2.0f, 0);
+    (void)dvz_view_emit_wheel(
+        g.view, (float)pos[0], (float)pos[1], 400.0f, 400.0f, 0.0f, PA_WHEEL_DELTA, 0);
     for (uint32_t i = 0; i < 4; i++)
         AT(_pg_frame(&g, i == 3 ? "polar_dpr2_wheel" : NULL) == 0);
     AT(_panel_polar_frame(n.panel, &f));
@@ -4465,10 +4483,10 @@ static int test_polar_gpu_aniso_zoom(TstContext* suite, const TstCase* item)
     for (uint32_t zi = 0; zi < 2; zi++)
     {
         PgGpu g = {0};
-        AT(_pg_scene(&g, false, 0.0, 1.0) == 0);
+        AT(_pg_scene(&g, false, 0.0, 1.0, PG_POINT_SIDE) == 0);
         DvzVisual* points = dvz_point(g.scene, 0);
         vec3 pos[1] = {{(float)(PA_PI / 4), 0.6f, 0}};
-        const float size[1] = {4000.0f};
+        const float size[1] = {PG_POINT_SIZE};
         const DvzColor green = dvz_color_rgba(0, 255, 0, 255);
         AT(dvz_visual_set_data(points, "position", pos, 1) == DVZ_OK);
         AT(dvz_visual_set_data(points, "size", size, 1) == DVZ_OK);
@@ -4515,8 +4533,8 @@ static int test_polar_gpu_aniso_zoom(TstContext* suite, const TstCase* item)
         float qx = 0, qy = 0, qw = 0, qh = 0;
         _scene_panel_pixel_rect(g.panel, &qx, &qy, &qw, &qh);
         uint32_t hits = 0, misses = 0;
-        for (double y = f.plot.y + 6; y < f.plot.y + f.plot.height - 6; y += 23)
-            for (double x = f.plot.x + 6; x < f.plot.x + f.plot.width - 6; x += 23)
+        for (double y = f.plot.y + 6; y < f.plot.y + f.plot.height - 6; y += 7)
+            for (double x = f.plot.x + 6; x < f.plot.x + f.plot.width - 6; x += 7)
             {
                 const int region = _pg_region(&f, x, y, 4.0);
                 if (region < 0)
