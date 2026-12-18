@@ -35,6 +35,40 @@
 /*************************************************************************************************/
 
 /**
+ * Reuse authored circular point rows when camera and radius controls are uniform-only.
+ *
+ * This entry point is opt-in: the producer must not bake view, user scale, size scale or
+ * pick-region controls into the cached rows. Other families and stateful/projected rows
+ * retain the original revision keys. Result freshness still uses query_input_revision.
+ *
+ * @param ctx identity contribution using uniform-controlled point radii
+ * @param plan plan with authored-geometry versions
+ * @return whether the retained buffers match all geometry and identity keys
+ */
+bool _dvz_scene_query_reuse_point_geometry(
+    const DvzSceneQueryBuildContext* ctx, DvzSceneQueryPlan* plan)
+{
+    if (ctx == NULL || plan == NULL || ctx->visual == NULL || ctx->panel == NULL ||
+        ctx->pending == NULL || ctx->identity == NULL ||
+        ctx->identity->retained_geometry == NULL)
+        return false;
+    const DvzVisual* visual = ctx->visual;
+    if (visual->type == DVZ_VISUAL_TYPE_POINT && visual->family_state != NULL &&
+        _visual_family_state(visual)->marker_pick.enabled &&
+        !visual->material.point_style_enabled && !visual->material.depth_cue_enabled &&
+        visual->alpha_mode != DVZ_ALPHA_MASK && !_scene_query_has_item_state(visual) &&
+        !_scene_query_attach_scaled(ctx->panel, visual, ctx->attach))
+    {
+        // Attribute versions, content generation, row count and figure id remain significant.
+        plan->static_cache_keys[3] = 0;
+        plan->static_cache_keys[7] = 0;
+    }
+    return _dvz_scene_query_reuse_geometry(ctx, plan);
+}
+
+
+
+/**
  * Return whether one retained point-like attribute has valid dense data.
  *
  * @param visual the visual

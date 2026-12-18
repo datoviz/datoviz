@@ -46,7 +46,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential ccache cmake glslc libfreetype-dev libvulkan-dev spirv-tools \
+            build-essential ccache cmake glslc libfreetype-dev libtinyxml2-dev libvulkan-dev spirv-tools \
             libshaderc-dev mesa-vulkan-drivers ninja-build vulkan-tools vulkan-validationlayers \
             webp xorg-dev xvfb
           python -m pip install -U pip uv

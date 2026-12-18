@@ -1043,6 +1043,15 @@ static DvzFramePlan* _dvz_canvas_scene_plan(DvzCanvasApp* app)
                    plan, "visual.point.0_color", 0, color_size, "color", app->scene_point_colors);
     ok = ok && dvz_frame_plan_upload_bytes(
                    plan, "visual.point.0_size", 0, point_size, "size", app->scene_point_sizes);
+    // Point shaders read the diameter multiplier from set 1. Cached plans borrow these bytes.
+    static const DvzSceneMaterialParams material = {.point_size_scale = {1.0f}};
+    static const char material_id[] = "visual.point.0_material_params";
+    ok = ok && dvz_frame_plan_upload_bytes(
+                   plan, material_id, 0, sizeof(material), "material_params", &material);
+    if (ok)
+        plan->nodes[plan->count - 1].u.upload.buffer_usage =
+            DVZ_DRP2_BUFFER_USAGE_UNIFORM | DVZ_DRP2_BUFFER_USAGE_MAP_WRITE |
+            DVZ_DRP2_BUFFER_USAGE_COPY_DST;
     ok = ok && dvz_frame_plan_render(plan, "panel.0", "target.canvas.color", false);
     ok = ok && dvz_frame_plan_render_visual(plan, "visual.point.0");
     DvzFramePlanVisualMeta metadata = {0};
@@ -1053,6 +1062,7 @@ static DvzFramePlan* _dvz_canvas_scene_plan(DvzCanvasApp* app)
     metadata.depth_test_enabled = true;
     dvz_strlcpy(metadata.position_id, "visual.point.0_position", sizeof(metadata.position_id));
     dvz_strlcpy(metadata.color_id, "visual.point.0_color", sizeof(metadata.color_id));
+    dvz_strlcpy(metadata.material_id, material_id, sizeof(metadata.material_id));
     dvz_strlcpy(metadata.size_id, "visual.point.0_size", sizeof(metadata.size_id));
     ok = ok && dvz_frame_plan_render_visual_metadata(plan, &metadata);
     if (!ok)

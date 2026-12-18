@@ -123,6 +123,10 @@ def _installed_build(temporary: Path, discovery: list[str]) -> Path:
     build_command = ["cmake", "--build", str(build)]
     if multi_config:
         build_command.extend(["--config", "Release"])
+    if os.name == "nt":
+        # All 16 POST_BUILD steps deploy DLLs and licenses into the same directory.
+        # Concurrent copies can fail even when the source files are present.
+        build_command.extend(["--parallel", "1"])
     _run(build_command)
     executable_dir = build / "Release" if multi_config else build
     for step in STEPS[4:]:
