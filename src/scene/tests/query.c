@@ -1868,6 +1868,23 @@ int test_scene_point_query_misses_empty_pixel(TstContext* suite, const TstCase* 
     AT(query.visual_id == _scene_visual_public_id(scene, points));
     AT(!dvz_scene_poll_query(scene, &query));
 
+    // Recentring the sample puts the disc center outside the top-left clip planes.
+    // The two axial samples still hit, but the diagonal is beyond the circular edge.
+    const double samples[3][2] = {{35, 32}, {32, 35}, {35.5, 35.5}};
+    for (uint32_t i = 0; i < 3; i++)
+    {
+        DvzQueryRequest request = {
+            DVZ_STRUCT_INIT_FIELDS(DvzQueryRequest),
+            .request_id = 35 + i,
+            .target = DVZ_SCENE_TARGET_ITEM};
+        AT(dvz_panel_query_px(panel, samples[i][0], samples[i][1], &request) == DVZ_OK);
+        AT(dvz_figure_process_queries(figure, runtime, &caps) == 1);
+        AT(dvz_scene_poll_query(scene, &query));
+        AT(query.request_id == request.request_id);
+        AT(query.hit == (i < 2));
+        AT(query.status == (i < 2 ? DVZ_QUERY_STATUS_HIT : DVZ_QUERY_STATUS_MISS));
+    }
+
     dvz_scene_destroy(scene);
     dvz_drp2_runtime_destroy(runtime);
     dvz_gpu_ctx_destroy(ctx);
