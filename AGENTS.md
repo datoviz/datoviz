@@ -2,7 +2,7 @@
 
 Shared instructions for coding agents. Claude Code loads this file through [CLAUDE.md](CLAUDE.md).
 
-Datoviz v0.4 is a deep rewrite of v0.3. RC3 is published; `main` is the RC4 development branch. Start from [the current dispatch](agents/now/START.md) and [RC4/final scope](agents/now/RC4_PLAN.md). Published RC3 artifacts remain tied to their exact release source.
+Datoviz v0.4 is a deep rewrite of v0.3. RC4 is published (19 December 2026); `main` may include post-release changes. Start from [the current dispatch](agents/now/START.md) and [RC4/final scope](agents/now/RC4_PLAN.md). Published RC4 artifacts remain tied to tag `v0.4.0rc4` at `1c4a4d93adc7341fb6d9421bcda0d672d8d8a413`.
 
 ## Datoviz Publication Identity
 

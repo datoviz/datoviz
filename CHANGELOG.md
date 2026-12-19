@@ -1,6 +1,22 @@
 # Change Log
 
-## Unreleased (RC3 preparation)
+## v0.4.0rc4 (2026-12-19)
+
+RC4 is published on [GitHub](https://github.com/datoviz/datoviz/releases/tag/v0.4.0rc4) and PyPI. See the [release notes](docs/releases/v0.4.0rc4.md) for installation, migration and limitations.
+
+* Add polar and calendar axes, minor ticks, label placement and more stable navigation margins.
+* Add point and marker diameter multipliers and independent pick radii; preserve valid point hits near clipped boundaries.
+* Reuse unchanged point geometry and text atlases during navigation; use precompiled shaders for stock presentation and transparency paths.
+* Add linked-view, sampled-plane, per-item state, dashed-path and mixed-geometry examples.
+* Fix fractional WebGPU display scaling, SVG marker dependencies, Windows text encoding and installed course builds.
+* Rebuild native consumers against the new headers and keep the library, headers and generated bindings together: public structures changed.
+* Managed Qt packaging and full platform coverage of optional video encoders remain outside this candidate. The automatic selection metadata card stays at the click position during a pan; `DVZ_SELECTION_FLAGS_NO_CARD` disables it while retaining highlighting.
+
+## v0.4.0rc3 (2026-12-06)
+
+Published on [GitHub](https://github.com/datoviz/datoviz/releases/tag/v0.4.0rc3) and PyPI. The preparation notes below retain their original scope; their pending artifact and platform statements describe the pre-release checkpoint.
+
+### Historical RC3 preparation
 
 RC3 prepares the documentation, packaging, and tutorial foundation for the v0.4 rewrite. Candidate artifacts and platform acceptance are pending; this section does not announce a release.
 

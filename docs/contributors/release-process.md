@@ -18,9 +18,9 @@ Use explicit release candidates. Do not treat RCs as anonymous nightly snapshots
 | RC4 | Current development cycle: scientific 3D composition, optional-provider delivery and remaining v0.4 work. | Candidate-specific validation and the scoped deliverables in the RC4 plan. |
 | Final | Publish v0.4.0. | Final tag, PyPI artifacts, documentation, announcement assets. |
 
-RC1 exposed a macOS packaged native-window defect, so RC2 was limited to that repair and its regression proof. RC3 is published, including the complete Vulkan course and exact-wheel interaction acceptance on Linux, macOS and Windows. Official Qt/PyQt provider artifacts did not ship in RC3 and remain RC4 work. Development-package success is separate from exact installed-provider proof and publication readiness.
+RC1 exposed a macOS packaged native-window defect, so RC2 was limited to that repair and its regression proof. RC3 is published, including the complete Vulkan course and exact-wheel interaction acceptance on Linux, macOS and Windows. RC4 was published on 19 December 2026; see the [RC4 release notes](../releases/v0.4.0rc4.md). Managed Qt/PyQt provider packaging remains outside RC4. Development-package success is separate from exact installed-provider proof and publication readiness.
 
-The commands below target the unpublished `0.4.0rc4` candidate on `main`. Review the [RC4 scope](https://github.com/datoviz/datoviz/blob/main/spec/release/RC_PROCESS.md#rc4-tutorial-and-installed-developer-experience-candidate) before planning validation.
+The commands below target published `0.4.0rc4`; use tag `v0.4.0rc4` for its exact source. Review the [RC4 scope](https://github.com/datoviz/datoviz/blob/main/spec/release/RC_PROCESS.md#rc4-tutorial-and-installed-developer-experience-candidate) before planning validation.
 
 
 ## Release Inputs
@@ -316,7 +316,7 @@ just release-notes 0.4.0rc4
 Review `build/release/0.4.0rc4/release-notes.md` and replace generated commit grouping with
 user-facing highlights before GitHub draft approval.
 
-The latest published candidate record is [v0.4.0rc2 release notes](../releases/v0.4.0rc2.md). Keep the RC3 note as a draft until the final commit, tag, artifact URLs, checksums, and platform validation matrix are filled in.
+The latest published candidate record is the [v0.4.0rc4 release notes](../releases/v0.4.0rc4.md), published on 19 December 2026. Preserve earlier candidate records and their exact source and validation scope.
 
 For final `v0.4.0`, enable or verify GitHub-Zenodo archiving before creating the GitHub release.
 After Zenodo archives the release, update `CITATION.cff`, [Citation](../reference/citation.md), and

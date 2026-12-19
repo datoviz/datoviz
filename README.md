@@ -24,13 +24,13 @@ binding with `import datoviz as dvz` and pass NumPy arrays directly to supported
 
 ## Install
 
-Datoviz v0.4.0rc3 is the active published release candidate. Install the exact package from PyPI with:
+Datoviz v0.4.0rc4 is the active published release candidate (19 December 2026). Install the exact package from PyPI with:
 
 ```sh
-python -m pip install --pre datoviz==0.4.0rc3
+python -m pip install --pre datoviz==0.4.0rc4
 ```
 
-RC3 adds the complete Vulkan course, rendering and interaction improvements, and cross-platform package checks. See the [release notes](https://datoviz.org/releases/v0.4.0rc3/). Source builds from `main` are unreleased RC4 development builds.
+RC4 adds axis controls, more precise selection and lower overhead when navigating large plots. It also provides the GPU runtime for the first GSP and VisPy2 alphas. See the [release notes](https://datoviz.org/releases/v0.4.0rc4/). For the published source, use tag `v0.4.0rc4`; `main` may include later changes.
 
 After the final v0.4 release, the normal command will be:
 

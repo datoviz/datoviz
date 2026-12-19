@@ -2,7 +2,13 @@
 
 The [18 December RC4 scope](../../spec/release/RC_PROCESS.md#rc4-tutorial-and-installed-developer-experience-candidate) supersedes earlier milestone assignments below. Deferred checks remain open for final v0.4.0.
 
-Status: `v0.4.0rc3` is published; RC4 is open on `main` at unreleased `0.4.0rc4` as of 2026-12-18. RC4 is followed by final v0.4.0, with RC5 only if substantial scientific-profile gaps or reader feedback require another implementation cycle. Use [the RC4 plan](RC4_PLAN.md) for the consolidated work inventory and [release sequencing](RELEASE.md) for acceptance boundaries.
+Status: `v0.4.0rc4` is published on GitHub and PyPI as of 2026-12-19. Earlier RC4 gate descriptions below retain their original scope where superseded by the 18 December candidate policy. RC4 is followed by final v0.4.0, with RC5 only if substantial scientific-profile gaps or reader feedback require another implementation cycle. Use [the RC4 plan](RC4_PLAN.md) for the consolidated work inventory and [release sequencing](RELEASE.md) for acceptance boundaries.
+
+## Published RC4, 2026-12-19
+
+Tag `v0.4.0rc4` selects source `1c4a4d93adc7341fb6d9421bcda0d672d8d8a413`. [GitHub release 489078622](https://github.com/datoviz/datoviz/releases/tag/v0.4.0rc4) is a published prerelease; all six wheels are on PyPI. Final packaging metadata edits preserved the executable code covered by the earlier three-machine qualification. Fresh production-index install checks ran on Linux; the Intel Mac hosted runner checks installation without GPU rendering. Managed Qt packaging and full optional-video-encoder platform coverage remain outside this candidate. See the [published release notes](../../docs/releases/v0.4.0rc4.md) for migration and the selection-card limitation.
+
+Post-release website promotion remains separate from package publication. Local publication receipts are in `qualification/alpha-20261218/overnight/session-b-prep/release/proposed/` under the parent workspace (`RELEASED.md`, `datoviz-published.json`, `compare.json`, `push-ci.json` and `production-index/PASS.json`).
 
 ## Published RC3, 2026-12-06
 

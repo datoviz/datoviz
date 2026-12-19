@@ -2,14 +2,14 @@
 
 The [18 December RC4 scope](../../spec/release/RC_PROCESS.md#rc4-tutorial-and-installed-developer-experience-candidate) supersedes earlier milestone assignments below. Deferred checks remain open for final v0.4.0.
 
-Status: RC3 is published and RC4 is open as of 2026-12-06. [STATUS.md](STATUS.md#published-rc3-2026-12-06) records the exact tag, packages, attended gates, Android closure and deployed website. [RC4_PLAN.md](RC4_PLAN.md) consolidates the remaining RC4 and final work. RC5 is contingency only.
+Status: RC4 is published on GitHub and PyPI as of 2026-12-19. See [the RC4 publication record](STATUS.md#published-rc4-2026-12-19) for source identity and scope. The RC4 preparation sequence below is historical; post-release website promotion remains separate. The [historical RC3 record](STATUS.md#published-rc3-2026-12-06) retains that release’s tag, packages, attended gates, Android closure and website deployment. [RC4_PLAN.md](RC4_PLAN.md) preserves the RC4 inventory and deferred final work. RC5 is contingency only.
 
-## Active Release Sequence
+## Post-RC4 Release Sequence
 
-The [RC4 and VisPy2/GSP preview intent](RC4_VISPY2_PREVIEW.md) records the maintainer's 2026-12-14 direction for a milestone this week: an explicit RC4 scope and freeze decision, exact-candidate validation, then compatible developer previews, websites and outreach. Scope, candidate identity and publication remain undecided; the existing required gates below still apply.
+The [RC4 and VisPy2/GSP preview intent](RC4_VISPY2_PREVIEW.md) records the maintainer's 2026-12-14 direction for a milestone this week: an explicit RC4 scope and freeze decision, exact-candidate validation, then compatible developer previews, websites and outreach. The selected source and publication are now recorded in [STATUS.md](STATUS.md#published-rc4-2026-12-19); retain the earlier preparation notes as history.
 
-1. Qualify the installed runtime, supported browser interactions, representative scientific scenes and coordinated alpha dependencies under the approved RC4 scope.
-2. Select the next exact candidate only through the normal maintainer freeze decision. Rebuild and validate affected artifacts and documentation under [the distribution checklist](DISTRIBUTION_RELEASE_CHECKLIST.md); published RC3 checks apply to their recorded source and bytes.
+1. Complete the approved post-release documentation and website promotion; preserve the published artifact identities.
+2. Select any later exact candidate only through the normal maintainer freeze decision. Rebuild and validate affected artifacts and documentation under [the distribution checklist](DISTRIBUTION_RELEASE_CHECKLIST.md); published RC3 checks apply to their recorded source and bytes.
 3. Resolve or record RC4 feedback before final v0.4.0. Complete scientific-profile acceptance, final media and documentation, physical proof or explicit exceptions, citation/Zenodo metadata and JOSS disposition. Publish only after approval of the exact final content and action.
 
 ## Historical RC3 Preparation

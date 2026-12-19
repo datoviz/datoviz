@@ -97,7 +97,7 @@ When a task finishes:
 
 ## Current task index
 
-RC3 is published and RC4 is open for development. [The release handoff](../../agents/now/RELEASE.md) owns current sequencing; dated records below retain their original evidence and do not create release blockers. The Windows CUDA/Vulkan lane is scheduled RC4 work and remains non-blocking unless explicitly promoted.
+RC4 is published on GitHub and PyPI as of 19 December 2026. [The release handoff](../../agents/now/RELEASE.md) owns current sequencing; dated records below retain their original evidence and do not create release blockers. The historical Windows CUDA/Vulkan lane remains non-blocking unless explicitly promoted.
 
 Current tracked task records in this directory:
 

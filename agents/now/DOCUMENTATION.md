@@ -1,6 +1,6 @@
 # Datoviz v0.4 Documentation Status
 
-Status: RC3 is published and the website is deployed as of 2026-12-06. Course proofreading, all eight figures and the four-page visual pilot are accepted. Exact RC3 installed-course checks pass on Linux, macOS and Windows. RC4 course/API acceptance and final documentation remain open; historical development evidence retains its recorded identity.
+Status: RC4 is published on GitHub and PyPI as of 2026-12-19; post-release website promotion remains separate. See [the publication record](STATUS.md#published-rc4-2026-12-19). The RC3 website was deployed on 2026-12-06; the dated acceptance notes below remain historical. Course proofreading, all eight figures and the four-page visual pilot are accepted. Exact RC3 installed-course checks pass on Linux, macOS and Windows. RC4 course/API acceptance and final documentation remain open; historical development evidence retains its recorded identity.
 
 Use [RELEASE.md](RELEASE.md) for sequencing, [STATUS.md](STATUS.md) for repo-wide blockers, and `spec/docs/` plus `spec/release/` for durable policy. This file tracks documentation acceptance; [RC4_PLAN.md](RC4_PLAN.md) consolidates the active queue.
 
@@ -79,7 +79,7 @@ The contributor reviewed PR #136 and requested namespaced shader-tool settings a
 
 RC3 ships the implemented unlit ordered polygon rendering. Public query guidance must retain the conservative panel-wide unsupported result while drawable paint is present, including its zero-coverage exceptions. The bounded browser investigation obtained strict headless and headed/Xvfb rendering proof for polygon and choropleth with the explicit Vulkan profile; any persistent provider-only failure must be an exact, narrowly scoped browser-validation exclusion, not a pass or a waiver of native/Python and exact-artifact validation. Keep release notes and compatibility wording aligned with [the evidence](GALLERY_REFERENCE_REVIEW.md) and the [RC4 allocation](../../spec/scene/slices/RC4_PAINT_QUERY_DEVICE_LIFECYCLE.md).
 
-## RC4 Documentation Gate
+## Historical RC4 Documentation Gate
 
 Resolve RC3 course feedback and repeat the isolated-reader audit after the RC3 revision pass, regenerate previews from exact candidate code, freeze the tutorial-facing API and the compatibility profile for advanced low-level interfaces that may evolve during the release candidates, validate every chapter against exact installed artifacts on supported hosted platforms, and resolve or record reader feedback. Development implementation and preview generation do not close these acceptance gates.
 

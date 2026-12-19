@@ -9,7 +9,7 @@ categories:
 
 !!! note "Update — 6 December 2026"
 
-    [RC3 is now available](../../releases/v0.4.0rc3.md). Use the [current installation guide](../../start/install.md) for the latest candidate. This post describes RC1.
+    [RC4 is now available](../../releases/v0.4.0rc4.md). Use the [current installation guide](../../start/install.md) for the latest candidate. This post describes RC1.
 
 I'm glad to announce the first release candidate of Datoviz v0.4. 🚀
 

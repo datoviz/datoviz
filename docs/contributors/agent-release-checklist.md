@@ -23,7 +23,7 @@ Before running release commands, read:
 
 ## Local Candidate Flow
 
-RC3 is published. The examples below target the unpublished `0.4.0rc4` candidate. Keep RC3 evidence separate and verify each RC4 artifact against its source commit.
+RC4 is published. The examples below target `0.4.0rc4`. Keep RC3 evidence separate and verify each RC4 artifact against its source commit.
 
 For the requested candidate version:
 

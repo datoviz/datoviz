@@ -2,7 +2,7 @@
 
 The [18 December RC4 scope](../../spec/release/RC_PROCESS.md#rc4-tutorial-and-installed-developer-experience-candidate) supersedes earlier milestone assignments below. Deferred checks remain open for final v0.4.0.
 
-The active branch is `main`. RC3 is published; `main` uses unreleased `0.4.0rc4`; RC4 is the current milestone. Final v0.4.0 follows, with RC5 only if substantial remaining work requires another candidate. Start with [the RC4 plan](RC4_PLAN.md) for open work and [STATUS.md](STATUS.md) for exact publication and validation evidence.
+The active branch is `main`. RC4 is published on GitHub and PyPI as of 19 December 2026; tag `v0.4.0rc4` selects `1c4a4d93adc7341fb6d9421bcda0d672d8d8a413`. Published artifacts remain tied to that source. Earlier RC4 assignments below are historical where superseded by the 18 December scope. Final v0.4.0 follows, with RC5 only if substantial remaining work requires another candidate. Start with [the RC4 plan](RC4_PLAN.md) for open work and [STATUS.md](STATUS.md) for exact publication and validation evidence.
 
 All required RC3 attended Linux, macOS and Windows gates passed, the six PyPI wheels are published, Android issue #166 is closed after exact-release success, and the website is deployed. Old candidate failures, freeze reminders and platform-unavailability statements are historical. Preserve their source identities without reopening completed gates.
 
