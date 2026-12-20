@@ -42,12 +42,6 @@ Use your configured build environment; Python routes additionally require local 
 | Python | Available | `python3 -m examples.python.gallery.showcases.galaxy` |
 | Browser | Live WebGPU route | <a href="../../webgpu/live.html?id=showcases_galaxy">Open live example</a> |
 
-!!! warning "Prepared data required"
-
-    This example intentionally fails when its prepared input is absent; it does not
-    substitute synthetic data.
-    Prepare it from the repository root with `deterministic runtime simulation; no external data payload`.
-
 Use this example as capability or integration evidence, not as a minimal copy-paste
 template. Start from the nearest supported, copy-safe example and add this feature
 after verifying the linked API reference.
@@ -120,7 +114,7 @@ The density-wave equations and rendering composition are adapted from Nicolas P.
     | `source_url` | [https://glumpy.github.io/gallery.html](https://glumpy.github.io/gallery.html) |
     | `license` | BSD-3-Clause for the adapted Glumpy simulation; specrend color reference is public domain |
     | `citation` | Nicolas P. Rougier, Glumpy galaxy example; Ingo Berg, Simulating a Galaxy with the density wave theory |
-    | `preprocessing` | deterministic runtime simulation; no external data payload |
+    | `preprocessing` | None. The example generates the galaxy at runtime. |
     | `provenance` | The orbital model is adapted from Glumpy's galaxy_simulation.py and preserves its BSD notice in galaxy_model.c. Stellar colors use the public-domain specrend reference values. |
 
 

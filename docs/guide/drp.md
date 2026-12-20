@@ -35,7 +35,7 @@ deferred from the v0.4 public surface.
 ## See Also
 
 - [Datoviz Architecture](../discussions/ARCHITECTURE.md)
-- [Visuals](visuals.md) — current prebuilt visual pipeline
+- [Visuals](../examples/visuals.md) — current prebuilt visual pipeline
 
 ---
 

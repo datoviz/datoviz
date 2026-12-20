@@ -111,6 +111,17 @@ class GalleryPreviewTests(unittest.TestCase):
         self.assertIn("Optionally generate the larger local cache", text)
         self.assertNotIn('!!! warning "Prepared data required"', text)
 
+    def test_simulated_galaxy_needs_no_data_preparation(self) -> None:
+        manifest = build_gallery.load_manifest(build_gallery.DEFAULT_MANIFEST)
+        example = next(
+            example
+            for example in build_gallery.collect_examples(manifest)
+            if example.id == "showcases_galaxy"
+        )
+        text = "\n".join(build_gallery.render_run_and_adapt(example, Path(example.page_path)))
+        self.assertNotIn("Prepared data required", text)
+        self.assertNotIn("Prepare it from the repository root", text)
+
     def test_required_preprocessing_keeps_warning(self) -> None:
         manifest = build_gallery.load_manifest(build_gallery.DEFAULT_MANIFEST)
         example = next(
