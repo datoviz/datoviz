@@ -5789,7 +5789,7 @@
         "source_url": "https://glumpy.github.io/gallery.html",
         "license": "BSD-3-Clause for the adapted Glumpy simulation; specrend color reference is public domain",
         "citation": "Nicolas P. Rougier, Glumpy galaxy example; Ingo Berg, Simulating a Galaxy with the density wave theory",
-        "preprocessing": "deterministic runtime simulation; no external data payload",
+        "preprocessing": "None. The example generates the galaxy at runtime.",
         "provenance": "The orbital model is adapted from Glumpy's galaxy_simulation.py and preserves its BSD notice in galaxy_model.c. Stellar colors use the public-domain specrend reference values."
       },
       "python_source": "examples/python/gallery/showcases/galaxy.py",

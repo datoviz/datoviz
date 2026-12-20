@@ -84,13 +84,7 @@ In source, the current implementation is intentionally much smaller than the ful
 5. `src/scene/pick_probe.c` for the first point-pick/image-probe request execution path,
 6. `src/app/app.c`, `src/app/status.c`, and `src/app/trace.c` for the small presentation layer,
 7. focused tests in `src/scene/tests/` and `src/app/tests/test_app.c`,
-8. C examples `visuals/point.c`, `visuals/point.c`, `visuals/primitive.c`, `visuals/mesh.c`,
-   `visuals/mesh.c`, `visuals/path.c`, `visuals/image.c`, `visuals/image.c`, and
-   `techniques/pick_hover.c`, plus `techniques/image_probe.c` for live image probes and
-   `visuals/image.c` for live sampled-field subregion updates, and
-   `techniques/multi_panel.c` and `techniques/linked_panels.c` for live multi-panel
-   controller/routing and linked-panzoom smoke.
-9. [manual_scene_smoke.md](manual_scene_smoke.md) for the current manual scene/app smoke matrix.
+8. C examples in [Visuals](../examples/visuals.md) and [Features](../examples/features.md) for rendering, picking and linked panels.
 
 
 ## Sequencing
