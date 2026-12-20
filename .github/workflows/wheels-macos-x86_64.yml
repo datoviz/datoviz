@@ -2,6 +2,11 @@ name: "Wheels macOS x86_64"
 
 on:
   workflow_dispatch:
+    inputs:
+      disposable:
+        description: "Rehearsal only. Expire build inputs and wheels after 7 days. Leave off for release candidates."
+        type: boolean
+        default: false
 
 env:
   MACOSX_DEPLOYMENT_TARGET: "15.0"
@@ -31,6 +36,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: python-bindings
+          retention-days: ${{ inputs.disposable && github.ref_type != 'tag' && 7 || 0 }}
           path: |
             build/bindings/datoviz_api.json
             datoviz/_ctypes.py
@@ -83,6 +89,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: wheel-macos-x86_64
+          retention-days: ${{ inputs.disposable && github.ref_type != 'tag' && 7 || 0 }}
           path: wheelhouse/*.whl
 
   macos-x86_64-python-smoke:

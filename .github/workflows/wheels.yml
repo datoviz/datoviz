@@ -2,6 +2,11 @@ name: "Wheels"
 
 on:
   workflow_dispatch:
+    inputs:
+      disposable:
+        description: "Rehearsal only. Expire build inputs and wheels after 7 days. Leave off for release candidates."
+        type: boolean
+        default: false
 
 env:
   # Build once per platform; Datoviz is Python-ABI independent and the backend emits
@@ -55,6 +60,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: release-source
+          retention-days: ${{ inputs.disposable && github.ref_type != 'tag' && 7 || 0 }}
           path: release-input/*
           if-no-files-found: error
 
@@ -98,6 +104,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: wheel-linux-${{ matrix.arch }}
+          retention-days: ${{ inputs.disposable && github.ref_type != 'tag' && 7 || 0 }}
           path: release-source/wheelhouse/*.whl
 
       - uses: actions/upload-artifact@v7
@@ -211,6 +218,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: wheel-macos-${{ matrix.arch }}
+          retention-days: ${{ inputs.disposable && github.ref_type != 'tag' && 7 || 0 }}
           path: release-source/wheelhouse/*.whl
 
       - uses: actions/upload-artifact@v7
@@ -445,6 +453,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: wheel-windows-${{ matrix.arch }}
+          retention-days: ${{ inputs.disposable && github.ref_type != 'tag' && 7 || 0 }}
           path: release-source/wheelhouse/*.whl
 
       - uses: actions/upload-artifact@v7
