@@ -123,6 +123,22 @@ build release="Debug":
     fi
 #
 
+_build-examples:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cache=build/CMakeCache.txt
+    build_type=""
+    if [[ -f "$cache" ]]; then
+        build_type="$(sed -n 's/^CMAKE_BUILD_TYPE:[^=]*=//p' "$cache")"
+        build_type="${build_type%$'\r'}"
+        # The build recipes interpolate this value into shell scripts.
+        if [[ -n "$build_type" && ! "$build_type" =~ ^[[:alnum:]_][[:alnum:]_.+-]*$ ]]; then
+            echo "Invalid CMAKE_BUILD_TYPE in $cache" >&2
+            exit 1
+        fi
+    fi
+    just build "${build_type:-Debug}"
+
 [linux]
 [macos]
 build-stats:

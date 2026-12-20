@@ -1,4 +1,4 @@
-example-c name *args: build
+example-c name *args: _build-examples
     #!/usr/bin/env bash
     set -euo pipefail
     if [[ "$(uname)" == "Darwin" ]]; then
@@ -43,11 +43,11 @@ example-watch name *args:
 #
 
 [positional-arguments]
-examples *args: build
+examples *args: _build-examples
     @{{bindings_python}} tools/run_c_examples.py "$@"
 
 [positional-arguments]
-examples-run *args: build
+examples-run *args:
     @just examples "$@"
 
 [positional-arguments]
@@ -67,7 +67,7 @@ review *args:
         fi
     done
     if [[ "${run_build}" -eq 1 ]]; then
-        just build
+        just _build-examples
     fi
     if [[ -n "${batch}" ]]; then
         {{bindings_python}} tools/run_c_examples.py --batch "${batch}" "${tool_args[@]}"
