@@ -351,6 +351,42 @@ int test_geometry_surface_grid_update(TstContext* suite, const TstCase* tstitem)
         AC(grid->normals[i][2], +6.0 / normal_length, EPS);
     }
 
+    // Put the second triangle first and cyclically rotate its corners without changing winding.
+    const DvzIndex reordered[6] = {3, 2, 0, 0, 1, 3};
+    for (uint32_t i = 0; i < 6; i++)
+        grid->indices[i] = reordered[i];
+
+    // A reflected grid must retain its transformed basis and winding on height edits.
+    dmat4 reflect = _DMAT4_IDENTITY_INIT;
+    reflect[0][0] = -1.0;
+    reflect[2][2] = 2.0;
+    reflect[3][0] = 5.0;
+    AT(dvz_geometry_transform(grid, reflect) == 0);
+    AT(dvz_geometry_surface_grid_update_heights(grid, updated, 4) == 0);
+    AC(grid->positions[3][0], -7.0, EPS);
+    AC(grid->positions[3][1], 23.0, EPS);
+    AC(grid->positions[3][2], 72.0, EPS);
+    const double length = sqrt(436.0);
+    for (uint32_t i = 0; i < 4; i++)
+    {
+        AC(grid->normals[i][0], 12.0 / length, EPS);
+        AC(grid->normals[i][1], -16.0 / length, EPS);
+        AC(grid->normals[i][2], 6.0 / length, EPS);
+    }
+
+    // Undo the reflection and scale, then verify both triangles and the regenerated normals.
+    reflect[2][2] = 0.5;
+    AT(dvz_geometry_transform(grid, reflect) == 0);
+    AT(dvz_geometry_surface_grid_update_heights(grid, updated, 4) == 0);
+    for (uint32_t i = 0; i < 6; i++)
+        AT(grid->indices[i] == reordered[i]);
+    for (uint32_t i = 0; i < 4; i++)
+    {
+        AC(grid->normals[i][0], -6.0 / normal_length, EPS);
+        AC(grid->normals[i][1], -8.0 / normal_length, EPS);
+        AC(grid->normals[i][2], +6.0 / normal_length, EPS);
+    }
+
     AT(dvz_geometry_surface_grid_update_heights(grid, updated, 3) == -1);
     DvzGeometry* plane = dvz_geometry_plane(NULL);
     AT(plane != NULL);
@@ -766,6 +802,14 @@ int test_geometry_transform(TstContext* suite, const TstCase* tstitem)
         AC(plane->normals[i][1], 0.0, EPS);
         AC(plane->normals[i][2], 1.0, EPS);
     }
+
+    // Recomputed face normals must agree with the transformed normals after reflection.
+    dmat4 mirror = _DMAT4_IDENTITY_INIT;
+    mirror[0][0] = -1.0;
+    AT(dvz_geometry_transform(plane, mirror) == 0);
+    AT(dvz_geometry_compute_normals(plane) == 0);
+    for (uint32_t i = 0; i < plane->vertex_count; i++)
+        AC(plane->normals[i][2], 1.0, EPS);
 
     dvz_geometry_destroy(plane);
     return 0;
