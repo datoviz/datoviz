@@ -1752,13 +1752,15 @@ DvzGeometry* dvz_geometry_cube(const DvzGeometryCubeDesc* desc)
             _geom_set_vertex(
                 geometry, base + j, faces[face][j], normals[face], uv[j], *vertex_color);
 
+        // Reverse the Y faces without changing their UV mapping or diagonal.
+        const bool reverse = normals[face][1] != 0;
         const uint32_t index_base = 6 * face;
         _geom_set_index(geometry, index_base + 0, base + 0);
-        _geom_set_index(geometry, index_base + 1, base + 1);
-        _geom_set_index(geometry, index_base + 2, base + 2);
+        _geom_set_index(geometry, index_base + 1, base + (reverse ? 2 : 1));
+        _geom_set_index(geometry, index_base + 2, base + (reverse ? 1 : 2));
         _geom_set_index(geometry, index_base + 3, base + 0);
-        _geom_set_index(geometry, index_base + 4, base + 2);
-        _geom_set_index(geometry, index_base + 5, base + 3);
+        _geom_set_index(geometry, index_base + 4, base + (reverse ? 3 : 2));
+        _geom_set_index(geometry, index_base + 5, base + (reverse ? 2 : 3));
     }
 
     return geometry;

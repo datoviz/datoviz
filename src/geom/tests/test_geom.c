@@ -145,7 +145,34 @@ int test_geometry_cube(TstContext* suite, const TstCase* tstitem)
     AT(cube->colors[0].g == 20);
     AT(cube->colors[0].b == 30);
     AT(cube->colors[0].a == 255);
-    AC(cube->normals[0][0], 1.0, EPS);
+
+    // Each face is ordered +X, -X, +Y, -Y, +Z, -Z. Check both triangles independently.
+    for (uint32_t face = 0; face < DVZ_GEOM_CUBE_FACE_COUNT; face++)
+    {
+        const uint32_t axis = face / 2;
+        const double sign = face % 2 == 0 ? 1.0 : -1.0;
+        for (uint32_t corner = 0; corner < 4; corner++)
+        {
+            const uint32_t vertex = 4 * face + corner;
+            AC(cube->positions[vertex][axis], desc.center[axis] + sign * desc.size / 2, EPS);
+            for (uint32_t k = 0; k < 3; k++)
+                AC(cube->normals[vertex][k], k == axis ? sign : 0.0, EPS);
+        }
+
+        // Project onto the two cyclic axes to get the axial component of (b-a) x (c-a).
+        const uint32_t u = (axis + 1) % 3;
+        const uint32_t v = (axis + 2) % 3;
+        for (uint32_t i = 6 * face; i < 6 * face + 6; i += 3)
+        {
+            for (uint32_t j = 0; j < 3; j++)
+                AT(cube->indices[i + j] / 4 == face);
+            const double* a = cube->positions[cube->indices[i]];
+            const double* b = cube->positions[cube->indices[i + 1]];
+            const double* c = cube->positions[cube->indices[i + 2]];
+            const double cross = (b[u] - a[u]) * (c[v] - a[v]) - (b[v] - a[v]) * (c[u] - a[u]);
+            AC(cross, sign * desc.size * desc.size, EPS);
+        }
+    }
 
     dvz_geometry_destroy(cube);
 
