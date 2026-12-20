@@ -50,7 +50,7 @@ vulkan-course-check:
     python3 tools/check_vulkan_course.py
 
 # Run every Vulkan course step program offscreen and validate its capture.
-vulkan-course-smoke: build
+vulkan-course-smoke: _build-configured
     python3 tools/run_vulkan_course.py
 
 # Build the Vulkan course steps against a published wheel, as chapter 1 tells readers to.

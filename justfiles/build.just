@@ -123,7 +123,7 @@ build release="Debug":
     fi
 #
 
-_build-examples:
+_build-configured:
     #!/usr/bin/env bash
     set -euo pipefail
     cache=build/CMakeCache.txt

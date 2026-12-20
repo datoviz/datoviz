@@ -67,7 +67,7 @@ wheel-ci-local platform_tag='' rebuild='0' render='0':
     set -e
     just wheel-matrix
     if [ "{{rebuild}}" = "1" ]; then
-        just build
+        just _build-configured
     fi
     just wheel-stage --clean
     if [ -n "{{platform_tag}}" ]; then
@@ -113,7 +113,7 @@ wheel-manylinux-docker arch='x86_64':
         bash tools/release_wheels/manylinux_build_inside.sh "{{arch}}"
 #
 
-wheel platform_tag='': build
+wheel platform_tag='': _build-configured
     #!/usr/bin/env sh
     set -e
     just wheel-stage --clean

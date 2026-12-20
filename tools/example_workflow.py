@@ -132,7 +132,7 @@ def build_workflow(entry: dict[str, Any], mode: str, approve_data_update: bool) 
 
     warnings = _validate_policy(entry)
     example_id = str(entry["id"])
-    commands: list[tuple[str, ...]] = [("just", "build")]
+    commands: list[tuple[str, ...]] = [("just", "_build-configured")]
 
     if mode == "check":
         image_dir = f"build/example-check/{example_id}/gallery"

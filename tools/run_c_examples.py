@@ -106,7 +106,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--list",
         action="store_true",
-        help="print matching examples without running them",
+        help="list matching sources without building; use --strict to require executables",
     )
     parser.add_argument(
         "--code",
@@ -294,6 +294,11 @@ def manifest_review_examples(
     return manifest_id_examples(root, examples_root, manifest, review_ids, args, ignore_patterns)
 
 
+def requires_executable(args: argparse.Namespace) -> bool:
+    """A plain listing describes the manifest even in an unbuilt checkout."""
+    return not args.code and (args.strict or not args.list)
+
+
 def manifest_id_examples(
     root: Path,
     examples_root: Path,
@@ -339,7 +344,7 @@ def manifest_id_examples(
             continue
 
         exe = native_executable(examples_root / rel)
-        if args.code or is_executable(exe):
+        if not requires_executable(args) or is_executable(exe):
             examples.append((rel, exe))
         else:
             missing.append(rel)
@@ -400,7 +405,7 @@ def manifest_examples(
         seen.add(rel)
 
         exe = native_executable(examples_root / rel)
-        if args.code or is_executable(exe):
+        if not requires_executable(args) or is_executable(exe):
             examples.append((rel, exe))
         else:
             missing.append(rel)
@@ -530,7 +535,7 @@ def main() -> int:
     elif args.review_order:
         print(f"C example review order: {len(examples)} runnable examples")
     action = "open in VS Code" if args.code else "run sequentially"
-    print(f"C examples to {action}:")
+    print("Matching C examples:" if args.list else f"C examples to {action}:")
     for index, (rel, _) in enumerate(examples, 1):
         print(f"  {index:2d}. {rel}")
     if ignored:

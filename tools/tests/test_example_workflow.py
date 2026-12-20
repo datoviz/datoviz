@@ -33,6 +33,7 @@ class ExampleWorkflowTests(unittest.TestCase):
             any("build/example-check/features_example/gallery" in command for command in flattened)
         )
         self.assertFalse(any("--approve-data-update" in command for command in flattened))
+        self.assertEqual(flattened[0], "just _build-configured")
         self.assertIn("just wasm-scene-smoke", flattened)
         self.assertIn("just webgpu-browser-smoke --route=features_example", flattened)
         self.assertTrue(

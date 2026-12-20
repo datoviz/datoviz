@@ -35,7 +35,7 @@ class RunCExamplesTests(unittest.TestCase):
                 },
             ]
         }
-        args = argparse.Namespace(start_at="", code=True, strict=True)
+        args = argparse.Namespace(start_at="", list=False, code=True, strict=True)
 
         with self.assertRaises(ValueError) as raised:
             runner.manifest_id_examples(
@@ -54,7 +54,7 @@ class RunCExamplesTests(unittest.TestCase):
 
     def test_windows_manifest_selection_resolves_exe_suffix(self):
         manifest = {"examples": [{"id": "features_ok", "source": "examples/c/features/ok.c"}]}
-        args = argparse.Namespace(start_at="", code=False, strict=True)
+        args = argparse.Namespace(start_at="", list=False, code=False, strict=True)
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             examples_root = root / "build/examples/c"
@@ -67,6 +67,17 @@ class RunCExamplesTests(unittest.TestCase):
                     root, examples_root, manifest, ["features_ok"], args, [])
             self.assertEqual(examples, [("features/ok", executable)])
             self.assertEqual(missing, [])
+
+    def test_list_sources_without_building(self):
+        with TemporaryDirectory() as tmp:
+            for selection in ([], ["--review-order"], ["--batch", "1"]):
+                with self.subTest(selection=selection):
+                    argv = ["run_c_examples", "--build-dir", tmp, "--list", *selection]
+                    with mock.patch.object(sys, "argv", argv), mock.patch("builtins.print"):
+                        self.assertEqual(runner.main(), 0)
+                        argv.append("--strict")
+                        self.assertNotEqual(runner.main(), 0)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
 
     def test_main_runs_entire_selection_and_fails_if_any_child_fails(self):
         args = argparse.Namespace(

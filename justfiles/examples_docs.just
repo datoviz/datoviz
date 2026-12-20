@@ -1,4 +1,4 @@
-example-c name *args: _build-examples
+example-c name *args: _build-configured
     #!/usr/bin/env bash
     set -euo pipefail
     if [[ "$(uname)" == "Darwin" ]]; then
@@ -43,8 +43,16 @@ example-watch name *args:
 #
 
 [positional-arguments]
-examples *args: _build-examples
-    @{{bindings_python}} tools/run_c_examples.py "$@"
+examples *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for arg in "$@"; do
+        case "$arg" in
+            --list|--code|--help|-h) exec {{bindings_python}} tools/run_c_examples.py "$@" ;;
+        esac
+    done
+    just _build-configured
+    exec {{bindings_python}} tools/run_c_examples.py "$@"
 
 [positional-arguments]
 examples-run *args:
@@ -54,25 +62,10 @@ examples-run *args:
 review *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    batch=""
-    tool_args=("$@")
     if [[ "$#" -gt 0 && "${1}" != -* ]]; then
-        batch="${1}"
-        tool_args=("${@:2}")
-    fi
-    run_build=1
-    for arg in "${tool_args[@]}"; do
-        if [[ "${arg}" == "--code" ]]; then
-            run_build=0
-        fi
-    done
-    if [[ "${run_build}" -eq 1 ]]; then
-        just _build-examples
-    fi
-    if [[ -n "${batch}" ]]; then
-        {{bindings_python}} tools/run_c_examples.py --batch "${batch}" "${tool_args[@]}"
+        just examples --batch "$@"
     else
-        {{bindings_python}} tools/run_c_examples.py --review-order "${tool_args[@]}"
+        just examples --review-order "$@"
     fi
 
 review-batches:
@@ -91,18 +84,18 @@ review-batches:
 
 # Run manifest-declared Python gallery examples as isolated offscreen smokes.
 [positional-arguments]
-python-examples-check *args: build
+python-examples-check *args: _build-configured
     @python3 tools/run_python_examples.py "$@"
 
 # Smoke-test fenced code blocks in documentation markdown files.
-# Prerequisites: build (for C) and ctypes (for Python array facade).
+# Prerequisites: _build-configured (for C) and ctypes (for Python array facade).
 doctest lang="both":
     @python3 tools/doctest.py --lang {{lang}} docs/index.md
 
 docs-doctest lang="both":
     @just doctest "{{lang}}"
 
-quickstart-c: build
+quickstart-c: _build-configured
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p build/examples/docs
@@ -121,23 +114,23 @@ gallery-screenshots filter="":
 
 # Capture v0.4 C gallery screenshots into data/gallery/v0.4/.
 [positional-arguments]
-capture-gallery *args: build
+capture-gallery *args: _build-configured
     @python3 tools/capture_gallery.py "$@"
 
 [positional-arguments]
-gallery-capture *args: build
+gallery-capture *args:
     @just capture-gallery "$@"
 
 
 # Generate two isolated Linux reference screenshot candidate sets and a review report.
 [positional-arguments]
-gallery-reference-candidates *args: build
+gallery-reference-candidates *args: _build-configured
     @python3 tools/capture_gallery_reference.py "$@"
 
 
 # Refresh v0.4 gallery screenshots and generated docs with cached native captures.
 [positional-arguments]
-gallery-refresh *args: build
+gallery-refresh *args: _build-configured
     @python3 tools/capture_gallery.py --all-screenshot --cache --jobs auto --prune-stale "$@"
     @python3 tools/build_gallery_webp.py
     @python3 tools/build_gallery_animations.py
@@ -258,7 +251,7 @@ serve-gallery-compare: gallery-media-compare-serve
 
 
 # Capture screenshots for the Start Here / Get Started documentation pages.
-capture-start: build
+capture-start: _build-configured
     @python3 tools/capture_gallery.py --lane start
     @python3 tools/build_gallery_webp.py --lane start
 
@@ -266,7 +259,7 @@ gallery-capture-start: capture-start
 
 
 # Capture the native C screenshots used by the local v0.4 landing prototype.
-capture-landing: build
+capture-landing: _build-configured
     @python3 tools/capture_gallery.py --landing
 
 gallery-capture-landing: capture-landing
@@ -295,7 +288,7 @@ doc-languages-browser-check *args:
 docs-check-generated:
     @python3 tools/check_generated_docs.py
 
-docs-build-check: build doc-languages-check
+docs-build-check: _build-configured doc-languages-check
     @mkdir -p build/vulkan-course-media build-wasm-scene/wasm
     @python3 -m unittest tools/tests/test_build_gallery_webp.py
     @python3 -m unittest tools/tests/test_build_tutorial_media.py

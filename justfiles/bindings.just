@@ -55,11 +55,11 @@ ctypes-render-smoke:
     @PYTHONPATH=. {{bindings_python}} tools/bindings/ctypes_render_smoke.py
 #
 
-ctypes-editable-smoke: build ctypes
+ctypes-editable-smoke: _build-configured ctypes
     @{{bindings_python}} tools/bindings/ctypes_package_smoke.py editable
 #
 
-ctypes-wheel-smoke: build ctypes
+ctypes-wheel-smoke: _build-configured ctypes
     @{{bindings_python}} tools/bindings/ctypes_package_smoke.py wheel
 #
 
@@ -70,7 +70,7 @@ c-integration-smoke:
     @tools/c_integration_smoke.sh
 #
 
-bindings: build ctypes ctypes-check ctypes-smoke ctypes-facade-smoke ctypes-python-smoke ctypes-render-smoke ctypes-package-smoke
+bindings: _build-configured ctypes ctypes-check ctypes-smoke ctypes-facade-smoke ctypes-python-smoke ctypes-render-smoke ctypes-package-smoke
 #
 
 

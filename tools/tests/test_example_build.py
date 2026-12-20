@@ -38,20 +38,20 @@ class ExampleBuildTests(unittest.TestCase):
         return log.read_text().splitlines()
 
     def test_examples_use_cached_type_or_debug(self):
-        self.assertEqual(self.builds("examples", "--list"), ["Debug"])
+        self.assertEqual(self.builds("examples"), ["Debug"])
         self.cache.parent.mkdir()
         self.cache.write_text("OTHER:STRING=Release\n")
-        self.assertEqual(self.builds("examples", "--list"), ["Debug"])
+        self.assertEqual(self.builds("examples"), ["Debug"])
         for value in ("", "Debug", "Release", "RelWithDebInfo", "MinSizeRel"):
             with self.subTest(value=value):
                 self.cache.write_bytes(f"CMAKE_BUILD_TYPE:STRING={value}\r\n".encode())
-                self.assertEqual(self.builds("examples", "--list"), [value or "Debug"])
+                self.assertEqual(self.builds("examples"), [value or "Debug"])
 
     def test_rejects_shell_expressions_before_building(self):
         self.cache.parent.mkdir()
         self.cache.write_text("CMAKE_BUILD_TYPE:STRING=$(echo Release)\n")
         with self.assertRaises(subprocess.CalledProcessError) as error:
-            self.builds("examples", "--list")
+            self.builds("examples")
         self.assertIn("Invalid CMAKE_BUILD_TYPE", error.exception.stderr)
         self.assertEqual((self.root / "builds").read_text(), "")
 
@@ -62,6 +62,24 @@ class ExampleBuildTests(unittest.TestCase):
         exe.chmod(0o755)
         self.cache.write_text("CMAKE_BUILD_TYPE:STRING=Release\n")
         self.assertEqual(self.builds("example-c", "visuals/mesh"), ["Release"])
-        self.assertEqual(self.builds("examples-run", "--list"), ["Release"])
-        self.assertEqual(self.builds("review", "--list"), ["Release"])
+        self.assertEqual(self.builds("examples-run"), ["Release"])
+        self.assertEqual(self.builds("review"), ["Release"])
         self.assertEqual(self.builds("review", "batch", "--code"), [])
+
+    def test_listing_never_builds(self):
+        for command in ("examples", "examples-run", "review"):
+            self.assertEqual(self.builds(command, "--list"), [])
+        self.assertEqual(self.builds("review", "batch", "--list"), [])
+        self.assertEqual(self.builds("examples", "--list", "--strict"), [])
+        self.assertFalse(self.cache.exists())
+
+    def test_gallery_and_course_keep_configured_build(self):
+        self.cache.parent.mkdir()
+        self.cache.write_text("CMAKE_BUILD_TYPE:STRING=RelWithDebInfo\n")
+        tools = self.root / "tools"
+        tools.mkdir()
+        for script in ("capture_gallery.py", "run_vulkan_course.py"):
+            (tools / script).write_text("pass\n")
+        for command in ("capture-gallery", "gallery-capture", "vulkan-course-smoke"):
+            with self.subTest(command=command):
+                self.assertEqual(self.builds(command), ["RelWithDebInfo"])
